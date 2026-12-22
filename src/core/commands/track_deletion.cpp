@@ -270,40 +270,66 @@ PairCounts Revisions::sharedPairs(const Story& story) const {
     return result;
 }
 
-void Revisions::deletePartners(Draft& draft, PairCounts pairs) {
-    const std::optional<BlockPath> path = findNode(draft.document(), draft.caret().block);
+void Revisions::deletePartners(Draft& draft, const PairCounts& pairs) {
+    const std::optional<BlockPath> path =
+        pairs.empty() ? std::nullopt : findNode(draft.document(), draft.caret().block);
     if (!path)
         return;
-    for (bool isDone = pairs.empty(); !isDone;) {
-        std::map<BlockId, std::vector<std::uint32_t>> found; // the last ones first
-        std::map<BlockId, Ref<Paragraph>> changed;
-        const Ref<Story> story = draft.document().stories->find(path->story->id);
-        walk(story->blocks, [&](BlockId id, const Paragraph* paragraph) {
-            if (!paragraph)
-                return;
-            std::size_t object = paragraph->objects.size();
-            for (std::size_t i = paragraph->text.size(); object > 0 && i-- > 0;) {
-                if (paragraph->text[i] != objectCharacter)
-                    continue;
-                PairCounts own;
-                countPairs({paragraph->objects[--object]}, own);
-                const auto offset = static_cast<std::uint32_t>(i);
-                const Ref<RevisionMarks>& marks = runAt(*paragraph, offset).marks;
-                if ((isDeleted(marks) && !goesForReal(paragraph->objects[object], marks)) ||
-                    std::ranges::none_of(own, [&](const auto& pair) { return pairs.contains(pair.first); }))
-                    continue;
-                found[id].push_back(offset);
+    struct Partner {
+        std::uint32_t offset;
+        Ref<Field> field; // the one that holds it, changed; null for a marker in the text
+    };
+    std::map<BlockId, std::vector<Partner>> found; // the last ones first
+    std::map<BlockId, Ref<Paragraph>> changed;
+    const Ref<Story> story = draft.document().stories->find(path->story->id);
+    walk(story->blocks, [&](BlockId id, const Paragraph* paragraph) {
+        if (!paragraph)
+            return;
+        std::size_t index = paragraph->objects.size();
+        for (std::size_t i = paragraph->text.size(); index > 0 && i-- > 0;) {
+            if (paragraph->text[i] != objectCharacter)
+                continue;
+            const InlineObject& object = paragraph->objects[--index];
+            PairCounts own;
+            countPairs({object}, own);
+            const auto offset = static_cast<std::uint32_t>(i);
+            const Ref<RevisionMarks>& marks = runAt(*paragraph, offset).marks;
+            const bool isReal = goesForReal(object, marks);
+            if ((isDeleted(marks) && !isReal) ||
+                std::ranges::none_of(own, [&](const auto& pair) { return pairs.contains(pair.first); }))
+                continue;
+            const auto* held = std::get_if<Ref<Field>>(&object);
+            if (!held) {
+                found[id].push_back({offset, nullptr});
                 Ref<Paragraph>& now = changed[id];
                 now = deletedIn(now ? *now : *paragraph, offset, offset + 1);
-                pairs.merge(own);
+                continue;
             }
-        });
-        isDone = found.empty();
-        replaceInTables(draft, *story, changed);
-        for (const auto& [id, paragraph] : changed)
-            for (const std::uint32_t offset : found[id])
+            // The field stays with its text (SPEC 4.6).
+            Ref<Field> field = withMarkers(*held, [&](PairId pair, const Run& run) -> std::optional<Run> {
+                if (!pairs.contains(pair) || (isDeleted(run.marks) && !isReal))
+                    return run;
+                if (isReal)
+                    return {};
+                Run marked = run;
+                marked.marks = deletedMarks(run.marks);
+                return marked;
+            });
+            if (field == *held) // it is marked already
+                continue;
+            Ref<Paragraph>& now = changed[id];
+            now = withObject(now ? *now : *paragraph, offset, field);
+            found[id].push_back({offset, std::move(field)});
+        }
+    });
+    replaceInTables(draft, *story, changed);
+    for (const auto& [id, paragraph] : changed)
+        for (const auto& [offset, field] : found[id]) {
+            if (field)
+                draft.add(ReplaceObject{id, offset, field});
+            else
                 deleteText(draft, id, offset, offset + 1);
-    }
+        }
 }
 
 void Revisions::deleteRange(Draft& draft, const Range& range, bool isSelection, BlockId kept) {
@@ -407,7 +433,7 @@ void Revisions::carryOut(Draft& draft, const Document& before, const Story& stor
         if (part.from < part.to && !tables.done.contains(part.paragraph->id))
             deleteText(draft, part.paragraph->id, part.from, part.to);
     // Before the marks, since a paragraph with nothing else is empty for the join.
-    deletePartners(draft, std::move(pairs));
+    deletePartners(draft, pairs);
     deleteLoneMarkers(draft, before); // of those of others that were in a row of mine
     const auto mustStay = [&draft, &around](BlockId id) {
         const std::optional<BlockPath> own = around ? findNode(draft.document(), id) : std::nullopt;

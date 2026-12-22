@@ -230,10 +230,17 @@ bool isLastBetweenTables(const Document& document, BlockId paragraph);
 using PairCounts = std::map<PairId, std::size_t>;
 void countPairs(const std::vector<InlineObject>& objects, PairCounts& counts);
 
+// What becomes of a field marker with this run in a saved field result: its new run, or nothing if it goes.
+using ChangeMarker = std::function<std::optional<Run>(PairId, const Run&)>;
+// The field with the markers in its saved result changed, at any depth. The very same if none changes.
+// Recurses with the nesting of fields, which importers and commands cap (SPEC 8.6).
+Ref<Field> withMarkers(const Ref<Field>& field, const ChangeMarker& change);
+// The paragraph with another object in the place of the one at the offset.
+Ref<Paragraph> withObject(const Paragraph& paragraph, std::uint32_t offset, InlineObject object);
+
 // Deletes the field markers in the caret's story that lost a partner since `before`, a version in which all
 // groups were complete. For edits that take out content by other means than deleteRange(). A field whose
-// saved result holds such a marker goes as a whole; as its other markers may then lose their partners, this
-// repeats until all groups are complete again.
+// saved result holds such a marker stays, without it (SPEC 4.6).
 void deleteLoneMarkers(Draft& draft, const Document& before);
 
 } // namespace de

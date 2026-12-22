@@ -430,20 +430,19 @@ bool contains(std::u16string_view all, std::u16string_view letters) {
     return letters.empty();
 }
 
-std::map<PairId, std::size_t> markersOf(const Document& document) {
-    std::map<PairId, std::size_t> result;
+// Also those in saved results.
+PairCounts markersOf(const Document& document) {
+    PairCounts result;
     for (const StoryText& text : storyTexts(document))
         for (const Paragraph* paragraph : text.paragraphs)
-            for (const Unit& unit : unitsOf(paragraph->text, paragraph->runs, paragraph->objects))
-                if (const std::optional<PairId> pair = random_documents::pairOf(unit))
-                    ++result[*pair];
+            countPairs(paragraph->objects, result);
     return result;
 }
 
 // Whether only some of the markers of a field are left. The plain model does not take the others along
 // (SPEC 4.6).
 bool hasBrokenField(const Document& before, const Document& after) {
-    std::map<PairId, std::size_t> whole = markersOf(before);
+    PairCounts whole = markersOf(before);
     return std::ranges::any_of(markersOf(after),
                                [&whole](const auto& pair) { return whole[pair.first] != pair.second; });
 }

@@ -128,7 +128,7 @@ private:
     static Ref<OpaqueBlock> marked(const Ref<OpaqueBlock>& block, Tables& tables, bool isWaiting);
     Ref<Cell> joined(const Ref<Cell>& cell, Tables& tables);
     void deleteMark(Draft& draft, BlockId paragraph);
-    void deletePartners(Draft& draft, PairCounts pairs);
+    void deletePartners(Draft& draft, const PairCounts& pairs);
     PairCounts sharedPairs(const Story& story) const;
     // Whether the object goes for real if it is deleted: also its partners are mine, if it is a field marker.
     bool goesForReal(const InlineObject& object, const Ref<RevisionMarks>& marks) const;

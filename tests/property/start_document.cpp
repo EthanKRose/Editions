@@ -61,6 +61,38 @@ public:
         insert(chosen.units, objectUnits(ref(NoteRef{note, false})));
     }
 
+    // Puts a field with markers into one paragraph, of which the last or the middle one is in the saved
+    // result of another field, as only a damaged file has it.
+    void addSplitField(Nodes& nodes, PairId pair) {
+        std::vector<Node*> paragraphs;
+        random_documents::each(nodes, [&paragraphs](Node& node) {
+            if (node.kind == Kind::Paragraph)
+                paragraphs.push_back(&node);
+        });
+        Units& units = paragraphs[pick(paragraphs.size())]->units;
+        const auto marker = [pair](MarkerRole role) {
+            return OpaqueInline{emptyOf<OpaqueXml>(), role, pair};
+        };
+        const bool isEnd = pick(2) == 0;
+        const std::array outside{marker(MarkerRole::FieldBegin),
+                                 marker(isEnd ? MarkerRole::FieldSeparate : MarkerRole::FieldEnd)};
+        Field field;
+        field.spec = {FieldKind::Ref, u"FIELD", u"a", false};
+        field.cached = slice({r(u"3"), obj(marker(isEnd ? MarkerRole::FieldEnd : MarkerRole::FieldSeparate)),
+                              r(u"4", bold())});
+        Units added = objectUnits(ref(outside[0]));
+        const auto add = [&](InlineObject object) {
+            for (const Units& piece : {textUnits(u"q", look()), objectUnits(std::move(object))})
+                added.insert(added.end(), piece.begin(), piece.end());
+        };
+        if (isEnd)
+            add(ref(outside[1]));
+        add(ref(std::move(field)));
+        if (!isEnd)
+            add(ref(outside[1]));
+        insert(units, added);
+    }
+
     BlockList withTrackedTables(const BlockList& blocks) {
         return withLists(blocks, {}, [this](BlockList list, BlockId /*parent*/) {
             for (std::size_t i = 0; i < list.size(); ++i) {
@@ -285,6 +317,8 @@ Document startDocument(std::uint32_t seed, bool hasRevisions) {
         if (kind == StoryKind::Body)
             for (const StoryId note : notes)
                 decorator.addNote(nodes, note);
+        if (decorator.pick(3) == 0)
+            decorator.addSplitField(nodes, {1000 + id.value});
         if (!hasRevisions)
             dropRevisions(nodes);
         BlockList blocks = decorator.withTrackedTables(random_documents::toBlocks(nodes));

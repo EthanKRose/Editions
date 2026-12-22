@@ -236,7 +236,7 @@ void Revisions::deleteColumns(Draft& draft, const TableArea& area, IdSource& ids
     }
     const std::size_t row = rowsLeftBefore(*area.table, changed, area.firstRow);
     replaceTable(draft, area, std::move(changed), row, area.firstColumn);
-    deletePartners(draft, std::move(pairs));
+    deletePartners(draft, pairs);
     deleteLoneMarkers(draft, before);
 }
 

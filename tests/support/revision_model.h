@@ -196,17 +196,32 @@ private:
         return BlockList(result);
     }
 
-    // Text that goes, old formatting that returns, and a paragraph end that joins it to the next one.
-    void add(std::vector<Block>& result, Paragraph paragraph, bool mustStay) const {
+    // Text that goes and old formatting that returns, also in saved field results.
+    Units left(const std::u16string& text, const std::vector<Run>& runs,
+               const std::vector<InlineObject>& objects) const {
         Units units;
-        for (Unit& unit : unitsOf(paragraph.text, paragraph.runs, paragraph.objects)) {
+        for (Unit& unit : unitsOf(text, runs, objects)) {
             const Ref<RevisionMarks> marks = std::exchange(unit.attributes.marks, nullptr);
             if (goes(marks))
                 continue;
             if (isReject_ && marks && marks->formatted)
                 unit.attributes.props = marks->formatted->old;
+            if (const auto* held = std::get_if<Ref<Field>>(&unit.object);
+                held && unit.character == objectCharacter) {
+                Field field = **held;
+                Paragraph saved;
+                setContent(saved, left(field.cached.text, field.cached.runs, field.cached.objects));
+                field.cached = {std::move(saved.text), std::move(saved.runs), std::move(saved.objects)};
+                unit.object = ref(std::move(field));
+            }
             units.push_back(std::move(unit));
         }
+        return units;
+    }
+
+    // The same for a paragraph, and an end that joins it to the next one.
+    void add(std::vector<Block>& result, Paragraph paragraph, bool mustStay) const {
+        Units units = left(paragraph.text, paragraph.runs, paragraph.objects);
         if (isReject_ && paragraph.propsChange)
             paragraph.props = paragraph.propsChange->old;
         paragraph.propsChange = nullptr;

@@ -1,3 +1,4 @@
+#include "core/commands/resolve_revisions.h"
 #include "core/commands/text.h"
 
 #include "support/commands.h"
@@ -294,21 +295,76 @@ TEST_CASE("a selection from the first to the last position of a story covers eve
     check(u"W({a^})", backspace, u"W({^})");
 }
 
-TEST_CASE("a field whose saved result holds a partner of a deleted marker goes with it") {
-    // Only a damaged file has this, but the result must be valid all the same. The field also holds the start
-    // of another one, whose end must follow.
+TEST_CASE("a field whose saved result holds a partner of a deleted marker stays, without that") {
+    // Only a damaged file has this, but the result must be valid all the same. The inner field also holds the
+    // start of another one, which is complete and stays.
     const auto marker = [](MarkerRole role, std::uint64_t pair) {
         return obj(OpaqueInline{emptyOf<OpaqueXml>(), role, {pair}});
     };
+    Field inner;
+    inner.cached = slice(
+        {r(u"1", bold()), marker(MarkerRole::FieldSeparate, 1), r(u"2"), marker(MarkerRole::FieldBegin, 2)});
     Field field;
-    field.cached = slice({r(u"1"), marker(MarkerRole::FieldEnd, 1), marker(MarkerRole::FieldBegin, 2)});
-    const Document document = doc(p({r(u"a"), marker(MarkerRole::FieldBegin, 1), r(u"b"), obj(field)}),
-                                  p({r(u"c"), marker(MarkerRole::FieldEnd, 2)}));
-    REQUIRE(validate(document).empty());
-    Editor editor(document);
-    REQUIRE(editor.setSelection({{{1}, 1}, {{1}, 2}}).ok());
+    field.cached = slice({r(u"keep"), obj(inner), r(u"more")});
+    const Paragraph first =
+        p({r(u"x"), marker(MarkerRole::FieldBegin, 1), r(u"y"), obj(field), marker(MarkerRole::FieldEnd, 1)});
+    const Paragraph second = p({r(u"c"), marker(MarkerRole::FieldEnd, 2)});
+    Field innerLeft;
+    innerLeft.cached = slice({r(u"1", bold()), r(u"2"), marker(MarkerRole::FieldBegin, 2)});
+    Field left;
+    left.cached = slice({r(u"keep"), obj(innerLeft), r(u"more")});
+    const Paragraph firstLeft = p({r(u"y"), obj(left)});
+
+    const auto inBody = [&](const Paragraph& one) { return doc(one, second); };
+    const auto inTable = [&](const Paragraph& one) { return doc(table(row(cell(one, second))), p()); };
+    const auto checkBoth = [&](const Document& document, const Document& wanted) {
+        REQUIRE(validate(document).empty());
+        const BlockId block = paragraphsOf(document).begin()->first;
+        for (const bool isTracking : {false, true}) {
+            INFO("tracking " << isTracking);
+            Editor editor(document);
+            editor.setTracking(isTracking);
+            editor.setAuthor(u"Ann");
+            REQUIRE(editor.setSelection({{block, 0}, {block, 2}}).ok());
+            REQUIRE(editor.run(backspace(editor.context())).ok());
+            const Document edited = editor.document();
+            if (isTracking) {
+                REQUIRE(editor.run(resolveRevisions(editor.context(), {}, Resolution::Reject)).ok());
+                CHECK(editor.document() == document);
+                REQUIRE(editor.undo());
+                CHECK(editor.document() == edited);
+                REQUIRE(editor.run(resolveRevisions(editor.context(), {}, Resolution::Accept)).ok());
+            }
+            CHECK(equalIgnoringBlockIds(editor.document(), wanted));
+            while (editor.undo()) {
+            }
+            CHECK(editor.document() == document);
+        }
+    };
+    checkBoth(inBody(first), inBody(firstLeft));
+    checkBoth(inTable(first), inTable(firstLeft));
+
+    // Mine goes for real, also from the saved result.
+    const auto mine = [](Paragraph paragraph) {
+        for (Run& run : paragraph.runs)
+            run.marks = notation::insertedByAnn();
+        return paragraph;
+    };
+    Editor editor(inBody(mine(first)));
+    editor.setTracking(true);
+    editor.setAuthor(u"Ann");
+    REQUIRE(editor.setSelection({{{1}, 0}, {{1}, 2}}).ok());
     REQUIRE(editor.run(backspace(editor.context())).ok());
-    CHECK(print(editor.document(), editor.selection()) == "{a^b} {c}");
+    // The field holds a marker of another one, whose end is not mine: so its own marker is only marked too.
+    CHECK(get<Paragraph>(body(editor.document()), 0).objects.size() == 3);
+    REQUIRE(editor.run(resolveRevisions(editor.context(), {}, Resolution::Accept)).ok());
+    CHECK(equalIgnoringBlockIds(editor.document(), inBody(firstLeft)));
+    Editor all(doc(mine(first), mine(second)));
+    all.setTracking(true);
+    all.setAuthor(u"Ann");
+    REQUIRE(all.setSelection({{{1}, 0}, {{1}, 2}}).ok());
+    REQUIRE(all.run(backspace(all.context())).ok());
+    CHECK(equalIgnoringBlockIds(all.document(), doc(mine(firstLeft), mine(second))));
 }
 
 TEST_CASE("anchors over all of a cleared cell are lost, and longer ones still start in it") {

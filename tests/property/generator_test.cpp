@@ -354,7 +354,7 @@ TEST_CASE("a seed gives the same report everywhere") {
         REQUIRE_FALSE(report.empty());
         hash.add(report);
     }
-    CHECK(hash.value() == 7949725223495761609U);
+    CHECK(hash.value() == 1229864043472918734U);
 }
 
 TEST_CASE("a seed gives the same documents everywhere, with every command of M1.8") {
@@ -374,7 +374,7 @@ TEST_CASE("a seed gives the same documents everywhere, with every command of M1.
         INFO((failure ? failure->report : std::string()));
         REQUIRE_FALSE(failure);
     }
-    CHECK(hash.value() == 15395648005473624905U);
+    CHECK(hash.value() == 5122693536997288797U);
 }
 
 } // namespace de::test::property
