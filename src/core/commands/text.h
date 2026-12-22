@@ -23,9 +23,9 @@ struct TextRange {
 };
 
 // Puts text in the place of `replace` if given, otherwise of the selection. CR and CRLF become line breaks,
-// and characters that no document may hold become U+FFFD. The text looks as SPEC 5.5 says for new text, or as
-// formatting chosen at the caret; one that replaces `replace` looks like the first character of that. It
-// counts as typing.
+// and characters that no document may hold become U+FFFD. The text looks as chosen at the
+// caret, or else like the first character it replaces, or else as SPEC 5.5 says for new text. It counts as
+// typing.
 Transaction insertText(const EditContext& context, std::u16string_view text,
                        std::optional<TextRange> replace = {});
 
@@ -37,17 +37,24 @@ enum class DeleteUnit : std::uint8_t {
     WordAfter       // the spaces after the caret and the word behind them
 };
 
-// Deletes the selection, or one unit at the caret. At the start of a paragraph, deleting backwards first
-// takes the paragraph out of its list, and then joins it to the paragraph before; at the end, deleting
-// forwards joins the next one. If the neighbour is no paragraph under the same parent, the caret only moves:
+// Deletes the selection, or one unit at the caret. A selection from the first to the last position of a story
+// leaves one empty paragraph of it, with the properties and the mark of the last one.
+//
+// One unit never takes field markers along: they are stepped over, and if only they are before the edge of
+// the paragraph, the caret counts as being there. At the start, deleting backwards first takes the paragraph
+// out of its list, and then joins it to the paragraph before; at the end, deleting forwards joins the next
+// one. If the neighbour is no paragraph under the same parent, the caret only moves:
 // - backwards to the end of the paragraph before, in reading order: for a table directly before, into its
 //   last cell;
 // - forwards to the start of the next one: for a table directly after, into its first cell.
-// So one key never removes a table, a container or an opaque block; selecting it does.
+// If that neighbour is a table or container and the paragraph is empty, the paragraph goes, unless the edge
+// rules of SPEC 6.5 keep it or it separates two tables. So one key never removes a table, a container or an
+// opaque block; selecting it does.
 Transaction deleteSelection(const EditContext& context, DeleteUnit unit);
 
-// Enter: replaces the selection by a paragraph end. In an empty list item it ends the list instead, and
-// inside an inline content control it inserts a line break.
+// Enter: replaces the selection by a paragraph end. In an empty list item it goes up one level instead,
+// or ends the list at the top one. Inside an inline content control it is a line break. The formatting for
+// typing goes on in the new paragraph, unless that is in another style.
 Transaction splitParagraph(const EditContext& context);
 
 } // namespace de

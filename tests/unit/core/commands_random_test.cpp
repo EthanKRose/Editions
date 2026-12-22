@@ -40,6 +40,7 @@ struct Node {
     BlockId id;
     Paragraph attributes = {}; // of a paragraph: all but its content
     Units units = {};          // its content
+    CellProps cell = {};       // of a cell
     std::vector<Node> children = {};
     bool isCovered = false; // lies between the ends of the range; of a paragraph: its mark is selected
 };
@@ -57,6 +58,7 @@ Ref<Row> toRow(const Node& node) {
     for (const Node& child : node.children) {
         Cell cell;
         cell.id = child.id;
+        cell.props = ref(child.cell);
         cell.children = toBlocks(child.children);
         result.cells.push_back(ref(std::move(cell)));
     }
@@ -174,10 +176,20 @@ bool findIn(Nodes& list, bool isList, const std::function<bool(const Node&)>& te
     return false;
 }
 
-void removeMark(Nodes& body, BlockId id) {
+// The first place in a node.
+Position startOf(const Node& node) {
+    if (node.kind == Kind::Paragraph)
+        return {node.id, 0};
+    for (const Node& child : node.children)
+        if (const Position start = startOf(child); start.block != BlockId{})
+            return start;
+    return {};
+}
+
+void removeMark(Nodes& body, BlockId id, Position& caret) {
     findIn(
         body, true, [id](const Node& node) { return node.id == id; },
-        [&body](Nodes& list, std::size_t i) {
+        [&body, &caret](Nodes& list, std::size_t i) {
             Node& node = list[i];
             node.attributes.mark.marks = nullptr;
             if (i + 1 == list.size())
@@ -193,12 +205,28 @@ void removeMark(Nodes& body, BlockId id) {
                 list.erase(list.begin() + signedOf(i));
                 if (!isValid(body))
                     list.insert(list.begin() + signedOf(i), old);
+                else if (caret.block == old.id)
+                    caret = startOf(list[i]);
             }
         });
 }
 
-// Deletes from one place up to a later one.
-void removeRange(Nodes& body, Position from, Position to) {
+// Deletes from one place up to a later one. Returns where the caret is then.
+Position removeRange(Nodes& body, Position from, Position to) {
+    std::vector<Node> paragraphs;
+    each(body, [&paragraphs](const Node& node) {
+        if (node.kind == Kind::Paragraph)
+            paragraphs.push_back(node);
+    });
+    if (from == Position{paragraphs.front().id, 0} &&
+        to == Position{paragraphs.back().id, static_cast<std::uint32_t>(paragraphs.back().units.size())}) {
+        Node last = paragraphs.back();
+        last.units.clear();
+        body = {last};
+        return {last.id, 0};
+    }
+
+    Position caret = from;
     const Pairs before = pairsOf(body);
     if (from.block == to.block) {
         each(body, [&](Node& node) {
@@ -250,27 +278,46 @@ void removeRange(Nodes& body, Position from, Position to) {
         })) {
         }
         for (auto id = marks.rbegin(); id != marks.rend(); ++id)
-            removeMark(body, *id);
+            removeMark(body, *id, caret);
     }
     const Pairs after = pairsOf(body);
     each(body, [&](Node& node) {
-        std::erase_if(node.units, [&](const Unit& unit) {
+        const auto isLone = [&](const Unit& unit) {
             const auto pair = pairOf(unit);
             return pair && after.at(*pair) != before.at(*pair);
-        });
+        };
+        if (node.id == caret.block)
+            caret.offset -= static_cast<std::uint32_t>(
+                std::count_if(node.units.begin(), node.units.begin() + caret.offset, isLone));
+        std::erase_if(node.units, isLone);
     });
+    return caret;
 }
 
 // --- Random documents
 
+// The blocks of the only story of this kind.
+BlockList blocksOf(const Document& document, StoryKind kind) {
+    for (const Ref<Story>& story : document.stories->all())
+        if (story->kind == kind)
+            return story->blocks;
+    return {};
+}
+
 class Random {
 public:
-    explicit Random(std::uint32_t seed) : random_(seed) {}
+    explicit Random(std::uint32_t seed) : random_(seed) {
+        constexpr std::array others{StoryKind::Header, StoryKind::Footer, StoryKind::Footnote,
+                                    StoryKind::Comment};
+        kind = pick(2) == 0 ? StoryKind::Body : others[pick(others.size())];
+    }
+
+    StoryKind kind; // of the story with the blocks
 
     std::size_t pick(std::size_t count) { return static_cast<std::size_t>(random_() % count); }
 
     Nodes body() {
-        Nodes result = list(0, true, false);
+        Nodes result = list(0, kind == StoryKind::Body, false);
         for (std::size_t count = pick(4); count > 0; --count)
             addField(result);
         return result;
@@ -280,13 +327,16 @@ public:
     Document document(const Nodes& body, std::uint32_t seed) {
         Document result = notation::emptyDocument();
         result.stories = ref(StoryMap({ref(Story{{1}, StoryKind::Body, toBlocks(body), {}})}));
-        Paragraph note = p(u"comment");
-        note.id = {100000};
-        result = withStory(result, {{2}, StoryKind::Comment, blocks(note), {}});
-        Comment comment;
-        comment.id = {1};
-        comment.story = {2};
-        result.comments = ref(CommentTable({comment}));
+        result = movedTo(kind, result);
+        if (kind != StoryKind::Comment) { // comment ranges need one
+            Paragraph note = p(u"comment");
+            note.id = {100001};
+            result = withStory(result, {{2}, StoryKind::Comment, blocks(note), {}});
+            Comment comment;
+            comment.id = {1};
+            comment.story = {2};
+            result.comments = ref(CommentTable({comment}));
+        }
         RandomAnchors anchors(seed);
         for (std::size_t count = pick(12); count > 0; --count)
             REQUIRE(applyStep(result, anchors.next(result)).ok());
@@ -296,7 +346,7 @@ public:
     // Often at an edge of the text.
     Position place(const Document& document) {
         std::vector<Ref<Paragraph>> all;
-        eachNode(test::body(document), [&all]([[maybe_unused]] const auto& node) {
+        eachNode(blocksOf(document, kind), [&all]([[maybe_unused]] const auto& node) {
             if constexpr (std::is_same_v<decltype(node), const Ref<Paragraph>&>)
                 all.push_back(node);
         });
@@ -358,14 +408,14 @@ private:
         Nodes result;
         for (std::size_t count = 1 + pick(depth == 0 ? 6 : 3); count > 0; --count) {
             const bool mayEnd = mayEndSection && (!isLastOnly || count == 1);
-            const std::size_t kind = depth > 3 ? 9 : pick(depth == 0 ? 10 : 14);
-            if (kind == 0 || kind == 1)
+            const std::size_t choice = depth > 3 ? 9 : pick(depth == 0 ? 10 : 14);
+            if (choice == 0 || choice == 1)
                 result.push_back(table(depth));
-            else if (kind == 2)
-                result.push_back({Kind::Wrapper, newId(), {}, {}, list(depth + 1, mayEnd, isLastOnly)});
-            else if (kind == 3)
+            else if (choice == 2)
+                result.push_back({Kind::Wrapper, newId(), {}, {}, {}, list(depth + 1, mayEnd, isLastOnly)});
+            else if (choice == 3)
                 result.push_back(fieldBlock(depth, mayEnd));
-            else if (kind == 4)
+            else if (choice == 4)
                 result.push_back({Kind::Opaque, newId()});
             else
                 result.push_back(paragraph(mayEnd));
@@ -376,7 +426,7 @@ private:
     }
 
     Node fieldBlock(int depth, bool mayEndSection) {
-        Node result{Kind::FieldBlock, newId(), {}, {}, list(depth + 1, mayEndSection, true)};
+        Node result{Kind::FieldBlock, newId(), {}, {}, {}, list(depth + 1, mayEndSection, true)};
         if (!startsWell(result.children))
             result.children.insert(result.children.begin(), paragraph(false));
         return result;
@@ -386,8 +436,21 @@ private:
         Node result{Kind::Table, newId()};
         for (std::size_t rows = pick(6) == 0 ? 0 : 1 + pick(3); rows > 0; --rows) {
             Node row{Kind::Row, newId()};
-            for (std::size_t cells = 1 + pick(3); cells > 0; --cells)
-                row.children.push_back({Kind::Cell, newId(), {}, {}, list(depth + 1, false, false)});
+            // Often the same cells as in the row above, some of them merged with those.
+            const Node* above = result.children.empty() || pick(3) == 0 ? nullptr : &result.children.back();
+            std::uint32_t free = 3; // columns of the grid
+            for (std::size_t cells = above ? above->children.size() : 1 + pick(3); cells > 0; --cells) {
+                Node next{Kind::Cell, newId(), {}, {}, {}, list(depth + 1, false, false)};
+                const auto room = free - static_cast<std::uint32_t>(cells) + 1;
+                if (above)
+                    next.cell.gridSpan = above->children[row.children.size()].cell.gridSpan;
+                else if (room > 1 && pick(3) == 0)
+                    next.cell.gridSpan = 2 + static_cast<std::uint32_t>(pick(room - 1));
+                if (pick(3) == 0)
+                    next.cell.verticalMerge = above ? VerticalMerge::Continue : VerticalMerge::Start;
+                free -= next.cell.gridSpan.value_or(1);
+                row.children.push_back(std::move(next));
+            }
             result.children.push_back(std::move(row));
         }
         return result;
@@ -426,9 +489,125 @@ private:
                                     ref(Link{u"https://example.org", {}, {}})};
 };
 
-std::u16string lettersOf(const Document& document) {
+// What the units of one story are, in reading order, and where: each letter is there once, and each object is
+// one of its own.
+struct Placed {
+    std::vector<std::pair<char16_t, const void*>> units;
+    std::map<BlockId, std::size_t> starts; // of each paragraph among the units
+    std::vector<BlockId> paragraphs;
+    std::map<BlockId, std::set<BlockId>> containers; // the paragraphs in each cell, Wrapper and FieldBlock
+
+    std::size_t indexOf(Position at) const { return starts.at(at.block) + at.offset; }
+};
+
+Placed placed(const BlockList& blocks) {
+    Placed result;
+    eachNode(blocks, [&result]([[maybe_unused]] const auto& node) {
+        if constexpr (requires { node->children; }) {
+            std::set<BlockId>& inside = result.containers[node->id];
+            eachNode(node->children, [&inside]([[maybe_unused]] const auto& child) {
+                if constexpr (std::is_same_v<decltype(child), const Ref<Paragraph>&>)
+                    inside.insert(child->id);
+            });
+        }
+        if constexpr (std::is_same_v<decltype(node), const Ref<Paragraph>&>) {
+            result.starts.emplace(node->id, result.units.size());
+            result.paragraphs.push_back(node->id);
+            std::size_t object = 0;
+            for (const char16_t unit : node->text) {
+                const void* held = nullptr;
+                if (unit == objectCharacter)
+                    held = std::visit([](const auto& each) { return static_cast<const void*>(each.get()); },
+                                      node->objects[object++]);
+                result.units.emplace_back(unit, held);
+            }
+        }
+    });
+    return result;
+}
+
+// Checks each anchor after deleting from one place to a later one: it covers what is left of the units it
+// covered, no more, and it is lost only if nothing at
+// all is left in it.
+void checkAnchors(const Document& before, const Document& after, StoryKind kind, Position from, Position to) {
+    const Placed old = placed(blocksOf(before, kind));
+    const Placed now = placed(blocksOf(after, kind));
+    const std::set<std::pair<char16_t, const void*>> left(now.units.begin(), now.units.end());
+    std::vector<std::size_t> leftBefore{0}; // how many units before each one are left
+    for (const auto& unit : old.units)
+        leftBefore.push_back(leftBefore.back() + left.count(unit));
+
+    for (std::size_t i = 0; i < before.anchors->size(); ++i) {
+        const Anchor anchor = before.anchors->anchors()[i];
+        const std::optional<AnchorRecord> found = after.anchors->find(anchor.id);
+        INFO("anchor " << anchor.id.value << " of kind " << static_cast<int>(anchor.kind));
+        if (!old.starts.contains(anchor.start.block)) { // in another story
+            REQUIRE(found == before.anchors->at(i));
+            continue;
+        }
+        const std::size_t start = leftBefore[old.indexOf(anchor.start)];
+        const std::size_t end = leftBefore[old.indexOf(anchor.end)];
+        // Whether the end of a paragraph that is not selected lies in the anchor.
+        bool hasMark = false;
+        const auto isBefore = [&old](Position a, Position b) {
+            const auto order = [&old](Position at) {
+                return std::pair(std::ranges::find(old.paragraphs, at.block) - old.paragraphs.begin(),
+                                 at.offset);
+            };
+            return order(a) < order(b);
+        };
+        for (std::size_t each = 0; each + 1 < old.paragraphs.size(); ++each) {
+            const BlockId id = old.paragraphs[each];
+            const Position mark{
+                id, static_cast<std::uint32_t>(old.starts.at(old.paragraphs[each + 1]) - old.starts.at(id))};
+            const bool isSelected = !isBefore(mark, from) && isBefore(mark, to);
+            const bool isCovered = !isBefore(mark, anchor.start) && isBefore(mark, anchor.end);
+            hasMark = hasMark || (isCovered && !isSelected);
+        }
+        if (!found) {
+            REQUIRE(anchor.kind != AnchorKind::OpaqueRange);
+            REQUIRE(anchor.start != anchor.end);
+            REQUIRE(start == end);
+            REQUIRE_FALSE(hasMark);
+            continue;
+        }
+        REQUIRE(now.indexOf(found->anchor.start) == start);
+        REQUIRE(now.indexOf(found->anchor.end) == end);
+        // Each end stays in its container if a paragraph at or before it is left there (step.h,
+        // ReplaceChildren).
+        const auto staysInside = [&](BlockId was, BlockId is) {
+            return std::ranges::all_of(old.containers, [&](const auto& container) {
+                const auto& [id, inside] = container;
+                const auto still = now.containers.find(id);
+                if (still == now.containers.end() || !inside.contains(was))
+                    return true;
+                const auto behind = std::next(std::ranges::find(old.paragraphs, was));
+                const bool isAnyLeft = std::any_of(old.paragraphs.begin(), behind, [&](BlockId each) {
+                    return inside.contains(each) && still->second.contains(each);
+                });
+                return !isAnyLeft || still->second.contains(is);
+            });
+        };
+        REQUIRE(staysInside(anchor.start.block, found->anchor.start.block));
+        REQUIRE(staysInside(anchor.end.block, found->anchor.end.block));
+        if (anchor.start != anchor.end && anchor.kind != AnchorKind::OpaqueRange)
+            REQUIRE(found->anchor.start != found->anchor.end);
+    }
+}
+
+std::size_t markersIn(const Placed& story, const Document& document) {
+    std::set<const void*> markers;
+    for (const auto& [id, paragraph] : paragraphsOf(document))
+        for (const InlineObject& object : paragraph->objects)
+            if (const auto* opaque = std::get_if<Ref<OpaqueInline>>(&object))
+                markers.insert(opaque->get());
+    return static_cast<std::size_t>(std::ranges::count_if(
+        story.units, [&markers](const auto& unit) { return markers.contains(unit.second); }));
+}
+
+std::u16string lettersOf(const Document& document, StoryKind kind) {
     std::u16string result;
-    eachNode(body(document), [&result]([[maybe_unused]] const auto& node) {
+    eachNode(blocksOf(document, kind), [&result]([[maybe_unused]] const auto& node) {
         if constexpr (std::is_same_v<decltype(node), const Ref<Paragraph>&>)
             result += node->text;
     });
@@ -451,7 +630,7 @@ TEST_CASE("deleting any range of any document does what a plain model does") {
         const Document document = random.document(nodes, seed);
         REQUIRE(validate(document).empty());
         Selection selection{random.place(document), random.place(document)};
-        INFO("seed " << seed << ": " << print(document, selection));
+        INFO("seed " << seed << ": " << print(document, selection, random.kind));
 
         // The order of the ends, as the model sees them.
         std::map<BlockId, std::size_t> order;
@@ -463,7 +642,7 @@ TEST_CASE("deleting any range of any document does what a plain model does") {
             continue;
         across += from.block == to.block ? 0U : 1U;
         Nodes expected = nodes;
-        removeRange(expected, from, to);
+        const Position caret = removeRange(expected, from, to);
 
         Editor editor(document);
         REQUIRE(editor.setSelection(selection).ok());
@@ -474,14 +653,26 @@ TEST_CASE("deleting any range of any document does what a plain model does") {
         REQUIRE(done.ok());
         const Document after = editor.document();
         REQUIRE(validate(after).empty());
+        const StoryId storyId{random.kind == StoryKind::Body ? 1U : 3U};
         const Document wanted =
-            withStory(withoutAnchors(document), {{1}, StoryKind::Body, toBlocks(expected), {}});
-        INFO("after:    " << print(after, editor.selection()));
-        INFO("expected: " << print(wanted, editor.selection()));
+            withStory(withoutAnchors(document), {storyId, random.kind, toBlocks(expected), {}});
+        INFO("after:    " << print(after, editor.selection(), random.kind));
+        INFO("expected: " << print(wanted, {caret, caret}, random.kind));
         REQUIRE(equalIgnoringBlockIds(withoutAnchors(after), wanted));
 
+        // The IDs of the paragraphs may differ, so the caret is compared by their number.
+        const auto numberOf = [](const Placed& story, BlockId id) {
+            return std::ranges::find(story.paragraphs, id) - story.paragraphs.begin();
+        };
+        const Position now = editor.selection().head;
+        REQUIRE(editor.selection().anchor == now);
+        REQUIRE(now.offset == caret.offset);
+        REQUIRE(numberOf(placed(blocksOf(after, random.kind)), now.block) ==
+                numberOf(placed(toBlocks(expected)), caret.block));
+        checkAnchors(document, after, random.kind, from, to);
+
         // What is outside is not even copied, unless a field marker in it lost its partner.
-        const Paragraphs now = paragraphsOf(after);
+        const Paragraphs paragraphs = paragraphsOf(after);
         std::map<BlockId, std::size_t> lengths;
         each(expected, [&lengths](const Node& node) { lengths.emplace(node.id, node.units.size()); });
         for (const auto& [id, old] : paragraphsOf(document)) {
@@ -489,7 +680,7 @@ TEST_CASE("deleting any range of any document does what a plain model does") {
             const bool isOutside = found == order.end() || found->second < order.at(from.block) ||
                                    found->second > order.at(to.block);
             if (isOutside && (found == order.end() || lengths.at(id) == old->text.size()))
-                REQUIRE(now.at(id) == old);
+                REQUIRE(paragraphs.at(id) == old);
         }
 
         if (after == document)
@@ -541,7 +732,7 @@ TEST_CASE("any command at any selection gives a valid document and can be undone
             REQUIRE(editor.setSelection(chosen).ok());
             const auto& [name, command] = commands[random.pick(commands.size())];
             const Document before = editor.document();
-            INFO(name << " at " << print(before, chosen));
+            INFO(name << " at " << print(before, chosen, random.kind));
             const Transaction transaction = command(editor.context());
             REQUIRE(obeysRule1(before, transaction.steps));
             const Result<void> done = editor.run(transaction);
@@ -555,10 +746,13 @@ TEST_CASE("any command at any selection gives a valid document and can be undone
             }
             REQUIRE((after != before || transaction.label == UndoLabel::Typing)); // x typed over an x
             ++edits[name];
+            if (chosen.anchor == chosen.head) // only a selection deletes field markers
+                REQUIRE(markersIn(placed(blocksOf(after, random.kind)), after) ==
+                        markersIn(placed(blocksOf(before, random.kind)), before));
             REQUIRE(transaction.selectionAfter.has_value());
             if (transaction.label != UndoLabel::Typing && transaction.label != UndoLabel::Deletion &&
                 transaction.label != UndoLabel::ParagraphSplit) {
-                REQUIRE(lettersOf(after) == lettersOf(before));
+                REQUIRE(lettersOf(after, random.kind) == lettersOf(before, random.kind));
                 REQUIRE(editor.selection() == chosen);
             }
             versions.push_back(after);

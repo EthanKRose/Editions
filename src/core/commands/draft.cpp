@@ -154,9 +154,26 @@ Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to) {
     const Run* before = from > 0 ? runAt(from - 1) : nullptr;
     const Run* after = to < paragraph.text.size() ? runAt(to) : nullptr;
     Run result;
-    result.props = before ? before->props : after ? after->props : paragraph.mark.props;
     if (before && after && before->link == after->link)
         result.link = before->link;
+    if (!before) {
+        result.props = after ? after->props : paragraph.mark.props;
+        return result;
+    }
+    const auto isPassedOver = [&](std::uint32_t offset) { // another link, or a note reference
+        const Ref<Link>& link = runAt(offset)->link;
+        if (link && link != result.link)
+            return true;
+        if (paragraph.text[offset] != objectCharacter)
+            return false;
+        const auto object =
+            std::ranges::count(std::u16string_view(paragraph.text).substr(0, offset), objectCharacter);
+        return std::holds_alternative<Ref<NoteRef>>(paragraph.objects[static_cast<std::size_t>(object)]);
+    };
+    std::uint32_t end = from;
+    while (end > 0 && isPassedOver(end - 1))
+        --end;
+    result.props = end > 0 ? runAt(end - 1)->props : emptyOf<RunProps>();
     return result;
 }
 

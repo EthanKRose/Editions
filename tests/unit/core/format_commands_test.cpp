@@ -192,6 +192,18 @@ TEST_CASE("formatting chosen at a caret waits for the next typed text") {
     }
 }
 
+TEST_CASE("formatting chosen at a caret goes on after Enter") {
+    Session s(u"{a^}");
+    s.run(makeBold);
+    s.run(splitParagraph);
+    CHECK(s.shown() == "{a} {^}b");
+    s.type(u"x");
+    CHECK(s.shown() == "{a} {*x*^}b");
+    s.run(clearBold);
+    s.run(splitParagraph);
+    CHECK(s.shown() == "{a} {*x*}b {^}");
+}
+
 TEST_CASE("the empty last paragraph of a story is formatted with the ones before it") {
     check(u"{a[b} {]}", makeBold, u"{a[*b*}b {]}b");
     check(u"{a[b} {]}", center, u"c{a[b} c{]}");

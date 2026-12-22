@@ -76,14 +76,19 @@ Transaction changeParagraphs(const EditContext& context, UndoLabel label, const 
 // none.
 std::optional<ParagraphProps> withoutList(const Document& document, const Paragraph& paragraph);
 
+// The properties of a list item one level up, or without the list if it is at the top. Nothing if it is in
+// none.
+std::optional<ParagraphProps> outdented(const Document& document, const Paragraph& paragraph);
+
 // The place at the start of the nearest paragraph after this one in its story, or at the end of the nearest
 // one before it, at any depth.
 std::optional<Position> placeAfter(const Document& document, BlockId paragraph);
 std::optional<Position> placeBefore(const Document& document, BlockId paragraph);
 
 // How text looks that is put in the place of [from, to) (SPEC 5.5): like the character before it, else like
-// the one after it, else like the paragraph's mark. In a link only strictly inside it, and never tracked. The
-// end of the run is not set.
+// the one after it, else like the paragraph's mark. In a link only strictly inside it, and never tracked.
+// Links and note references before it are passed over; if nothing else is there, it has no formatting of its
+// own. The end of the run is not set.
 Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to);
 
 // What a paragraph becomes when the next one is joined to it (SPEC 5.5): the properties of the first one that
@@ -105,6 +110,15 @@ void removeParagraphMark(Draft& draft, BlockId paragraph);
 //   looks like its last one.
 // - Field markers whose partners were deleted go too, wherever they are (4.6).
 void deleteRange(Draft& draft, const Range& range);
+
+// If the range is all of a story from its first to its last position, leaves one empty paragraph of it, which
+// looks like the last one and has its mark, as if all were joined. Returns false and does nothing if the
+// range is less or empty, or if the story is only one paragraph: then deleteRange() is right. For selections;
+// one key press or an input method may reach both ends and still not mean what is around them.
+bool deleteStory(Draft& draft, const Range& range);
+
+// Removes an empty paragraph, if the edge rules of SPEC 6.5 let it go and it does not separate two tables.
+void removeEmptyParagraph(Draft& draft, BlockId paragraph);
 
 // Deletes the field markers in the caret's story that lost a partner since `before`, a version in which all
 // groups were complete. For edits that take out content by other means than deleteRange(). A field whose

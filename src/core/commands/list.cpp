@@ -96,6 +96,14 @@ std::optional<ParagraphProps> withoutList(const Document& document, const Paragr
     return withoutList(resolver, document, paragraph);
 }
 
+std::optional<ParagraphProps> outdented(const Document& document, const Paragraph& paragraph) {
+    StyleResolver resolver;
+    const ListPlace now = placeOf(resolver, document, paragraph.props);
+    if (now.list == NumId{} || now.level == 0)
+        return withoutList(resolver, document, paragraph);
+    return inList(paragraph, {now.list, std::min(now.level, maxListLevel) - 1});
+}
+
 Result<Transaction> setList(const EditContext& context, NumId list) {
     const Document& document = context.document;
     StyleResolver resolver;

@@ -345,6 +345,41 @@ void removeParagraphMark(Draft& draft, BlockId id) {
     }
 }
 
+void removeEmptyParagraph(Draft& draft, BlockId id) {
+    const std::optional<BlockPath> path = findNode(draft.document(), id);
+    const Ref<Paragraph> paragraph = findParagraph(draft.document(), id);
+    if (!path || !paragraph || !paragraph->text.empty())
+        return;
+    const BlockList& siblings = *path->siblings();
+    const std::size_t index = path->levels.front().index;
+    if (index + 1 == siblings.size())
+        return;
+    const Block& next = siblings.at(index + 1);
+    const auto isTable = [](const Block& block) { return std::holds_alternative<Ref<Table>>(block); };
+    const bool isBetweenTables = index > 0 && isTable(siblings.at(index - 1)) && isTable(next);
+    if (!isBetweenTables && (std::holds_alternative<Ref<Paragraph>>(next) || mayGoFromStart(*path, next)))
+        removeParagraphMark(draft, id);
+}
+
+bool deleteStory(Draft& draft, const Range& range) {
+    const auto& [from, to] = range;
+    const std::optional<BlockPath> path = findNode(draft.document(), from.block);
+    const Ref<Paragraph> last = findParagraph(draft.document(), to.block);
+    if (!path || !last || range.isEmpty() || from.offset > 0 || to.offset < last->text.size() ||
+        placeBefore(draft.document(), from.block) || placeAfter(draft.document(), to.block))
+        return false;
+    const BlockList& all = path->story->blocks;
+    if (all.size() == 1 && path->levels.size() == 1)
+        return false;
+    Paragraph rest;
+    rest.id = from.block; // so that positions in it stay
+    setAttrs(rest, attrsOf(*last));
+    draft.add(ReplaceChildren{path->story->id, 0, all.size(),
+                              std::vector<Block>{std::make_shared<const Paragraph>(std::move(rest))}});
+    draft.moveCaret({from.block, 0});
+    return true;
+}
+
 void deleteRange(Draft& draft, const Range& range) {
     const auto& [from, to] = range;
     const std::optional<BlockPath> path = findNode(draft.document(), from.block);

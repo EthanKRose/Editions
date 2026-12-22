@@ -127,7 +127,6 @@ TEST_CASE("at an edge only the caret moves, into the nearest paragraph") {
     check(u"{^a} {b}", backspace, u"{^a} {b}"); // the start of the story
 
     check(u"{a^} T({b}|{c}) {d}", forward, u"{a} T({^b}|{c}) {d}");
-    check(u"{^} T({b}) {d}", forward, u"{} T({^b}) {d}");
     check(u"T({a^}|{b}) {}", forward, u"T({a}|{^b}) {}");
     check(u"T({a^}) {b}", forward, u"T({a}) {^b}");
     check(u"W({a^}) {b}", wordAfter, u"W({a}) {^b}");
@@ -161,7 +160,6 @@ TEST_CASE("a table with an end of the selection inside keeps all rows and cells"
     check(u"T({[a}|{b]}) {}", backspace, u"T({^}|{}) {}");
     check(u"T({a[b}) T({c]d}) {}", backspace, u"T({a^}) T({d}) {}");
     check(u"T(T({a[b}) {c}|{d}) {e]}", backspace, u"T(T({a^}) {}|{}) {}");
-    check(u"T({[a}) {b]}", backspace, u"T({^}) {}"); // the whole document
 }
 
 TEST_CASE("a cleared cell or container keeps one empty paragraph that looks like its last one") {
@@ -203,8 +201,8 @@ TEST_CASE("a contents list still starts with a paragraph after deleting") {
 }
 
 TEST_CASE("deleting a field marker deletes its partners, wherever they are, and nothing else") {
-    check(u"{a<1b} {c=1d} {e>1^f}", backspace, u"{ab} {cd} {e^f}");
-    check(u"{a^<1b} T({c>1d}) {}", forward, u"{a^b} T({cd}) {}");
+    check(u"{a<1b} {c=1d} {e[>1]f}", backspace, u"{ab} {cd} {e^f}");
+    check(u"{a[<1]b} T({c>1d}) {}", forward, u"{a^b} T({cd}) {}");
     check(u"{a<1[b>1c]d<2e>2}", backspace, u"{a^d<2e>2}");
     check(u"{<1a[b} {c>1]d}", backspace, u"{a^d}");
     check(u"{<1a[b} T({<2x>2c>1]d}) {}", backspace, u"{a^} T({d}) {}");
@@ -212,6 +210,81 @@ TEST_CASE("deleting a field marker deletes its partners, wherever they are, and 
     check(u"{<1a[b]c>1}", backspace, u"{<1a^c>1}");
     check(u"{<1a[>1]b}", type(u"x"), u"{ax^b}");
     check(u"{a[<1} {b]c>1}", type(u"x"), u"{ax^c}");
+}
+
+TEST_CASE("without a selection deleting steps over field markers and leaves them alone") {
+    check(u"{<1ab>1^c}", backspace, u"{<1a>1^c}");
+    check(u"{a^<1b>1}", forward, u"{a^<1>1}");
+    check(u"{a^<1=1b>1}", forward, u"{a^<1=1>1}");
+    check(u"{ae<1\u0301^>1}", backspace, u"{a<1^>1}"); // a marker inside what is shown as one character
+    check(u"{one <1^two>1}", wordBefore, u"{<1^two>1}");
+    check(u"{one<1two^>1}", wordBefore, u"{<1^>1}");
+    check(u"{^on<1e two>1}", wordAfter, u"{^<1 two>1}");
+}
+
+TEST_CASE("only field markers between the caret and the edge count as the edge") {
+    for (const Command& command : std::initializer_list<Command>{backspace, wordBefore}) {
+        check(u"{a} {<1^b>1}", command, u"{a<1^b>1}");
+        check(u"{a<1} {>1^b}", command, u"{a<1>1^b}");
+        check(u"n1{<1^b>1}", command, u"{<1^b>1}");
+        check(u"T({a}) {<1^b>1}", command, u"T({a^}) {<1b>1}");
+        check(u"{<1^b>1}", command, u"{<1^b>1}");
+    }
+    for (const Command& command : std::initializer_list<Command>{forward, wordAfter}) {
+        check(u"{a^<1} {b>1}", command, u"{a^<1b>1}");
+        check(u"{<1a^>1} T({b}) {}", command, u"{<1a>1} T({^b}) {}");
+    }
+}
+
+TEST_CASE("an empty paragraph beside a table or container goes, and the caret moves into that") {
+    for (const Command& command : std::initializer_list<Command>{backspace, wordBefore}) {
+        check(u"{a} T({b}|{c}) {^} {d}", command, u"{a} T({b}|{c^}) {d}");
+        check(u"T({a}) c{^} H{b}", command, u"T({a^}) H{b}");
+        check(u"W({a}) {^} {b}", command, u"W({a^}) {b}");
+        check(u"F({a}) {^} T({b}) {}", command, u"F({a^}) T({b}) {}");
+        check(u"T({a}) {^} O {b}", command, u"T({a^}) O {b}");
+        check(u"T({a}) n1{^} {b}", command, u"T({a}) {^} {b}"); // first the list
+    }
+    for (const Command& command : std::initializer_list<Command>{forward, wordAfter}) {
+        check(u"{^} T({b}) {d}", command, u"T({^b}) {d}");
+        check(u"{a} {^} W({b}) {}", command, u"{a} W({^b}) {}");
+        check(u"T({a}) {^} F({b}) {}", command, u"T({a}) F({^b}) {}");
+        check(u"F({^} W({b}) {}) {}", command, u"F(W({^b}) {}) {}");
+    }
+}
+
+TEST_CASE("an empty paragraph beside a table or container stays where it is needed") {
+    check(u"T({a}) {^}", backspace, u"T({a^}) {}"); // last in its container
+    check(u"W({a}) {^}", backspace, u"W({a^}) {}");
+    check(u"T({a}) {^} T({b}) {}", backspace, u"T({a^}) {} T({b}) {}"); // between two tables
+    check(u"T({a}) {^} T({b}) {}", forward, u"T({a}) {} T({^b}) {}");
+    check(u"F({^} T({b}) {}) {}", forward, u"F({} T({^b}) {}) {}"); // first in a contents list
+    check(u"F({^}+ T({b}) {}) {}", forward, u"F({}+ T({^b}) {}) {}");
+    check(u"{a} O {^} {b}", backspace, u"{a^} O {} {b}");
+    check(u"T({a}) {^b} {c}", backspace, u"T({a^}) {b} {c}"); // not empty
+}
+
+TEST_CASE("a selection from the first to the last position of a story covers everything in it") {
+    for (const StoryKind kind :
+         {StoryKind::Body, StoryKind::Header, StoryKind::Footnote, StoryKind::Comment}) {
+        // What stays looks like the last paragraph, as after joining them all.
+        check(u"T({[a}) c{b]}b", backspace, u"c{^}b", kind);
+        check(u"{[a} T({b}|{c}) {d]}", forward, u"{^}", kind);
+        check(u"{[a} W({b} c{c]}b)", backspace, u"c{^}b", kind);
+        check(u"F({]a} {b[})", backspace, u"{^}", kind);
+        check(u"W({[ab]})", backspace, u"{^}", kind);
+        check(u"O T() {[ab]}", backspace, u"{^}", kind);
+        check(u"H{[a} {b]}+", backspace, u"{^}+", kind);
+        check(u"T({[a}) {b]}", type(u"x"), u"{x^}", kind);
+        check(u"T({[a}) {b]}", enter, u"{} {^}", kind);
+    }
+    check(u"T({[a}) W({b}S {c]}S)", backspace, u"{^}S"); // the last section stays
+    // Less than everything, or not selected.
+    check(u"T({[a}) {b]c}", backspace, u"T({^}) {c}");
+    check(u"T({a[b}) {c]}", backspace, u"T({a^}) {}");
+    check(u"{a} F({b]} {c[})", backspace, u"{a} F({b^})");
+    check(u"O {^a}", forward, u"O {^}");
+    check(u"W({a^})", backspace, u"W({^})");
 }
 
 TEST_CASE("a field whose saved result holds a partner of a deleted marker goes with it") {
@@ -226,7 +299,7 @@ TEST_CASE("a field whose saved result holds a partner of a deleted marker goes w
                                   p({r(u"c"), marker(MarkerRole::FieldEnd, 2)}));
     REQUIRE(validate(document).empty());
     Editor editor(document);
-    REQUIRE(editor.setSelection({{{1}, 2}, {{1}, 2}}).ok());
+    REQUIRE(editor.setSelection({{{1}, 1}, {{1}, 2}}).ok());
     REQUIRE(editor.run(backspace(editor.context())).ok());
     CHECK(print(editor.document(), editor.selection()) == "{a^b} {c}");
 }
@@ -288,12 +361,30 @@ TEST_CASE("typed text continues a link only strictly inside, and never a tracked
 TEST_CASE("typing over a selection deletes and joins first, then inserts") {
     check(u"{a[bc]d}", type(u"x"), u"{ax^d}");
     check(u"{a]bc[d}", type(u"x"), u"{ax^d}");
-    check(u"{a*[b]*}", type(u"x"), u"{ax^}");
+    check(u"{a*[b]*}", type(u"x"), u"{a*x^*}");
     check(u"{a[b} {c]d}", type(u"x"), u"{ax^d}");
     check(u"c{[ab} H{c]d}", type(u"x"), u"H{x^d}");
     check(u"{a[b} T({c]d}) {}", type(u"x"), u"{ax^} T({d}) {}");
     check(u"{q} {[} T({c]d}) {}", type(u"x"), u"{q} T({x^d}) {}");
     check(u"{a[b]c}", type(u""), u"{a^c}");
+}
+
+TEST_CASE("text typed over a selection looks like the first selected character") {
+    check(u"{a[$b$*c*} {d]e}", type(u"x"), u"{a$x$^e}");
+    check(u"{a[} {*b*]c}", type(u"x"), u"{a*x*^c}");
+    check(u"{a[} T({} {*b*]c}) {}", type(u"x"), u"{a*x*^} T({c}) {}");
+    check(u"{*a*[} {]b}", type(u"x"), u"{*ax*^b}"); // only a paragraph mark
+}
+
+TEST_CASE("text typed directly after a link or note reference looks like the text before that") {
+    check(u"{$a$*_b_*^}", type(u"x"), u"{$a$*_b_*$x$^}");
+    check(u"{$a$*_b_#*^c}", type(u"x"), u"{$a$*_b_#*$x$^c}");
+    check(u"{*_b_*^c}", type(u"x"), u"{*_b_*x^c}"); // nothing before it: like the paragraph's style
+    check(u"{*#*^}b", type(u"x"), u"{*#*x^}b");
+    check(u"{*_a_^_b_*}", type(u"x"), u"{*_a_*x^*_b_*}");
+    check(u"{*%*^}", type(u"x"), u"{*%x*^}");             // another object
+    check(u"{_$a$*b^c*_}", type(u"x"), u"{_$a$*bx^c*_}"); // inside the link
+    check(u"{^*_b_*}", type(u"x"), u"{*x*^*_b_*}");       // before it
 }
 
 TEST_CASE("typing over a selection in one paragraph is one step, so a content control can be filled in") {
@@ -385,13 +476,25 @@ TEST_CASE("Enter at the end of a paragraph starts one in the next style") {
     check(u"H{ab^}S", enter, u"H{ab} N{^}S");
     check(u"H{ab^}b", enter, u"H{ab}b N{^}");
     check(u"H{^}", enter, u"H{} N{^}");
-    check(u"Qc{ab^}b", enter, u"Qc{ab}b Qc{^}b"); // its own next style
-    check(u"c{ab^}", enter, u"c{ab} c{^}");       // a style that names none
+    check(u"Qc{ab^}", enter, u"Qc{ab} Qc{^}"); // its own next style
+    check(u"c{ab^}", enter, u"c{ab} c{^}");    // a style that names none
 }
 
-TEST_CASE("Enter continues a list, and ends it in an empty item") {
+TEST_CASE("after Enter at the end of a paragraph typing goes on as it would have there") {
+    check(u"{a*b*^}", enter, u"{a*b*} {^}b");
+    check(u"{a*b*^}S", enter, u"{a*b*} {^}Sb");
+    check(u"{a^}b", enter, u"{a}b {^}");
+    check(u"{^}b", enter, u"{}b {^}b");
+    check(u"{a*_b_*^}", enter, u"{a*_b_*} {^}");
+    check(u"{*a[b*]}", enter, u"{*a*} {^}b");
+    check(u"H{*a*^}", enter, u"H{*a*} N{^}"); // but not in another style
+}
+
+TEST_CASE("Enter continues a list, and in an empty item goes up a level or ends it") {
     check(u"n1l1{a^}", enter, u"n1l1{a} n1l1{^}");
-    check(u"n1{a} n1l1{^} n1{b}", enter, u"n1{a} {^} n1{b}");
+    check(u"n1{a} n1l1{^} n1{b}", enter, u"n1{a} n1l0{^} n1{b}");
+    check(u"n1{a} n1l0{^} n1{b}", enter, u"n1{a} {^} n1{b}");
+    check(u"Ll2{^}", enter, u"Ln1l1{^}");
     check(u"L{^}", enter, u"Ln0{^}");
     check(u"n1{[ab]}", enter, u"n1{} n1{^}"); // it was not empty
 }
