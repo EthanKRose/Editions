@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M0, foundation. Plan approved on 2026-12-21.
-**Current task:** M0.1, build skeleton and test harness, on branch `m0-foundation`
-**Last verified commit:** none yet (no build)
-**Next action:** finish M0.1, then M0.2 to M0.5 in `docs/PLAN.md`.
+**Current task:** M0.5, closing M0. The `milestone-review` workflow is running on `main..m0-foundation`.
+**Last verified commit:** 2a7689a (debug and asan locally; see the exit criteria below)
+**Next action:** fix confirmed review findings, record the exit criteria, delete the branch `m0-prove-ci-fails`, merge to `main`, tag `m0`, then start M1.1 in `docs/PLAN.md`.
 
 ## Done
 
