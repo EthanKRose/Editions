@@ -30,8 +30,9 @@
 //           control; ~ line break, % page break, # note reference, <1 =1 >1 field markers of
 //           pair 1.
 // Tracked   +inserted by Ann+ &by Bo&, -deleted by Ann- @by Bo@, "formatted by Ann" `by Bo`: in {...} around
-//           text, after } of the mark, and the first four before the first cell of a row. What was before a
-//           change of formatting reads as plain. Everybody but Bo prints as Ann.
+//           text, after } of the mark, the first four before the first cell of a row, and these after a colon
+//           before the content of a cell: T(+{of a new row} / :+{of a new column}|:-{of a deleted one}).
+//           What was before a change of formatting reads as plain. Everybody but Bo prints as Ann.
 //
 // List 1 is numbered and list 2 bulleted, with nine levels each.
 namespace de::test {
@@ -234,6 +235,10 @@ private:
             do {
                 Cell each;
                 each.id = newId();
+                flags = {};
+                for (bool isMarked = take(u':'); isMarked && toggle(flags, peek());)
+                    ++at_;
+                each.marks = marksOf(flags);
                 each.children = BlockList(blocks());
                 line.cells.push_back(ref(std::move(each)));
             } while (take(u'|'));
@@ -409,8 +414,12 @@ private:
             result += line == node.rows.front() ? "" : " / ";
             if (tellsAuthors_)
                 result += signs(line->marks);
-            for (const Ref<Cell>& each : line->cells)
-                result += (each == line->cells.front() ? "" : " | ") + blocks(each->children);
+            for (const Ref<Cell>& each : line->cells) {
+                result += each == line->cells.front() ? "" : " | ";
+                if (tellsAuthors_ && each->marks)
+                    result += ":" + signs(each->marks);
+                result += blocks(each->children);
+            }
         }
         return result + ")";
     }

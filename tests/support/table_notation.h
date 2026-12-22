@@ -27,6 +27,8 @@
 // ()     a row without cells and columns
 // /      the next row
 // @      caret; [ and ] anchor and head of a selection. All are at the start of the cell they stand before.
+// + & ~ %  before the letter: a cell that is inserted by Ann or Bo, or deleted by Ann or Bo; the same before a
+//          colon at the start of a row: that row
 //
 // Without the table, the text is that of the paragraphs around it: before / @after.
 namespace de::test::tables {
@@ -36,11 +38,38 @@ struct Case {
     Selection selection;
 };
 
+inline constexpr std::string_view markSigns = "+&~%";
+
+// Switches the mark of the sign, if it is one.
+inline bool toggle(notation::RevisionFlags& flags, char16_t sign) {
+    const std::size_t index = sign < 0x7F ? markSigns.find(static_cast<char>(sign)) : std::string_view::npos;
+    if (index == std::string_view::npos)
+        return false;
+    flags.at(index) = !flags.at(index);
+    return true;
+}
+inline std::string printMarks(const Ref<RevisionMarks>& marks) {
+    const notation::RevisionFlags flags = notation::flagsOf(marks);
+    std::string result;
+    for (std::size_t i = 0; i < markSigns.size(); ++i)
+        if (flags.at(i))
+            result += markSigns[i];
+    return result;
+}
+
 inline Row parseRow(std::u16string_view text, std::uint64_t& nextId, Selection& selection) {
     Row result;
     result.id = {nextId++};
     RowProps props;
-    for (std::size_t i = 0; i < text.size();) {
+    std::size_t first = 0;
+    if (const std::size_t colon = text.find(u':'); colon != std::u16string_view::npos) {
+        notation::RevisionFlags flags{};
+        for (; first < colon; ++first)
+            toggle(flags, text[first]);
+        result.marks = notation::marksOf(flags);
+        ++first;
+    }
+    for (std::size_t i = first; i < text.size();) {
         if (text[i] == u' ' || text[i] == u'(' || text[i] == u')') {
             ++i;
             continue;
@@ -56,6 +85,7 @@ inline Row parseRow(std::u16string_view text, std::uint64_t& nextId, Selection& 
         Paragraph content;
         content.id = {nextId++};
         CellProps look;
+        notation::RevisionFlags flags{};
         const Position here{content.id, 0};
         for (;; ++i) {
             const char16_t sign = text.at(i);
@@ -69,7 +99,7 @@ inline Row parseRow(std::u16string_view text, std::uint64_t& nextId, Selection& 
                 look.verticalMerge = VerticalMerge::Start;
             else if (sign == u'^')
                 look.verticalMerge = VerticalMerge::Continue;
-            else
+            else if (!toggle(flags, sign))
                 break;
         }
         if (text[i] != u'*') {
@@ -83,6 +113,7 @@ inline Row parseRow(std::u16string_view text, std::uint64_t& nextId, Selection& 
         if (span > 1)
             look.gridSpan = span;
         next.props = ref(look);
+        next.marks = notation::marksOf(flags);
         next.children = blocks(content);
         result.cells.push_back(ref(std::move(next)));
     }
@@ -151,12 +182,15 @@ inline std::string print(const Table& table, const Selection& selection) {
     for (const Ref<Row>& row : table.rows) {
         if (row != table.rows.front())
             result += " / ";
+        if (row->marks)
+            result += printMarks(row->marks) + ": ";
         std::vector<std::string> signs(row->props->gridBefore.value_or(0), ".");
         for (const Ref<Cell>& each : row->cells) {
             const Paragraph& content = contentOf(*each);
             std::string sign = marksAt(content, selection);
             if (each->props->verticalMerge)
                 sign += each->props->verticalMerge == VerticalMerge::Start ? "_" : "^";
+            sign += printMarks(each->marks);
             sign += printText(content);
             sign.append(each->props->gridSpan.value_or(1) - 1, '-');
             signs.push_back(sign);
