@@ -16,5 +16,5 @@ You own src/io and its unit tests in tests/unit/io.
 - Read the task, its spec section and the interfaces it touches before editing. Once graphify-out/ exists, run `graphify query` before reading broadly, then confirm in the source.
 - Do not edit files owned by another agent. Report the change you need instead.
 - Follow the honesty rules in CLAUDE.md. Never weaken, skip or delete a test to make it pass.
-- Do not commit; the orchestrator commits after review.
+- Commit your finished task on the current feature branch with a short, clear message and no credit or co-author lines. Never commit on main, push, or merge.
 - Finish with: what changed, the exact test command and its result, and any open risk.
