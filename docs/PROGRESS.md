@@ -35,3 +35,10 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 - Installing Qt for Windows in CI needs an unreleased aqtinstall commit, pinned in `.github/workflows/ci.yml`. Return to a release when one supports Qt 6.12.
 - The minimum Qt version, 6.8, is stated but not tested. CI and this Mac use 6.12.1.
+
+## Notes for later milestones
+
+- **M4:** `w14:paraId` and `w14:textId` on ordinary paragraphs have no place in the model. Decide whether the importer drops them, as it does `w:rsid*`, and say so in SPEC 8.2.
+- **M4:** SPEC 6.3 lets the importer merge equal author and date into one pointer. Two separate actions can then become one after a save, and `==` sees the difference.
+- **M4:** Return CI to a released aqtinstall when one supports Qt 6.12.
+- **M5:** Decide the order of footnotes after a continuous section break.

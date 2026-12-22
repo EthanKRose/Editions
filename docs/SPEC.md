@@ -170,6 +170,7 @@ One model for contents, cross-references, page numbers and captions:
 enum class FieldKind { Page, NumPages, PageRef, Ref, Seq, Toc, Unknown };
 struct FieldSpec { FieldKind kind; std::u16string instruction;       // full text, including unknown switches
                    std::u16string target;  bool locked; };           // target: bookmark name or sequence name
+                   // also UnknownProps unknown, as in every struct the exporter writes (8.4)
 struct Field     { FieldSpec spec; InlineSlice cached; Ref<RunProps> props; };  // inline, one offset unit
 struct FieldValue { std::u16string text; bool missingTarget; };
 class FieldValues {                       // derived, immutable, replaced as a whole
@@ -324,7 +325,7 @@ Result<Document> applyToCopy(const Document&, const Transaction&);   // previews
 ```cpp
 enum class AnchorKind { Bookmark, CommentRange, InlineWrapper, OpaqueRange };
 struct Anchor { AnchorId id; AnchorKind kind; Position start, end; };   // trivially copyable
-struct AnchorPayload { std::u16string name; Ref<OpaqueXml> xml; CommentId comment; };  // what the kind needs
+struct AnchorPayload { std::u16string name; Ref<OpaqueXml> xml; CommentId comment; UnknownProps unknown; };  // what the kind needs
 struct AnchorRecord  { Anchor anchor; Ref<AnchorPayload> payload; };
 class AnchorTable;    // immutable: a flat sorted vector of Anchor, and the payloads behind a second pointer
 ```
@@ -352,7 +353,7 @@ A flat vector copied when an anchor moves costs about 240 KB for 5,000 anchors, 
 ### 6.3 Revision attributes
 
 ```cpp
-struct RevisionInfo { std::u16string author; std::string dateText; };  // imported text kept as is
+struct RevisionInfo { std::u16string author; std::string dateText; UnknownProps unknown; };  // imported text kept as is
 struct ChangeMark   { Ref<RevisionInfo> info; std::optional<MoveId> move; };  // move set: half of a move
 template <class P> struct PropsChange { Ref<RevisionInfo> info; Ref<P> old; }; // old: complete old properties
 
