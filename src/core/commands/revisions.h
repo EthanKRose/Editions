@@ -53,8 +53,9 @@ public:
     // The run of text that takes the place of [from, to), marked as inserted. If I have inserted the text
     // there or next to it in this minute, it takes over the RevisionInfo of that.
     Run inserted(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, Run run);
-    // The marks of a new paragraph end; null with tracking off.
-    Ref<RevisionMarks> insertedMark();
+    // The marks of a new paragraph end; null with tracking off. It keeps the record of a change of formatting
+    // that `old`, the end before which it is inserted, has, for taking the insertion back.
+    Ref<RevisionMarks> insertedMark(const ParagraphMark& old = {});
 
     // The same with new formatting, and a record of the old one if it needs one.
     Run formatted(Run run, const Ref<RunProps>& now);
@@ -82,9 +83,9 @@ private:
     PairCounts shared_;              // the fields of which not all markers are mine
 };
 
-// Takes away a paragraph mark that somebody inserted, as rejecting that does (SPEC 6.5): the formatting that
-// Enter gave to the next paragraph in the same action goes back to what it was, and removeParagraphMark()
-// joins the two. A first paragraph with nothing but deleted text counts as empty.
+// Takes away a paragraph mark that somebody inserted, as rejecting that does (SPEC 6.5): the next paragraph
+// gets back the formatting, with older records, that Enter changed in the same action, and
+// removeParagraphMark() joins the two. A first paragraph with nothing but deleted text counts as empty.
 void rejectParagraphMark(Draft& draft, BlockId paragraph);
 
 } // namespace de

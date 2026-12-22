@@ -151,8 +151,9 @@ Run Revisions::inserted(const Paragraph& paragraph, std::uint32_t from, std::uin
     return run;
 }
 
-Ref<RevisionMarks> Revisions::insertedMark() {
-    return isOn() ? shared({ChangeMark{info(), {}}, {}, {}}) : nullptr;
+Ref<RevisionMarks> Revisions::insertedMark(const ParagraphMark& old) {
+    return isOn() ? shared({ChangeMark{info(), {}}, {}, old.marks ? old.marks->formatted : nullptr})
+                  : nullptr;
 }
 
 Ref<RevisionMarks> Revisions::formattedMarks(const Ref<RevisionMarks>& marks, const RunProps& now,

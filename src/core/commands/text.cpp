@@ -188,6 +188,7 @@ void split(Draft& draft, const Draft& untracked, IdSource& ids, Revisions& revis
     while (visible < length && !isVisible(*like, visible, isOn))
         ++visible;
     if (visible == length && !goesOn) {
+        first.mark.marks = revisions.insertedMark(paragraph->mark);
         if (const std::optional<StyleId> next = nextStyle(untracked.document(), *like)) {
             ParagraphProps plain;
             plain.style = next;

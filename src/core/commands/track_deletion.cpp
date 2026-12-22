@@ -301,22 +301,31 @@ void rejectParagraphMark(Draft& draft, BlockId id) {
     const auto* held = index < siblings.size() ? std::get_if<Ref<Paragraph>>(&siblings.at(index)) : nullptr;
     const Ref<RevisionMarks>& marks = paragraph->mark.marks;
     if (held && marks && marks->inserted) {
+        // The first paragraph still has what Enter changed in the second, with the older records.
         const Ref<RevisionInfo>& info = marks->inserted->info;
         const Paragraph& next = **held;
         ParagraphAttrs attrs = attrsOf(next);
         const Ref<RevisionMarks>& nextMarks = next.mark.marks;
-        const bool isProps = next.propsChange && next.propsChange->info == info;
-        const bool isMark = nextMarks && nextMarks->formatted && nextMarks->formatted->info == info;
+        // Enter leaves no record if it gives back what was there before an older change.
+        const Ref<PropsChange<ParagraphProps>>& older = paragraph->propsChange;
+        const Ref<PropsChange<RunProps>>& olderLook = marks->formatted;
+        const bool isProps =
+            next.propsChange ? next.propsChange->info == info
+                             : older && older->info->dateText <= info->dateText && *older->old == *next.props;
+        const bool isMark = nextMarks && nextMarks->formatted
+                                ? nextMarks->formatted->info == info
+                                : olderLook && *olderLook->old == *next.mark.props;
         if (isProps) {
-            attrs.props = next.propsChange->old;
-            attrs.propsChange = nullptr;
+            attrs.props = paragraph->props;
+            attrs.propsChange = older;
         }
         if (isMark) {
-            RevisionMarks rest = *nextMarks;
-            attrs.mark.props = rest.formatted->old;
-            rest.formatted = nullptr;
-            attrs.mark.marks =
-                rest.inserted || rest.deleted ? std::make_shared<const RevisionMarks>(rest) : nullptr;
+            RevisionMarks rest = nextMarks ? *nextMarks : RevisionMarks();
+            rest.formatted = olderLook;
+            attrs.mark.props = paragraph->mark.props;
+            attrs.mark.marks = rest.inserted || rest.deleted || rest.formatted
+                                   ? std::make_shared<const RevisionMarks>(rest)
+                                   : nullptr;
         }
         if (isProps || isMark)
             draft.add(SetBlockAttrs{next.id, std::move(attrs)});

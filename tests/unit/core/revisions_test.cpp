@@ -369,6 +369,57 @@ TEST_CASE("tracked: Backspace takes Enter back with all it did") {
     }
 }
 
+TEST_CASE("tracked: Backspace takes Enter back with the older records of the paragraph") {
+    for (const std::u16string_view text : {u"H{^}p", u"H{^}q", u"H{a^}p", u"Q{^}p", u"cH{^}p", u"H{^}b\"",
+                                           u"H{^}b`", u"H{a^}b`", u"H{^}b`q", u"H{^}@b`q", u"H{-a-^}p"}) {
+        Session s(text);
+        s.run(enter);
+        CHECK(s.text() != written(text));
+        *s.now += 10s;
+        s.run(backspace);
+        CHECK(s.text() == written(text));
+        CHECK(s.editor.document() == parse(text).document);
+    }
+}
+
+TEST_CASE("tracked: Enter keeps an older record of the paragraph end where it changes that") {
+    checkAnn(u"{a^b}b`", enter, u"{a}b+ {^b}b`");
+    checkAnn(u"H{a^}b`", enter, u"H{a}b+` N{^}p");
+}
+
+TEST_CASE("tracked: Backspace takes Enter back, but not what changed after it") {
+    const Command heading = [](const EditContext& context) { return applyStyle(context, "Heading").value(); };
+    // A heading that was in the style after it before: Enter changes that back, which leaves no record.
+    Session s(u"N{^}");
+    s.run(heading);
+    const Document before = s.editor.document();
+    CHECK(s.text() == written(u"H{^}p"));
+    *s.now += 10s;
+    s.run(enter);
+    CHECK(s.text() == written(u"H{}+p N{^}"));
+    *s.now += 10s;
+    const Document entered = s.editor.document();
+    s.run(backspace);
+    CHECK(s.editor.document() == before);
+
+    REQUIRE(s.editor.undo());
+    REQUIRE(s.editor.document() == entered);
+    s.run(align(Alignment::Center));
+    s.run(backspace);
+    CHECK(s.text() == written(u"Nc{^}p"));
+
+    // If the first one becomes a heading only later, it gives way as without tracking.
+    Session other(u"N{^}");
+    other.run(enter);
+    const Selection second = other.editor.selection();
+    *other.now += 10s;
+    REQUIRE(other.editor.setSelection({{other.paragraph(0).id, 0}, {other.paragraph(0).id, 0}}).ok());
+    other.run(heading);
+    REQUIRE(other.editor.setSelection(second).ok());
+    other.run(backspace);
+    CHECK(other.text() == written(u"N{^}"));
+}
+
 TEST_CASE("tracked: Enter in an empty list item changes its formatting") {
     checkAnn(u"n1l1{^}", enter, u"n1l0{^}p");
     checkAnn(u"n1{^}", enter, u"{^}p");
