@@ -64,20 +64,23 @@ std::set<BlockId> paragraphsInRows(const Document& document, const Test& test, b
     return result;
 }
 
-// How much that was not inserted, text and paragraph ends, is before each place where an anchor is.
-inline std::map<AnchorId, std::pair<std::size_t, std::size_t>> anchorPlaces(const Document& document) {
+// How much text and paragraph ends are before each place where an anchor is, without what has marks that pass
+// the test.
+template <class Test>
+std::map<AnchorId, std::pair<std::size_t, std::size_t>> anchorPlaces(const Document& document,
+                                                                     const Test& goes) {
     std::map<BlockId, std::vector<std::size_t>> before;
     std::size_t count = 0;
-    const std::set<BlockId> isNew = paragraphsInRows(document, isInserted, true);
+    const std::set<BlockId> isGone = paragraphsInRows(document, goes, true);
     for (const Ref<Story>& story : document.stories->all()) {
         eachNode(story->blocks, [&]([[maybe_unused]] const auto& node) {
             if constexpr (std::is_same_v<decltype(node), const Ref<Paragraph>&>) {
                 std::vector<std::size_t>& places = before[node->id];
-                const bool isOld = !isNew.contains(node->id);
+                const bool isLeft = !isGone.contains(node->id);
                 places.push_back(count);
                 for (const Unit& unit : unitsOf(node->text, node->runs, node->objects))
-                    places.push_back(count += isOld && !isInserted(unit.attributes.marks) ? 1U : 0U);
-                count += isOld && !isInserted(node->mark.marks) ? 1U : 0U;
+                    places.push_back(count += isLeft && !goes(unit.attributes.marks) ? 1U : 0U);
+                count += isLeft && !goes(node->mark.marks) ? 1U : 0U;
             }
         });
     }

@@ -104,9 +104,9 @@ TEST_CASE("tracked edits taken back give the old document") {
             }
             INFO("back  " << print(old, {}, random.kind));
             REQUIRE(equalIgnoringBlockIds(old, wanted));
-            auto places = anchorPlaces(after);
+            auto places = anchorPlaces(after, isInserted);
             std::erase_if(places, [&start](const auto& place) { return !start.anchors->find(place.first); });
-            for (const auto& [id, place] : anchorPlaces(start)) {
+            for (const auto& [id, place] : anchorPlaces(start, isInserted)) {
                 INFO("anchor " << id.value << " from " << place.first << " to " << place.second);
                 REQUIRE(places[id] == place);
             }
@@ -119,6 +119,7 @@ TEST_CASE("tracked edits taken back give the old document") {
 
 TEST_CASE("one tracked edit accepted is the edit without tracking") {
     std::map<std::string, int> edits;
+    std::size_t compared = 0; // edits of tables and pastes, with their anchors
     for (std::uint32_t seed = firstSeed; seed < firstSeed + 500; ++seed) {
         Random random(seed);
         const Document start = random.document(withoutRevisions(random.body()), seed);
@@ -141,6 +142,13 @@ TEST_CASE("one tracked edit accepted is the edit without tracking") {
         Document now = tracked.editor.document();
         INFO("gives    " << print(now, tracked.editor.selection(), random.kind));
         if (command.isStructural) {
+            // The model leaves anchors out. Only a replacement may move them (SPEC 6.5).
+            if (at.anchor == at.head || !command.replaces) {
+                Document whole = now;
+                acceptChanges(whole);
+                REQUIRE(anchorPlaces(whole, isDeleted) == anchorPlaces(wanted, isDeleted));
+                ++compared;
+            }
             now = comparable(accepted(now), start);
             wanted = comparable(wanted, start);
         } else {
@@ -156,6 +164,7 @@ TEST_CASE("one tracked edit accepted is the edit without tracking") {
         }
         REQUIRE(equalIgnoringBlockIds(now, wanted));
     }
+    CHECK(compared > 100);
     checkAllDid(edits);
 }
 

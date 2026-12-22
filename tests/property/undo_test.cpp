@@ -77,6 +77,11 @@ TEMPLATE_TEST_CASE_SIG("random edits stay valid and can all be undone and redone
         INFO("the command \"" << command.name << "\" hardly ever did anything");
         CHECK(coverage[command.name]["effects"] >= sequences / 2);
     }
+    for (const char* command : {"paste", "paste from another document", "insert a table", "insert rows",
+                                "delete rows", "insert columns", "delete columns"}) {
+        INFO("the command \"" << command << "\" hardly ever did anything with tracking on");
+        CHECK(coverage[command]["tracked effects"] >= sequences / 4);
+    }
     for (const char* place : {"body", "header", "footnote", "comment", "cell", "merged cell", "nested table",
                               "content control", "contents list", "inline control"}) {
         INFO("the document was hardly ever changed in: " << place);

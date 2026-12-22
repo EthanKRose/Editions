@@ -411,6 +411,7 @@ private:
         if (coverage) {
             auto& counts = (*coverage)[command.name];
             counts["effects"] += hadEffect ? 1 : 0;
+            counts["tracked effects"] += hadEffect && session.editor.tracking() ? 1 : 0;
             for (const std::string& place : places)
                 ++counts[place];
         }

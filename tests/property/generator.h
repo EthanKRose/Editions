@@ -53,8 +53,8 @@ private:
     mutable std::array<std::uint32_t, 3> left_;
 };
 
-// For each command: under "effects" how often it did anything at all, and under the names of placesOf() how
-// many of its transactions changed the document there.
+// For each command: under "effects" how often it did anything at all, under "tracked effects" how often with
+// tracking on, and under the names of placesOf() how many of its transactions changed the document there.
 using Coverage = std::map<std::string, std::map<std::string, std::size_t>>;
 
 // The kinds of containers around a place: of its story, and all that it is nested in.
