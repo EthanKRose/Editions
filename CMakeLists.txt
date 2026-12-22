@@ -44,6 +44,7 @@ if(BUILD_TESTING)
         tests/unit/core/step_blocks_test.cpp
         tests/unit/core/step_random_test.cpp
         tests/unit/core/step_test.cpp
+        tests/unit/core/table_repair_test.cpp
         tests/unit/core/table_style_test.cpp
         tests/unit/core/text_commands_test.cpp
         tests/unit/core/units_test.cpp
