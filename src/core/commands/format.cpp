@@ -5,11 +5,13 @@
 #include "core/edit/block_path.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace de {
@@ -52,6 +54,51 @@ std::optional<SetRuns> formatText(const Paragraph& paragraph, std::uint32_t from
         step.runs.push_back(std::move(now));
     }
     return isChanged ? std::optional(std::move(step)) : std::nullopt;
+}
+
+// The field with its saved result formatted, or null if that changes nothing. In one that I inserted, plain
+// text is mine too. Recurses with the nesting of fields, which importers and commands cap (SPEC 8.6).
+Ref<Field> formatField(const Field& field, bool isMine, SharedPatch& patched, Revisions& revisions) {
+    Field result = field;
+    bool isChanged = false;
+    for (Run& run : result.cached.runs) {
+        const Ref<RunProps> now = patched(run.props);
+        if (now == run.props)
+            continue;
+        isChanged = true;
+        if (isMine && !run.marks)
+            run.props = now;
+        else
+            run = revisions.formatted(run, now);
+    }
+    for (InlineObject& object : result.cached.objects)
+        if (const auto* inner = std::get_if<Ref<Field>>(&object))
+            if (Ref<Field> now = formatField(**inner, isMine, patched, revisions)) {
+                object = std::move(now);
+                isChanged = true;
+            }
+    if (!isChanged)
+        return nullptr;
+    std::vector<Run> merged;
+    appendRuns(merged, result.cached.runs);
+    result.cached.runs = std::move(merged);
+    return std::make_shared<const Field>(std::move(result));
+}
+
+// One step for each field in the range of which the saved result changes.
+void formatFields(std::vector<Step>& steps, const Paragraph& paragraph, std::uint32_t from, std::uint32_t to,
+                  SharedPatch& patched, Revisions& revisions) {
+    std::size_t offset = 0;
+    for (const InlineObject& object : paragraph.objects) {
+        offset = paragraph.text.find(objectCharacter, offset);
+        const auto at = static_cast<std::uint32_t>(offset++);
+        const auto* field = std::get_if<Ref<Field>>(&object);
+        if (!field || at < from || at >= to)
+            continue;
+        const bool isMine = revisions.isOn() && revisions.isMine(runAt(paragraph, at).marks);
+        if (Ref<Field> now = formatField(**field, isMine, patched, revisions))
+            steps.emplace_back(ReplaceObject{paragraph.id, at, std::move(now)});
+    }
 }
 
 std::optional<SetBlockAttrs> formatMark(const Document& document, const Paragraph& paragraph,
@@ -111,6 +158,7 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
         const auto end = isLast ? to.offset : static_cast<std::uint32_t>(paragraph->text.size());
         if (const std::optional<SetRuns> step = formatText(*paragraph, start, end, patched, revisions))
             steps.emplace_back(*step);
+        formatFields(steps, *paragraph, start, end, patched, revisions);
         if (!isLast || isEndIncluded)
             if (const std::optional<SetBlockAttrs> step =
                     formatMark(context.document, *paragraph, patched, revisions))

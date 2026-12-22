@@ -35,6 +35,7 @@ if(BUILD_TESTING)
         tests/unit/core/editor_test.cpp
         tests/unit/core/equality_test.cpp
         tests/unit/core/field_values_test.cpp
+        tests/unit/core/fields_test.cpp
         tests/unit/core/format_commands_test.cpp
         tests/unit/core/graphemes_test.cpp
         tests/unit/core/legal_text_test.cpp
