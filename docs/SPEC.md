@@ -1,0 +1,797 @@
+# DocEditor: design specification
+
+Status: draft for design review. The authority above this file is the owner's build brief.
+
+**Reading guide.** Text marked **(P)** is a proposal: a choice the owner did not make, with its reason. Everything else follows from the brief or from facts about the formats and libraries. M0 to M8 are the milestones in section 2. C++ blocks are interface sketches: names and ownership are binding, details may grow.
+
+## 1. Goals and non-goals
+
+Goals, in priority order:
+
+1. Never lose or damage a user's document.
+2. A code base that reads well: small modules, enforced dependencies, one mechanism per problem.
+3. The 1.0 feature list in section 2, on macOS, Windows and Linux.
+4. Performance targets: keystroke to painted frame p95 < 16 ms, first page < 2 s, no scroll frame > 33 ms (Release, M3 Pro, generated 100-page document with images and tables).
+
+Non-goals for 1.0:
+
+- Everything in `docs/ROADMAP.md`: collaboration, macros, mail merge, equation editing, bibliographies, `.doc`, cloud, mobile.
+- Matching Word's line and page breaks exactly. We follow Word's documented rules, not its undocumented ones.
+- Editing text boxes, shapes, charts, SmartArt, equations, endnotes. They are preserved and shown as placeholders (section 8.4).
+- Creating tracked moves (6.6). Hyphenation, vertical text, line numbering, page borders: preserved in the file, not rendered.
+
+## 2. Features and milestones
+
+| Feature | Milestone | Must exist in the M1 model |
+|---|---|---|
+| Build, CI, dependency rules, empty window, test harness | M0 | |
+| Document tree, styles, numbering, transactions, undo, anchors, revision attributes | M1 | all of it |
+| Shaping, line breaking, pagination, canvas, caret, selection, IME, zoom, in-app and plain-text clipboard | M2 | positions, graphemes |
+| Character and paragraph formatting, named styles, lists, tab stops, find and replace, images (inline), simple tables, headers, footers, page numbers, page setup | M3 | properties, stories, `Field`, table nodes, section properties |
+| `.docx`, PDF, Markdown, RTF, text, rich clipboard with other apps, printing, atomic save, autosave, recovery | M4 | opaque nodes, unknown properties, original package pointer |
+| Merged cells, wrapped images, columns, sections, footnotes | M5 | `gridSpan`/`vMerge`, `ImageLayout`, section columns, note stories |
+| Tracked changes UI, comments with replies, spell check | M6 | revision attributes and semantics, comment threads |
+| Contents, navigation pane, bookmarks, captions, cross-references, hyperlinks | M7 | `FieldBlock`, bookmarks as anchors, links as run attribute |
+| Performance, accessibility, dark mode, packaging, documentation | M8 | |
+
+Before M4 the app cannot save. M2 and M3 builds say so in the window title and are not released. **(P)** The reason is that a temporary format would be work we throw away.
+
+**docx coverage in M4.** The importer and exporter map everything in 8.3 to the model in M4, including revisions, comments, notes, bookmarks, merged cells and floats. Treating them as unknown until their milestone would hide text and be thrown away later. Until the feature's own milestone they are shown in a simple form (revisions underlined or struck through, floats inline, notes as reference marks only) and have no editing UI. The opening message says so. This makes M4 the largest milestone.
+
+Parts of the **layout** design that must exist from M2 although their features come later: regions, resumable break state, exclusions, note demand, and the page checkpoint (section 7). In M2 a page has one body region, no exclusions and zero note demand.
+
+## 3. Approaches considered
+
+| Choice | Options | Chosen, and why |
+|---|---|---|
+| Text encoding | UTF-8; UTF-16; code points | **UTF-16.** Qt shaping reports UTF-16 indexes, so no index translation. Cost: conversion at file boundaries, which happens once per load |
+| Text storage | One piece table for the document; rope; one string per paragraph | **One string per paragraph.** Paragraphs are short, layout works per paragraph, and tables need a tree anyway. Cost: very long paragraphs are slow (Known weak points) |
+| Document structure | Mutable tree; immutable shared tree | **Immutable.** Snapshots for autosave and background layout are a pointer copy. An unchanged node pointer means unchanged content, which gives layout its cache key and its dirty test |
+| Undo | Keep old document roots; steps with inverses | **Steps with inverses, where an inverse holds the replaced nodes** (5.3). Old roots alone would be simpler, but selection, anchors, comments and future collaboration need position mapping, which only steps give |
+| Anchors | Marker characters in text; markers in paragraph nodes; a side table | **Side table** (`AnchorTable`), so anchors add no offsets. Notes and fields are inline objects instead, because they occupy a place in the text |
+| Tracked changes | Separate change log over the text; attributes | **Attributes.** Matches docx, moves with content, needs no second mapping |
+| Line breaking | Qt breaks lines (`QTextLine`); own HarfBuzz stack; own breaker over Qt cluster data | **Own breaker over data from `TextShaper`.** Wrapping around floats and note demand must be decided inside layout. HarfBuzz directly would add font discovery and fallback on three systems |
+| Layout restart | Whole document; per block heights; page checkpoints | **Page checkpoints** with early stop. Floats and footnotes make block heights depend on the page |
+| Unknown docx content | Keep the original XML text of untouched paragraphs; keep unknown pieces in the model | **Unknown pieces in the model.** Verbatim paragraphs would create a second write path, and comments, bookmarks and moves cross paragraph boundaries |
+| Merged cells | Row and column spans; docx form (`gridSpan`, `vMerge`) | **docx form** in the model, with a `TableGrid` view that computes rectangles. Hidden content in continuation cells survives |
+
+## 4. Document model (`src/core`, M1)
+
+### 4.1 Units, text and positions
+
+- Lengths are `Emu` (`int64_t`; 1 pt = 12700, 1 twip = 635). Every docx length in twips, half-points or EMU is exact. Border widths stay in eighths of a point and percentages in fiftieths, because those are not whole EMU.
+- Paragraph text is `std::u16string`. An offset is a UTF-16 code unit index in `0..length`. No step may split a surrogate pair; steps reject it.
+- An inline object (image, field, note reference, break, opaque item) is one U+FFFC in the text plus an entry in the paragraph's object list. A literal U+FFFC in input becomes U+FFFD. Unpaired surrogates become U+FFFD.
+- Tab is `\t`, a line break is `\n`. Page and column breaks are inline objects. `w:noBreakHyphen` is U+2011 and `w:softHyphen` is U+00AD.
+- A position is `(BlockId, offset)`. `BlockId` is a 64-bit counter value, unique in the open document, never reused, never saved to a file. Only undo brings an old ID back.
+
+**Graphemes without Qt.** Core uses **utf8proc (P)**: small, MIT, provides `utf8proc_grapheme_break_stateful` on code points, plus case folding and categories for find and word selection. Core decodes UTF-16 as it walks. ICU was rejected for size; a hand-generated table for upkeep. `core/text/graphemes.h` is the only file that includes it:
+
+```cpp
+std::size_t nextGrapheme(std::u16string_view text, std::size_t offset);  // offset may be mid-cluster
+std::size_t prevGrapheme(std::u16string_view text, std::size_t offset);  // starts from a safe earlier point
+WordRange   wordAt(std::u16string_view text, std::size_t offset);        // category based, not dictionary based
+```
+
+Rules: arrows and forward delete move over one grapheme cluster. Backspace deletes one grapheme cluster **(P)**: the brief requires clusters for deletion, although some editors remove one combining mark at a time. An inline object is one cluster. Word selection in Thai, Chinese and Japanese is approximate in 1.0.
+
+### 4.2 Nodes
+
+All nodes are immutable after construction and held by `std::shared_ptr<const T>`. Equality is deep; pointer equality implies it.
+
+```cpp
+template <class T> using Ref = std::shared_ptr<const T>;
+
+struct Run {                       // covers [previous end, end) of the paragraph text
+  std::uint32_t   end;
+  Ref<RunProps>   props;           // direct formatting only; interned per document session
+  Ref<RevisionMarks> marks;        // null for untracked text
+  Ref<Link>       link;            // hyperlink target; contiguous runs with one pointer are one link
+};
+
+struct ParagraphMark {             // the paragraph's end, a real thing that can be tracked
+  Ref<RunProps> props;
+  Ref<RevisionMarks> marks;        // inserted / deleted mark
+  Ref<SectionProps> sectionBreak;  // set: this paragraph ends a section
+};
+
+struct Paragraph  { BlockId id; std::u16string text; std::vector<Run> runs;
+                    std::vector<InlineObject> objects;   // ordered, one per U+FFFC
+                    Ref<ParagraphProps> props; Ref<PropsChange<ParagraphProps>> propsChange;
+                    ParagraphMark mark; };
+struct Table      { BlockId id; Ref<TableProps> props; std::vector<Emu> grid;
+                    std::vector<Ref<Row>> rows; Ref<PropsChange<TableProps>> propsChange; };
+struct Row        { BlockId id; Ref<RowProps> props; std::vector<Ref<Cell>> cells;
+                    Ref<RevisionMarks> marks; Ref<PropsChange<RowProps>> propsChange; };
+struct Cell       { BlockId id; Ref<CellProps> props;    // gridSpan, vMerge, width, borders, shading
+                    BlockList children; Ref<RevisionMarks> marks; Ref<PropsChange<CellProps>> propsChange; };
+struct FieldBlock { BlockId id; Ref<FieldSpec> field; BlockList children; };  // table of contents
+struct Wrapper    { BlockId id; Ref<OpaqueXml> shell; BlockList children; };  // block content control
+struct OpaqueBlock{ BlockId id; Ref<OpaqueXml> xml; };
+
+using Block = std::variant<Ref<Paragraph>, Ref<Table>, Ref<FieldBlock>, Ref<Wrapper>, Ref<OpaqueBlock>>;
+using InlineObject = std::variant<Ref<Image>, Ref<Field>, Ref<NoteRef>, Ref<Break>, Ref<OpaqueInline>>;
+
+struct Story { StoryId id; StoryKind kind; BlockList blocks; };  // Body, Header, Footer, Footnote, Comment
+
+struct Document {                  // cheap to copy: a handful of shared pointers
+  Ref<StoryMap> stories;  Ref<StyleSheet> styles;  Ref<Numbering> numbering;
+  Ref<AnchorTable> anchors;  Ref<CommentTable> comments;  Ref<DocSettings> settings;
+  Ref<SectionProps> finalSection;  Ref<OpcPackage> original;     // null unless opened from .docx
+};
+```
+
+`BlockList` is a two-level list: a spine of chunks of at most 128 `{BlockId, Block}` entries. Replacing one paragraph in a 10,000-block body copies one chunk and the spine, not 10,000 reference counts. It is one small class; nothing else knows about the chunks.
+
+Finding a block by ID: `Editor` keeps a mutable `BlockId -> parent BlockId` hash map, updated by each step. Finding the child in its parent is a linear scan of contiguous IDs. Snapshots used on other threads do not need the map; they walk the tree.
+
+### 4.3 Invariants
+
+`validate(const Document&)` checks these. It runs after every transaction in debug and test builds, and after every import in all builds.
+
+1. A story and a cell contain at least one paragraph, and their last block is a paragraph.
+2. Runs cover the text exactly, none is empty, equal neighbours are merged. Objects match U+FFFC characters in number and order.
+3. Block IDs are unique. A section break appears only on a paragraph that is a direct child of the body.
+4. Anchor positions exist, and start is not after end.
+5. Row spans fit the grid: `gridBefore` + sum of `gridSpan` + `gridAfter` ≤ number of grid columns. A `vMerge` continuation has a cell of the same span above it.
+6. Every style, numbering, comment and note ID that is used exists.
+
+### 4.4 Properties and styles
+
+- `RunProps`, `ParagraphProps`, `TableProps`, `RowProps`, `CellProps` and `SectionProps` are structs of `std::optional` fields plus `UnknownProps unknown` (section 8.4). An empty optional means "inherit".
+- Effective value order: document defaults, table style (with its conditional parts), paragraph style chain, numbering level, character style chain, direct formatting.
+- Bold, italic, caps and the other docx toggle properties combine by exclusive-or across the table, paragraph and character style levels; direct formatting is absolute. This follows the docx rule and is easy to miss.
+- `StyleSheet` keeps docx style IDs and names. `basedOn` chains stop at depth 64 and cycles are cut on import. `StyleResolver` caches effective properties by (style sheet pointer, property pointers).
+- `Numbering` mirrors docx: abstract definitions, instances, level overrides. List labels are **derived data**, never stored: `computeListLabels(doc)` walks list paragraphs in order. The same module derives the heading outline and caption numbers.
+- A default document has Normal, Title, Heading 1 to 6, List Paragraph, Caption, TOC 1 to 3, Header, Footer, Footnote Text, Footnote Reference, Comment Text and Hyperlink. **(P)** Font Arial 11 pt; page size A4 or US Letter by system locale. Arial exists or has a metric-compatible substitute on all three systems.
+
+### 4.5 Resources
+
+Image bytes live in a `Blob` (`shared_ptr<const std::vector<std::byte>>` with a content hash). Undo steps and snapshots share it. Core never decodes images; it stores size in pixels, given by the importer or the UI. `Image` holds blob, displayed size, crop, alternative text, `ImageLayout` (inline, or floating with wrap, position and anchor flags), and the original drawing XML if any.
+
+### 4.6 Fields
+
+One model for contents, cross-references, page numbers and captions:
+
+```cpp
+enum class FieldKind { Page, NumPages, PageRef, Ref, Seq, Toc, Unknown };
+struct FieldSpec { FieldKind kind; std::u16string instruction;       // full text, including unknown switches
+                   std::u16string target;  bool locked; };           // target: bookmark name or sequence name
+struct Field     { FieldSpec spec; InlineSlice cached; Ref<RunProps> props; };  // inline, one offset unit
+struct FieldValue { std::u16string text; bool missingTarget; };
+class FieldValues {                       // derived, immutable, replaced as a whole
+ public: const FieldValue* find(const Field&, PageContext) const; };
+```
+
+| Kind | Value comes from | When it refreshes |
+|---|---|---|
+| Page, NumPages, PageRef | pagination | after every layout, through the convergence loop (7.8) |
+| Seq (captions), Ref (text or number of a bookmark) | core, document order | after every transaction |
+| Toc | headings or TC-style switches | **entries** on "Update contents", and offered before save, print and PDF export when stale; **page numbers** always live, because each entry contains a `PageRef` |
+| Unknown | the cached result | never |
+
+- Displayed values are never written into the model by layout, so refreshing creates no undo step and no dirty flag. The exporter writes the current value as the cached result.
+- Updating a contents list is one ordinary transaction that replaces the children of its `FieldBlock`. Headings get hidden `_Toc` bookmarks when missing, as docx does.
+- A `Ref` or `PageRef` with no target shows its last cached text with an error style and a tooltip. It never shows blank.
+- An inline field is atomic for the caret. A contents list is a block container, so its text can be selected, copied and edited; edits last until the next update.
+- A docx `HYPERLINK` field becomes a run link. A docx field spanning several paragraphs that is not a contents list is kept as paired opaque inline markers (begin, separate, end) with one `pairId`. Its result paragraphs stay editable. Deleting any marker deletes its partners in the same transaction, so the file never contains an unbalanced field.
+
+## 5. Commands, transactions and undo (M1)
+
+### 5.1 Structure
+
+- `Editor` (core, no Qt) owns the current `Document`, selection, history, ID counters, tracking state and current author. The UI holds an `Editor` and reads `const Document&`. No mutable access exists.
+- A **command** is a function from (document, selection, arguments) to a `Transaction`. Commands contain the policy (tracking, list behaviour, which paragraph wins on a join). Steps contain no policy.
+- `Editor::run` applies all steps to a new `Document`, validates, then swaps. If a step fails or an exception such as `std::bad_alloc` is thrown, the new document is dropped and the old one is untouched. This is a benefit of immutability.
+- Observers get `Change{before, after, mapping}` after the swap. `Editor` lives on the UI thread. Snapshots may be read on any thread.
+
+### 5.2 Steps
+
+| Step | Effect | Positions |
+|---|---|---|
+| `ReplaceText{block, from, to, slice}` | Replaces text, runs and objects in one paragraph | shift, or collapse inside the range |
+| `SetRuns{block, from, to, runs}` | New attributes for the same text (format, tracking marks, links) | identity |
+| `ReplaceObject{block, offset, object}` | Swaps one inline object (resize an image) | identity |
+| `SplitParagraph{block, offset, firstHalf, secondHalf, newId}` | Splits; the first half keeps the ID. Both halves' properties and marks are given | after the offset, moves to `newId` |
+| `JoinParagraphs{first, second, result}` | Joins neighbours; `first` keeps its ID. The resulting properties and mark are given | `(second, n)` becomes `(first, len + n)` |
+| `SetBlockAttrs{block, attrs}` | Paragraph, mark, table, grid, row, cell or container properties | identity |
+| `ReplaceChildren{parent, index, count, newChildren}` | Inserts or removes blocks, rows or cells | removed blocks collapse to the recorded fallback |
+| `SetAnchor{id, anchor or none}` | Adds, changes or removes an anchor explicitly | identity |
+| `SetPart{part, value}` | Replaces styles, numbering, settings, final section, comments table, or one story | identity; for a story, as for removed blocks |
+
+Nine steps are enough for the 1.0 commands. Typing uses only the first. A new step type needs an entry in `DECISIONS.md` and in the property-test generator.
+
+```cpp
+enum class Gravity { Before, After };          // which side to stay on when text is inserted at the position
+struct Position { BlockId block; std::uint32_t offset; };
+struct Mapped   { Position pos; bool deleted; };   // deleted: the content around the position was removed
+
+class Mapping { public: Mapped map(Position, Gravity) const; Mapping inverted() const;
+                        void append(const Mapping&); };
+
+using Step = std::variant<ReplaceText, SetRuns, ReplaceObject, SplitParagraph, JoinParagraphs,
+                          SetBlockAttrs, ReplaceChildren, SetAnchor, SetPart>;
+
+struct AnchorPatch { AnchorId id; std::optional<Anchor> before, after; };
+struct Applied { Step step; Step inverse; Mapping mapping; std::vector<AnchorPatch> anchors; };
+Result<Applied> applyStep(Document& working, const Step&);     // `working` is a private copy of the root
+
+struct Transaction { std::vector<Step> steps; std::optional<Selection> selectionAfter;
+                     UndoLabel label; CoalesceKey coalesce; };
+```
+
+### 5.3 Undo
+
+- The history is a list of transactions, each a list of `Applied`. Undo applies the inverses in reverse order; redo applies the steps again. No count limit. Steps hold shared pointers, so memory grows with what changed.
+- An inverse holds the **old nodes themselves**, not a recomputation. Undo of `ReplaceChildren` puts back the same pointers, IDs included. For `ReplaceText` the inverse holds the old slice. Undoing everything therefore gives a deeply equal document, and the layout cache still knows the old nodes.
+- ID counters are never rolled back.
+- Typing coalesces while it is contiguous, in the same paragraph, with the same attributes, with pauses under 1 s, and stops at a word boundary after whitespace. **(P)** This matches common editors.
+- The selection before and after is stored with each transaction and restored.
+- Not in history: selection, zoom, view mode, the tracking switch, displayed field values. Everything else that changes `Document` is in history.
+- The history stores the index of the last saved state, which gives an exact "modified" flag.
+
+### 5.4 How anchors survive undo
+
+A mapping alone cannot restore an anchor whose surroundings were deleted: all positions in the range collapse to one point. So:
+
+1. When a step is applied, every anchor that has an end in a touched block is mapped. If the anchor changed in any way, `{id, before, after}` is recorded in that step's `anchors`.
+2. Undo of the step applies the inverse to the tree, then sets each recorded anchor to `before`. It does not map document anchors through the inverse at all.
+3. Redo applies the step, then sets each recorded anchor to `after`.
+
+This is exact because undo is strictly linear: the document before undoing a step is precisely the one the step produced. Selective undo or collaboration would need a different rule; nothing is built for them.
+
+Mapping is still used for positions outside the document: other views' selections, scroll position, find results, running spell-check results.
+
+### 5.5 Edit policies
+
+- **Join** (Backspace at a paragraph start, Delete at an end, deleting across paragraphs): if the first paragraph is empty, the result takes the second one's properties, otherwise the first one's. The result always has the second one's mark, so a section break on the second survives and one on the first is removed. **(P)** Users expect the text they join onto to keep its look.
+- **Enter:** both halves copy the paragraph properties. The second half keeps the original mark, including its section break and its revision marks. At the end of a paragraph the new one uses the style's `next` style.
+- Deleting from a paragraph before a table into the table, or the reverse, deletes the contents of the touched cells but not the table structure. Deleting a selection that contains the whole table removes it.
+- **Paste:** a `Slice` holds blocks, open ends, and its own anchors. Pasted blocks always get new IDs. Bookmarks are pasted only if the name is not in the document. Comments are copied as new threads. Opaque content pastes only within the same document; elsewhere it is dropped with a status message, because it depends on parts of its package.
+
+### 5.6 Editor interface
+
+```cpp
+class Editor {                              // owns one open document; UI thread only
+ public:
+  explicit Editor(Document initial);
+  const Document& document() const;         // copy it to take a snapshot
+  const Selection& selection() const;
+  Result<void> run(Transaction);            // on error nothing changed
+  bool undo();  bool redo();
+  Subscription onChange(std::function<void(const Change&)>);
+};
+// core/commands/*.h, for example:
+Transaction insertText(const EditContext&, std::u16string_view);
+Transaction deleteSelection(const EditContext&, DeleteUnit);
+Transaction applyRunProps(const EditContext&, const RunPropsPatch&);
+Transaction resolveRevisions(const EditContext&, const RevisionFilter&, Resolution);
+```
+
+`EditContext` is a read-only view: document, selection, tracking on or off, author, clock. The clock is injected so that tests are deterministic.
+
+## 6. Anchors and revisions (M1; UI in M6 and M7)
+
+### 6.1 Anchors
+
+```cpp
+enum class AnchorKind { Bookmark, CommentRange, InlineWrapper, OpaqueRange };
+struct Anchor { AnchorId id; AnchorKind kind; Position start, end; };   // trivially copyable
+class AnchorTable;    // immutable sorted vector of Anchor, plus names and payloads behind a second pointer
+```
+
+A flat vector copied when an anchor moves costs about 240 KB for 5,000 anchors, tens of microseconds. If the performance test shows a problem, chunk it by block.
+
+| Kind | Gravity (start, end) | When its whole non-empty range is deleted |
+|---|---|---|
+| Bookmark | After, Before | Removed in the same transaction. References to it show the missing-target state |
+| CommentRange | After, Before | The thread is removed in the same transaction. Undo restores both **(P)**, as Word does |
+| InlineWrapper (inline content control) | Before, After | Removed. Never spans paragraphs: a split leaves it on the first half |
+| OpaqueRange (permission ranges, unknown range markers) | After, Before | Collapses to a point and is kept |
+
+- A collapsed anchor uses `Before` for both ends, so that inserting text at it cannot reverse the ends.
+- With tracking on, deleted text is still in the document, so anchors do not move until the deletion is accepted.
+- **Footnote references** and **cross-references** are inline objects. They move with the text by construction and need no mapping. A cross-reference finds its target by bookmark name.
+- A footnote's story is kept in `StoryMap` when its reference is deleted. The exporter writes only referenced stories. Undo of the deletion is then trivial.
+
+### 6.2 Comments
+
+`CommentTable` maps a comment ID to `{author, initials, date, parent, resolved, StoryId, preserved docx IDs}`. A thread is a root and its replies; replies have one level, as in docx. The root owns the `CommentRange` anchor. All changes go through `SetPart` and `SetAnchor`.
+
+### 6.3 Revision attributes
+
+```cpp
+struct RevisionInfo { std::u16string author; std::string dateText; };  // imported text kept as is
+struct ChangeMark   { Ref<RevisionInfo> info; std::optional<MoveId> move; };  // move set: half of a move
+template <class P> struct PropsChange { Ref<RevisionInfo> info; Ref<P> old; }; // old: complete old properties
+
+struct RevisionMarks {
+  std::optional<ChangeMark> inserted;       // or "moved to here"
+  std::optional<ChangeMark> deleted;        // or "moved from here"
+  Ref<PropsChange<RunProps>> formatted;
+};
+```
+
+One user action shares one `RevisionInfo` pointer. The UI lists neighbouring marks of the same kind and author as one change. Text can be inserted by one author **and** deleted by another; docx allows this one nesting and no deeper.
+
+### 6.4 Editing while tracking is on (author *me*)
+
+| Action | Target | Result |
+|---|---|---|
+| Insert | anywhere | New run with `inserted = me`. Inside someone's insertion or deletion it splits that run; the new run has no `deleted` |
+| Delete | untracked text | `deleted = me` |
+| Delete | text inserted by me | Removed for real |
+| Delete | text inserted by another author | `deleted = me`, `inserted` kept |
+| Delete | text already deleted | No change; the caret moves past it |
+| Format | text inserted by me | Formatting changes directly, no record |
+| Format | other text, first time | `formatted = {me, old properties}` |
+| Format | text with a formatting change | Properties change; the **first** old properties stay; author and date become mine. If the result equals the old properties, the record is dropped **(P)**: docx holds only one record per run |
+| Paragraph format | paragraph | `propsChange`, by the same rules |
+| Enter | paragraph | The first half's **new** mark gets `inserted = me`; the second half keeps the original mark |
+| Delete across paragraphs | range | Text marked; every paragraph mark inside the range gets `deleted = me`. No join. A mark inserted by me is really joined |
+| Insert or delete rows | table | `marks` on rows, and on the cell contents |
+| Insert or delete a column | table | `marks` on cells (`w:cellIns`, `w:cellDel`) |
+| Merge or split cells, resize an image, change styles or numbering definitions, headers' existence | | Not tracked. The status bar says so. docx has no reliable record for these |
+| Table, row, cell, section properties | | `propsChange` on the owner |
+| Paste | | Pasted content enters as if its own changes were accepted, then is marked `inserted = me` |
+| Replace a selection | | Delete rules, then insertion after the deleted text |
+
+The author name is a setting. **(P)** It is asked for when tracking or commenting is first used, prefilled from the system account, since it is personal data that ends up in files.
+
+### 6.5 Accept and reject
+
+`resolveRevisions(range or all, filter by author and kind, Accept or Reject)` builds one transaction. The order is fixed:
+
+1. **Property changes.** Accept drops the record; reject restores the old properties.
+2. **Content.** Accept inserted: clear the mark. Accept deleted: remove. Reject inserted: remove. Reject deleted: clear the mark. Text with both marks: rejecting the insertion removes it whatever happens to the deletion; accepting the insertion leaves an ordinary tracked deletion; accepting the deletion removes it.
+3. **Paragraph marks,** from the last to the first. When a mark goes away (accepted deletion or rejected insertion), the paragraph joins the next one by the join policy in 5.5.
+4. **Rows, cells, tables.** Rows go; a table with no rows goes. A removed cell gives its width to its left neighbour, or to the right one if it is first.
+
+Edge rules:
+
+- If a mark goes away but the next block is not a paragraph (a table, an opaque block, the end of the cell or story), there is nothing to join. If the paragraph is now empty and is not the last block of its container, it is removed. Otherwise it stays and its mark becomes untracked.
+- Rejecting an inserted table row that contains text someone else inserted removes that text too.
+- Resolving part of a run splits the run.
+- Resolving a paragraph-crossing deletion by selection affects only what is selected.
+
+Two properties are tested on random edits: `rejectAll(tracked(edit)) == original` and `acceptAll(tracked(edit)) == untracked(edit)`, starting from documents without revisions, for text, paragraph, row and formatting commands. Comparison ignores block IDs.
+
+### 6.6 Moves
+
+Imported moves are kept: `move` links the `deleted` and `inserted` halves. They are shown as moves, and accept or reject acts on both halves at once, in one transaction, even if only one half is selected. If an edit leaves only one half, it is exported as a plain insertion or deletion. **(P)** We do not create moves: moving text with tracking on gives a deletion and an insertion. The brief asks for insertions, deletions and formatting changes only.
+
+### 6.7 Views
+
+`RevisionView` is `AllMarkup` or `Final` (deleted text hidden, inserted text plain). It is a layout input, not document state. **(P)** "Original" view is left out.
+
+## 7. Layout (`src/layout`)
+
+### 7.1 Pipeline
+
+```
+Document snapshot + derived data (labels, field values) + RevisionView
+  -> InlineContent per paragraph: display text + offset map            (cached by paragraph pointer)
+  -> ShapedText per paragraph: clusters, break opportunities           (cached)
+  -> flow through regions: lines, rows, notes, floats -> PageLayout    (reused through checkpoints)
+  -> LayoutState: immutable list of shared pages
+```
+
+Everything is in EMU and independent of zoom. Zoom only scales painting, so zooming never moves a line break. Font hinting is off for this reason.
+
+**Display text.** Fields are expanded to their value, list labels are separate, and hidden text (and deleted text in `Final` view) is left out. `OffsetMap` converts between display and model offsets. Caret stops exist only at model grapheme boundaries. When one glyph covers several graphemes (a ligature), caret positions divide its width evenly.
+
+### 7.2 TextShaper
+
+```cpp
+struct FontRequest { std::u16string family; Emu size; int weight; bool italic; };
+struct StyledSpan  { std::uint32_t begin, end; FontRequest font; Emu letterSpacing; std::string language; };
+struct Cluster     { std::uint32_t begin; Emu advance; BreakKind breakAfter; };  // None, Allowed, Mandatory
+
+class ShapedText;    // opaque and immutable; plain data; may be used on any thread
+struct GlyphSpan   { FontId font; std::vector<std::uint32_t> glyphs; std::vector<Point> positions;
+                     std::vector<std::uint32_t> clusters; bool rightToLeft; Emu advance; };
+struct LineGlyphs  { std::vector<GlyphSpan> visual; Emu width, ascent, descent; };  // left to right
+
+class TextShaper {                     // one instance per thread; not thread-safe
+ public:
+  virtual ~TextShaper() = default;
+  virtual Ref<ShapedText> shape(std::u16string_view, std::span<const StyledSpan>, Direction base) = 0;
+  virtual std::span<const Cluster> clusters(const ShapedText&) const = 0;              // logical order
+  virtual LineGlyphs line(const ShapedText&, std::uint32_t begin, std::uint32_t end) = 0;
+  virtual FontMetrics metrics(const FontRequest&) = 0;
+};
+```
+
+- `QtTextShaper` (`src/platform`) uses `QTextLayout` and `QGlyphRun`, and `QTextBoundaryFinder` for break opportunities. `FakeShaper` (tests) uses fixed advances.
+- Rules measured in `spikes/shaping` (Qt 6.12.1, macOS). Each one is a trap that a test must pin:
+  - `QTextLine::setNumColumns` counts grapheme clusters, not UTF-16 units. Use it with `WrapAnywhere`, or Qt moves the break.
+  - Take widths from glyph positions, which include kerning, not from the font's advances. Positions in right-to-left runs are not stored left to right.
+  - `QGlyphRun::stringIndexes` is wrong for right-to-left text in a fallback font: a whole word maps to its first character. `QTextLine::cursorToX` is wrong at the start of a line that begins with right-to-left text. Use neither there.
+  - `QTextLine::glyphRuns(position, 1)` gave correct cluster edges in every case tested. Its cost grows with line length (about 0.1 ms for a 124-character line, 178 ms for 10,000 characters on one line). So caret edges are computed on demand for one laid-out line, and measuring uses it only for right-to-left clusters.
+- Breaking a line: layout sums logical advances and picks the last allowed break that fits, then calls `line()`. If the real width is larger because shaping changed at the break, it steps back one opportunity. If no opportunity fits, it breaks at a grapheme boundary, and always takes at least one cluster.
+- Tabs and inline objects divide a line into segments. Each segment is shaped alone; layout orders the segments by the paragraph's direction. This is correct for tabs, which reset to the paragraph level in the bidirectional algorithm. It is an approximation for an object between two words of opposite direction.
+- Justification widens spaces in `LineGlyphs`; the last line is not justified.
+- Shaping results convert Qt's floating-point values to EMU once, in `QtTextShaper`. All later arithmetic is on integers, so results are repeatable.
+- `FontId` identifies a font face (family, style, size, and a checksum of its `head` table), never a `QRawFont`. A `QRawFont` belongs to the thread that created it, so the UI thread makes its own from the `FontId`. If the checksum differs (fallback chose another face), the UI thread reshapes that line itself.
+- Missing fonts: **(P)** bundle Carlito, Caladea and the Liberation fonts as metric-compatible substitutes for common Office fonts. The document keeps the original font name. Licenses are checked before adding.
+
+### 7.3 Regions and break state
+
+```cpp
+struct Region {                        // a rectangle that receives flowing content
+  RegionId id;  RegionKind kind;       // Body, NoteArea, Header, Footer, Cell
+  Rect rect;                           // on the page
+  std::vector<Exclusion> exclusions;   // areas text must avoid: floats, with distance and wrap side
+};
+
+struct ParagraphBreak { std::uint32_t offset; std::uint32_t linesBefore; };  // text offset: widths may differ
+struct TableBreak     { std::uint32_t row; std::vector<BreakState> cells; bool insideRow; };
+struct ContainerBreak { std::uint32_t child; std::unique_ptr<BreakState> inner; };
+struct BreakState     { std::variant<std::monostate, ParagraphBreak, TableBreak, ContainerBreak> at; };
+
+enum class FlowStatus { Done, Split, NothingFits };
+struct FlowResult { FlowStatus status; Ref<Fragment> fragment; BreakState next; Emu used;
+                    std::vector<NoteUse> notes; std::vector<FloatUse> floats; };
+
+FlowResult flowBlock(const Block&, const BreakState& from, Region&, Emu y, FlowContext&);
+```
+
+(The recursive types need indirection in real code.) `Fragment` is an immutable tree of positioned lines, rows, cells, images and placeholders. Each keeps its `BlockId` and text range, which serve hit-testing, caret geometry and painting.
+
+**Page builder.** For each page: choose the section's page template; lay out header and footer into their regions (a tall header pushes the body down); create one body region per column; flow blocks region by region. A page is finished when its last region is full or a page or section break is reached.
+
+**Progress rule.** Each new empty page places at least one line, row part, or object, even if it overflows. Hence every document ends in finitely many pages.
+
+**Keeping together.** `keepNext`, `keepLines`, widow and orphan control (at least 2 lines) work by backtracking: the builder remembers the last allowed break in the region and returns to it. If the region holds no allowed break, it breaks where it is. Backtracking only removes content from a page.
+
+### 7.4 Columns and sections (M5)
+
+- A section gives page size, margins, columns, header and footer stories, page number start and break type (next page, continuous, even, odd).
+- A continuous section starts a new row of column regions below the previous section on the same page.
+- Columns of a section that ends with a continuous break are balanced: a binary search for the smallest common height at which the content fits, at most 10 trials, each using cached lines. If content with footnotes does not converge, the last height that fitted is used.
+- Changing page size or orientation in a continuous section forces a new page.
+
+### 7.5 Footnotes (M5)
+
+Each body region reserves space for notes at its bottom; in a multi-column section notes sit under the column that refers to them. The page-break problem is that a note takes space, which may push its own reference to the next page, which would free the space again. The rule that ends this:
+
+1. A line is charged with its own height **plus** the minimum of each new note it refers to: the separator if it is the first, and the note's first line (the whole note if it has fewer than 3 lines).
+2. If that total does not fit, the line and all following content go to the next region. The space stays empty. The builder never returns to try the line again without its note.
+3. Notes that fit take the space. If the rest of a note does not fit, it is split and the remainder is **carried** to the next region.
+4. Carried notes are placed first in the next region, using at most its height minus one body line. More is carried on.
+5. If the first line of an empty page does not fit with its note, the line is placed anyway and its whole note is carried.
+
+Available body height only shrinks while a region is filled, and refused lines are not retried, so one pass is enough. Each region takes at least one body line or one carried note line, so it terminates. Footnotes in table cells are charged to the row part that contains the reference. Note numbers are derived in document order (restart per section supported; restart per page is shown as continuous in 1.0, and preserved).
+
+### 7.6 Floating images (M5)
+
+- A float has an anchor paragraph and a position relative to page, margin, column or paragraph. Wrap modes: square, top-and-bottom, in front, behind. Tight and through are laid out as square and keep their docx value.
+- When the anchor paragraph is placed, the float's rectangle is computed, moved up or sideways if needed to stay on the page, and added as an exclusion to every region it touches.
+- **Feedback:** the exclusion may cover lines already placed on this page. Then the page restarts from its checkpoint with this exclusion known from the start. The float is now **pinned** to this page, even if its anchor moves to the next one. A float causes at most one restart, and a page at most 16; after that, later floats are placed without a restart. So it terminates. Pinning can leave an image one page before its anchor; Word would sometimes choose differently.
+- A line beside a float is cut into segments left and right of the exclusions. Segments under 1 inch are not used. If tall content makes the line touch another exclusion, the line is recomputed with the greater height, at most 3 times, then moved below the exclusion.
+- Floats in a cell are placed and wrapped within that cell. Floats in headers create exclusions for the header only.
+
+### 7.7 Tables (M3; merged cells M5)
+
+- Column widths: fixed layout uses the grid. Autofit uses minimum and preferred content widths, computed once per paragraph pointer, then distributes. Tables over 5,000 cells use the grid widths **(P)**, to bound the time.
+- A row flows each cell into a `Cell` region of the remaining height and gets one `BreakState` per cell. If any cell is split, the row is split and continues on the next page. If no cell makes progress, the whole row moves. `cantSplit` rows move whole unless taller than a page.
+- Header rows repeat on each page. They are dropped if they take more than half the region.
+- `TableGrid` turns `vMerge` cells into rectangles. A vertical merge's content is one flow across its rows; missing height is added to the last row. If a page break falls inside, the break state of the merged cell continues in the next row part.
+- Nested tables use the same code. A row's height never depends on later pages.
+
+### 7.8 Page numbers and convergence
+
+Page numbers can change text width, which can change pagination.
+
+1. Lay out with the values from the previous layout (after import: the cached results).
+2. Compute new values from the result. If all displayed values are equal, stop.
+3. Otherwise mark the paragraphs with changed values as dirty and repeat from the first of them.
+4. From pass 3 on, each page-dependent field is given a width that never shrinks: the maximum so far.
+5. After 5 passes, stop. The numbers shown are always computed from the final page positions; only their reserved width can then be slightly wrong.
+
+Header and footer fields are handled per page: headers are laid out per (story, page number, page count). A changed page count only touches pages that show it.
+
+### 7.9 Incremental layout
+
+```cpp
+struct Checkpoint {                     // everything that influences the content of a page from its start
+  BlockCursor cursor; BreakState at; SectionCursor section; std::uint32_t column;
+  std::vector<NoteCarry> carriedNotes;  PageParity parity;
+  std::vector<BlockId> floatsAlreadyPlaced;   // pinned to an earlier page, anchor still ahead
+};
+struct PageLayout  { Checkpoint start; std::vector<PlacedFragment> items; bool usesPageNumber; };
+struct LayoutState { DocumentRef doc; std::vector<Ref<PageLayout>> pages; std::size_t cleanPages; bool complete; };
+```
+
+- **What is dirty:** compare old and new trees by pointer, chunk by chunk, and add paragraphs whose derived label or field value changed. No command has to report what it touched, so none can forget.
+- **Where to start:** the page where the first dirty block begins. If the block is part of the first unbreakable group of that page (including a keep-with-next chain), start one page earlier, because the group might now fit there.
+- **When to stop:** at the start of a new page, if no dirty block remains ahead and the checkpoint equals the start checkpoint of some old page, all old pages from there on are reused. If the page number shifted, reused pages that show a page number are laid out again, and a changed odd or even parity counts as a different checkpoint when headers or margins differ.
+- Style or default changes invalidate by effective properties: the cache key includes the resolved properties, so unaffected paragraphs keep their shapes.
+
+### 7.10 Threads
+
+| Thread | Work |
+|---|---|
+| UI | Input, commands, transactions, layout of the edited page (budget 6 ms), painting |
+| Layout worker (1) | The remaining pages, convergence passes, first layout after opening |
+| I/O worker (1) | Import, export, autosave, from snapshots |
+| Spell worker (1, M6) | Checks paragraphs, keyed by paragraph pointer |
+
+- After a transaction, the UI thread lays out from the start page until layout stabilises, the end of the visible pages, or the budget. It shows that result at once. The rest goes to the worker as a job: snapshot, previous state, generation number.
+- A new edit raises the generation. The worker checks it after every paragraph and abandons old jobs. Shaping results are kept; they are pure functions of their key. The worker starts after 50 ms without an edit, so continuous typing does not waste work.
+- Results return as immutable `LayoutState` through a queued call. A result with an old generation is dropped.
+- If one paragraph needs more than the budget, the UI thread finishes that paragraph anyway. Typing is then slower but correct.
+- Pages not yet recomputed are shown in their old form. If the user acts on one (click, caret move), the UI thread lays out up to it with a wait cursor after 200 ms.
+- The shape cache is shared, protected by a mutex held only for lookup and insert, and limited to 64 MB, least recently used first out.
+- Use `std::jthread`. Do not use `std::atomic<std::shared_ptr>`: the current Apple toolchain rejects it. Use a mutex.
+
+## 8. Files (`src/io`)
+
+### 8.1 Interfaces and loss report
+
+```cpp
+enum class LossSeverity { Preserved, Approximated, Lost };
+struct LossItem   { LossSeverity severity; LossCode code; std::u16string detail; int count; std::optional<Position> first; };
+struct LossReport { std::vector<LossItem> items; bool hasLoss() const; };
+
+struct ImportResult { Document document; LossReport report; };
+class Importer { public: virtual ~Importer() = default;
+  virtual Result<ImportResult> read(ByteSource&, const Limits&, const CancelToken&) = 0; };
+
+class Exporter { public: virtual ~Exporter() = default;     // writes to a sink; never touches the target file
+  virtual Result<LossReport> write(const Document&, const ExportContext&, ByteSink&, const CancelToken&) = 0; };
+```
+
+`ExportContext` carries field values and the document title. `PdfExporter` additionally takes a complete `LayoutState`. File selection is by content first (ZIP with `[Content_Types].xml`, `{\rtf`), then by extension.
+
+**Save sequence:** take a snapshot; the exporter writes into a temporary file; its report comes back; if it holds a `Lost` item the user has not accepted for this document, ask (Save, Save a copy, Cancel); verify the file (8.7); replace the target. The report comes from the real write, so it cannot disagree with it.
+
+### 8.2 docx package
+
+`OpcPackage` keeps the original parts (compressed bytes), content types and relationships.
+
+| Part | On save |
+|---|---|
+| `document`, headers, footers, `footnotes`, `comments` and its companion parts, `numbering`, `styles` | Written from the model, unknown pieces included |
+| `settings` | Original XML with only the settings we own changed (tracking, odd and even headers, note settings) |
+| `docProps/core` | Original, with modified date and last author changed. `docProps/app` unchanged |
+| Media | Original bytes for unchanged images; new parts for new images; unreferenced images dropped |
+| Everything else (theme, fonts, custom XML, charts, embedded files, endnotes, glossary) | Copied byte for byte, with its relationships |
+| Digital signatures | Removed, because any change breaks them. Reported as `Lost` |
+
+Relationship IDs, style IDs, numbering IDs, note IDs and comment IDs from the file are kept. New ones get unused values. `w:rsid*` attributes and `w:lastRenderedPageBreak` are dropped without a report. Drawing IDs are renumbered when duplicated.
+
+Not opened, with a clear message: encrypted files and `.doc` (both start with the OLE signature), `.docm`, and Strict Open XML. **(P)** Macros are out of scope, and Strict uses other namespaces throughout, so opaque content would be mixed. Files with a DOCTYPE are rejected.
+
+### 8.3 docx mapping
+
+| docx | Model |
+|---|---|
+| `w:p`, `w:pPr` | `Paragraph`, `ParagraphProps` |
+| `w:r`, `w:rPr`, `w:t`, `w:tab`, `w:br`, `w:cr` | text, `Run`, `Break` for page and column breaks |
+| `w:pPr/w:rPr` | `ParagraphMark.props` and `.marks` |
+| `w:pPr/w:sectPr`; last `w:body/w:sectPr` | `mark.sectionBreak`; `Document.finalSection` |
+| `w:tbl`, `w:tr`, `w:tc`, `w:gridSpan`, `w:vMerge`, `w:hMerge` (read only) | `Table`, `Row`, `Cell` |
+| `w:hyperlink`, `HYPERLINK` field | `Run.link` |
+| `w:fldSimple`, `w:fldChar` groups | `Field`, `FieldBlock` for contents, or paired opaque markers (4.6) |
+| `w:bookmarkStart` / `End` | `Bookmark` anchor |
+| `w:commentRangeStart` / `End`, `w:commentReference` | `CommentRange` anchor and `CommentTable` |
+| `w:footnoteReference`, `footnotes.xml` | `NoteRef` and a Footnote story. Separator notes are preserved |
+| `wp:inline`, `wp:anchor` with `pic:pic` | `Image` |
+| `w:sdt` around blocks; inside a paragraph | `Wrapper`; `InlineWrapper` anchor |
+| `w:ins`, `w:del` + `w:delText` around runs | `marks.inserted`, `marks.deleted` |
+| `w:ins` containing `w:del` | both marks on the run |
+| `w:pPr/w:rPr/w:ins`, `w:del` | marks on the paragraph mark |
+| `w:rPrChange`, `w:pPrChange` | `marks.formatted`, `Paragraph.propsChange`; unknown old properties kept |
+| `w:trPr/w:ins`, `w:del`; `w:tcPr/w:cellIns`, `w:cellDel` | `Row.marks`; `Cell.marks` |
+| `w:tblPrChange`, `w:trPrChange`, `w:tcPrChange`, `w:sectPrChange` | `propsChange` on the owner (inside `SectionProps` for sections) |
+| `w:moveFrom`, `w:moveTo`, with range markers paired by `w:name` | `deleted` and `inserted` with a shared `MoveId`. The exporter writes new range markers around each contiguous half |
+| `w:cellMerge`, `w:numberingChange`, `w:tblGridChange` | unknown property, kept |
+| `w:oMath`, `w:pict`, `w:object`, `mc:AlternateContent`, charts, shapes, `w:endnoteReference`, `w:altChunk`, `w:ruby` | opaque |
+
+`w:pPrChange` holds paragraph properties without the mark's run properties, so the model stores the same. The writer puts every child in schema order from one table per element type (`w:pPrChange` last in `w:pPr`; `w:ins`, `w:del`, `w:moveFrom`, `w:moveTo` first in the mark's `w:rPr`; `w:rPrChange` last). Word refuses files with the wrong order, so this table has its own tests.
+
+### 8.4 Unknown content
+
+| Unknown thing | Kept as | After edits nearby | When deleted |
+|---|---|---|---|
+| Part | Original bytes in the package | Unaffected | Copied even if no longer referenced |
+| Block element | `OpaqueBlock` | Moves with the block order | Like any selected content; undo restores it |
+| Element in a run or paragraph | `OpaqueInline`, one offset unit | Moves with the text; formatting it has no effect | Same |
+| Wrapper around known content | `Wrapper` or `InlineWrapper`; the inside is editable | Kept while any content remains | Removed with its content |
+| Range marker pair | `OpaqueRange` anchor | Moves with the text | Collapses, is kept |
+| Property child element or attribute | `UnknownProps` on its owner | Copied when the owner is split; the first owner's are kept on a join (by the join policy) | Goes with its owner. "Clear formatting" removes unknown run properties |
+| Unknown parts of an image (effects, extra attributes) | Original drawing XML in `Image` | Size, position and relationship are patched into it | Goes with the image |
+
+`OpaqueXml` holds the XML text, the namespace prefixes it needs, the relationship IDs it uses, a label ("Chart", "Equation") and any plain text found inside, for display and search. The writer keeps the root's original namespace declarations and `mc:Ignorable`.
+
+An opaque item is drawn as a grey box with its label and size when known, or its fallback picture when that is PNG or JPEG. It can be selected, copied within the document, and deleted, not edited.
+
+A content control bound to custom XML (`w:dataBinding`) is overwritten by Word from that XML when the file is opened. If the user changed its text, the exporter removes the binding and reports `Approximated`.
+
+**When the user is told:**
+
+1. On opening, a bar above the page if anything is opaque, approximated or unsupported in rendering: "This document contains 3 items that can be kept but not edited", with details. No dialog.
+2. On deleting a visible opaque item: nothing special; it is visible and undo works. Deleting an **invisible** one (a zero-size marker) as part of a selection is reported in the status bar.
+3. On saving, a dialog **before** the target is replaced, whenever the report has a `Lost` item not yet accepted. For Markdown, RTF and text, which always lose something, it lists what is lost and offers to save as `.docx` instead. "Do not ask again for this document" holds until a new kind of loss appears.
+
+### 8.5 Other formats (M4)
+
+| Format | Read | Write | Lost on write |
+|---|---|---|---|
+| Markdown | CommonMark plus GitHub tables and strikethrough, via md4c (MIT) **(P)**. Headings, lists, quotes, code, emphasis, links, local images map to styles and lists. Raw HTML becomes literal text | Own writer; one normal form | Fonts, sizes, colours, page setup, headers, comments, notes, merged cells. Changes are written as accepted |
+| RTF | Own reader: text, fonts, colours, character and paragraph formatting, styles, lists, simple tables, PNG and JPEG images, links. Unknown destinations (`\*`) skipped and reported | Own writer for the same subset, Unicode as `\u` with fallback | Tracked changes (written as accepted), comments, floats (written inline), footnotes |
+| Text | UTF-8, UTF-16 with BOM; without BOM, invalid UTF-8 is read as Windows-1252 and the user is told | UTF-8 without BOM; line ending of the original file, otherwise LF | All formatting; images |
+| PDF | no | From `LayoutState` through `QPdfWriter` and the shared page painter; fonts embedded | |
+
+- Local images named in a Markdown file are loaded only from the file's folder or below, after resolving symbolic links. Remote images are never fetched; the link is kept as text.
+- PDF has no clickable links or outline in 1.0 **(P)**: the public `QPdfWriter` interface in Qt 6.12 does not offer them, and a second PDF library is a large dependency.
+- PDF and printing use `AllMarkup` or `Final` as chosen in the dialog, default `Final`. Printing uses the same painter on `QPrinter`.
+- Clipboard: M2 in-app slices and plain text. M4 adds RTF both ways for other apps. **(P)** HTML paste is not in 1.0: an HTML and CSS reader is a project of its own.
+
+### 8.6 Limits for opened files
+
+All are constants in one `Limits` struct, enforced on real output, not on sizes the file claims. Exceeding a limit is a clean error that names the limit. All values are **(P)**: far above real documents, low enough to bound memory.
+
+| Limit | Value |
+|---|---|
+| File size: docx / RTF / Markdown and text | 512 MB / 256 MB / 64 MB |
+| Total decompressed size | 1 GB |
+| One XML part, decompressed | 128 MB |
+| One media part | 256 MB |
+| Number of ZIP entries | 10,000 |
+| Compression ratio of an entry, once it has produced 16 MB | 200 : 1 |
+| XML depth / elements per part | 256 / 10 million |
+| Block nesting (tables, wrappers) | 32 |
+| Relationships per package | 20,000 |
+| Field nesting; style chain depth | 32; 64 |
+| Table columns | 1,024 |
+| RTF group depth | 256 |
+| Image dimensions for decoding | 100 megapixels, checked from the header first |
+
+- Files are never extracted to disk. Part names are normalised; names that are absolute or contain `..`, a backslash, a drive letter or NUL reject the file, as do duplicates ignoring case.
+- XML is parsed by pugixml, which does not load external entities. Any DOCTYPE is rejected before parsing. An iterative pass checks depth before any recursive code runs.
+- Numbers are parsed with range checks and clamped: font size 1 to 1638 pt, indents and spacing ±22 inches, page size 0.1 to 22 inches.
+- Image formats decoded: PNG, JPEG, GIF (first frame), BMP, WebP if available. Others (EMF, WMF, SVG, TIFF) are kept and shown as placeholders. External image links are kept and never fetched.
+- A clicked link shows its full target and opens only on confirmation, through the system browser, for `http`, `https` and `mailto`. Other schemes are not opened.
+
+### 8.7 Safe saving, autosave, recovery (M4)
+
+- **Atomic save** uses `QSaveFile` with direct-write fallback off: a temporary file in the same folder, flushed to disk, then renamed over the target. M4 verifies the flush, the permissions and symbolic links on each system. If the folder does not allow this, the save fails with an explanation and offers another place. We never write into the existing file.
+- **Verification before the rename:** for docx, reopen the temporary file, check the ZIP directory and every CRC, and run our importer on it. It must import without error and with the same block count and text hash. **(P)** It costs up to about the time of an open, on the I/O worker, and catches writer bugs before they reach the user's file.
+- If the target changed on disk since it was opened or last saved (size, time, then hash), ask before replacing it.
+- **Autosave:** 15 s after the first unsaved change, and then at most every 15 s while changes continue. It writes docx from a snapshot into `<app data>/recovery/<uuid>.docx`, plus a small JSON file (original path, time, hash of the original, process ID). It never touches the user's file. The worst loss is the interval plus one export, which must stay under a minute; the kill test measures it.
+- **Recovery:** at launch, entries whose process is gone are offered with name and time: open, or discard. A recovered document opens as modified, linked to its original path. Entries are removed after a successful save or a normal close, never because reading them failed.
+- Autosave failure (disk full) shows a persistent bar, since the user believes they are protected.
+
+## 9. Targets and dependency rules (M0)
+
+```
+de_core ------------- utf8proc
+de_layout ----------- de_core
+de_io_base ---------- de_core                      (interfaces, limits, loss report)
+de_io_docx ---------- de_io_base, pugixml, miniz
+de_io_markdown ------ de_io_base, md4c
+de_io_rtf, de_io_text de_io_base
+de_platform --------- de_core, de_layout, Qt6::Gui, Hunspell   (QtTextShaper, PagePainter, images, files)
+de_io_pdf ----------- de_io_base, de_layout, de_platform, Qt6::Gui
+de_app -------------- all of the above, Qt6::Widgets, Qt6::PrintSupport, Qt6::Svg (icons only)
+doceditor ----------- de_app                        (main only)
+```
+
+All third-party links are `PRIVATE`. Three checks make a violation fail the build:
+
+1. **Linking:** each target is created with `de_add_library(name ALLOWED ...)`. At the end of configuration it reads the real `LINK_LIBRARIES` and `INTERFACE_LINK_LIBRARIES` and stops with an error if something is not in the allowed list.
+2. **Includes:** a CMake script (`cmake -P`, no extra tool) scans the `#include` lines of each directory against its allowed prefixes. It is a build step that every library depends on. Linking alone is not enough: on this Mac, Homebrew puts all headers in one shared folder, so another library's include path could make forbidden headers visible.
+3. **The checks are tested:** a CTest case runs both on a small project with a forbidden include and a forbidden link, and expects failure.
+
+`de_app` may include only the public headers of core. A further scan rule forbids `QTextDocument`, `QTextEdit` and `QTextCursor` in all of `src/`. (`QLineEdit` and `QPlainTextEdit` in dialogs are allowed.)
+
+Dependencies **(P)**: utf8proc, pugixml, miniz, md4c (all MIT), Hunspell (used under its MPL or LGPL option), Catch2 (BSL-1.0, tests only). They are fetched by CMake at a fixed version and SHA-256. The release engineer checks each current license, and every dictionary and font license, before adding it to `THIRD_PARTY.md`. Qt is found on the system and linked dynamically.
+
+## 10. User interface (`src/app`)
+
+One process, one window per document. The UI turns events into commands and paints results. It holds no document logic.
+
+| Class | Role |
+|---|---|
+| `DocumentSession` | Owns `Editor`, layout controller, file state (path, hash, accepted losses), autosave |
+| `LayoutController` | Synchronous slice, worker jobs, current `LayoutState` |
+| `PageCanvas` (`QAbstractScrollArea`) | Paints pages, caret, selection, highlights; mouse, keyboard, IME, accessibility |
+| `ActionRegistry` | One table of `QAction`: ID, text, shortcut, enabled test, command. Menus, toolbar and tests use the same table |
+| `MainWindow` | Menus, one toolbar with style, font, size, format, list and alignment controls **(P: no ribbon; a toolbar is quicker to build and to reach by keyboard)**, status bar (page, words, language, zoom, tracking) |
+| Side panes | Navigation (headings), Comments, Changes |
+| Bars | Find and replace, messages (losses, recovery, autosave failure) |
+| Dialogs | Paragraph, Font, Styles, Page setup, Table, Image, Link, Bookmark, Cross-reference, Caption, Contents, Preferences |
+
+- **Selection** is a caret with affinity, a text range, a rectangular cell range, or one object. The affinity says which side of a line wrap or direction change the caret is on.
+- **Caret movement:** left and right move visually, using caret stops from layout; core supplies the grapheme boundaries. Up and down keep the horizontal position. Home and End work on the visual line. Word movement uses `wordAt`.
+- **IME:** composing text is not in history. The canvas lays out a **preview document**: the current snapshot with the composing text inserted by an ordinary step, never passed to `Editor`. On commit the preview is dropped and one `insertText` runs. `inputMethodQuery` returns the caret rectangle, the surrounding paragraph text and the selection. Autosave uses the real document. If the document changes while composing, the composition is cancelled.
+- **Painting:** `PagePainter` draws a `PageLayout` on any `QPainter` and is shared by canvas, PDF and print. Visible pages and one on each side are cached as pixmaps for the current zoom. An edit repaints only changed line rectangles. During a zoom gesture, cached pixmaps are scaled, then redrawn.
+- **Find and replace:** in core, on paragraph text; match case and whole words; matches across runs, not across paragraphs; skips deleted text. Replace all is one transaction. No regular expressions in 1.0 **(P)**.
+- **Spell check:** Hunspell on the worker. Results are kept by paragraph pointer and drawn as an overlay; they are not part of the document. The word being typed is not underlined. The personal dictionary is a UTF-8 text file in the app data folder. **(P)** English (US and UK) dictionaries are bundled; others can be added as files. Language comes from the run's language, else the document's.
+- **Changes display:** colour per author, underline for insertions, strike-through for deletions, a bar in the margin. Colour is never the only sign.
+- **Dark mode (M8):** the window follows the system; pages stay white by default, with an option for dark pages. PDF and print are not affected.
+- **Accessibility:** every action works by keyboard from M3. M8 adds `QAccessibleInterface` with `QAccessibleTextInterface` and `QAccessibleEditableTextInterface` for the canvas, exposing visible paragraphs, headings and tables, checked with VoiceOver by the owner. The canvas goes through one geometry query class from M2, so this adds no new layout code.
+- User-visible text goes through `tr()`. Only English is shipped.
+
+## 11. Errors and reliability
+
+- `Result<T>` holds a value or an `Error{code, message, context}` (`std::expected` is C++23). Expected failures (bad files, full disks) use it. Broken invariants are assertions in debug builds; in release builds `Editor::run` returns an error and the document stays as it was.
+- Exceptions do not cross module boundaries. Workers catch everything at their entry point and return an `Error`.
+- An import either gives a valid document or an error. If a **non-essential** part is broken (theme, comments), the document opens, the part is kept as bytes, and the report says so. If the main part is broken, opening fails. We do not guess at damaged main text.
+- After such a partial import, saving over the original is allowed only after a warning.
+- Errors appear in plain language: what happened, what is safe, what to do next. Logs are local, contain no document text, and rotate at 5 MB.
+- If the layout worker fails on a document, the page shows what is done, the error is in the message bar, and saving still works, since saving does not need layout. Page numbers are then written from the last cached values.
+
+## 12. Performance
+
+| Step of a keystroke (100 pages) | Budget |
+|---|---|
+| Command, transaction, anchors, derived data | 1 ms |
+| Shaping and breaking the edited paragraph | 2 ms |
+| Flowing the rest of the page (cached lines) | 1 ms |
+| Painting changed lines | 4 ms |
+| Left for the system compositor and variation | 8 ms |
+
+These are targets to test, not measurements. The shaping experiment gives the first real numbers.
+
+- **Opening:** import runs on the I/O worker; layout publishes the first page as soon as it exists. Images are decoded lazily, when a page becomes visible, on a worker, at screen size. Page count and scroll bar are estimates until layout completes.
+- **Scrolling:** paints from cached pixmaps. A page not yet painted is drawn directly within the frame; if its images are not decoded, a grey box is shown.
+- **Derived data** (labels, sequences, outline) is recomputed on every transaction that changes a list paragraph, heading or field, and skipped otherwise.
+- **Benchmarks** in `tests/perf` use the generated 100-page document (seeded; images, tables, lists, from M5 notes and floats, from M6 revisions). They measure keystroke to painted frame at the beginning, middle and end of the document, opening, and scrolling. The owner's Mac gives the official numbers, stored in `docs/PROGRESS.md`. CI runs them for crashes and for gross regressions (over 3 times the stored CI value).
+
+## 13. Testing
+
+| Kind | What it checks | From |
+|---|---|---|
+| Unit | Each step with its inverse and mapping; style resolution, graphemes (Unicode's own test file), list labels, schema order | M1 |
+| Property | Seeded random command sequences (20 to 200 commands, tracking on and off, tables, several authors). After every transaction: `validate`. After undoing all: deep equality with the original, anchors and IDs included. After redoing all: equality with the final state. Accept and reject laws (6.5) | M1 |
+| Layout oracle | After random edits, incremental layout equals a full layout from scratch | M2 |
+| Golden layout | JSON of page, region, line and text-range positions. Mostly with `FakeShaper`, exact on all systems. A smaller set with `QtTextShaper` and bundled fonts; tolerance 0.25 pt for positions, none for break offsets | M2 |
+| Termination | Generated bad cases: notes taller than a page, floats that push their anchors, one-character columns, rows that never fit | M5 |
+| Round trip | docx to model to docx to model: equal models. Opaque XML compared in canonical form, unknown parts byte for byte. LibreOffice as a second reader where available | M4 |
+| Fuzz | libFuzzer on each importer and on ZIP and XML layers, with address and undefined-behaviour sanitizers; seeds from the fixtures. In CI on Linux Clang (Apple's Clang has no libFuzzer runtime): 60 s per target on each push, 1 hour before a release | M4 |
+| UI | Qt Test on the offscreen platform, driving `ActionRegistry` and the canvas; IME through synthetic `QInputMethodEvent` | M2 |
+| Reliability | Kill the app while editing and check the loss; full disk and failing writes through an injected sink; save interrupted before the rename | M4 |
+
+- A failing property test prints its seed and shrinks the sequence by removing commands. Each found bug becomes a unit test. We write this small generator ourselves; no extra library.
+- Golden files change only through an explicit `--update-golden` run, reviewed in the commit.
+- CI: macOS, Windows, Linux builds and tests; a Linux Clang job with address and undefined-behaviour sanitizers; a thread sanitizer job for the layout worker from M2.
+- Test fonts **(P)**: Noto Sans, Noto Serif, Noto Sans Arabic, Noto Sans Hebrew, Noto Emoji (all OFL), stored in `tests/fixtures/fonts` with their licenses.
+- Opening saved files in real Word is only possible for the owner, and is listed in `docs/MANUAL_CHECKS.md` from M4.
+
+## 14. The seven architecture requirements
+
+| # | Requirement | Where it is met |
+|---|---|---|
+| 1 | All edits are commands | 5.1: only `Editor::run` replaces the document; nodes are `const` |
+| 2 | Revisions in the model from M1 | 4.2, 6.3 to 6.6, tested in M1 without UI |
+| 3 | Anchors survive edits and undo | 5.4, 6.1 |
+| 4 | Layout flows into regions | 7.3, in use from M2 |
+| 5 | Layout is incremental and never blocks typing | 7.9, 7.10. Exception stated: one paragraph that is itself over the budget |
+| 6 | Unknown docx content is preserved | 8.2, 8.4 |
+| 7 | One encoding, graphemes, bidirectional text, IME | 4.1, 7.2, 10 |
+
+## 15. Open questions for the owner
+
+1. **Pasting from web browsers.** Browsers usually offer HTML and plain text. Without an HTML reader, text pasted from a web page loses its formatting in 1.0. Is that acceptable? The proposal is yes. If not, a small HTML reader adds a task to M4.
+2. **PDF links.** Contents entries and hyperlinks will not be clickable in exported PDFs in 1.0. Is that acceptable? The proposal is yes, because the alternative is a second PDF library.
+3. **Spell-check languages.** Is English (US and UK) enough to bundle, with others added as files?
+
+Everything else marked (P) stands unless the owner objects at the gate.
+
+## 16. Known weak points
+
+Ordered by how likely they are to hurt.
+
+1. **Qt as the source of cluster data.** The shaping experiment showed this works on macOS for mixed fonts, emoji, Hebrew and Arabic, but only with the rules in 7.2. Not tested: ligatures that span several graphemes, Indic scripts, justified text, Windows and Linux. M2 must run the same checks on all three systems in CI. The fallback is HarfBuzz behind the same interface.
+2. **Glyphs crossing threads.** On macOS, text shaped on a worker and painted from recreated fonts was pixel-identical, including emoji and fallback fonts. Windows and Linux are untested. The checksum detects a mismatch and reshaping repairs it, at the cost of work on the UI thread.
+3. **Interaction of page rules.** Notes, float restarts, keep-with-next, balanced columns and split rows each terminate alone. The argument for the combination is the progress rule plus fixed limits, not a proof. When a limit is reached, the page is valid but may look wrong. The termination and oracle tests are the real defence.
+4. **The page checkpoint must be complete.** If something that influences a page is missing from `Checkpoint`, layout stops too early and shows wrong pages. Only the oracle test finds this. Pinned floats (`floatsAlreadyPlaced`) were such a case while this spec was written; there may be others.
+5. **Tracked paragraph marks.** Join policy, section breaks, inserted-then-deleted marks from different authors, and tables between paragraphs combine into many cases. The accept and reject laws start from documents without revisions and do not cover layered changes by several authors.
+6. **Regenerating known docx parts.** Every known element is rewritten, so a mistake in schema order or a property we think we understand can damage a file that Word then repairs or refuses. Import verification uses our own reader, which shares our misunderstandings. Only real Word shows this, and only the owner can run it.
+7. **Very long paragraphs.** One paragraph of 100,000 characters is copied and shaped again on every keystroke, and will miss the 16 ms target. In the shaping experiment a paragraph of 10,000 characters with some Hebrew already took 21 ms at p95; 2,000 characters took 5 ms.
+8. **Fidelity to Word's layout.** Line height, autofit tables and pinned floats will differ from Word. Users may see different page counts.
+9. **Text extraction from PDF.** Drawing glyph runs through `QPdfWriter` may give poor copy and search for ligatures and Arabic. Not verified.
+10. **Autosave through the docx exporter.** An exporter bug on one document disables both saving and recovery for it. The persistent failure bar tells the user, but there is no second format to fall back on.

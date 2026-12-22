@@ -7,3 +7,24 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-21 | Qt from Homebrew `qtbase` and `qtsvg`, not the full `qt` package | Only Widgets, PrintSupport and Svg are needed |
 | 2026-12-21 | `clang-format` and `clang-tidy` from Homebrew LLVM by full path; Apple clang stays the compiler | Avoids changing the system toolchain |
 | 2026-12-21 | Agents use a tool allowlist without `Agent` | They cannot spawn more agents |
+| 2026-12-21 | Text is UTF-16; positions are (block ID, UTF-16 offset); inline objects take one U+FFFC | Matches Qt shaping indexes, so no index translation |
+| 2026-12-21 | utf8proc in core for grapheme clusters, case folding and categories (proposal) | Small, MIT, no Qt; ICU is far larger |
+| 2026-12-21 | Lengths are 64-bit EMU everywhere | Every docx length in twips, half-points or EMU is exact |
+| 2026-12-21 | The document is an immutable, structurally shared tree | Cheap snapshots; pointer equality gives the layout cache key and dirty test |
+| 2026-12-21 | Undo applies inverse steps that hold the old nodes; anchors are restored from before/after records in each step, not by mapping | A mapping cannot restore positions inside deleted text |
+| 2026-12-21 | Footnote references and cross-references are inline objects; only ranges (comments, bookmarks, wrappers) are anchors | They occupy a place in the text, so they move with it by construction |
+| 2026-12-21 | Tracked changes are attributes on runs, paragraph marks, rows and cells; property changes keep the complete old properties | Matches docx and moves with content |
+| 2026-12-21 | Imported tracked moves are kept and resolved as pairs; the app creates none (proposal) | The brief asks only for insertions, deletions and formatting changes |
+| 2026-12-21 | Own line breaker over cluster data from `TextShaper`; Qt supplies shaping and break opportunities | Wrapping and footnote decisions belong in layout; depends on the shaping experiment |
+| 2026-12-21 | Incremental layout restarts from page checkpoints and stops when a checkpoint matches an old page | Floats and notes make block heights depend on the page |
+| 2026-12-21 | A line is charged with its footnotes and never retried; a float restarts a page at most once and is then pinned | Guarantees that layout terminates |
+| 2026-12-21 | Displayed field values are derived data, never written to the model by layout | Refreshing page numbers creates no undo steps and no unsaved changes |
+| 2026-12-21 | docx: known parts are rewritten from the model, unknown parts copied byte for byte, unknown elements and properties kept in the model | One write path; copying untouched paragraphs verbatim would add a second one |
+| 2026-12-21 | The docx reader and writer cover all model features in M4, before their UI exists | Otherwise tracked or commented text would be hidden or lost until M5 to M7 |
+| 2026-12-21 | Every docx save is verified by re-importing the temporary file before it replaces the target (proposal) | Catches writer bugs before they reach the user's file |
+| 2026-12-21 | `.docm`, Strict Open XML and encrypted files are refused with a message (proposal) | Macros are out of scope; Strict uses other namespaces throughout |
+| 2026-12-21 | Dependency rules are enforced by a link allow-list and an include scan, both tested | Homebrew's shared include folder contains Qt headers, so linking rules alone can be bypassed |
+| 2026-12-21 | No HTML paste and no clickable PDF links in 1.0 (proposal, open question) | Each needs a large addition; `QPdfWriter` in Qt 6.12.1 has no public link function |
+| 2026-12-21 | Keep Qt shaping behind `TextShaper`, with the usage rules in SPEC 7.2; no HarfBuzz stack | The shaping experiment passed: exact breaks, correct carets, 0 pixels different from Qt's own drawing |
+| 2026-12-21 | `.docx` known parts are regenerated from the model with opaque nodes; other parts are copied without recompressing | The preservation experiment passed: one word was the only difference in canonical XML |
+| 2026-12-21 | Never use LibreOffice's plain-text export in tests; use ODT or PDF, with time and file-size caps | On the experiment's fixture it wrote a 4 GB temporary file and did not finish, for the unedited input too |
