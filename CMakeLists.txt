@@ -30,6 +30,8 @@ if(BUILD_TESTING)
         tests/unit/core/block_list_test.cpp
         tests/unit/core/default_document_test.cpp
         tests/unit/core/document_test.cpp
+        tests/unit/core/editor_random_test.cpp
+        tests/unit/core/editor_test.cpp
         tests/unit/core/equality_test.cpp
         tests/unit/core/graphemes_test.cpp
         tests/unit/core/legal_text_test.cpp
