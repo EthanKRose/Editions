@@ -309,6 +309,13 @@ TEST_CASE("tracked: text typed over an edge that no join crosses stays before it
     checkAnn(u"{[b} T({c}|{d]e}) {}", type(u"x"), u"{-b-}- T({-c-+x^+}|{-d-e}) {}");
 }
 
+TEST_CASE("tracked: new text does not go into a paragraph whose end is deleted already") {
+    // Its end goes when the deletion is accepted, and a new empty paragraph with it.
+    checkAnn(u"{[a} F({b}- {c} W(T({d]e}) {}) {})", enter, u"{-a-}- F({-b-}- {-c-}+ {^} W(T({-d-e}) {}) {})");
+    checkAnn(u"{[a} F({b}- {c} W(T({d]e}) {}) {})", type(u"x"),
+             u"{-a-}- F({-b-}- {-c-+x^+} W(T({-d-e}) {}) {})");
+}
+
 TEST_CASE("tracked: an input method leaves no trail") {
     Session s(u"{a^b}");
     s.run(type(u"k"));

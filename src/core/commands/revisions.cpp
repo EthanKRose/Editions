@@ -129,8 +129,21 @@ Position Revisions::placeBehind(const Document& document, const Range& range, bo
                 },
                 old->levels.front().node);
     }
-    const Ref<Paragraph> paragraph = findParagraph(document, block);
-    return paragraph ? Position{block, static_cast<std::uint32_t>(paragraph->text.size())} : to;
+    const std::optional<BlockPath> path = findNode(document, block);
+    if (!path)
+        return to;
+    // If the end of the paragraph is deleted already, it will be joined with the next one.
+    const BlockList& siblings = *path->siblings();
+    const Paragraph* paragraph = nullptr;
+    for (std::size_t i = path->levels.front().index; i < siblings.size(); ++i) {
+        const auto* next = std::get_if<Ref<Paragraph>>(&siblings.at(i));
+        if (!next)
+            break;
+        paragraph = next->get();
+        if (!paragraph->mark.marks || !paragraph->mark.marks->deleted)
+            break;
+    }
+    return paragraph ? Position{paragraph->id, static_cast<std::uint32_t>(paragraph->text.size())} : to;
 }
 
 Run Revisions::inserted(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, Run run) {
