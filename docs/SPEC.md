@@ -186,6 +186,8 @@ class FieldValues {                       // derived, immutable, replaced as a w
 | Unknown | the cached result | never |
 
 - Tracked deleted text does not count for outline, contents, `Seq` and `Ref`. A `Ref` whose bookmark holds the `Ref` itself, directly or through others, shows its cached text. Values that depend on the page are added by layout (M2).
+- **Supported switches.** `Seq`: `\n \c \r \h` and the number formats of `\*`. `Ref`: `\h \n \r \w`; a paragraph without a number gives `0`. Contents: `\o \t \u \h \n`; a list that asks for something else than headings (`\a \b \c \f \l`) or is locked is not updated, and the user is told. A field with any other switch that changes its value shows its saved text.
+- Each story counts its captions on its own. All `Ref`s together show at most 2^20 characters; past that they keep their saved text.
 - "Update contents" is not tracked, since a `FieldBlock` has no marks (6.4).
 - If only some markers of a group in a saved result go, the rest of that group goes and the outer field stays, with its text.
 - Displayed values are never written into the model by layout, so refreshing creates no undo step and no dirty flag. The exporter writes the current value as the cached result.
@@ -381,7 +383,7 @@ A flat vector copied when an anchor moves costs about 240 KB for 5,000 anchors, 
 
 ### 6.2 Comments
 
-`CommentTable` maps a comment ID to `{author, initials, date, parent, resolved, StoryId, preserved docx IDs}`. A thread is a root and its replies; replies have one level, as in docx. The root owns the `CommentRange` anchor. All changes go through `SetPart` and `SetAnchor`. Deleting the root deletes its thread and its anchor; deleting a reply deletes only that. A reply to a reply joins the thread of the root. `resolved` belongs to the root. Comments are not tracked, and they can be added over deleted text too. A comment needs a selection; with only a caret it takes the word at it, and in an empty place it is refused with a message.
+`CommentTable` maps a comment ID to `{author, initials, date, parent, resolved, StoryId, preserved docx IDs}`. A thread is a root and its replies; replies have one level, as in docx. The root owns the `CommentRange` anchor. All changes go through `SetPart` and `SetAnchor`. Deleting the root deletes its thread and its anchor; deleting a reply deletes only that. A reply to a reply joins the thread of the root. `resolved` belongs to the root. Comments are not tracked, and they can be added over deleted text too. A comment needs a selection; with only a caret it takes the word at it, and in an empty place it is refused with a message. Headers, footers and comments cannot have comments.
 
 ### 6.3 Revision attributes
 
