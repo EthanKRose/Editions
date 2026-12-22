@@ -61,8 +61,6 @@ BlockPath afterDeletions(BlockPath path) {
 
 // Whether the paragraph at the index will go, and a table then comes in its place.
 bool leavesTable(const BlockList& siblings, std::size_t index) {
-    if (!willGo(siblings.at(index)))
-        return false;
     while (index < siblings.size() && willGo(siblings.at(index)))
         ++index;
     return index < siblings.size() && isTable(siblings.at(index));
@@ -113,11 +111,6 @@ Ref<Row> Revisions::inserted(const Ref<Row>& row) {
     if (!onlyInserted_)
         onlyInserted_ = insertedMark();
     return insertedNode(row);
-}
-
-bool Revisions::isBehindText(const Document& document, Position place) {
-    const std::optional<BlockPath> path = findNode(document, place.block);
-    return path && beforeOf(*path, place.offset).isText;
 }
 
 std::optional<Position> Revisions::insertBlocks(Draft& draft, const Paragraph& like,

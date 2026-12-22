@@ -110,6 +110,7 @@ TEST_CASE("tracked: pasted paragraphs continue the text around them") {
     checkAnn(u"c{[a]b}", pasted(closed), u"H{-a-+x+}+p Q{+y+}+ c{^b}"); // x has the look of its own paragraph
     checkAnn(u"c{a[b} N{c]d}", pasted(closed), u"c{a-b-}- N{-c-+x+}+ Q{+y+}+ c{^d}p");
     checkAnn(u"{a[b} T({c}) {d]e}", pasted(closed), u"{a-b-}- T(-{-c-}-) {-d-+x+}+ Q{+y+}+ {^e}");
+    checkAnn(u"c{a[b} H{]c}", pasted(closed), u"c{a-b-}- H{+x+}+ Q{+y+}+ c{^c}p");
     checkAnn(u"{a[} {(b]c)d}", pasted(closed), u"{a}- H{+x+}+ Q{+y+}+ {^(-b-c)d}"); // not in the control
     checkAnn(u"{a}- {^b}", pasted(closed), u"{a}- H{+x+}+ Q{+y+}+ {^b}");
 }
@@ -237,6 +238,7 @@ TEST_CASE("tracked: keys after a paste keep both laws") {
 
 TEST_CASE("tracked: joining pasted paragraphs keeps the properties to return to") {
     checkAnn(u"Q{+y^+}+ H{b}", forward, u"Q{+y^+b}p");
+    checkAnn(u"H{+y^+}+p H{b}", forward, u"H{+y^+b}"); // the old ones again, so nothing has changed
     checkAnn(u"H{-a-+[x+}+p Q{]+y+}+ {b}", forward, u"Q{-a-^+y+}+p {b}");
 }
 

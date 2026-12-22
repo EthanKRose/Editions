@@ -69,9 +69,6 @@ public:
     // Returns where the text of the first block went, if that is another paragraph now.
     std::optional<Position> insertBlocks(Draft& draft, const Paragraph& like, std::vector<Block> blocks,
                                          bool openEnd, bool keepsApart, IdSource& ids);
-    // Whether there is text before the place that stays when all deletions are accepted, in all paragraphs
-    // that will be one then.
-    static bool isBehindText(const Document& document, Position place);
     // Where new text goes that replaces a range: behind the deleted text, but on the side of an edge that no
     // join crosses where it would be without tracking. `untracked` has deleted the range for real.
     static Position placeBehind(const Document& document, const Range& range, bool isSelection,

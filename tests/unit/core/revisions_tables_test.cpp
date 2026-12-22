@@ -289,4 +289,27 @@ TEST_CASE("tracked: an anchor never moves into an inserted table when a paragrap
     CHECK(editor.document() == document);
 }
 
+TEST_CASE("tracked: a cell goes with all of its columns or with none") {
+    // The one in two columns stays for the text of somebody else in the second, and so does what is below it.
+    checkTable(u"[+a- / +b ]c", noColumns, "@+~a- / +~b ~c");
+    checkTable(u"[+a- +c / +d +e- / +f +g ]h", noColumns, "@+~a- +~c / +~d +~e- / +~f +~g ~h");
+    // Of a field with a marker in a cell that goes, the others go too.
+    checkAnn(u"T(:+{+[<1+}|{+>1]+}) {}", noColumns, u"T(:-{^}) {}");
+}
+
+TEST_CASE("tracked: what keeps blocks apart has no properties to return to") {
+    checkAnn(u"T({a}) H{^b}", newTable, u"T({a}) {}+ T(+{^}+) H{b}");
+    checkAnn(u"T(:-{a}) {^b}", newTable, u"T(:-{a}) T(+{^}+) {b}"); // which goes without its only column
+    checkAnn(u"T() {^b}", newTable, u"T() {}+ T(+{^}+) {b}");       // but this one stays
+    checkAnn(u"{a[b}+ T() {]c}", backspace, u"{a-^b-} T() {c}");
+    // The end of a paragraph that has to stay before a table waits for that to go.
+    checkAnn(u"F({[}+ T(&{&b&}&) {c]d}) {}", backspace, u"F({^}+- T(&-{&-b&-}&-) {-c-d}) {}");
+}
+
+TEST_CASE("a deletion without tracking leaves the caret in an inserted table") {
+    const Marked start = parse(u"{a} {[} T(+{x]y}+) {b}");
+    const tables::Case result = run({start.document, start.selection}, {backspace}, {});
+    CHECK(print(result.document, result.selection) == "{a} T(+{^y}+) {b}");
+}
+
 } // namespace de::test::revision_tables

@@ -251,15 +251,15 @@ TEST_CASE("two authors never lose each other's text, but in rows of the one who 
             const Document& after = session.editor.document();
             INFO("gives " << print(after, session.editor.selection(), random.kind));
 
-            struct Placed {
+            struct Found {
                 Unit unit;
                 BlockId block;
             };
             const auto unitsIn = [](const Document& document) {
-                std::map<Letter, Placed> result;
+                std::map<Letter, Found> result;
                 for (const auto& [id, paragraph] : paragraphsOf(document))
                     for (const Unit& unit : unitsOf(paragraph->text, paragraph->runs, paragraph->objects))
-                        result.emplace(Letter(unit.character, identityOf(unit)), Placed{unit, id});
+                        result.emplace(Letter(unit.character, identityOf(unit)), Found{unit, id});
                 return result;
             };
             const auto old = unitsIn(before);

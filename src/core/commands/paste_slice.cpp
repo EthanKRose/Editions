@@ -105,8 +105,8 @@ Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, D
     if (revisions.isOn()) {
         marked = revisions.withMarks(*range, true, draft);
         place = findNode(marked->document(), marked->caret().block);
-        target.anchors =
-            context.document.anchors; // deleted bookmarks stay for now, and with them their names
+        // Deleted bookmarks stay for now, and with them their names.
+        target.anchors = context.document.anchors;
     }
     Result<PreparedSlice> result =
         prepareSlice(slice, target, caret, asLine, context.ids, place ? &*place : nullptr);
