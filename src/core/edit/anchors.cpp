@@ -277,6 +277,7 @@ Result<void> replay(Document& working, const Step& step, const std::vector<Ancho
             return done.error();
     if (!patches.empty())
         changed.anchors = patched(*changed.anchors, patches, side);
+    // Nothing may touch `working` before this move, so that running out of memory leaves it unchanged.
     working = std::move(changed);
     return {};
 }
