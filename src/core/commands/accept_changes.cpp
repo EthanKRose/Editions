@@ -284,6 +284,12 @@ BlockList untracked(const BlockList& blocks) {
 
 } // namespace
 
+Ref<Paragraph> emptyWith(BlockId id) {
+    Paragraph result;
+    result.id = id;
+    return std::make_shared<const Paragraph>(std::move(result));
+}
+
 void replaceRows(Draft& draft, BlockId id, const std::vector<Ref<Row>>& rows) {
     const std::optional<BlockPath> path = findNode(draft.document(), id);
     if (!path)
@@ -295,9 +301,7 @@ void replaceRows(Draft& draft, BlockId id, const std::vector<Ref<Row>>& rows) {
     }
     std::vector<Block> rest;
     if (path->siblings()->size() == 1) { // no story or container may be empty
-        Paragraph paragraph;
-        paragraph.id = id;
-        rest.emplace_back(std::make_shared<const Paragraph>(std::move(paragraph)));
+        rest.emplace_back(emptyWith(id));
     }
     draft.add(ReplaceChildren{parentOf(*path), path->levels.front().index, 1, rest});
 }

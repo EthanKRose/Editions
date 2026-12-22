@@ -312,4 +312,35 @@ TEST_CASE("a deletion without tracking leaves the caret in an inserted table") {
     CHECK(print(result.document, result.selection) == "{a} T(+{^y}+) {b}");
 }
 
+TEST_CASE("the steps of deleting a column do not grow with the fields that it cuts") {
+    // Each step copies the row list.
+    for (const std::u16string_view sign : {u"", u"+"})
+        for (const bool isTracking : {true, false}) {
+            const auto steps = [&](char16_t rows) {
+                std::u16string text = u"T({[a]}|{b}";
+                for (char16_t pair = u'1'; pair < u'1' + rows; ++pair)
+                    text.append(u" / {")
+                        .append(sign)
+                        .append({u'<', pair})
+                        .append(sign)
+                        .append(u"}|{c")
+                        .append(sign)
+                        .append({u'>', pair})
+                        .append(sign)
+                        .append(u"}");
+                const Marked start = parse(text.append(u") {}"));
+                Editor editor(start.document);
+                REQUIRE(editor.setSelection(start.selection).ok());
+                editor.setTracking(isTracking);
+                editor.setAuthor(u"Ann");
+                const Transaction transaction = noColumns(editor.context());
+                REQUIRE(editor.run(transaction).ok());
+                REQUIRE(editor.undo());
+                CHECK(editor.document() == start.document);
+                return transaction.steps.size();
+            };
+            CHECK(steps(9) == steps(2));
+        }
+}
+
 } // namespace de::test::revision_tables

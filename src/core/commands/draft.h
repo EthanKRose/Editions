@@ -14,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <string_view>
 #include <vector>
 
@@ -169,6 +170,16 @@ bool mayGoFromStart(const BlockPath& path, const Block& next);
 // nothing but deleted text counts as empty when it is joined.
 void removeParagraphMark(Draft& draft, BlockId paragraph, bool overDeleted = false);
 
+// The blocks with a place in them: the caret or the end of an anchor.
+std::set<BlockId> blocksWithPlaces(const Draft& draft);
+// Puts changed versions of paragraphs in their place that are in tables of this story, which is that of the
+// draft now. One step does it for each outermost table, since each copies its row list. Takes them out of
+// the map. The others are left: those that are in no table, and those with a place in them and text of
+// another length.
+void replaceInTables(Draft& draft, const Story& story, std::map<BlockId, Ref<Paragraph>>& changed);
+
+// An empty paragraph with this ID.
+Ref<Paragraph> emptyWith(BlockId id);
 // Gives a table these rows. Without any it goes, and leaves an empty paragraph if it was alone in its list.
 void replaceRows(Draft& draft, BlockId table, const std::vector<Ref<Row>>& rows);
 

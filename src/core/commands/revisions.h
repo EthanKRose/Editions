@@ -110,21 +110,23 @@ private:
     std::vector<Segment> segmentsOf(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to);
     static InlineSlice leftOf(const Paragraph& paragraph, std::span<const Segment> segments);
     void deleteText(Draft& draft, BlockId id, std::uint32_t from, std::uint32_t to);
-    // Marks these rows with all in them and takes mine out. All of a table is marked in one step, since each
-    // step copies its row list. What needs a step of its own stays as it is: paragraph ends that go for real,
-    // and paragraphs with a place in them and text that goes.
+    // The paragraph without this text, or with marks on it.
+    Ref<Paragraph> deletedIn(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to);
+    // What one deletion takes, and how: see track_deletion.h.
+    struct Part;
     struct Rows;
-    struct Tables;
-    void markRows(Draft& draft, const std::vector<Rows>& all, Tables& tables);
-    template <class Node> Ref<Node> marked(const Ref<Node>& node, Tables& tables);
-    Ref<Table> marked(const Ref<Table>& table, Tables& tables);
-    Ref<Table> marked(const Ref<Table>& table, std::size_t first, std::size_t end, Tables& tables);
-    Ref<Paragraph> marked(const Ref<Paragraph>& paragraph, Tables& tables);
-    static Ref<OpaqueBlock> marked(const Ref<OpaqueBlock>& block, Tables& tables);
-    // What one deletion takes, and how.
     struct Deletion;
-    void addGone(Deletion& deletion, const Table& table) const;
+    void addRows(Deletion& deletion, const Table& table, const Rows& rows) const;
     void carryOut(Draft& draft, const Document& before, const Story& story, const Deletion& deletion);
+    // The same for all in tables, with one step for each of them. What needs a step of its own stays as it
+    // is: text that goes for real in a paragraph with a place in it, and what goes around such a paragraph.
+    struct Tables;
+    void markTables(Draft& draft, const Deletion& deletion, Tables& tables);
+    template <class Node> Ref<Node> marked(const Ref<Node>& node, Tables& tables, bool isWaiting);
+    Ref<Table> marked(const Ref<Table>& table, Tables& tables, bool isWaiting);
+    Ref<Paragraph> marked(const Ref<Paragraph>& paragraph, Tables& tables, bool isWaiting);
+    static Ref<OpaqueBlock> marked(const Ref<OpaqueBlock>& block, Tables& tables, bool isWaiting);
+    Ref<Cell> joined(const Ref<Cell>& cell, Tables& tables);
     void deleteMark(Draft& draft, BlockId paragraph);
     void deletePartners(Draft& draft, PairCounts pairs);
     PairCounts sharedPairs(const Story& story) const;

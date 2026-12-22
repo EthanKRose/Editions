@@ -1,10 +1,10 @@
-#include "core/commands/revisions.h"
-#include "core/commands/tables.h"
+#include "core/commands/track_deletion.h"
 #include "core/edit/block_path.h"
 #include "core/model/walk.h"
 
 #include <algorithm>
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -22,8 +22,9 @@ namespace {
 
 bool isDeleted(const Ref<RevisionMarks>& marks) { return marks && marks->deleted; }
 
-// Finds the tables that lie wholly between the paragraphs with the ends of a range, or all of a story.
-// Recurses with the nesting of blocks, which importers and commands cap (SPEC 5.5, 8.6).
+// Finds the tables that lie wholly between the paragraphs with the ends of a range, or all of a story, and
+// those that hold any paragraph of it. Recurses with the nesting of blocks, which importers and commands cap
+// (SPEC 5.5, 8.6).
 class CoveredTables {
 public:
     CoveredTables(const Range& range, bool isStory)
@@ -31,32 +32,38 @@ public:
 
     void add(const BlockList& blocks) {
         for (const Block& block : blocks)
-            std::visit([this](const auto& node) { add(*node); }, block);
+            std::visit([this](const auto& node) { add(node); }, block);
     }
 
-    std::vector<const Table*> tables; // an outer one before those in its cells
+    std::vector<Ref<Table>> covered;
+    std::vector<Ref<Table>> touched; // only the outermost ones
 
 private:
-    void add(const Paragraph& paragraph) {
-        if (!isStory_ && (paragraph.id == from_ || paragraph.id == to_))
-            isInside_ = paragraph.id == from_;
+    void add(const Ref<Paragraph>& paragraph) {
+        const bool isEnd = paragraph->id == from_ || paragraph->id == to_;
+        isTouched_ = isTouched_ || isInside_ || isEnd;
+        if (!isStory_ && isEnd)
+            isInside_ = paragraph->id == from_;
     }
-    void add(const Table& table) {
+    void add(const Ref<Table>& table) {
         const bool wasInside = isInside_;
-        const std::size_t place = tables.size();
-        tables.push_back(&table);
-        for (const Ref<Row>& row : table.rows)
+        if (depth_++ == 0)
+            isTouched_ = isInside_;
+        for (const Ref<Row>& row : table->rows)
             for (const Ref<Cell>& cell : row->cells)
                 add(cell->children);
-        if (!wasInside || !isInside_)
-            tables.erase(tables.begin() + static_cast<std::ptrdiff_t>(place));
+        if (wasInside && isInside_)
+            covered.push_back(table);
+        if (--depth_ == 0 && isTouched_)
+            touched.push_back(table);
     }
-    void add(const Wrapper& wrapper) { add(wrapper.children); }
-    void add(const FieldBlock& block) { add(block.children); }
-    void add(const OpaqueBlock& /*block*/) {}
+    void add(const Ref<Wrapper>& wrapper) { add(wrapper->children); }
+    void add(const Ref<FieldBlock>& block) { add(block->children); }
+    void add(const Ref<OpaqueBlock>& /*block*/) {}
 
     BlockId from_, to_;
-    bool isStory_, isInside_;
+    bool isStory_, isInside_, isTouched_ = false;
+    int depth_ = 0;
 };
 
 // Whether the paragraph's end has nothing to join with now, but will once an inserted table behind it is
@@ -74,39 +81,6 @@ bool isBeforeInsertedTable(const Document& document, BlockId id) {
 }
 
 } // namespace
-
-// Rows of one table.
-struct Revisions::Rows {
-    BlockId table;
-    std::size_t first = 0, end = 0;
-};
-
-struct Revisions::Tables {
-    std::set<BlockId> held;   // paragraphs with a place in them, of which no text may go here
-    std::set<BlockId> done;   // paragraphs that need no other step, or only one for their end; tables
-    std::vector<Rows> losing; // of which those that are mine go for real
-};
-
-struct Revisions::Deletion {
-    struct Part {
-        const Paragraph* paragraph = nullptr;
-        std::uint32_t from = 0, to = 0;
-    };
-
-    std::vector<Part> parts;             // all paragraphs with what goes of their text, in reading order
-    std::vector<const Paragraph*> marks; // those whose end goes, in the same order
-    std::vector<Rows> rows;              // that go with all in them; those of an outer table first
-    std::set<BlockId> gone = {};         // the paragraphs in those of these rows that are mine
-    BlockId last = {};                   // the paragraph with the end of a range, whose own end stays
-};
-
-struct Revisions::Segment {
-    std::uint32_t from, to;
-    std::size_t object; // the index of the first one in it
-    Run run;            // marked, if that is new; the end is not set
-    bool isReal;        // it goes for real
-    bool isChanged;     // the marks are new
-};
 
 // What is left of the segments.
 InlineSlice Revisions::leftOf(const Paragraph& paragraph, std::span<const Segment> segments) {
@@ -190,6 +164,22 @@ std::vector<Revisions::Segment> Revisions::segmentsOf(const Paragraph& paragraph
     return result;
 }
 
+Ref<Paragraph> Revisions::deletedIn(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to) {
+    const auto length = static_cast<std::uint32_t>(paragraph.text.size());
+    InlineSlice result = sliceOf(paragraph, 0, from);
+    for (const InlineSlice& piece :
+         {leftOf(paragraph, segmentsOf(paragraph, from, to)), sliceOf(paragraph, to, length)}) {
+        result.text += piece.text;
+        appendRuns(result.runs, piece.runs);
+        result.objects.insert(result.objects.end(), piece.objects.begin(), piece.objects.end());
+    }
+    Paragraph changed = paragraph;
+    changed.text = std::move(result.text);
+    changed.runs = std::move(result.runs);
+    changed.objects = std::move(result.objects);
+    return std::make_shared<const Paragraph>(std::move(changed));
+}
+
 void Revisions::deleteText(Draft& draft, BlockId id, std::uint32_t from, std::uint32_t to) {
     const Ref<Paragraph> paragraph = findParagraph(draft.document(), id);
     if (!paragraph)
@@ -245,105 +235,6 @@ void Revisions::deleteText(Draft& draft, BlockId id, std::uint32_t from, std::ui
     }
 }
 
-// The nodes are the very same if nothing in them changes.
-Ref<Paragraph> Revisions::marked(const Ref<Paragraph>& paragraph, Tables& tables) {
-    const std::vector<Segment> segments =
-        segmentsOf(*paragraph, 0, static_cast<std::uint32_t>(paragraph->text.size()));
-    const bool isLosing = std::ranges::any_of(segments, &Segment::isReal);
-    if (isLosing && tables.held.contains(paragraph->id))
-        return paragraph;
-    tables.done.insert(paragraph->id);
-    const bool isEndMarked = !isMine(paragraph->mark.marks) && !isDeleted(paragraph->mark.marks);
-    if (!isLosing && !isEndMarked && std::ranges::none_of(segments, &Segment::isChanged))
-        return paragraph;
-    Paragraph result = *paragraph;
-    InlineSlice left = leftOf(*paragraph, segments);
-    result.text = std::move(left.text);
-    result.runs = std::move(left.runs);
-    result.objects = std::move(left.objects);
-    if (isEndMarked)
-        result.mark.marks = deletedMarks(result.mark.marks);
-    return std::make_shared<const Paragraph>(std::move(result));
-}
-
-Ref<OpaqueBlock> Revisions::marked(const Ref<OpaqueBlock>& block, Tables& /*tables*/) { return block; }
-
-Ref<Table> Revisions::marked(const Ref<Table>& table, Tables& tables) {
-    return marked(table, 0, table->rows.size(), tables);
-}
-
-Ref<Table> Revisions::marked(const Ref<Table>& table, std::size_t first, std::size_t end, Tables& tables) {
-    tables.done.insert(table->id);
-    std::vector<Ref<Row>> rows = table->rows;
-    bool isLosing = false;
-    for (std::size_t i = first; i < end; ++i) {
-        if (isMine(rows[i]->marks)) { // with the tables in it
-            walk(rows[i], [&tables](BlockId id, const Paragraph* /*paragraph*/) { tables.done.insert(id); });
-            isLosing = true;
-        } else {
-            rows[i] = marked(rows[i], tables);
-        }
-    }
-    if (isLosing)
-        tables.losing.push_back({table->id, first, end});
-    if (rows == table->rows)
-        return table;
-    Table result = *table;
-    result.rows = std::move(rows);
-    return std::make_shared<const Table>(std::move(result));
-}
-
-// Of a container, row or cell.
-template <class Node> Ref<Node> Revisions::marked(const Ref<Node>& node, Tables& tables) {
-    Node copy = *node;
-    bool isChanged = false;
-    if constexpr (holdsBlocks<Node>) {
-        std::vector<Block> children;
-        for (const Block& block : node->children) {
-            children.push_back(
-                std::visit([&](const auto& child) { return Block(marked(child, tables)); }, block));
-            isChanged = isChanged || !sameNode(children.back(), block);
-        }
-        if (isChanged)
-            copy.children = BlockList(children);
-    } else {
-        static_assert(std::is_same_v<Node, Row>);
-        for (Ref<Cell>& cell : copy.cells) {
-            const Ref<Cell> now = marked(cell, tables);
-            isChanged = isChanged || now != cell;
-            cell = now;
-        }
-        if (!isDeleted(copy.marks)) {
-            copy.marks = deletedMarks(copy.marks);
-            isChanged = true;
-        }
-    }
-    return isChanged ? std::make_shared<const Node>(std::move(copy)) : node;
-}
-
-void Revisions::markRows(Draft& draft, const std::vector<Rows>& all, Tables& tables) {
-    tables.held.insert(draft.caret().block);
-    for (const Anchor& anchor : draft.document().anchors->anchors())
-        tables.held.insert({anchor.start.block, anchor.end.block});
-    const auto find = [&draft](BlockId id) {
-        const std::optional<BlockPath> path = findNode(draft.document(), id);
-        return path ? std::get<Ref<Table>>(path->levels.front().node) : nullptr;
-    };
-    for (const auto& [id, first, end] : all) {
-        const Ref<Table> table = tables.done.contains(id) ? nullptr : find(id); // else in another one
-        const Ref<Table> now = table ? marked(table, first, end, tables) : nullptr;
-        if (now != table)
-            draft.add(ReplaceChildren{id, 0, table->rows.size(), now->rows});
-    }
-    for (const auto& [id, first, end] : tables.losing) {
-        const std::vector<Ref<Row>> rows = find(id)->rows;
-        std::vector<bool> isGoing(rows.size(), false);
-        for (std::size_t i = first; i < end; ++i)
-            isGoing[i] = isMine(rows[i]->marks);
-        replaceRows(draft, id, withoutRows(rows, isGoing));
-    }
-}
-
 void Revisions::deleteMark(Draft& draft, BlockId id) {
     const Ref<Paragraph> paragraph = findParagraph(draft.document(), id);
     if (!paragraph)
@@ -384,7 +275,8 @@ void Revisions::deletePartners(Draft& draft, PairCounts pairs) {
     if (!path)
         return;
     for (bool isDone = pairs.empty(); !isDone;) {
-        isDone = true;
+        std::map<BlockId, std::vector<std::uint32_t>> found; // the last ones first
+        std::map<BlockId, Ref<Paragraph>> changed;
         const Ref<Story> story = draft.document().stories->find(path->story->id);
         walk(story->blocks, [&](BlockId id, const Paragraph* paragraph) {
             if (!paragraph)
@@ -400,11 +292,17 @@ void Revisions::deletePartners(Draft& draft, PairCounts pairs) {
                 if ((isDeleted(marks) && !goesForReal(paragraph->objects[object], marks)) ||
                     std::ranges::none_of(own, [&](const auto& pair) { return pairs.contains(pair.first); }))
                     continue;
-                deleteText(draft, id, offset, offset + 1);
+                found[id].push_back(offset);
+                Ref<Paragraph>& now = changed[id];
+                now = deletedIn(now ? *now : *paragraph, offset, offset + 1);
                 pairs.merge(own);
-                isDone = false;
             }
         });
+        isDone = found.empty();
+        replaceInTables(draft, *story, changed);
+        for (const auto& [id, paragraph] : changed)
+            for (const std::uint32_t offset : found[id])
+                deleteText(draft, id, offset, offset + 1);
     }
 }
 
@@ -421,25 +319,24 @@ void Revisions::deleteRange(Draft& draft, const Range& range, bool isSelection, 
         return;
 
     Deletion deletion;
+    deletion.first = from.block;
     deletion.last = to.block;
     std::vector<const Paragraph*> paragraphs;
     if (from.block == to.block) {
         paragraphs.push_back(std::get<Ref<Paragraph>>(path->levels.front().node).get());
     } else {
         paragraphs = paragraphsIn(before, range);
-        CoveredTables covered(range, isSelection && coversStory(before, range));
-        covered.add(path->story->blocks);
-        for (const Table* table : covered.tables) {
-            deletion.rows.push_back({table->id, 0, table->rows.size()});
-            addGone(deletion, *table);
-        }
+        CoveredTables tables(range, isSelection && coversStory(before, range));
+        tables.add(path->story->blocks);
+        deletion.tables = std::move(tables.touched);
+        for (const Ref<Table>& table : tables.covered)
+            addRows(deletion, *table, {0, table->rows.size()});
     }
     for (const Paragraph* paragraph : paragraphs) {
         const auto length = static_cast<std::uint32_t>(paragraph->text.size());
         deletion.parts.push_back({paragraph, paragraph->id == from.block ? from.offset : 0,
-                                  paragraph->id == to.block ? to.offset : length});
-        if (paragraph->id != to.block && paragraph->id != kept)
-            deletion.marks.push_back(paragraph);
+                                  paragraph->id == to.block ? to.offset : length,
+                                  paragraph->id != to.block && paragraph->id != kept});
     }
     carryOut(draft, before, *path->story, deletion);
 }
@@ -450,21 +347,25 @@ void Revisions::deleteRows(Draft& draft, const TableArea& area) {
     if (!path)
         return;
     Deletion deletion;
-    deletion.rows.push_back({area.table->id, area.firstRow, area.endRow});
-    addGone(deletion, *area.table);
-    for (std::size_t i = area.firstRow; i < area.endRow; ++i)
+    deletion.tables.push_back(area.table);
+    addRows(deletion, *area.table, {area.firstRow, area.endRow});
+    CoveredTables nested({}, true);
+    for (std::size_t i = area.firstRow; i < area.endRow; ++i) {
+        for (const Ref<Cell>& cell : area.table->rows[i]->cells)
+            nested.add(cell->children);
         walk(area.table->rows[i], [&deletion](BlockId /*id*/, const Paragraph* paragraph) {
-            if (!paragraph)
-                return;
-            deletion.parts.push_back({paragraph, 0, static_cast<std::uint32_t>(paragraph->text.size())});
-            deletion.marks.push_back(paragraph);
+            if (paragraph)
+                deletion.parts.push_back(
+                    {paragraph, 0, static_cast<std::uint32_t>(paragraph->text.size()), true});
         });
+    }
+    for (const Ref<Table>& table : nested.covered)
+        addRows(deletion, *table, {0, table->rows.size()});
     carryOut(draft, before, *path->story, deletion);
 }
 
-// The rows that go of this table, which are the last ones in the deletion.
-void Revisions::addGone(Deletion& deletion, const Table& table) const {
-    const Rows& rows = deletion.rows.back();
+void Revisions::addRows(Deletion& deletion, const Table& table, const Rows& rows) const {
+    deletion.rows.emplace(table.id, rows);
     for (std::size_t i = rows.first; i < rows.end; ++i)
         if (isMine(table.rows[i]->marks))
             walk(table.rows[i], [&deletion](BlockId id, const Paragraph* paragraph) {
@@ -474,43 +375,49 @@ void Revisions::addGone(Deletion& deletion, const Table& table) const {
 }
 
 void Revisions::carryOut(Draft& draft, const Document& before, const Story& story, const Deletion& deletion) {
-    const std::set<BlockId>& gone = deletion.gone;
     PairCounts pairs; // of the field markers that go or are marked
-    for (const auto& [paragraph, start, end] : deletion.parts) {
-        if (paragraph->objects.empty())
+    for (const Part& part : deletion.parts) {
+        const Paragraph& paragraph = *part.paragraph;
+        if (paragraph.objects.empty())
             continue;
+        const bool isGone = deletion.gone.contains(paragraph.id);
         std::uint32_t begin = 0;
-        for (const Run& run : paragraph->runs) {
-            const std::uint32_t first = std::max(begin, start);
-            const std::uint32_t last = std::min(run.end, end);
+        for (const Run& run : paragraph.runs) {
+            const std::uint32_t first = std::max(begin, part.from);
+            const std::uint32_t last = std::min(run.end, part.to);
             begin = run.end;
-            if (first < last && (gone.contains(paragraph->id) || isMine(run.marks) || !isDeleted(run.marks)))
-                countPairs(sliceOf(*paragraph, first, last).objects, pairs);
+            if (first < last && (isGone || isMine(run.marks) || !isDeleted(run.marks)))
+                countPairs(sliceOf(paragraph, first, last).objects, pairs);
         }
     }
     shared_ = pairs.empty() ? PairCounts() : sharedPairs(story);
-    Tables tables{{}, gone, {}};
-    if (!deletion.rows.empty())
-        markRows(draft, deletion.rows, tables);
-    for (const auto& [paragraph, start, end] : deletion.parts)
-        if (start < end && !tables.done.contains(paragraph->id))
-            deleteText(draft, paragraph->id, start, end);
+
+    // If the paragraph with the end of the range goes as well, one before it may have to stay.
+    const std::optional<BlockPath> last = findNode(before, deletion.last);
+    const Ref<Paragraph> end = findParagraph(before, deletion.last);
+    const std::optional<ParentId> around =
+        last && end && isDeleted(end->mark.marks) ? std::optional(parentOf(*last)) : std::nullopt;
+
+    Tables tables{{}, deletion.rows, {deletion.first, deletion.last}, {}, deletion.gone, deletion.gone};
+    if (around && std::holds_alternative<BlockId>(*around))
+        tables.waiting = std::get<BlockId>(*around);
+    if (!deletion.tables.empty())
+        markTables(draft, deletion, tables);
+    for (const Part& part : deletion.parts)
+        if (part.from < part.to && !tables.done.contains(part.paragraph->id))
+            deleteText(draft, part.paragraph->id, part.from, part.to);
     // Before the marks, since a paragraph with nothing else is empty for the join.
     deletePartners(draft, std::move(pairs));
     deleteLoneMarkers(draft, before); // of those of others that were in a row of mine
-    // If the one with the end of the range goes as well, one before it may have to stay.
-    const std::optional<BlockPath> last = findNode(draft.document(), deletion.last);
-    const Ref<Paragraph> end = findParagraph(draft.document(), deletion.last);
-    const bool isLastGoing = last && end && isDeleted(end->mark.marks);
-    const auto mustStay = [&draft, &last, isLastGoing](BlockId id) {
-        const std::optional<BlockPath> own = isLastGoing ? findNode(draft.document(), id) : std::nullopt;
-        return own && parentOf(*own) == parentOf(*last) && isLastBetweenTables(draft.document(), id);
+    const auto mustStay = [&draft, &around](BlockId id) {
+        const std::optional<BlockPath> own = around ? findNode(draft.document(), id) : std::nullopt;
+        return own && parentOf(*own) == *around && isLastBetweenTables(draft.document(), id);
     };
-    for (const Paragraph* paragraph : deletion.marks | std::views::reverse)
-        if (!gone.contains(paragraph->id) &&
-            (isMine(paragraph->mark.marks) || !tables.done.contains(paragraph->id)) &&
-            !mustStay(paragraph->id))
-            deleteMark(draft, paragraph->id);
+    for (const Part& part : deletion.parts | std::views::reverse) {
+        const BlockId id = part.paragraph->id;
+        if (part.isEndGoing && !tables.ended.contains(id) && !mustStay(id))
+            deleteMark(draft, id);
+    }
 }
 
 } // namespace de

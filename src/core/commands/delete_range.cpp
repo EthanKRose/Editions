@@ -221,15 +221,6 @@ std::vector<BlockId> clearBetween(Draft& draft, BlockId from, BlockId to) {
 
 // --- Field markers
 
-PairCounts pairsIn(const Story& story) {
-    PairCounts result;
-    walk(story.blocks, [&result](BlockId /*id*/, const Paragraph* paragraph) {
-        if (paragraph)
-            countPairs(paragraph->objects, result);
-    });
-    return result;
-}
-
 bool isTable(const Block& block) { return std::holds_alternative<Ref<Table>>(block); }
 
 } // namespace
@@ -311,39 +302,6 @@ std::optional<bool> insertBlocks(Draft& draft, const std::vector<Block>& blocks,
     draft.add(ReplaceChildren{parentOf(*path), path->levels.front().index + (isSplit ? 1 : 0), 0, blocks});
     draft.moveCaret({rest, 0});
     return isSplit;
-}
-
-void deleteLoneMarkers(Draft& draft, const Document& before) {
-    const std::optional<BlockPath> path =
-        draft.touchesMarkers() ? findNode(draft.document(), draft.caret().block) : std::nullopt;
-    if (!path)
-        return;
-    const PairCounts complete = pairsIn(*before.stories->find(path->story->id));
-    for (bool isDone = false; !isDone;) {
-        isDone = true;
-        const Ref<Story> story = draft.document().stories->find(path->story->id);
-        const PairCounts left = pairsIn(*story);
-        const auto isBroken = [&](const InlineObject& object) {
-            PairCounts own;
-            countPairs({object}, own);
-            return std::ranges::any_of(own, [&](const auto& pair) {
-                const auto all = complete.find(pair.first);
-                return all != complete.end() && left.at(pair.first) != all->second; // else it is a new field
-            });
-        };
-        walk(story->blocks, [&](BlockId id, const Paragraph* paragraph) {
-            if (!paragraph)
-                return;
-            std::size_t object = paragraph->objects.size();
-            for (std::size_t i = paragraph->text.size(); object > 0 && i-- > 0;) {
-                if (paragraph->text[i] != objectCharacter || !isBroken(paragraph->objects[--object]))
-                    continue;
-                const auto offset = static_cast<std::uint32_t>(i);
-                draft.add(ReplaceText{id, offset, offset + 1});
-                isDone = false;
-            }
-        });
-    }
 }
 
 JoinParagraphs joinOf(const Paragraph& first, const Paragraph& second) {
