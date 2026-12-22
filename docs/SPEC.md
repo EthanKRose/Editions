@@ -348,6 +348,8 @@ A flat vector copied when an anchor moves costs about 240 KB for 5,000 anchors, 
 
 - **Whole range.** An anchor that covered something before a step and nothing after it has lost its whole range. This is decided per step by comparing its range before and after, not from `deleted`: a paragraph break counts as content, so the join that ends a deletion across paragraphs can be the step that removes a bookmark.
 - One `ReplaceText` with new text that covers the whole range counts as "replaced". An `InlineWrapper` is kept only if exactly its range is replaced; if more is replaced, it is removed. An `OpaqueRange` moves to `from`, before the new text, although 5.2 keeps edges.
+- Meeting ends always mean a lost range, also when a named fallback or a reordering brings them together while blocks from the middle survive elsewhere.
+- `SetAnchor` refuses to remove an anchor that does not exist, and to create an `InlineWrapper` over more than one paragraph.
 - An anchor whose end maps to no block is removed, whatever its kind: its story is gone. If the ends are reversed after a step, whatever the cause, they are swapped.
 - An end that a rebuilt paragraph leaves inside a surrogate pair moves to the start of the pair. `validate` reports anchors inside a pair (rule 4).
 - A collapsed anchor uses `Before` for both ends, so that inserting text at it cannot reverse the ends.
