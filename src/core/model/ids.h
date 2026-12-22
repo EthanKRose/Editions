@@ -24,7 +24,8 @@ template <class Tag> struct Id {
     friend constexpr auto operator<=>(const Id&, const Id&) = default;
 };
 
-using BlockId = Id<struct BlockTag>; // never reused, never saved to a file (SPEC 4.1)
+using DocumentId = Id<struct DocumentTag>; // see Document::id
+using BlockId = Id<struct BlockTag>;       // never reused, never saved to a file (SPEC 4.1)
 using StoryId = Id<struct StoryTag>;
 using AnchorId = Id<struct AnchorTag>;
 using CommentId = Id<struct CommentTag>;

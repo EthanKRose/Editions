@@ -9,7 +9,7 @@
 namespace de {
 
 // What went wrong, for code that reacts to it. Values are added when something needs them.
-enum class ErrorCode : std::uint8_t { InvalidArgument, OutOfMemory };
+enum class ErrorCode : std::uint8_t { InvalidArgument, OutOfMemory, LimitExceeded };
 
 // An expected failure: what happened and where. Owns its strings.
 struct Error {

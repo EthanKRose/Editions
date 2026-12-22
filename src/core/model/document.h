@@ -42,6 +42,9 @@ struct DocSettings {
     friend bool operator==(const DocSettings&, const DocSettings&) = default;
 };
 
+// An ID that this process has not handed out before. For any thread.
+DocumentId newDocumentId();
+
 // One version of a document. Immutable parts behind shared pointers, so a copy is a cheap snapshot that any
 // thread may read. Only `original` may be null.
 struct Document {
@@ -53,8 +56,11 @@ struct Document {
     Ref<DocSettings> settings = emptyOf<DocSettings>();
     Ref<SectionProps> finalSection = emptyOf<SectionProps>();
     Ref<OpcPackage> original; // null unless opened from .docx; compared by pointer
+    // Tells the versions of one document from those of others, as a paste must (SPEC 5.5): every copy, so
+    // every later version too, has the same one. Never saved, and no part of equality.
+    DocumentId id = newDocumentId();
 };
-bool operator==(const Document&, const Document&); // deep, block IDs included
+bool operator==(const Document&, const Document&); // deep, block IDs included; not `id`
 
 // Deep equality in which block IDs may differ as long as they correspond one to one, anchors included. It
 // always walks both documents.

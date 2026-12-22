@@ -1,7 +1,9 @@
 #include "core/model/document.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
+#include <cstdint>
 #include <utility>
 
 namespace de {
@@ -11,6 +13,11 @@ namespace {
 StoryId storyId(const Ref<Story>& story) { return story ? story->id : StoryId{}; }
 
 } // namespace
+
+DocumentId newDocumentId() {
+    static std::atomic<std::uint64_t> last{0};
+    return {++last};
+}
 
 StoryMap::StoryMap(std::vector<Ref<Story>> stories) : stories_(std::move(stories)) {
     std::ranges::stable_sort(stories_, {}, storyId);

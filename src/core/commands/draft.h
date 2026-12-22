@@ -16,6 +16,8 @@
 
 namespace de {
 
+struct BlockPath;
+
 // Internal to src/core/commands: what the commands share. All may throw std::bad_alloc.
 
 // A transaction in the making. It applies each step to a private copy of the document, so that the next one
@@ -95,6 +97,10 @@ MarkerRole markerAt(const Paragraph& paragraph, std::uint32_t offset);
 // look. Nor does it take that of a field marker, which markerAt() tells.
 bool hasOwnLook(const Paragraph& paragraph, std::uint32_t offset, const Ref<Link>& around);
 
+// Whether [from, to) of a paragraph is inside an inline content control, so that a paragraph cannot end
+// there: a caret strictly, a selection also if it is all that is in the control.
+bool isInControl(const Document& document, BlockId paragraph, std::uint32_t from, std::uint32_t to);
+
 // How text looks that is put in the place of [from, to) (SPEC 5.5): like the character before it, else like
 // the one after it, else like the paragraph's mark. In a link only strictly inside it, and never tracked.
 // Field markers do not count at all. Links and note references before it are passed over; if nothing else is
@@ -104,6 +110,13 @@ Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to);
 // What a paragraph becomes when the next one is joined to it (SPEC 5.5): the properties of the first one that
 // has text, or else of the second, and always the mark of the second.
 JoinParagraphs joinOf(const Paragraph& first, const Paragraph& second);
+
+// What holds the node, as steps name it.
+ParentId parentOf(const BlockPath& path);
+
+// Whether this block may go although it is the first in some FieldBlock, which must start with a paragraph
+// (4.3, rule 1): `next` comes in its place, or after it in its list.
+bool mayGoFromStart(const BlockPath& path, const Block& next);
 
 // Takes away one paragraph's mark, for deletions and for resolving tracked ones. It joins the paragraph with
 // the next block if that is a paragraph. Otherwise the edge rules of SPEC 6.5 apply: an empty paragraph goes,

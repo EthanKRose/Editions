@@ -32,24 +32,6 @@ bool endsWithParagraph(const Block& block) {
     return !std::holds_alternative<Ref<Table>>(block) && !std::holds_alternative<Ref<OpaqueBlock>>(block);
 }
 
-// Whether this block may go although it is the first in some FieldBlock: `next` comes after it in its list.
-bool mayGoFromStart(const BlockPath& path, const Block& next) {
-    for (std::size_t i = 0; i + 1 < path.levels.size() && path.levels[i].index == 0; ++i) {
-        const TreeNode& parent = path.levels[i + 1].node;
-        if (std::holds_alternative<Ref<FieldBlock>>(parent))
-            return startsWithParagraph(next);
-        if (!std::holds_alternative<Ref<Wrapper>>(parent))
-            break;
-    }
-    return true;
-}
-
-ParentId parentOf(const BlockPath& path) {
-    return path.levels.size() == 1
-               ? ParentId(path.story->id)
-               : std::visit([](const auto& node) { return ParentId(node->id); }, path.levels[1].node);
-}
-
 std::optional<Position> startOf(const Block& block) {
     std::optional<Position> first;
     walk(BlockList::Entry{blockId(block), block}, [&first](BlockId id, const Paragraph* paragraph) {
@@ -289,6 +271,23 @@ PairCounts pairsIn(const Story& story) {
 
 } // namespace
 
+ParentId parentOf(const BlockPath& path) {
+    return path.levels.size() == 1
+               ? ParentId(path.story->id)
+               : std::visit([](const auto& node) { return ParentId(node->id); }, path.levels[1].node);
+}
+
+bool mayGoFromStart(const BlockPath& path, const Block& next) {
+    for (std::size_t i = 0; i + 1 < path.levels.size() && path.levels[i].index == 0; ++i) {
+        const TreeNode& parent = path.levels[i + 1].node;
+        if (std::holds_alternative<Ref<FieldBlock>>(parent))
+            return startsWithParagraph(next);
+        if (!std::holds_alternative<Ref<Wrapper>>(parent))
+            break;
+    }
+    return true;
+}
+
 void deleteLoneMarkers(Draft& draft, const Document& before) {
     const std::optional<BlockPath> path =
         draft.touchesMarkers() ? findNode(draft.document(), draft.caret().block) : std::nullopt;
@@ -302,8 +301,10 @@ void deleteLoneMarkers(Draft& draft, const Document& before) {
         const auto isBroken = [&](const InlineObject& object) {
             PairCounts own;
             countPairs({object}, own);
-            return std::ranges::any_of(
-                own, [&](const auto& pair) { return left.at(pair.first) != complete.at(pair.first); });
+            return std::ranges::any_of(own, [&](const auto& pair) {
+                const auto all = complete.find(pair.first);
+                return all != complete.end() && left.at(pair.first) != all->second; // else it is a new field
+            });
         };
         walk(story->blocks, [&](BlockId id, const Paragraph* paragraph) {
             if (!paragraph)

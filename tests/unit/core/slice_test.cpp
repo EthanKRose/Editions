@@ -1,0 +1,727 @@
+#include "core/commands/slice.h"
+
+#include "core/base/document_limits.h"
+#include "core/style/resolver.h"
+#include "support/everything.h"
+#include "support/slices.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+// What a slice carries, and what a paste does with styles, lists, notes, comments and bookmarks. The rules
+// for text and structure are in paste_test.cpp.
+
+// A namespace of its own, so that no name in a header hides one from here.
+namespace de::test::slices {
+
+namespace {
+
+Selection all(const Document& document) {
+    std::vector<Ref<Paragraph>> paragraphs;
+    eachNode(body(document), [&paragraphs]([[maybe_unused]] const auto& node) {
+        if constexpr (std::is_same_v<decltype(node), const Ref<Paragraph>&>)
+            paragraphs.push_back(node);
+    });
+    return {{paragraphs.front()->id, 0},
+            {paragraphs.back()->id, static_cast<std::uint32_t>(paragraphs.back()->text.size())}};
+}
+Slice copyAll(const Document& document) { return copySlice(document, all(document)); }
+
+// Pastes at the end of the body, checks each step and undo, and returns the new document.
+Document pasted(const Document& target, const Slice& slice, const DropReport& expected = {}) {
+    REQUIRE(validate(target).empty());
+    Editor editor(target);
+    const Position end = all(target).head;
+    REQUIRE(editor.setSelection({end, end}).ok());
+    DropReport dropped;
+    const Result<Transaction> transaction = pasteSlice(editor.context(), slice, &dropped);
+    INFO((transaction ? std::string() : transaction.error().message));
+    REQUIRE(transaction.ok());
+    CHECK(dropped == expected);
+    CHECK(obeysRule1(target, transaction.value().steps));
+    const Result<void> done = editor.run(transaction.value());
+    INFO((done ? std::string() : done.error().message));
+    REQUIRE(done.ok());
+    const Document result = editor.document();
+    CHECK(validate(result).empty());
+    REQUIRE(editor.undo());
+    CHECK(editor.document() == target);
+    CHECK_FALSE(editor.undo()); // it was one step
+    REQUIRE(editor.redo());
+    CHECK(editor.document() == result);
+    return result;
+}
+
+// The error of a paste into an empty document, also if only the Editor finds it. Nothing if it works.
+std::optional<Error> refusal(const Slice& slice, const Document& target = doc(p())) {
+    Editor editor(target);
+    const Result<Transaction> transaction = pasteSlice(editor.context(), slice);
+    if (!transaction)
+        return transaction.error();
+    const Result<void> done = editor.run(transaction.value());
+    return done ? std::nullopt : std::optional(done.error());
+}
+
+const Paragraph& lastOf(const Document& document) {
+    return get<Paragraph>(body(document), body(document).size() - 1);
+}
+
+Style style(StyleId id, StyleKind kind, std::u16string name, std::optional<StyleId> basedOn = {}) {
+    Style result;
+    result.id = std::move(id);
+    result.kind = kind;
+    result.name = std::move(name);
+    result.basedOn = std::move(basedOn);
+    return result;
+}
+
+Document withStyles(Document document, const std::vector<Style>& styles) {
+    StyleSheet sheet;
+    for (const Style& each : styles)
+        sheet.styles.push_back(ref(each));
+    document.styles = ref(std::move(sheet));
+    return document;
+}
+
+Paragraph styled(std::u16string text, StyleId id) {
+    Paragraph result = p(std::move(text));
+    result.props = ref(only(&ParagraphProps::style, std::move(id)));
+    return result;
+}
+
+const Style& styleNamed(const Document& document, std::u16string_view name) {
+    const auto& styles = document.styles->styles;
+    const auto found = std::ranges::find(styles, name, [](const auto& each) { return each->name; });
+    REQUIRE(found != styles.end());
+    return **found;
+}
+
+std::size_t count(const Document& document, StoryKind kind) {
+    return static_cast<std::size_t>(std::ranges::count_if(
+        document.stories->all(), [kind](const Ref<Story>& each) { return each->kind == kind; }));
+}
+
+Document withThread(Document document, Position start, Position end) {
+    Comment root;
+    root.id = {1};
+    root.author = u"Ann";
+    root.story = {11};
+    root.docxId = "7";
+    root.docxParagraphId = "7";
+    root.docxDurableId = "7";
+    Comment reply = root;
+    reply.id = {2};
+    reply.parent = CommentId{1};
+    reply.story = {12};
+    Comment other = root; // of another thread, which has no anchor
+    other.id = {3};
+    other.story = {13};
+    std::uint64_t id = 900;
+    for (const Comment& each : {root, reply, other}) {
+        Paragraph text = p(u"comment " + std::u16string(1, static_cast<char16_t>(u'0' + each.id.value)));
+        text.id = {++id};
+        document = withStory(document, {each.story, StoryKind::Comment, blocks(text), {}});
+    }
+    document.comments = ref(CommentTable({root, reply, other}));
+    AnchorPayload payload;
+    payload.comment = {1};
+    return withAnchor(document, AnchorKind::CommentRange, 50, start, end, payload);
+}
+
+} // namespace
+
+// --- Copying
+
+TEST_CASE("a slice shares nodes, and outlives and does not keep the document") {
+    std::weak_ptr<const Story> story;
+    std::weak_ptr<const Paragraph> outside;
+    Slice slice;
+    {
+        const Document document = parse(u"{a} {b} {c} {d}").document;
+        story = document.stories->body();
+        outside = std::get<Ref<Paragraph>>(body(document).at(0));
+        slice = copySlice(document, {{{2}, 0}, {{4}, 1}});
+        CHECK(sameNode(body(slice.content).at(0), body(document).at(1)));
+        CHECK(sameNode(body(slice.content).at(1), body(document).at(2)));
+        CHECK(slice.content.styles == document.styles);
+        CHECK(slice.content.id == document.id);
+        CHECK(copySlice(document, {{{2}, 0}, {{4}, 1}}).content == slice.content);
+        CHECK(copySlice(document, {{{4}, 1}, {{2}, 0}}).content == slice.content);
+    }
+    CHECK(story.expired());
+    CHECK(outside.expired());
+    CHECK(print(slice.content, {}) == "{b} {c} {d}");
+}
+
+TEST_CASE("the ends of a slice are open where a paragraph was not copied whole") {
+    const auto ends = [](std::u16string_view source) {
+        const Slice slice = copied(source);
+        return std::string(slice.openStart ? "<" : "[") + print(slice.content, {}) +
+               (slice.openEnd ? ">" : "]");
+    };
+    CHECK(ends(u"{[ab]}") == "<{ab}>");
+    CHECK(ends(u"{[ab} {c]d}") == "[{ab} {c}>");
+    CHECK(ends(u"{a[b} {]cd}") == "<{b}]");
+    CHECK(ends(u"{[ab} {]cd}") == "[{ab}]");
+    CHECK(ends(u"{ab[} {cd]}") == "<{} {cd}>");
+    CHECK(ends(u"{a[b} T({c]}) {}") == "<{b} T({c})]");
+    CHECK(ends(u"T({[b}) {c]}") == "[T({b}) {c}>");
+    CHECK(copied(u"{a^b}").isEmpty());
+    CHECK(Slice().isEmpty());
+}
+
+TEST_CASE("tracked deletions are left out of a slice, and all records of changes") {
+    const auto info = ref(RevisionInfo{u"Ann", "2026"});
+    const auto gone = ref(RevisionMarks{{}, ChangeMark{info, {}}, {}});
+    const auto added = ref(RevisionMarks{ChangeMark{info, {}}, {}, {}});
+    Piece deleted = r(u"xyz");
+    deleted.run.marks = gone;
+    Piece inserted = r(u"b");
+    inserted.run.marks = added;
+    Paragraph joined = p({r(u"a"), deleted, inserted});
+    joined.mark.marks = gone;
+    joined.propsChange = ref(PropsChange<ParagraphProps>{info, ref(ParagraphProps{})});
+    Row lostRow = row(cell(p(u"lost")), cell(p()));
+    lostRow.marks = gone;
+    Row wideRow = row(cell(p(u"d")), cell(p(u"lost")));
+    Cell lostCell = *wideRow.cells[1];
+    lostCell.marks = gone;
+    wideRow.cells[1] = ref(lostCell);
+    Row onlyRow = row(cell(p(u"lost")));
+    onlyRow.marks = gone;
+    Paragraph beforeTable = p(u"e");
+    beforeTable.mark.marks = gone;
+    const Document document =
+        doc(joined, p(u"c"), table(lostRow, wideRow), beforeTable, table(onlyRow), p({deleted, r(u"f")}));
+    REQUIRE(validate(document).empty());
+    // "yz" ... of the first paragraph on; a bookmark over deleted text only is lost with it.
+    Document marked = withBookmark(document, 1, {{1}, 2}, {{1}, 3}, u"deleted");
+    marked = withBookmark(marked, 2, {{1}, 3}, {{2}, 1}, u"rest");
+    const Slice slice = copySlice(marked, {{{1}, 0}, all(document).head});
+    CHECK(print(slice.content, {}) == "{abc} T({d}) {ef}");
+    const Table& left = get<Table>(body(slice.content), 1);
+    CHECK(left.rows[0]->cells[0]->props->gridSpan == 2U);
+    CHECK_FALSE(get<Paragraph>(body(slice.content), 0).propsChange);
+    REQUIRE(slice.content.anchors->size() == 1);
+    CHECK(slice.content.anchors->anchors()[0].start == Position{{1}, 1});
+    CHECK(slice.content.anchors->anchors()[0].end == Position{{1}, 3});
+
+    Field field;
+    field.cached = test::slice({r(u"1"), deleted, inserted});
+    const Slice saved = copyAll(doc(p({obj(field)})));
+    const auto& copy = std::get<Ref<Field>>(get<Paragraph>(body(saved.content), 0).objects[0]);
+    CHECK(copy->cached == test::slice({r(u"1b")}));
+}
+
+TEST_CASE("a merge of which the first row is not copied starts in the slice") {
+    const auto merge = [](Cell each, VerticalMerge kind) {
+        each.props = ref(only(&CellProps::verticalMerge, kind));
+        return each;
+    };
+    const Document document = doc(table(row(merge(cell(p(u"a")), VerticalMerge::Start), cell(p(u"b"))),
+                                        row(merge(cell(p(u"c")), VerticalMerge::Continue), cell(p(u"d"))),
+                                        row(merge(cell(p(u"e")), VerticalMerge::Continue), cell(p(u"f")))),
+                                  p(u"g"));
+    const Paragraphs paragraphs = paragraphsOf(document);
+    const auto start =
+        std::ranges::find_if(paragraphs, [](const auto& each) { return each.second->text == u"d"; });
+    const Slice slice = copySlice(document, {{start->first, 0}, all(document).head});
+    CHECK(validate(slice.content).empty());
+    const Document result = pasted(doc(p()), slice);
+    CHECK(print(result, {}) == "T({} | {d} / {e} | {f}) {g}");
+}
+
+// --- Everything at once
+
+TEST_CASE("a document with every kind of node can be pasted into itself and into another") {
+    const Document document = everything();
+    const Slice slice = copyAll(document);
+    const Document twice = pasted(document, slice, {{Dropped::Bookmark, 1}});
+    CHECK(body(twice).size() == 2 * body(document).size() - 1); // it ended with an empty paragraph
+    pasted(twice, slice, {{Dropped::Bookmark, 1}});
+    pasted(twice, copyAll(twice), {{Dropped::Bookmark, 1}});
+}
+
+// --- IDs of its own for each paste
+
+TEST_CASE("each paste has its own notes, without the number they had in the file") {
+    Document document = parse(u"{a#b}").document;
+    Story note = *document.stories->find({2});
+    note.docxId = "4";
+    note.blocks = blocks([] {
+        Paragraph text = p(u"text");
+        text.id = {700};
+        return text;
+    }());
+    document = withBookmark(withStory(document, note), 1, {{700}, 1}, {{700}, 2}, u"in the note");
+    const Slice slice = copyAll(document);
+    CHECK(slice.content.stories->all().size() == 2);
+    const Document once = pasted(doc(p()), slice);
+    const Document twice = pasted(once, slice, {{Dropped::Bookmark, 1}});
+    REQUIRE(count(twice, StoryKind::Footnote) == 2);
+    for (const Ref<Story>& each : twice.stories->all())
+        if (each->kind == StoryKind::Footnote) {
+            CHECK(each->docxId.empty());
+            CHECK(get<Paragraph>(each->blocks, 0).text == u"text");
+        }
+    CHECK(once.anchors->size() == 1);
+    CHECK(pasted(document, slice, {{Dropped::Bookmark, 1}}).stories->all().size() == 3);
+}
+
+TEST_CASE("a comment is copied as a new thread with its replies") {
+    const Document document = withThread(parse(u"{abcd}").document, {{1}, 1}, {{1}, 3});
+    const Slice slice = copySlice(document, {{{1}, 1}, {{1}, 3}});
+    CHECK(slice.content.comments->all().size() == 2);
+    for (const Document& target : {document, Document(doc(p()))}) {
+        const Document result = pasted(target, slice);
+        const std::size_t old = target.comments->all().size();
+        REQUIRE(result.comments->all().size() == old + 2);
+        const Comment& root = result.comments->all()[old];
+        const Comment& reply = result.comments->all()[old + 1];
+        CHECK(root.author == u"Ann");
+        CHECK_FALSE(root.parent);
+        CHECK(reply.parent == root.id);
+        CHECK((root.docxId + root.docxParagraphId + reply.docxDurableId).empty());
+        CHECK(get<Paragraph>(result.stories->find(root.story)->blocks, 0).text == u"comment 1");
+        CHECK(get<Paragraph>(result.stories->find(reply.story)->blocks, 0).text == u"comment 2");
+        const AnchorRecord range = result.anchors->at(result.anchors->size() - 1);
+        CHECK(range.payload->comment == root.id);
+        CHECK(range.anchor.end.offset - range.anchor.start.offset == 2);
+        CHECK(range.anchor.end.block == lastOf(result).id);
+    }
+    CHECK(copySlice(document, {{{1}, 0}, {{1}, 2}}).content.anchors->size() == 0); // only a part of it
+    CHECK(copySlice(document, {{{1}, 0}, {{1}, 2}}).content.comments->all().empty());
+}
+
+TEST_CASE("a bookmark is pasted if it was copied whole and its name is free") {
+    const Document document = withBookmark(parse(u"{abcd} {ef}").document, 1, {{1}, 2}, {{2}, 1}, u"here");
+    const Slice slice = copySlice(document, {{{1}, 1}, {{2}, 1}});
+    const Document result = pasted(parse(u"{x}").document, slice);
+    REQUIRE(result.anchors->size() == 1);
+    CHECK(result.anchors->payload(0)->name == u"here");
+    CHECK(result.anchors->anchors()[0].start == Position{{1}, 2}); // {xb[cd} {e]}
+    CHECK(result.anchors->anchors()[0].end == Position{lastOf(result).id, 1});
+    CHECK(pasted(result, slice, {{Dropped::Bookmark, 1}}).anchors->size() == 1);
+    CHECK(copySlice(document, {{{1}, 3}, {{2}, 2}}).content.anchors->size() == 0);
+
+    // Over itself: the old one goes first.
+    for (const Selection& chosen : {Selection{{{1}, 1}, {{2}, 1}}, Selection{{{1}, 1}, {{2}, 2}}}) {
+        Editor editor(document);
+        REQUIRE(editor.setSelection(chosen).ok());
+        REQUIRE(editor.run(pasteSlice(editor.context(), copySlice(document, chosen)).value()).ok());
+        REQUIRE(editor.document().anchors->size() == 1);
+        CHECK(editor.document().anchors->payload(0)->name == u"here");
+    }
+}
+
+TEST_CASE("anchors stay where they were when a deleted field takes markers before them") {
+    const Document source = withBookmark(parse(u"{abc}").document, 1, {{1}, 1}, {{1}, 2}, u"b");
+    const Marked target = parse(u"{<1x[y>1z]}");
+    Editor editor(target.document);
+    REQUIRE(editor.setSelection(target.selection).ok());
+    REQUIRE(editor.run(pasteSlice(editor.context(), copyAll(source)).value()).ok());
+    CHECK(print(editor.document(), editor.selection()) == "{xabc^}");
+    REQUIRE(editor.document().anchors->size() == 1);
+    CHECK(editor.document().anchors->anchors()[0].start.offset == 2);
+}
+
+TEST_CASE("a field can take the place of a part of another field") {
+    const Marked target = parse(u"{<1x[y>1z]}");
+    Editor editor(target.document);
+    REQUIRE(editor.setSelection(target.selection).ok());
+    REQUIRE(editor.run(pasteSlice(editor.context(), copied(u"{[<1a>1]}")).value()).ok());
+    CHECK(validate(editor.document()).empty());
+    CHECK(lastOf(editor.document()).text == u"x\uFFFCa\uFFFC");
+    REQUIRE(editor.undo());
+    CHECK(editor.document() == target.document);
+}
+
+TEST_CASE("an anchor whose content cannot be pasted is not pasted") {
+    const Paragraph text = p({r(u"a"), obj(OpaqueInline{}), r(u"b")});
+    const Document document = withBookmark(doc(text), 1, {{1}, 1}, {{1}, 2}, u"object");
+    const Slice slice = copyAll(withBookmark(document, 2, {{1}, 2}, {{1}, 3}, u"b"));
+    const Document result = pasted(doc(p()), slice, {{Dropped::OpaqueContent, 1}});
+    CHECK(lastOf(result).text == u"ab");
+    REQUIRE(result.anchors->size() == 1);
+    CHECK(result.anchors->payload(0)->name == u"b");
+    CHECK(result.anchors->anchors()[0].start.offset == 1);
+    CHECK(pasted(document, slice, {{Dropped::Bookmark, 1}}).anchors->size() == 2);
+}
+
+TEST_CASE("a range of unknown markers and the details of a picture depend on their document") {
+    Image image;
+    image.altText = u"picture";
+    image.original = ref(OpaqueXml{"<w:drawing/>", {}, {}, {}, {}});
+    AnchorPayload payload;
+    payload.xml = ref(OpaqueXml{"<w:permStart/>", {}, {}, {}, {}});
+    const Document document =
+        withAnchor(doc(p({obj(image)})), AnchorKind::OpaqueRange, 1, {{1}, 0}, {{1}, 1}, payload);
+    const Document result =
+        pasted(doc(p()), copyAll(document), {{Dropped::ImageDetails, 1}, {Dropped::OpaqueContent, 1}});
+    const auto& copy = std::get<Ref<Image>>(lastOf(result).objects.at(0));
+    CHECK(copy->altText == u"picture");
+    CHECK_FALSE(copy->original);
+    CHECK(result.anchors->size() == 0);
+    CHECK(pasted(document, copyAll(document)).anchors->size() == 2);
+}
+
+TEST_CASE("a section keeps its headers only within its document") {
+    Paragraph end = p(u"a");
+    SectionProps section = only(&SectionProps::headerDefault, StoryId{2});
+    section.columnCount = 2;
+    end.mark.sectionBreak = ref(section);
+    const Document document = doc(end, p(u"b"), story(StoryKind::Header, p(u"header")));
+    const auto sectionOf = [](const Document& result) {
+        return get<Paragraph>(body(result), body(result).size() - 2).mark.sectionBreak;
+    };
+    CHECK(sectionOf(pasted(document, copyAll(document)))->headerDefault == StoryId{2});
+    const Document other = pasted(doc(p()), copyAll(document), {{Dropped::HeadersAndFooters, 1}});
+    CHECK_FALSE(sectionOf(other)->headerDefault);
+    CHECK(sectionOf(other)->columnCount == 2U);
+}
+
+// --- Styles
+
+TEST_CASE("a style of the same kind and name is the target's") {
+    const Document source = withStyles(doc(styled(u"a", "berschrift1"), p(u"b")),
+                                       {style("berschrift1", StyleKind::Paragraph, u"heading 1")});
+    const Document target = withStyles(doc(p()), {style("Heading1", StyleKind::Paragraph, u"heading 1"),
+                                                  style("x", StyleKind::Character, u"heading 1")});
+    const Document result = pasted(target, copyAll(source));
+    CHECK(get<Paragraph>(body(result), 0).props->style == "Heading1");
+    CHECK(result.styles == target.styles);
+
+    const Document otherKind = withStyles(doc(p()), {style("H", StyleKind::Character, u"heading 1")});
+    CHECK(pasted(otherKind, copyAll(source)).styles->styles.size() == 2);
+}
+
+TEST_CASE("a style that is new is added with its chain, and gets a free ID") {
+    Style top = style("A", StyleKind::Paragraph, u"top", "B");
+    top.isDefault = true;
+    top.next = "C";
+    top.link = "D";
+    Style base = style("B", StyleKind::Paragraph, u"base", "Normal");
+    base.paragraph = ref(only(&ParagraphProps::spaceAfter, 5));
+    Style linked = style("D", StyleKind::Character, u"linked");
+    linked.link = "A";
+    const Document source = withStyles(doc(styled(u"a", "A"), p(u"b")),
+                                       {top, base, style("C", StyleKind::Paragraph, u"next", "A"), linked,
+                                        style("Normal", StyleKind::Paragraph, u"Normal"),
+                                        style("Z", StyleKind::Paragraph, u"unused")});
+    const Document target = withStyles(
+        doc(p()), {style("N", StyleKind::Paragraph, u"Normal"), style("A", StyleKind::Table, u"other"),
+                   style("A2", StyleKind::Table, u"more"), style("D", StyleKind::Paragraph, u"another")});
+    const Document result = pasted(target, copyAll(source));
+    CHECK(result.styles->styles.size() == 8);
+    const Style& added = styleNamed(result, u"top");
+    CHECK(added.id == "A3");
+    CHECK_FALSE(added.isDefault);
+    CHECK(added.basedOn == "B");
+    CHECK(added.next == "C");
+    CHECK(added.link == "D2");
+    CHECK(styleNamed(result, u"base").basedOn == "N");
+    CHECK(styleNamed(result, u"base").paragraph->spaceAfter == Emu{5});
+    CHECK(styleNamed(result, u"next").basedOn == "A3");
+    CHECK(styleNamed(result, u"linked").link == "A3");
+    CHECK(get<Paragraph>(body(result), 0).props->style == "A3");
+    CHECK(pasted(result, copyAll(source)).styles == result.styles); // the second time all are there
+}
+
+TEST_CASE("references to styles are translated wherever they are") {
+    const auto named = [](StyleId id) { return ref(only(&RunProps::style, std::move(id))); };
+    Field inner;
+    inner.props = named("X");
+    Field outer;
+    Piece saved = obj(inner);
+    saved.run.props = named("X");
+    outer.cached = test::slice({saved});
+    Paragraph text = p({obj(outer)});
+    text.mark.props = named("X");
+    ParagraphProps props = only(&ParagraphProps::numbering, NumId{1});
+    text.props = ref(props);
+    Table framed = table(row(cell(p(u"t"))));
+    framed.props = ref(only(&TableProps::style, "T"));
+    Document source = doc(text, framed, p(u"b"));
+
+    Style forTable = style("T", StyleKind::Table, u"table");
+    TablePartStyle part;
+    part.run = named("X");
+    part.paragraph = ref(only(&ParagraphProps::style, "P"));
+    forTable.parts = {part};
+    source =
+        withStyles(source, {style("X", StyleKind::Character, u"x"), forTable,
+                            style("P", StyleKind::Paragraph, u"p"), style("L", StyleKind::Paragraph, u"l")});
+    NumberingLevel level;
+    level.paragraphStyle = "L";
+    level.run = named("X");
+    Numbering numbering;
+    numbering.abstracts.push_back({{1}, {level}, {}, {}, {}});
+    numbering.instances.push_back({{1}, {1}, {{0, {}, level, {}}}, {}});
+    source.numbering = ref(numbering);
+    REQUIRE(validate(source).empty());
+
+    std::vector<Style> taken;
+    for (const char* id : {"X", "T", "P", "L"})
+        taken.push_back(style(id, StyleKind::Numbering, u"taken"));
+    const Document result = pasted(withStyles(doc(p()), taken), copyAll(source));
+    const Paragraph& copy = get<Paragraph>(body(result), 0);
+    CHECK(copy.mark.props->style == "X2");
+    const auto& field = std::get<Ref<Field>>(copy.objects[0]);
+    CHECK(field->cached.runs[0].props->style == "X2");
+    CHECK(std::get<Ref<Field>>(field->cached.objects[0])->props->style == "X2");
+    CHECK(get<Table>(body(result), 1).props->style == "T2");
+    CHECK(styleNamed(result, u"table").parts[0].run->style == "X2");
+    CHECK(styleNamed(result, u"table").parts[0].paragraph->style == "P2");
+    const NumberingInstance& list = result.numbering->instances.at(0);
+    CHECK(copy.props->numbering == list.id);
+    const std::optional<NumberingLevel>& changed = list.overrides[0].definition;
+    REQUIRE(changed.has_value());
+    CHECK((changed && changed->paragraphStyle == "L2"));
+    CHECK(result.numbering->findAbstract(list.abstractId)->levels[0].paragraphStyle == "L2");
+    CHECK(result.numbering->findAbstract(list.abstractId)->levels[0].run->style == "X2");
+}
+
+TEST_CASE("text that looks the same in one style after a paste is one run") {
+    RunProps lost = only(&RunProps::style, "Unknown");
+    const Document source = doc(p({r(u"a"), r(u"b", lost)}));
+    CHECK(lastOf(pasted(doc(p()), copyAll(source))).runs.size() == 1);
+    CHECK(lastOf(pasted(source, copyAll(source))).text == u"abab"); // here an unknown style is kept
+    CHECK(lastOf(pasted(source, copyAll(source))).runs.size() == 4);
+}
+
+// --- Lists
+
+TEST_CASE("a list from another document is a new one for each paste, with one count") {
+    const Slice slice = copied(u"{[} n1{a} n1l1{b} n2{c} {]}");
+    const Document target = parse(u"n1{x}").document;
+    const Document once = pasted(target, slice);
+    CHECK(print(once, {}) == "n1{x} {} n3{a} n3l1{b} n4{c} n1{}");
+    const Document twice = pasted(once, slice);
+    CHECK(twice.numbering->instances.size() == 6);
+    CHECK(twice.numbering->abstracts.size() == 6);
+}
+
+TEST_CASE("a list that was undone after copying returns with the same number") {
+    const Document source = parse(u"{[} n2{a} {]}").document;
+    const Slice slice = copyAll(source);
+    Document before = parse(u"{}").document;
+    before.id = source.id;
+    before.numbering = emptyOf<Numbering>();
+    const Document once = pasted(withStyles(before, {}), slice);
+    CHECK(print(once, {}) == "{} n2{a} {}");
+    CHECK(pasted(once, slice).numbering->instances.size() == 1);
+}
+
+// --- The same document
+
+TEST_CASE("a slice knows its document after edits, undo and in another editor of it") {
+    Editor editor(parse(u"{a} O {b}").document);
+    const Slice slice = copyAll(editor.document());
+    REQUIRE(editor.setSelection({{{3}, 1}, {{3}, 1}}).ok());
+    REQUIRE(editor.run(pasteSlice(editor.context(), slice).value()).ok());
+    REQUIRE(editor.undo());
+    CHECK(editor.document().id == slice.content.id);
+    pasted(editor.document(), slice);
+    CHECK(parse(u"{a}").document.id != parse(u"{a}").document.id);
+    CHECK(parse(u"{a}").document == parse(u"{a}").document);
+}
+
+// --- Limits
+
+TEST_CASE("a paste that exceeds a limit is refused as a whole, and the error names the limit") {
+    const auto nested = [](std::size_t depth) {
+        Paragraph text = p(u"a");
+        Block block = ref(text);
+        for (std::size_t i = 0; i < depth; ++i)
+            block =
+                i % 2 == 0 ? Block(ref(table(row(cell(block, p()))))) : Block(ref(contents(p(), block, p())));
+        return doc(block, p(u"end"));
+    };
+    constexpr DocumentLimits limits;
+    const Slice deepest = copyAll(nested(limits.blockNesting));
+    CHECK_FALSE(refusal(deepest));
+    const auto isLimit = [](const std::optional<Error>& error, std::string_view name) {
+        return error && error->code == ErrorCode::LimitExceeded &&
+               error->message.find(name) != std::string::npos;
+    };
+    CHECK(isLimit(refusal(copyAll(nested(limits.blockNesting + 1))), "nesting of tables"));
+    // The place counts as well.
+    Editor editor(doc(table(row(cell(p()))), p()));
+    const Result<Transaction> inside = pasteSlice(editor.context(), deepest);
+    REQUIRE_FALSE(inside.ok());
+    CHECK(isLimit(inside.error(), "nesting of tables"));
+
+    Table wide = table(row(cell(p(u"a"))));
+    wide.grid.assign(limits.tableColumns, 1);
+    CHECK_FALSE(refusal(copyAll(doc(wide, p(u"b")))));
+    wide.grid.push_back(1);
+    CHECK(isLimit(refusal(copyAll(doc(wide, p(u"b")))), "table columns"));
+    Cell span = cell(p(u"a"));
+    span.props = ref(only(&CellProps::gridSpan, 4000000000U));
+    wide = table(row(span));
+    CHECK(isLimit(refusal(copyAll(doc(wide, p(u"b")))), "table columns"));
+
+    Image image;
+    image.pixelWidth = 10'000;
+    image.pixelHeight = 10'000;
+    CHECK_FALSE(refusal(copyAll(doc(p({obj(image)})))));
+    ++image.pixelWidth;
+    CHECK(isLimit(refusal(copyAll(doc(p({obj(image)})))), "pixels"));
+    image.pixelWidth = image.pixelHeight = 65'536; // more than 32 bits
+    CHECK(isLimit(refusal(copyAll(doc(p({obj(image)})))), "pixels"));
+
+    Field field;
+    for (std::size_t i = 1; i < limits.fieldNesting; ++i) {
+        Field outer;
+        outer.cached = test::slice({obj(field)});
+        field = outer;
+    }
+    CHECK_FALSE(refusal(copyAll(doc(p({obj(field)})))));
+    Field outer;
+    outer.cached = test::slice({obj(field)});
+    CHECK(isLimit(refusal(copyAll(doc(p({obj(outer)})))), "nesting of fields"));
+}
+
+// --- Slices from broken files
+
+TEST_CASE("cycles and gaps in style chains are cut") {
+    Style a = style("A", StyleKind::Paragraph, u"a", "B");
+    Style b = style("B", StyleKind::Paragraph, u"b", "A");
+    a.next = "Missing";
+    b.link = "A"; // of the wrong kind
+    std::vector<Style> styles{a, b, style("Self", StyleKind::Paragraph, u"self", "Self")};
+    for (int i = 0; i < 200; ++i)
+        styles.push_back(style("L" + std::to_string(i), StyleKind::Paragraph,
+                               u"l" + std::u16string(1, static_cast<char16_t>(0x4E00 + i)),
+                               "L" + std::to_string(i + 1)));
+    const Document source = withStyles(
+        doc(styled(u"a", "A"), styled(u"b", "Self"), styled(u"c", "L0"), styled(u"d", "Missing"), p(u"e")),
+        styles);
+    const Document result = pasted(doc(p()), copyAll(source));
+    CHECK_FALSE(styleNamed(result, u"a").next);
+    CHECK_FALSE(styleNamed(result, u"b").link);
+    CHECK_FALSE(get<Paragraph>(body(result), 3).props->style);
+    for (const Ref<Style>& each : result.styles->styles) {
+        std::size_t length = 0;
+        for (Ref<Style> at = each; at->basedOn; at = result.styles->find(*at->basedOn))
+            REQUIRE(++length <= 64);
+    }
+}
+
+TEST_CASE("missing lists, notes and comments are left out") {
+    Paragraph text = p({r(u"a"), obj(NoteRef{{77}, false}), r(u"b"), obj(NoteRef{{1}, false})});
+    text.props = ref(only(&ParagraphProps::numbering, NumId{9}));
+    Document broken = doc(text, p(u"c"));
+    Numbering numbering;
+    numbering.instances.push_back({{9}, {8}, {}, {}}); // its definition is missing
+    broken.numbering = ref(numbering);
+    Comment comment;
+    comment.id = {5};
+    comment.story = {77};
+    broken.comments = ref(CommentTable({comment}));
+    std::vector<AnchorRecord> anchors;
+    for (const std::uint64_t id : {5U, 6U}) {
+        AnchorPayload payload;
+        payload.comment = {id};
+        anchors.push_back({{{id}, AnchorKind::CommentRange, {{1}, 0}, {{1}, 1}}, ref(payload)});
+    }
+    anchors.push_back({{{7}, AnchorKind::Bookmark, {{1}, 0}, {{66}, 1}}, ref(AnchorPayload{u"a", {}, {}})});
+    anchors.push_back({{{8}, AnchorKind::Bookmark, {{1}, 0}, {{2}, 99}}, ref(AnchorPayload{u"b", {}, {}})});
+    anchors.push_back({{{9}, AnchorKind::OpaqueRange, {{1}, 0}, {{1}, 1}}, nullptr});
+    broken.anchors = ref(AnchorTable(anchors));
+    Slice slice;
+    slice.content = broken;
+    slice.openEnd = true;
+    for (const bool isSame : {false, true}) {
+        const Document target = doc(p());
+        const Document result =
+            pasted(target, isSame ? from(target, slice) : slice, {{Dropped::Note, 2}, {Dropped::Comment, 2}});
+        CHECK(get<Paragraph>(body(result), 0).text == u"ab");
+        CHECK_FALSE(get<Paragraph>(body(result), 0).props->numbering);
+        CHECK(result.anchors->size() == 0);
+    }
+}
+
+TEST_CASE("notes in notes and comments on comments end") {
+    // Note 2 refers to itself and to note 3, which refers to note 2. The comment is on its own text.
+    Paragraph first = p({obj(NoteRef{{2}, false}), obj(NoteRef{{3}, false}), r(u"x")});
+    Paragraph second = p({obj(NoteRef{{2}, false}), r(u"y")});
+    Document document = doc(p({r(u"a"), obj(NoteRef{{2}, false})}), story(StoryKind::Footnote, first),
+                            story(StoryKind::Footnote, second), story(StoryKind::Comment, p(u"z")));
+    Comment comment;
+    comment.id = {1};
+    comment.story = {4};
+    Comment reply = comment; // to itself, with the same text
+    reply.id = {2};
+    reply.parent = CommentId{2};
+    document.comments = ref(CommentTable({comment, reply}));
+    AnchorPayload payload;
+    payload.comment = {1};
+    document = withAnchor(document, AnchorKind::CommentRange, 1, {{1}, 0}, {{1}, 1}, payload);
+    const BlockId z = get<Paragraph>(document.stories->find({4})->blocks, 0).id;
+    document = withAnchor(document, AnchorKind::CommentRange, 2, {z, 0}, {z, 1}, payload);
+    payload.comment = {2};
+    document = withAnchor(document, AnchorKind::CommentRange, 3, {z, 0}, {z, 1}, payload);
+    REQUIRE(validate(document).empty());
+
+    const Slice slice = copyAll(document);
+    CHECK(slice.content.stories->all().size() == 4);
+    const Document result = pasted(doc(p()), slice, {{Dropped::Note, 2}});
+    CHECK(count(result, StoryKind::Footnote) == 1);
+    CHECK(count(result, StoryKind::Comment) == 1);
+    CHECK(result.comments->all().size() == 2);
+}
+
+TEST_CASE("a slice with missing or wrong nodes is refused") {
+    const auto isRefused = [](const Block& block) {
+        Slice slice;
+        slice.content = doc(p());
+        slice.content = withBody(slice.content, BlockList(std::vector<Block>{block}));
+        return refusal(slice).has_value();
+    };
+    CHECK_FALSE(isRefused(ref(p(u"a"))));
+    CHECK(isRefused(Ref<Paragraph>()));
+    Paragraph bad = p(u"a");
+    bad.runs.clear();
+    CHECK(isRefused(ref(bad)));
+    bad = p(u"a");
+    bad.props = nullptr;
+    CHECK(isRefused(ref(bad)));
+    bad = p({obj(Break{})});
+    bad.objects[0] = Ref<Image>();
+    CHECK(isRefused(ref(bad)));
+    bad = p(u"a\x01");
+    CHECK(isRefused(ref(bad)));
+    bad = p(u"a");
+    bad.runs[0].props = nullptr;
+    CHECK(isRefused(ref(bad)));
+    CHECK(isRefused(ref(Wrapper{{}, emptyOf<OpaqueXml>(), {}})));
+    CHECK(isRefused(ref(contents(table(row(cell(p())))))));
+    CHECK(isRefused(ref(table(row(cell())))));
+    Table missing;
+    missing.rows = {nullptr};
+    CHECK(isRefused(ref(missing)));
+    Row line;
+    line.cells = {nullptr};
+    missing.rows = {ref(line)};
+    CHECK(isRefused(ref(missing)));
+    CHECK_FALSE(isRefused(ref(Table()))); // no rows is a valid table
+    OpaqueInline marker;
+    marker.xml = nullptr;
+    CHECK(isRefused(ref(p({obj(marker)}))));
+    Slice nothing;
+    nothing.content.stories = nullptr;
+    CHECK(refusal(nothing));
+}
+
+} // namespace de::test::slices

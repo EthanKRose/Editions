@@ -127,14 +127,6 @@ Ref<RunProps> firstLook(const Document& document, const Range& range) {
     return nullptr;
 }
 
-// Whether the place is strictly inside an inline content control.
-bool isInControl(const Document& document, Position place) {
-    return std::ranges::any_of(document.anchors->anchors(), [place](const Anchor& anchor) {
-        return anchor.kind == AnchorKind::InlineWrapper && anchor.start.block == place.block &&
-               anchor.start.offset < place.offset && place.offset < anchor.end.offset;
-    });
-}
-
 // The paragraph style that follows this paragraph's own, or nothing if that is the same one or none.
 std::optional<StyleId> nextStyle(const Document& document, const Paragraph& paragraph) {
     const StyleIndex styles(*document.styles);
@@ -158,7 +150,7 @@ std::uint32_t splitAt(const Document& document, const Paragraph& paragraph, std:
         if (role != MarkerRole::FieldBegin)
             result = i + 1;
     }
-    return isInControl(document, {paragraph.id, result}) ? length : result;
+    return isInControl(document, paragraph.id, result, result) ? length : result;
 }
 
 // Splits the paragraph at the caret. The second half keeps the mark. If it has nothing visible, it is in the
@@ -265,7 +257,7 @@ Transaction splitParagraph(const EditContext& context) {
     }
     const Ref<RunProps> look =
         context.typingProps ? context.typingProps : firstLook(context.document, *range);
-    if (isInControl(draft.document(), caret)) {
+    if (isInControl(draft.document(), caret.block, caret.offset, caret.offset)) {
         Run run = newRunAt(*paragraph, caret.offset, caret.offset);
         if (look)
             run.props = look;

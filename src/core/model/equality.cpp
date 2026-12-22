@@ -161,7 +161,7 @@ auto members(const Numbering& v) {
 }
 
 auto members(const Document& v) {
-    const auto& [stories, styles, numbering, anchors, comments, settings, finalSection, original] = v;
+    const auto& [stories, styles, numbering, anchors, comments, settings, finalSection, original, id] = v;
     return std::tie(stories, styles, numbering, anchors, comments, settings, finalSection, original);
 }
 

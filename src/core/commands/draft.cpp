@@ -174,6 +174,15 @@ bool hasOwnLook(const Paragraph& paragraph, std::uint32_t offset, const Ref<Link
     return object && std::holds_alternative<Ref<NoteRef>>(*object);
 }
 
+bool isInControl(const Document& document, BlockId paragraph, std::uint32_t from, std::uint32_t to) {
+    return std::ranges::any_of(document.anchors->anchors(), [&](const Anchor& anchor) {
+        const std::uint32_t start = anchor.start.offset;
+        const std::uint32_t end = anchor.end.offset;
+        return anchor.kind == AnchorKind::InlineWrapper && anchor.start.block == paragraph &&
+               (from == to ? start < from && to < end : start <= from && to <= end);
+    });
+}
+
 Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to) {
     const auto length = static_cast<std::uint32_t>(paragraph.text.size());
     const auto isMarker = [&paragraph](std::uint32_t offset) {

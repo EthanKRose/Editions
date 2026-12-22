@@ -10,6 +10,7 @@
 #include "core/model/walk.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -87,6 +88,11 @@ Result<void> checkAttrs(const ParagraphAttrs& attrs, BlockId block);
 
 // legalText() for text whose object characters have an object.
 std::u16string legalContent(std::u16string_view text);
+
+// Appends runs that count from the end of `runs`, merging neighbours that are equal (SPEC 4.3, rule 2).
+void appendRuns(std::vector<Run>& runs, const std::vector<Run>& added);
+// [from, to) of a paragraph's content, with the very runs and objects it has.
+InlineSlice sliceOf(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to);
 
 ParagraphAttrs attrsOf(const Paragraph& paragraph);
 void setAttrs(Paragraph& paragraph, const ParagraphAttrs& attrs);

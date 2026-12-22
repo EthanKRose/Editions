@@ -44,39 +44,6 @@ Result<Target> findParagraph(const Document& document, BlockId id) {
 
 // --- Content
 
-// Appends runs that count from the end of `runs`, merging neighbours that are equal (SPEC 4.3, rule 2).
-void appendRuns(std::vector<Run>& runs, const std::vector<Run>& added) {
-    const std::uint32_t start = runs.empty() ? 0 : runs.back().end;
-    for (Run run : added) {
-        run.end += start;
-        if (!runs.empty() && sameAttributes(runs.back(), run))
-            runs.back().end = run.end;
-        else
-            runs.push_back(std::move(run));
-    }
-}
-
-// [from, to) of a paragraph's content, with the very runs and objects it has.
-InlineSlice sliceOf(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to) {
-    InlineSlice result;
-    result.text = paragraph.text.substr(from, to - from);
-    for (const Run& run : paragraph.runs) {
-        if (run.end <= from)
-            continue;
-        if (from == to)
-            break;
-        result.runs.push_back(run);
-        result.runs.back().end = std::min(run.end, to) - from;
-        if (run.end >= to)
-            break;
-    }
-    const auto text = paragraph.text.begin();
-    const auto before = std::count(text, text + static_cast<std::ptrdiff_t>(from), objectCharacter);
-    const auto first = paragraph.objects.begin() + before;
-    result.objects.assign(first, first + std::ranges::count(result.text, objectCharacter));
-    return result;
-}
-
 void append(Paragraph& paragraph, const InlineSlice& slice) {
     paragraph.text += slice.text;
     appendRuns(paragraph.runs, slice.runs);
@@ -241,6 +208,37 @@ Result<Applied> apply(Document& working, const JoinParagraphs& step) {
 }
 
 } // namespace
+
+void appendRuns(std::vector<Run>& runs, const std::vector<Run>& added) {
+    const std::uint32_t start = runs.empty() ? 0 : runs.back().end;
+    for (Run run : added) {
+        run.end += start;
+        if (!runs.empty() && sameAttributes(runs.back(), run))
+            runs.back().end = run.end;
+        else
+            runs.push_back(std::move(run));
+    }
+}
+
+InlineSlice sliceOf(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to) {
+    InlineSlice result;
+    result.text = paragraph.text.substr(from, to - from);
+    for (const Run& run : paragraph.runs) {
+        if (run.end <= from)
+            continue;
+        if (from == to)
+            break;
+        result.runs.push_back(run);
+        result.runs.back().end = std::min(run.end, to) - from;
+        if (run.end >= to)
+            break;
+    }
+    const auto text = paragraph.text.begin();
+    const auto before = std::count(text, text + static_cast<std::ptrdiff_t>(from), objectCharacter);
+    const auto first = paragraph.objects.begin() + before;
+    result.objects.assign(first, first + std::ranges::count(result.text, objectCharacter));
+    return result;
+}
 
 Result<Applied> applyToTree(Document& working, const Step& step) {
     return std::visit([&working](const auto& each) { return apply(working, each); }, step);
