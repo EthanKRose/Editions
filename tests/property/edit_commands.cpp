@@ -443,6 +443,21 @@ void removeColumns(Session& session, const Choices& choices) {
     session.run(deleteColumns(session.editor.context()));
 }
 
+// --- Tracked changes
+
+void switchTracking(Session& session, const Choices& /*choices*/) {
+    const bool isOn = !session.editor.tracking();
+    session.editor.setTracking(isOn);
+    session.note(isOn ? "on" : "off");
+    session.noteEffect();
+}
+void changeAuthor(Session& session, const Choices& /*choices*/) {
+    const bool isBo = session.editor.author() != u"Bo";
+    session.editor.setAuthor(isBo ? u"Bo" : u"Ann");
+    session.note(isBo ? "Bo" : "Ann");
+    session.noteEffect();
+}
+
 // --- History
 
 void undoSome(Session& session, const Choices& choices) {
@@ -494,7 +509,7 @@ const std::vector<EditCommand>& editCommands() {
         {"style", 4, style},
         {"set list", 3, list},
         {"start list", 3, startNewList},
-        {"list level", 4, changeLevel},
+        {"list level", 7, changeLevel},
         {"copy", 5, copy},
         {"paste", 6, pasteHere},
         {"copy from another document", 5, copyElsewhere},
@@ -504,10 +519,12 @@ const std::vector<EditCommand>& editCommands() {
         {"delete rows", 3, removeRows},
         {"insert columns", 3, addColumns},
         {"delete columns", 3, removeColumns},
+        {"track changes", 3, switchTracking},
+        {"change the author", 3, changeAuthor},
         {"undo", 5, undoSome},
         {"redo", 5, redoSome},
-        {"save snapshot", 2, [](Session& session, const Choices& /*choices*/) { session.takeSnapshot(); }},
-        {"mark saved", 3, [](Session& session, const Choices& /*choices*/) { session.markSaved(); }},
+        {"save snapshot", 3, [](Session& session, const Choices& /*choices*/) { session.takeSnapshot(); }},
+        {"mark saved", 4, [](Session& session, const Choices& /*choices*/) { session.markSaved(); }},
         {"wait", 2, pause},
     };
     return commands;
