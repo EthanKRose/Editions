@@ -1,0 +1,154 @@
+#include "core/text/graphemes.h"
+
+#include <utf8proc.h>
+
+#include <algorithm>
+#include <cstdint>
+
+namespace de {
+namespace {
+
+struct CodePoint {
+    utf8proc_int32_t value;
+    std::size_t length; // in code units
+};
+
+bool isHigh(char16_t unit) { return unit >= 0xD800 && unit <= 0xDBFF; }
+bool isLow(char16_t unit) { return unit >= 0xDC00 && unit <= 0xDFFF; }
+
+// The code point that starts at offset. An unpaired surrogate counts as one.
+CodePoint codePointAt(std::u16string_view text, std::size_t offset) {
+    const char16_t unit = text[offset];
+    if (isHigh(unit) && offset + 1 < text.size() && isLow(text[offset + 1]))
+        return {static_cast<utf8proc_int32_t>(0x10000U + ((unit - 0xD800U) << 10U) +
+                                              (text[offset + 1] - 0xDC00U)),
+                2};
+    return {unit, 1};
+}
+
+// offset, or one less if it is inside a surrogate pair.
+std::size_t codePointStart(std::u16string_view text, std::size_t offset) {
+    const bool inside = offset > 0 && offset < text.size() && isLow(text[offset]) && isHigh(text[offset - 1]);
+    return inside ? offset - 1 : offset;
+}
+
+int conjunctBreak(utf8proc_int32_t codePoint) {
+    return utf8proc_get_property(codePoint)->indic_conjunct_break;
+}
+
+// Whether there is a break at offset (a code point start inside the text) whatever came before, so that a
+// walk may start there. The exceptions are the rules that look further back than one code point.
+bool isSafeStart(std::u16string_view text, std::size_t offset) {
+    std::size_t before = codePointStart(text, offset - 1);
+    utf8proc_int32_t left = codePointAt(text, before).value;
+    const utf8proc_int32_t right = codePointAt(text, offset).value;
+    // Without state this also refuses two regional indicators: flags need the count from their start.
+    if (!utf8proc_grapheme_break(left, right) || left == 0x200D) // ZWJ: emoji sequences
+        return false;
+    if (conjunctBreak(right) != UTF8PROC_INDIC_CONJUNCT_BREAK_CONSONANT)
+        return true;
+    // Indic conjuncts: a linker, then any number of extending characters, joins the consonant.
+    while (conjunctBreak(left) == UTF8PROC_INDIC_CONJUNCT_BREAK_EXTEND && before > 0) {
+        before = codePointStart(text, before - 1);
+        left = codePointAt(text, before).value;
+    }
+    return conjunctBreak(left) != UTF8PROC_INDIC_CONJUNCT_BREAK_LINKER;
+}
+
+// The closest place at or before offset where a walk may start.
+// shortcut: inside a long run of flags or of joined characters this returns to the start of the run, so
+// walking such a run is quadratic. Cache the boundaries of a paragraph if that ever shows in a profile.
+std::size_t safeStart(std::u16string_view text, std::size_t offset) {
+    offset = codePointStart(text, offset);
+    while (offset > 0 && (offset == text.size() || !isSafeStart(text, offset)))
+        offset = codePointStart(text, offset - 1);
+    return offset;
+}
+
+// The first boundary after start, which must be a boundary, given the state left by the walk up to it.
+std::size_t boundaryAfter(std::u16string_view text, std::size_t start, utf8proc_int32_t& state) {
+    CodePoint left = codePointAt(text, start);
+    std::size_t offset = start + left.length;
+    while (offset < text.size()) {
+        const CodePoint right = codePointAt(text, offset);
+        if (utf8proc_grapheme_break_stateful(left.value, right.value, &state))
+            break;
+        left = right;
+        offset += right.length;
+    }
+    return offset;
+}
+
+enum class CharClass : std::uint8_t { Word, Space, Punctuation, Single };
+
+CharClass baseClass(utf8proc_int32_t codePoint) {
+    if (codePoint == u'\n' || codePoint == 0xFFFC)
+        return CharClass::Single;
+    if (codePoint == u'\t')
+        return CharClass::Space;
+    if (codePoint == 0x00AD) // soft hyphen: a format character inside a word
+        return CharClass::Word;
+    const utf8proc_category_t category = utf8proc_category(codePoint);
+    if (category == UTF8PROC_CATEGORY_ZS)
+        return CharClass::Space;
+    // Letters, marks, numbers and connectors such as the underscore are consecutive in the enum.
+    if (category >= UTF8PROC_CATEGORY_LU && category <= UTF8PROC_CATEGORY_PC)
+        return CharClass::Word;
+    return CharClass::Punctuation;
+}
+
+// The class of the cluster that starts at begin, decided by its first code point.
+CharClass clusterClass(std::u16string_view text, std::size_t begin) {
+    const utf8proc_int32_t first = codePointAt(text, begin).value;
+    if ((first == u'\'' || first == 0x2019) && begin > 0) { // an apostrophe between letters
+        const std::size_t after = nextGrapheme(text, begin);
+        if (after < text.size() && baseClass(codePointAt(text, after).value) == CharClass::Word &&
+            baseClass(codePointAt(text, prevGrapheme(text, begin)).value) == CharClass::Word)
+            return CharClass::Word;
+    }
+    return baseClass(first);
+}
+
+} // namespace
+
+std::size_t nextGrapheme(std::u16string_view text, std::size_t offset) {
+    if (offset >= text.size())
+        return text.size();
+    std::size_t boundary = safeStart(text, offset);
+    utf8proc_int32_t state = 0;
+    while (boundary <= offset)
+        boundary = boundaryAfter(text, boundary, state);
+    return boundary;
+}
+
+std::size_t prevGrapheme(std::u16string_view text, std::size_t offset) {
+    offset = std::min(offset, text.size());
+    if (offset == 0)
+        return 0;
+    std::size_t boundary = safeStart(text, offset - 1);
+    utf8proc_int32_t state = 0;
+    while (true) {
+        const std::size_t next = boundaryAfter(text, boundary, state);
+        if (next >= offset)
+            return boundary;
+        boundary = next;
+    }
+}
+
+WordRange wordAt(std::u16string_view text, std::size_t offset) {
+    if (text.empty())
+        return {0, 0};
+    offset = std::min(offset, text.size() - 1);
+    std::size_t begin = prevGrapheme(text, nextGrapheme(text, offset));
+    std::size_t end = nextGrapheme(text, begin);
+    const CharClass wanted = clusterClass(text, begin);
+    if (wanted == CharClass::Single)
+        return {begin, end};
+    while (begin > 0 && clusterClass(text, prevGrapheme(text, begin)) == wanted)
+        begin = prevGrapheme(text, begin);
+    while (end < text.size() && clusterClass(text, end) == wanted)
+        end = nextGrapheme(text, end);
+    return {begin, end};
+}
+
+} // namespace de

@@ -11,7 +11,8 @@ include(cmake/Warnings.cmake)
 include(cmake/Dependencies.cmake)
 include(cmake/AddLibrary.cmake)
 
-de_add_library(de_core DIR src/core)
+de_add_library(de_core DIR src/core ALLOWED utf8proc)
+target_link_libraries(de_core PRIVATE utf8proc)
 de_add_library(de_app DIR src/app ALLOWED Qt6::Widgets QT_ALLOWED)
 target_link_libraries(de_app PRIVATE Qt6::Widgets)
 
@@ -24,10 +25,27 @@ if(APPLE)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(de_core_tests tests/unit/core/units_test.cpp)
-    target_link_libraries(de_core_tests PRIVATE de_core Catch2::Catch2WithMain)
+    add_executable(de_core_tests
+        tests/unit/core/graphemes_test.cpp
+        tests/unit/core/legal_text_test.cpp
+        tests/unit/core/result_test.cpp
+        tests/unit/core/units_test.cpp)
+    # utf8proc: the grapheme property test compares against a plain walk from the start of the text.
+    target_link_libraries(de_core_tests PRIVATE de_core utf8proc Catch2::Catch2WithMain)
+    target_compile_definitions(de_core_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
     de_set_warnings(de_core_tests)
-    catch_discover_tests(de_core_tests EXTRA_ARGS --rng-seed=1)  # one token: a list arrives joined by ";"
+    # one token: a list arrives joined by ";". The timeout catches a grapheme walk that turns quadratic.
+    catch_discover_tests(de_core_tests EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
+
+    # Reading the wrong side of a Result aborts, so it needs its own program. Assertions exist in Debug only.
+    add_executable(result_wrong_side tests/unit/core/result_wrong_side.cpp)
+    target_link_libraries(result_wrong_side PRIVATE de_core)
+    de_set_warnings(result_wrong_side)
+    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+        add_test(NAME core.result_wrong_side_asserts
+            COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:result_wrong_side> -DEXPECT=Assertion -DEXIT=nonzero
+                -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
+    endif()
 
     add_executable(main_window_test tests/ui/main_window_test.cpp)
     target_link_libraries(main_window_test PRIVATE de_app Qt6::Widgets Qt6::Test)
