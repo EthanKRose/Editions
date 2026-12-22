@@ -253,7 +253,7 @@ Result<void>    redoStep(Document& working, const Applied&);   // the step on th
 
 struct Transaction { std::vector<Step> steps; std::optional<Selection> selectionAfter;
                      UndoLabel label; CoalesceKey coalesce;
-                     std::optional<RunPropsPatch> typingProps; };  // formatting chosen at the caret
+                     Ref<RunProps> typingProps; };  // formatting chosen at the caret
 ```
 
 ### 5.3 Undo
@@ -297,7 +297,7 @@ Mapping is still used for positions outside the document: other views' selection
 - **Inside an inline content control,** Enter and the paragraph ends of a paste become line breaks, and pasted tables become text, because such a control cannot span paragraphs.
 - **Size limits.** Commands that nest tables, add columns or insert images enforce `DocumentLimits` (block nesting, table columns, image size; same values as in 8.6) and refuse with a message at that moment, not at the next save.
 
-**Paste.** Text of one paragraph goes into the target paragraph and leaves its properties alone. Of a longer slice the first and last paragraph are joined with the text around them when that end is open, that is, when the paragraph was not selected with its mark or beginning; the paragraphs between keep their own properties. An empty target paragraph takes those of the pasted one. Copying takes the text as if its tracked changes were accepted, without revision marks. A paste that exceeds `DocumentLimits` is refused as a whole. **(P)**
+**Paste.** Text of one paragraph goes into the target paragraph and leaves its properties alone. Of a longer slice the first and last paragraph are joined with the text around them when that end is open, that is, when the paragraph was not selected with its mark or beginning; the paragraphs between keep their own properties. If the target paragraph is empty, the first pasted paragraph of a longer slice brings its own. Copying takes the text as if its tracked changes were accepted, without revision marks. A partly selected table is copied with all cells of the touched rows, unselected cells empty; a partly selected content control or contents list only gives its content. A paste that exceeds `DocumentLimits` is refused as a whole. A slice knows its document by `Document::id`, a number unique in the process that is neither saved nor compared; a new document made from a copy gets a new one. **(P)**
 
 A `Slice` holds blocks, open ends, its own anchors, and the styles, numbering definitions, note stories and comment threads it refers to. `prepareSlice(slice, target, position)` runs before every paste and drop, and returns the slice plus the steps for the definitions it needs:
 
