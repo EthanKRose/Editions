@@ -3,6 +3,7 @@
 #include "core/commands/format.h"
 #include "core/commands/list.h"
 #include "core/commands/slice.h"
+#include "core/commands/tables.h"
 #include "core/commands/text.h"
 #include "core/text/graphemes.h"
 #include "core/text/legal_text.h"
@@ -209,32 +210,45 @@ template <DeleteUnit unit> void erase(Session& session, const Choices& /*choices
     session.run(deleteSelection(session.editor.context(), unit));
 }
 
-// From a paragraph in a row with vertically merged cells to one near it, mostly outside its cell, which
-// chance alone hardly ever selects. Without such rows, from anywhere.
-void deleteOverMergedRow(Session& session, const Choices& choices) {
-    const Document& document = session.editor.document();
-    std::vector<BlockId> paragraphs;
+// The paragraphs of all cells that the test holds for with their rows.
+template <class Test> std::vector<BlockId> paragraphsInCells(const Document& document, const Test& test) {
+    std::vector<BlockId> result;
     for (const StoryText& text : storyTexts(document))
-        eachNode(text.story->blocks, [&paragraphs]([[maybe_unused]] const auto& node) {
+        eachNode(text.story->blocks, [&]([[maybe_unused]] const auto& node) {
             if constexpr (std::is_same_v<decltype(node), const Ref<Row>&>) {
-                if (std::ranges::none_of(node->cells, [](const Ref<Cell>& cell) {
-                        return cell->props->verticalMerge.has_value();
-                    }))
-                    return;
-                for (const Ref<Cell>& cell : node->cells)
-                    eachNode(cell->children, [&paragraphs]([[maybe_unused]] const auto& child) {
+                for (const Ref<Cell>& cell : node->cells) {
+                    if (!test(*node, *cell))
+                        continue;
+                    eachNode(cell->children, [&result]([[maybe_unused]] const auto& child) {
                         if constexpr (std::is_same_v<decltype(child), const Ref<Paragraph>&>)
-                            paragraphs.push_back(child->id);
+                            result.push_back(child->id);
                     });
+                }
             }
         });
+    return result;
+}
+
+// From one of these paragraphs to another near it. Without any, from anywhere.
+void selectFrom(Session& session, const Choices& choices, const std::vector<BlockId>& paragraphs) {
     if (paragraphs.empty()) {
         selectNearby(session, choices);
-    } else {
-        const Chosen anchor = find(document, paragraphs.at(choices.pick(0, paragraphs.size())));
-        const Chosen head = nearby(anchor, 3, choices, 2);
-        session.select({placeIn(anchor.paragraph(), choices, 1), placeIn(head.paragraph(), choices, 2)});
+        return;
     }
+    const Chosen anchor = find(session.editor.document(), paragraphs.at(choices.pick(0, paragraphs.size())));
+    const Chosen head = nearby(anchor, 3, choices, 2);
+    session.select({placeIn(anchor.paragraph(), choices, 1), placeIn(head.paragraph(), choices, 2)});
+}
+
+// From a paragraph in a row with vertically merged cells to one near it, mostly outside its cell, which
+// chance alone hardly ever selects.
+void deleteOverMergedRow(Session& session, const Choices& choices) {
+    selectFrom(session, choices,
+               paragraphsInCells(session.editor.document(), [](const Row& row, const Cell& /*cell*/) {
+                   return std::ranges::any_of(row.cells, [](const Ref<Cell>& cell) {
+                       return cell->props->verticalMerge.has_value();
+                   });
+               }));
     session.run(deleteSelection(session.editor.context(), DeleteUnit::GraphemeAfter));
 }
 
@@ -337,6 +351,8 @@ void copyElsewhere(Session& session, const Choices& choices) {
         session.noteEffect();
 }
 
+constexpr std::size_t largestDocument = 400; // as sizeOf() counts it
+
 std::size_t sizeOf(const Document& document) {
     std::size_t result = 0;
     for (const StoryText& text : storyTexts(document))
@@ -347,8 +363,7 @@ std::size_t sizeOf(const Document& document) {
 
 void paste(Session& session, const Slice& slice) {
     // Pasting copies of everything into itself would double the document each time.
-    constexpr std::size_t largest = 400;
-    if (sizeOf(session.editor.document()) + sizeOf(slice.content) > largest) {
+    if (sizeOf(session.editor.document()) + sizeOf(slice.content) > largestDocument) {
         session.note("too large");
         return;
     }
@@ -359,6 +374,73 @@ void paste(Session& session, const Slice& slice) {
 void pasteHere(Session& session, const Choices& /*choices*/) { paste(session, session.copied); }
 void pasteFromElsewhere(Session& session, const Choices& /*choices*/) {
     paste(session, session.copiedElsewhere);
+}
+
+// --- Tables
+
+// At the selection, or often somewhere else.
+void makeTable(Session& session, const Choices& choices) {
+    if (choices.pick(0, 2) == 1)
+        moveCaret(session, choices);
+    const std::size_t rows = choices.pick(2, 5); // none is refused
+    const std::size_t columns = 1 + choices.pick(2, 4);
+    session.note(std::to_string(rows) + " x " + std::to_string(columns));
+    if (sizeOf(session.editor.document()) + rows * columns > largestDocument) {
+        session.note("too large");
+        return;
+    }
+    session.run(insertTable(session.editor.context(), rows, columns),
+                {{"a table needs at least one row and one column",
+                  "a table cannot be inside an inline content control",
+                  "nesting of tables, content controls and contents lists: at most 32"},
+                 false});
+}
+
+// A caret or a selection in a table, half of the time in a merged cell.
+void selectInTable(Session& session, const Choices& choices) {
+    const Document& document = session.editor.document();
+    std::vector<BlockId> paragraphs;
+    if (choices.pick(1, 2) == 0)
+        paragraphs = paragraphsInCells(document, [](const Row& /*row*/, const Cell& cell) {
+            return cell.props->verticalMerge.has_value() || cell.props->gridSpan.value_or(1) > 1;
+        });
+    if (paragraphs.empty())
+        paragraphs =
+            paragraphsInCells(document, [](const Row& /*row*/, const Cell& /*cell*/) { return true; });
+    if (choices.pick(1, 2) == 0 || paragraphs.empty()) {
+        selectFrom(session, choices, paragraphs);
+        return;
+    }
+    const Position at{paragraphs.at(choices.pick(0, paragraphs.size())), 0};
+    session.select({at, at});
+}
+
+// Twice as many rows or columns each time would soon be too large as well.
+template <class Command>
+void insertInTable(Session& session, const Choices& choices, const Command& command) {
+    selectInTable(session, choices);
+    if (sizeOf(session.editor.document()) > largestDocument)
+        session.note("too large");
+    else
+        session.run(command(session.editor.context(), choices.pick(1, 2) == 0));
+}
+void addRows(Session& session, const Choices& choices) {
+    insertInTable(session, choices, [](const EditContext& context, bool isFirst) {
+        return insertRows(context, isFirst ? RowSide::Above : RowSide::Below);
+    });
+}
+void addColumns(Session& session, const Choices& choices) {
+    insertInTable(session, choices, [](const EditContext& context, bool isFirst) {
+        return insertColumns(context, isFirst ? ColumnSide::Left : ColumnSide::Right);
+    });
+}
+void removeRows(Session& session, const Choices& choices) {
+    selectInTable(session, choices);
+    session.run(deleteRows(session.editor.context()));
+}
+void removeColumns(Session& session, const Choices& choices) {
+    selectInTable(session, choices);
+    session.run(deleteColumns(session.editor.context()));
 }
 
 // --- History
@@ -405,7 +487,7 @@ const std::vector<EditCommand>& editCommands() {
         {"delete", 3, erase<DeleteUnit::GraphemeAfter>},
         {"delete the word before", 2, erase<DeleteUnit::WordBefore>},
         {"delete the word after", 2, erase<DeleteUnit::WordAfter>},
-        {"delete over a merged row", 5, deleteOverMergedRow},
+        {"delete over a merged row", 7, deleteOverMergedRow},
         {"enter", 7, enter},
         {"format text", 5, formatText},
         {"format paragraphs", 4, formatParagraphs},
@@ -417,6 +499,11 @@ const std::vector<EditCommand>& editCommands() {
         {"paste", 6, pasteHere},
         {"copy from another document", 5, copyElsewhere},
         {"paste from another document", 6, pasteFromElsewhere},
+        {"insert a table", 3, makeTable},
+        {"insert rows", 3, addRows},
+        {"delete rows", 3, removeRows},
+        {"insert columns", 3, addColumns},
+        {"delete columns", 3, removeColumns},
         {"undo", 5, undoSome},
         {"redo", 5, redoSome},
         {"save snapshot", 2, [](Session& session, const Choices& /*choices*/) { session.takeSnapshot(); }},
