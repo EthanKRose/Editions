@@ -79,6 +79,20 @@ Position placed(const Document& document, Position position) {
     return {first.value_or(BlockId{}), 0};
 }
 
+std::optional<StoryId> storyOf(const Document& document, BlockId block) {
+    for (const Ref<Story>& story : document.stories->all()) {
+        bool isThere = false;
+        eachNode(story->blocks, [&](const auto& node) { isThere = isThere || node->id == block; });
+        if (isThere)
+            return story->id;
+    }
+    return {};
+}
+
+bool inOneStory(const Document& document, const Selection& selection) {
+    return storyOf(document, selection.anchor.block) == storyOf(document, selection.head.block);
+}
+
 bool sameMapping(const Mapping& a, const Mapping& b, const Document& from) {
     for (const auto& [id, node] : paragraphsOf(from))
         for (std::uint32_t offset = 0; offset <= node->text.size(); ++offset)
@@ -181,6 +195,7 @@ private:
         const Paragraphs all = paragraphsOf(editor_.document());
         REQUIRE(isPlace(all, selection_.anchor));
         REQUIRE(isPlace(all, selection_.head));
+        REQUIRE(inOneStory(editor_.document(), selection_));
         REQUIRE(editor_.isModified() == (now.number != saved_));
         REQUIRE(editor_.undoLabel().has_value() == (at_ > 0));
         REQUIRE(editor_.redoLabel().has_value() == (at_ + 1 < versions_.size()));
@@ -277,7 +292,10 @@ private:
     void choose() {
         const Position head = somewhere();
         const Selection chosen{pick(2) == 0 ? head : somewhere(), head};
-        REQUIRE(editor_.setSelection(chosen).ok());
+        const bool isAllowed = inOneStory(editor_.document(), chosen);
+        REQUIRE(editor_.setSelection(chosen).ok() == isAllowed);
+        if (!isAllowed)
+            return;
         if (chosen != selection_)
             last_.reset();
         selection_ = chosen;
@@ -305,10 +323,12 @@ private:
             if (transaction.selectionAfter) {
                 after = *transaction.selectionAfter;
                 const Paragraphs all = paragraphsOf(expected);
-                works = isPlace(all, after.anchor) && isPlace(all, after.head);
+                works = isPlace(all, after.anchor) && isPlace(all, after.head) && inOneStory(expected, after);
             } else {
                 after = {placed(expected, whole.map(after.anchor, Gravity::After).pos),
                          placed(expected, whole.map(after.head, Gravity::After).pos)};
+                if (!inOneStory(expected, after))
+                    after.anchor = after.head;
             }
         }
         REQUIRE(editor_.run(transaction).ok() == works);

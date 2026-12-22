@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <new>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -83,12 +84,25 @@ void skipUsed(IdSource& ids, const Document& document) {
 
 // --- Selection
 
-const Paragraph* paragraphAt(const Document& document, BlockId id) {
+// A paragraph and the story it is in. No paragraph: the block is not one, or is not there.
+struct Place {
+    const Paragraph* paragraph = nullptr; // held by the document
+    StoryId story;
+};
+
+Place placeOf(const Document& document, BlockId id) {
     const std::optional<BlockPath> path = findNode(document, id);
     if (!path)
-        return nullptr;
+        return {};
     const auto* paragraph = std::get_if<Ref<Paragraph>>(&path->levels.front().node);
-    return paragraph ? paragraph->get() : nullptr;
+    return {paragraph ? paragraph->get() : nullptr, path->story->id};
+}
+
+// The places of both ends. One block is looked up once: this runs on every keystroke.
+std::pair<Place, Place> placesOf(const Document& document, const Selection& selection) {
+    const Place anchor = placeOf(document, selection.anchor.block);
+    return {anchor, selection.head.block == selection.anchor.block ? anchor
+                                                                   : placeOf(document, selection.head.block)};
 }
 
 Position bodyStart(const Document& document) {
@@ -102,27 +116,39 @@ Position bodyStart(const Document& document) {
     return {first, 0};
 }
 
-bool isPlace(const Document& document, Position position) {
-    const Paragraph* paragraph = paragraphAt(document, position.block);
-    return paragraph && position.offset <= paragraph->text.size() &&
-           !insideSurrogatePair(paragraph->text, position.offset);
+bool fits(const Place& place, Position position) {
+    return place.paragraph && position.offset <= place.paragraph->text.size() &&
+           !insideSurrogatePair(place.paragraph->text, position.offset);
 }
 
 Result<void> checkSelection(const Document& document, const Selection& selection) {
-    if (isPlace(document, selection.anchor) && isPlace(document, selection.head))
+    const auto [anchor, head] = placesOf(document, selection);
+    if (fits(anchor, selection.anchor) && fits(head, selection.head) && anchor.story == head.story)
         return {};
-    return Error{ErrorCode::InvalidArgument, "the selection is not at places in paragraphs", "selection"};
+    return Error{ErrorCode::InvalidArgument, "the selection is not at places in paragraphs of one story",
+                 "selection"};
 }
 
-// The nearest valid position to one that was mapped.
-Position repaired(const Document& document, Position position) {
-    const Paragraph* paragraph = paragraphAt(document, position.block);
-    if (!paragraph)
-        return bodyStart(document);
-    position.offset = std::min(position.offset, static_cast<std::uint32_t>(paragraph->text.size()));
-    if (insideSurrogatePair(paragraph->text, position.offset))
+// The nearest valid position to one that was mapped. Changes `place` if the block is not there.
+Position repaired(const Document& document, Position position, Place& place) {
+    if (!place.paragraph) {
+        const Position start = bodyStart(document);
+        place = placeOf(document, start.block);
+        return start;
+    }
+    position.offset = std::min(position.offset, static_cast<std::uint32_t>(place.paragraph->text.size()));
+    if (insideSurrogatePair(place.paragraph->text, position.offset))
         --position.offset;
     return position;
+}
+
+// The same for a selection, which stays in one story: else it collapses to its head (SPEC 5.3).
+Selection repaired(const Document& document, const Selection& mapped) {
+    auto [anchor, head] = placesOf(document, mapped);
+    Selection result{repaired(document, mapped.anchor, anchor), repaired(document, mapped.head, head)};
+    if (anchor.story != head.story)
+        result.anchor = result.head;
+    return result;
 }
 
 // --- Transactions
@@ -174,6 +200,34 @@ template <class Action> auto guarded(const Action& action) -> decltype(action())
 template <class T> void reserveMore(std::vector<T>& items, std::size_t count) {
     if (items.capacity() - items.size() < count)
         items.reserve(std::max(items.size() + count, 2 * items.capacity()));
+}
+
+// `last`, a pure insertion, with the text that `next` inserted right behind it: one step to undo, however
+// many keys it took. Both are of the same attributes and in one paragraph.
+// shortcut: copies `last`, so that a failure changes nothing; typing without a space grows it key by key.
+// Start a new one above some length if that ever shows in a measurement.
+Applied joined(const Applied& last, const Applied& next) {
+    Applied result = last;
+    auto& step = std::get<ReplaceText>(result.step);
+    const InlineSlice& more = std::get<ReplaceText>(next.step).slice;
+    // A step holds its text as given. Each key is made legal on its own, as it was when it was typed:
+    // else two halves of a surrogate pair would become the pair on redo.
+    const std::u16string text = legalContent(more.text);
+    step.slice.text = legalContent(step.slice.text) + text;
+    step.slice.objects.insert(step.slice.objects.end(), more.objects.begin(), more.objects.end());
+    const auto length = static_cast<std::uint32_t>(text.size());
+    step.slice.runs.back().end += length;
+    std::get<ReplaceText>(result.inverse).to += length;
+    result.mapping.append(next.mapping); // key by key, so that `deleted` stays what it was
+    // An anchor was as before the first key that changed it, and is as after the last.
+    for (const AnchorPatch& patch : next.anchors) {
+        const auto at = std::ranges::lower_bound(result.anchors, patch.id, {}, &AnchorPatch::id);
+        if (at != result.anchors.end() && at->id == patch.id)
+            at->after = patch.after;
+        else
+            result.anchors.insert(at, patch);
+    }
+    return result;
 }
 
 // Whitespace that ends a word; no-break spaces do not.
@@ -238,12 +292,11 @@ Result<void> Editor::run(const Transaction& transaction) {
             return performed.error();
         Outcome& outcome = performed.value();
 
-        Selection after;
-        if (transaction.selectionAfter)
-            after = *transaction.selectionAfter;
-        else
-            after = {repaired(outcome.document, outcome.mapping.map(selection_.anchor, Gravity::After).pos),
-                     repaired(outcome.document, outcome.mapping.map(selection_.head, Gravity::After).pos)};
+        const Selection after =
+            transaction.selectionAfter
+                ? *transaction.selectionAfter
+                : repaired(outcome.document, {outcome.mapping.map(selection_.anchor, Gravity::After).pos,
+                                              outcome.mapping.map(selection_.head, Gravity::After).pos});
 
         std::optional<Keystroke> keystroke;
         bool merges = false;
@@ -258,9 +311,15 @@ Result<void> Editor::run(const Transaction& transaction) {
         const StateId state{lastState_.value + 1};
         if (merges) {
             Entry& entry = done_.back();
-            reserveMore(entry.applied, outcome.applied.size());
-            for (Applied& applied : outcome.applied)
-                entry.applied.push_back(std::move(applied));
+            Applied& next = outcome.applied.front(); // typing that merges is one step
+            Applied& last = entry.applied.back();
+            const auto& typed = std::get<ReplaceText>(last.step);
+            if (typed.from == typed.to) {
+                last = joined(last, next); // built before it is moved in
+            } else {                       // typed over a selection: that stays as it is
+                reserveMore(entry.applied, 1);
+                entry.applied.push_back(std::move(next));
+            }
             entry.after = after;
             entry.stateAfter = state;
         } else {

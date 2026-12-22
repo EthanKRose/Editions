@@ -8,6 +8,7 @@
 #include "core/model/ids.h"
 #include "core/model/inline.h"
 
+#include <cassert>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -35,7 +36,8 @@ enum class UndoLabel : std::uint8_t { Edit, Typing };
 // whether it continues the typing before it.
 enum class CoalesceKey : std::uint8_t { None, Typing };
 
-// One user action, as a command builds it (SPEC 5.2). Owns its steps.
+// One user action, as a command builds it (SPEC 5.2). Owns its steps. A command with nothing to do returns
+// no steps: any step makes the document modified and drops what could be redone.
 struct Transaction {
     std::vector<Step> steps;
     std::optional<Selection> selectionAfter; // empty: the selection moves with the text
@@ -78,7 +80,8 @@ private:
 };
 
 // Hands out the IDs of new things: blocks, stories, anchors, comments, field pairs, moves and lists. Each ID
-// is handed out once, also when the transaction that was to use it fails or is undone.
+// is handed out once, also when the transaction that was to use it fails or is undone. After the largest
+// value next() would wrap to 0, so an importer must bound or renumber the IDs that it takes from a file.
 class IdSource {
 public:
     template <class NewId> NewId next() {
@@ -123,10 +126,11 @@ public:
     Editor& operator=(const Editor&) = delete;
     Editor(Editor&&) = delete;
     Editor& operator=(Editor&&) = delete;
-    ~Editor() = default;
+    ~Editor() { assert(!isNotifying_); } // an observer must not destroy it: it is still in use
 
     const Document& document() const { return document_; } // copy it to take a snapshot
-    // Always valid: its ends are in paragraphs, within their text and not inside a surrogate pair.
+    // Always valid: its ends are in paragraphs of one story, within their text and not inside a surrogate
+    // pair.
     const Selection& selection() const { return selection_; }
     // Fails for an invalid one. Not part of the history, and observers are not told.
     Result<void> setSelection(Selection selection);

@@ -69,6 +69,17 @@ if(BUILD_TESTING)
         endif()
     endforeach()
 
+    # An assertion, so there is something to see in Debug only.
+    add_executable(editor_destroyed_in_callback tests/unit/core/editor_destroyed_in_callback.cpp)
+    target_include_directories(editor_destroyed_in_callback PRIVATE tests)
+    target_link_libraries(editor_destroyed_in_callback PRIVATE de_core)
+    de_set_warnings(editor_destroyed_in_callback)
+    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+        add_test(NAME core.editor_destroyed_in_callback_asserts
+            COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:editor_destroyed_in_callback> -DEXPECT=Assertion
+                -DEXIT=nonzero -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
+    endif()
+
     add_executable(main_window_test tests/ui/main_window_test.cpp)
     target_link_libraries(main_window_test PRIVATE de_app Qt6::Widgets Qt6::Test)
     de_set_warnings(main_window_test)

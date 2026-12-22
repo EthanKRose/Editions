@@ -1,5 +1,7 @@
 #include "core/edit/editor.h"
 
+#include "core/model/anchors.h"
+#include "core/model/comments.h"
 #include "core/model/validate.h"
 #include "support/build.h"
 
@@ -194,7 +196,6 @@ TEST_CASE("a transaction that fails changes nothing") {
     const Selection selection = s.editor.selection();
     const ReplaceText good{{1}, 0, 0, slice({r(u"good")})};
     Transaction failing;
-    ErrorCode code = ErrorCode::InvalidArgument;
     SECTION("the second step fails") { failing.steps = {good, ReplaceText{{99}, 0, 0, {}}}; }
     SECTION("the result breaks a rule") { // the body would end with a table
         failing.steps = {good, ReplaceChildren{StoryId{1}, 2, 0, std::vector<Block>{block([] {
@@ -220,11 +221,11 @@ TEST_CASE("a transaction that fails changes nothing") {
 
     const Result<void> result = s.editor.run(failing);
     REQUIRE_FALSE(result.ok());
-    CHECK(result.error().code == code);
+    CHECK(result.error().code == ErrorCode::InvalidArgument);
     CHECK_FALSE(result.error().message.empty());
     CHECK(sameRoot(s.editor.document(), before));
     CHECK(s.editor.selection() == selection);
-    CHECK_FALSE(s.editor.isModified() == false); // the saved state is the undone one
+    CHECK(s.editor.isModified()); // the saved state is the undone one
     CHECK(told == 0);
     CHECK(s.editor.redoLabel() == UndoLabel::Typing);
     REQUIRE(s.editor.redo());
@@ -311,6 +312,134 @@ TEST_CASE("only a place in a paragraph can be selected") {
     }
     CHECK(s.editor.setSelection({{{1}, 3}, {{5}, 0}}).ok());
     CHECK(s.editor.selection() == Selection{{{1}, 3}, {{5}, 0}});
+}
+
+TEST_CASE("both ends of a selection are in one story") {
+    Session s(doc(p(u"body"), story(StoryKind::Header, p(u"header")))); // blocks 1 and 2
+    const Selection across{{{1}, 0}, {{2}, 0}};
+    CHECK_FALSE(s.editor.setSelection(across).ok());
+    CHECK_FALSE(s.editor.run({{}, across}).ok());
+    CHECK_FALSE(s.editor.run({{ReplaceText{{1}, 0, 0, slice({r(u"x")})}}, across}).ok());
+    CHECK_FALSE(applyToCopy(s.editor.document(), {{ReplaceText{{1}, 0, 0, slice({r(u"x")})}}, across}).ok());
+    CHECK(s.editor.selection() == caret(1, 0));
+    CHECK_FALSE(s.editor.isModified());
+    CHECK(s.editor.setSelection({{{2}, 0}, {{2}, 3}}).ok());
+}
+
+namespace {
+
+// Whether both send every position of the document to the same place, with the same `deleted`.
+void checkSameMapping(const Mapping& a, const Mapping& b, const Document& from) {
+    for (const auto& [id, node] : paragraphsOf(from)) {
+        for (std::uint32_t offset = 0; offset <= node->text.size(); ++offset) {
+            INFO("block " << id.value << ", offset " << offset);
+            CHECK(a.map({id, offset}, Gravity::Before) == b.map({id, offset}, Gravity::Before));
+            CHECK(a.map({id, offset}, Gravity::After) == b.map({id, offset}, Gravity::After));
+        }
+    }
+}
+
+// Anchors of every kind at the edges of, around and away from offset 2 of the first paragraph.
+Document anchored() {
+    Document result = doc(p(u"hello"), p(u"world"));
+    const Ref<OpaqueXml>& xml = emptyOf<OpaqueXml>();
+    std::vector<AnchorRecord> anchors;
+    const auto add = [&](AnchorKind kind, std::uint32_t start, std::uint32_t end) {
+        const AnchorId id{anchors.size() + 1};
+        const bool isComment = kind == AnchorKind::CommentRange;
+        anchors.push_back({{id, kind, {{1}, start}, {{1}, end}},
+                           ref(AnchorPayload{u"a", isComment ? Ref<OpaqueXml>() : xml,
+                                             isComment ? CommentId{1} : CommentId{}})});
+    };
+    for (const AnchorKind kind : {AnchorKind::Bookmark, AnchorKind::CommentRange, AnchorKind::OpaqueRange}) {
+        add(kind, 0, 2);
+        add(kind, 2, 4);
+        add(kind, 2, 2);
+        add(kind, 1, 3);
+        add(kind, 4, 5);
+    }
+    add(AnchorKind::InlineWrapper, 2, 2);
+    Comment comment;
+    comment.id = {1};
+    comment.story = {2};
+    result = withStory(result, {{2}, StoryKind::Comment, blocks([] {
+                                    Paragraph text = p(u"c");
+                                    text.id = {3};
+                                    return text;
+                                }())});
+    result.comments = ref(CommentTable({comment}));
+    result.anchors = ref(AnchorTable(anchors));
+    return result;
+}
+
+// Types the keys into one editor as typing, which merges, and into another as separate edits, then checks
+// that undo and redo of the merged ones do what the separate ones do, one after another.
+void checkMergedLikeSeparate(const std::vector<std::u16string>& keys, Selection from, int mergedSteps) {
+    Session merged(anchored()), separate(anchored());
+    std::vector<Mapping> undone, redone;
+    Mapping last;
+    const Subscription watchMerged = merged.editor.onChange([&last](const Change& c) { last = c.mapping; });
+    std::vector<Mapping>* into = nullptr;
+    const Subscription watch = separate.editor.onChange([&into](const Change& c) {
+        if (into)
+            into->push_back(c.mapping);
+    });
+    for (Session* s : {&merged, &separate}) {
+        REQUIRE(s->editor.setSelection(from).ok());
+        bool isFirst = true;
+        for (const std::u16string& key : keys) {
+            const Position at = s->editor.selection().head;
+            const std::uint32_t begin = isFirst ? from.anchor.offset : at.offset;
+            REQUIRE(s->editor
+                        .run({{ReplaceText{at.block, begin, at.offset, slice({r(key)})}},
+                              {},
+                              UndoLabel::Typing,
+                              s == &merged ? CoalesceKey::Typing : CoalesceKey::None})
+                        .ok());
+            isFirst = false;
+        }
+    }
+    const Document typed = separate.editor.document();
+    const Selection after = separate.editor.selection();
+    REQUIRE(merged.editor.document() == typed);
+    CHECK(merged.steps() == mergedSteps);
+    CHECK(merged.editor.document() == typed);
+
+    into = &undone;
+    while (separate.editor.undo()) {
+    }
+    into = &redone;
+    while (separate.editor.redo()) {
+    }
+    Mapping allUndone, allRedone, mergedUndone, mergedRedone;
+    for (const Mapping& each : undone)
+        allUndone.append(each);
+    for (const Mapping& each : redone)
+        allRedone.append(each);
+    for (int i = 0; i < mergedSteps; ++i) {
+        REQUIRE(merged.editor.undo());
+        mergedUndone.append(last);
+    }
+    CHECK(merged.editor.document() == anchored());
+    CHECK(merged.editor.selection() == from);
+    checkSameMapping(mergedUndone, allUndone, typed);
+    for (int i = 0; i < mergedSteps; ++i) {
+        REQUIRE(merged.editor.redo());
+        mergedRedone.append(last);
+    }
+    CHECK(merged.editor.document() == typed);
+    CHECK(merged.editor.selection() == after);
+    checkSameMapping(mergedRedone, allRedone, anchored());
+}
+
+} // namespace
+
+TEST_CASE("merged typing is undone and redone like its keystrokes, anchors and mappings included") {
+    checkMergedLikeSeparate({u"a", u"b", u"cd", u"\uFFFD"}, caret(1, 2), 1);
+    checkMergedLikeSeparate({u"x", u"y", u"z"}, {{{1}, 1}, {{1}, 4}}, 1); // over a selection, then on
+    // The halves of a surrogate pair as two keys: neither is legal alone, and merging must not join them.
+    checkMergedLikeSeparate({u"\xD83D", u"\xDC69", u"!"}, caret(1, 2), 1);
+    checkMergedLikeSeparate({u"\x01", u"q"}, caret(1, 5), 1);
 }
 
 TEST_CASE("typing is one undo step that returns the selection from before and after all of it") {
