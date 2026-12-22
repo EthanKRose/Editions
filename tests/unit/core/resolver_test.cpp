@@ -84,7 +84,7 @@ ParagraphProps listed(std::uint64_t id, std::optional<std::uint32_t> level = {})
 TEST_CASE("toggle properties cancel out between style levels, not within a chain") {
     struct Case {
         std::optional<bool> defaults, base, derived, character, direct;
-        bool expected;
+        bool expected = false;
     };
     const Case cases[] = {
         {{}, {}, {}, {}, {}, false},          {{}, true, {}, {}, {}, true},    {{}, {}, {}, true, {}, true},
