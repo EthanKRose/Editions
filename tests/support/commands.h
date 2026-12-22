@@ -47,9 +47,9 @@ inline Document movedTo(StoryKind kind, const Document& document) {
 
 // Runs the command on the document written in `before`, and checks that it gives `after`, by valid steps that
 // can be undone and redone exactly. If only the selection differs, there must be no step. The text can stand
-// for a story of another kind.
+// for a story of another kind. With an author, tracking is on.
 inline void check(std::u16string_view before, const Command& command, std::u16string_view after,
-                  StoryKind kind = StoryKind::Body) {
+                  StoryKind kind = StoryKind::Body, std::u16string_view author = {}) {
     Marked start = parse(before);
     const std::string expected = print(parse(after));
     start.document = movedTo(kind, start.document);
@@ -58,6 +58,8 @@ inline void check(std::u16string_view before, const Command& command, std::u16st
     REQUIRE(validate(start.document).empty());
     Editor editor(start.document);
     REQUIRE(editor.setSelection(start.selection).ok());
+    editor.setTracking(!author.empty());
+    editor.setAuthor(author);
 
     const Transaction transaction = command(editor.context());
     CHECK(obeysRule1(start.document, transaction.steps));

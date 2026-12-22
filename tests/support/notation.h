@@ -25,10 +25,13 @@
 // FieldBlock, O opaque. Before {  H, L, N or Q style (Heading, whose next style is Normal; ListItem, which is
 // in list 1; Quote),
 //           c centred, n<number> list, l<number> list level, i indented; c, n, l and i are direct.
-// After }   S section break, b bold mark, + mark inserted by Ann.
-// In {...}  [ anchor and ] head of the selection, ^ both; *bold* $italic$ _link_ +inserted by Ann+; ( and )
-//           inline content control; ~ line break, % page break, # note reference, <1 =1 >1 field markers of
+// After }   S section break, b bold mark; p and q tracked change of the paragraph by Ann and by Bo.
+// In {...}  [ anchor and ] head of the selection, ^ both; *bold* $italic$ _link_; ( and ) inline content
+//           control; ~ line break, % page break, # note reference, <1 =1 >1 field markers of
 //           pair 1.
+// Tracked   +inserted by Ann+ &by Bo&, -deleted by Ann- @by Bo@, "formatted by Ann" `by Bo`: in {...} around
+//           text, after } of the mark, and the first four before the first cell of a row. What was before a
+//           change of formatting reads as plain. Everybody but Bo prints as Ann.
 //
 // List 1 is numbered and list 2 bulleted, with nine levels each.
 namespace de::test {
@@ -44,6 +47,62 @@ inline Ref<RevisionMarks> insertedByAnn() {
     static const Ref<RevisionMarks> marks =
         ref(RevisionMarks{ChangeMark{ref(RevisionInfo{u"Ann", "2026"}), {}}, {}, {}});
     return marks;
+}
+
+// The signs of tracked changes, and which of them hold for some marks.
+inline constexpr std::string_view revisionSigns = "+&-@\"`";
+using RevisionFlags = std::array<bool, revisionSigns.size()>;
+
+// Who inserted what has these marks, and when, or null if it was not inserted.
+inline Ref<RevisionInfo> insertionOf(const Ref<RevisionMarks>& marks) {
+    return marks && marks->inserted ? marks->inserted->info : nullptr;
+}
+
+// The same for deleting.
+inline Ref<RevisionInfo> deletionOf(const Ref<RevisionMarks>& marks) {
+    return marks && marks->deleted ? marks->deleted->info : nullptr;
+}
+
+inline Ref<RevisionInfo> infoOf(bool isBo) {
+    return isBo ? ref(RevisionInfo{u"Bo", "2026"}) : insertionOf(insertedByAnn());
+}
+
+inline Ref<RevisionMarks> marksOf(const RevisionFlags& flags) {
+    if (flags == RevisionFlags{})
+        return nullptr;
+    if (flags == RevisionFlags{true})
+        return insertedByAnn();
+    RevisionMarks result;
+    if (flags[0] || flags[1])
+        result.inserted = ChangeMark{infoOf(flags[1]), {}};
+    if (flags[2] || flags[3])
+        result.deleted = ChangeMark{infoOf(flags[3]), {}};
+    if (flags[4] || flags[5])
+        result.formatted = ref(PropsChange<RunProps>{infoOf(flags[5]), emptyOf<RunProps>()});
+    return ref(std::move(result));
+}
+
+inline RevisionFlags flagsOf(const Ref<RevisionMarks>& marks) {
+    RevisionFlags result{};
+    const auto set = [&result](std::size_t first, const Ref<RevisionInfo>& info) {
+        result.at(first + (info->author == u"Bo" ? 1 : 0)) = true;
+    };
+    if (marks && marks->inserted)
+        set(0, marks->inserted->info);
+    if (marks && marks->deleted)
+        set(2, marks->deleted->info);
+    if (marks && marks->formatted)
+        set(4, marks->formatted->info);
+    return result;
+}
+
+// Switches the flag of the sign, if it is one.
+inline bool toggle(RevisionFlags& flags, char16_t sign) {
+    const std::size_t index = sign < 0x7F ? revisionSigns.find(static_cast<char>(sign)) : std::string::npos;
+    if (index == std::string::npos)
+        return false;
+    flags.at(index) = !flags.at(index);
+    return true;
 }
 
 inline Document emptyDocument() {
@@ -168,6 +227,10 @@ private:
         do {
             Row line;
             line.id = newId();
+            RevisionFlags flags{};
+            while (toggle(flags, peek()))
+                ++at_;
+            line.marks = marksOf(flags);
             do {
                 Cell each;
                 each.id = newId();
@@ -217,17 +280,20 @@ private:
         }
         result.props = ref(std::move(props));
         content(result);
+        RevisionFlags flags{};
         for (;; ++at_) {
             const char16_t flag = at_ < text_.size() ? text_[at_] : u'\0';
             if (flag == u'S')
                 result.mark.sectionBreak = ref(SectionProps{});
             else if (flag == u'b')
                 result.mark.props = ref(bold());
-            else if (flag == u'+')
-                result.mark.marks = insertedByAnn();
-            else
+            else if (flag == u'p' || flag == u'q')
+                result.propsChange =
+                    ref(PropsChange<ParagraphProps>{infoOf(flag == u'q'), emptyOf<ParagraphProps>()});
+            else if (!toggle(flags, flag))
                 break;
         }
+        result.mark.marks = marksOf(flags);
         return ref(std::move(result));
     }
 
@@ -236,6 +302,7 @@ private:
         std::vector<std::uint32_t> open;
         RunProps look;
         Run run;
+        RevisionFlags flags{};
         std::uint32_t offset = 0;
         const auto add = [&](Piece piece) {
             piece.run = run;
@@ -243,7 +310,7 @@ private:
             offset += static_cast<std::uint32_t>(piece.text.size());
             pieces.push_back(std::move(piece));
         };
-        const auto toggle = [](std::optional<bool>& value) {
+        const auto turn = [](std::optional<bool>& value) {
             value = value ? std::nullopt : std::optional(true);
         };
         for (char16_t unit = text_.at(at_++); unit != u'}'; unit = text_.at(at_++)) {
@@ -259,16 +326,13 @@ private:
                 anchor_ = head_ = here;
                 break;
             case u'*':
-                toggle(look.bold);
+                turn(look.bold);
                 break;
             case u'$':
-                toggle(look.italic);
+                turn(look.italic);
                 break;
             case u'_':
                 run.link = run.link ? nullptr : ref(Link{u"https://example.org", {}, {}});
-                break;
-            case u'+':
-                run.marks = run.marks ? nullptr : insertedByAnn();
                 break;
             case u'(':
                 open.push_back(offset);
@@ -298,7 +362,10 @@ private:
                 break;
             }
             default:
-                add(r(std::u16string(1, unit == u'~' ? u'\n' : unit)));
+                if (toggle(flags, unit))
+                    run.marks = marksOf(flags);
+                else
+                    add(r(std::u16string(1, unit == u'~' ? u'\n' : unit)));
             }
         }
         InlineSlice slice = test::slice(pieces);
@@ -317,8 +384,10 @@ private:
 
 class Printer {
 public:
-    Printer(const Document& document, const Selection& selection)
-        : document_(document), selection_(selection) {}
+    // Without `tellsAuthors`, text and paragraph ends with any tracked change just get a +, and nothing else
+    // tells of one: the reports of tests/property are pinned in that form.
+    Printer(const Document& document, const Selection& selection, bool tellsAuthors = false)
+        : document_(document), selection_(selection), tellsAuthors_(tellsAuthors) {}
 
     std::string blocks(const BlockList& list) {
         std::string result;
@@ -338,6 +407,8 @@ private:
         std::string result = "T(";
         for (const Ref<Row>& line : node.rows) {
             result += line == node.rows.front() ? "" : " / ";
+            if (tellsAuthors_)
+                result += signs(line->marks);
             for (const Ref<Cell>& each : line->cells)
                 result += (each == line->cells.front() ? "" : " | ") + blocks(each->children);
         }
@@ -360,8 +431,20 @@ private:
             result += 'S';
         if (node.mark.props->bold == true)
             result += 'b';
-        if (node.mark.marks)
-            result += '+';
+        result += signs(node.mark.marks);
+        if (tellsAuthors_ && node.propsChange)
+            result += node.propsChange->info->author == u"Bo" ? 'q' : 'p';
+        return result;
+    }
+    RevisionFlags shown(const Ref<RevisionMarks>& marks) const {
+        return tellsAuthors_ ? flagsOf(marks) : RevisionFlags{marks != nullptr};
+    }
+    std::string signs(const Ref<RevisionMarks>& marks) const {
+        const RevisionFlags flags = shown(marks);
+        std::string result;
+        for (std::size_t i = 0; i < flags.size(); ++i)
+            if (flags.at(i))
+                result += revisionSigns[i];
         return result;
     }
 
@@ -376,12 +459,16 @@ private:
                 ++run;
             const Run now = run == node.runs.end() ? Run() : *run;
             const auto look = [](const Run& each) {
-                return std::array{each.props->bold == true, each.props->italic == true,
-                                  each.marks != nullptr};
+                return std::array{each.props->bold == true, each.props->italic == true};
             };
-            for (const auto& [index, sign] : {std::pair{0U, '*'}, std::pair{1U, '$'}, std::pair{2U, '+'}})
+            for (const auto& [index, sign] : {std::pair{0U, '*'}, std::pair{1U, '$'}})
                 if (look(last)[index] != look(now)[index])
                     result += sign;
+            const RevisionFlags before = shown(last.marks);
+            const RevisionFlags flags = shown(now.marks);
+            for (std::size_t sign = 0; sign < flags.size(); ++sign)
+                if (before.at(sign) != flags.at(sign))
+                    result += revisionSigns[sign];
             if (last.link != now.link)
                 result.append(last.link && now.link ? 2 : 1, '_');
             last = now;
@@ -433,6 +520,7 @@ private:
 
     const Document& document_;
     const Selection& selection_;
+    bool tellsAuthors_;
 };
 
 } // namespace notation
@@ -448,7 +536,7 @@ inline std::string print(const Document& document, const Selection& selection,
     for (const Ref<Story>& each : document.stories->all())
         if (each->kind == kind)
             story = each;
-    return notation::Printer(document, selection).blocks(story->blocks);
+    return notation::Printer(document, selection, true).blocks(story->blocks);
 }
 inline std::string print(const Marked& marked) { return print(marked.document, marked.selection); }
 
