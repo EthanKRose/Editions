@@ -236,3 +236,33 @@ TEST_CASE("a numStyleLink that leads nowhere leaves the definition's own levels"
     n.abstracts[0].numStyleLink = "Missing";
     CHECK(labels(n, {{0}}) == Labels{u"1."});
 }
+
+TEST_CASE("only the start of a level text is read") {
+    std::u16string text;
+    for (int i = 0; i < 200; ++i)
+        text += u"%9"; // adds nothing at level 0
+    text += u'x';
+    CHECK(labels(numbering({level(0, NumberFormat::Decimal, text)}), {{0}}) == Labels{u""});
+}
+
+TEST_CASE("a list named by a table style numbers the paragraphs of its part only") {
+    Style t;
+    t.id = "T";
+    t.kind = StyleKind::Table;
+    TablePartStyle first;
+    first.part = TablePart::FirstRow;
+    first.paragraph = ref(only(&ParagraphProps::numbering, NumId{1}));
+    t.parts.push_back(first);
+    StyleSheet sheet;
+    sheet.styles.push_back(ref(t));
+    Table two = table(row(cell(p(u"a"))), row(cell(p(u"b"))));
+    TableProps props = only(&TableProps::style, "T");
+    props.look = TableLook{true, false, false, false, false, false};
+    two.props = ref(props);
+    Document d = doc(two, p(u"after"));
+    d.styles = ref(sheet);
+    d.numbering = ref(numbering(outline()));
+    const std::vector<ListLabel> got = computeListLabels(d);
+    REQUIRE(got.size() == 1);
+    CHECK(got[0].paragraph == blockId(get<Table>(body(d), 0).rows[0]->cells[0]->children.at(0)));
+}

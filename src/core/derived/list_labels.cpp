@@ -10,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -115,10 +116,12 @@ private:
         std::u16string result;
         if (own.format == NumberFormat::Bullet)
             result = own.text.substr(0, maxLabelLength);
-        else
-            for (std::size_t i = 0; i < own.text.size() && result.size() < maxLabelLength; ++i) {
-                const char16_t c = own.text[i];
-                const char16_t next = i + 1 < own.text.size() ? own.text[i + 1] : u'\0';
+        else {
+            // What is read is bounded too: a long text that adds nothing to the label costs no more.
+            const std::u16string_view source = std::u16string_view(own.text).substr(0, maxLabelLength);
+            for (std::size_t i = 0; i < source.size() && result.size() < maxLabelLength; ++i) {
+                const char16_t c = source[i];
+                const char16_t next = i + 1 < source.size() ? source[i + 1] : u'\0';
                 if (c != u'%' || next < u'1' || next > u'9') {
                     result += c;
                     continue;
@@ -134,6 +137,7 @@ private:
                     format = NumberFormat::Decimal;
                 result += numberText(*count, format);
             }
+        }
         if (result.size() > maxLabelLength)
             result.resize(maxLabelLength);
         if (result.size() == maxLabelLength && result.back() >= 0xD800 && result.back() <= 0xDBFF)

@@ -371,3 +371,118 @@ TEST_CASE("any style sheet and list definitions, however broken, resolve complet
         CHECK(resolver.cell(d, ref(CellProps{}), place).gridSpan.has_value());
     }
 }
+
+TEST_CASE("a level inherited from below the naming style does not block the tied level") {
+    ParagraphProps first = listed(1, 0);
+    ParagraphProps second = listed(1);
+    const Document d = with({style("H1", StyleKind::Paragraph, {}, first),
+                             style("H2", StyleKind::Paragraph, {}, second, "H1"),
+                             style("Child", StyleKind::Paragraph, {}, {}, "H2")},
+                            {}, {}, list(start(100), "H2"));
+    CHECK(paragraphOf(d, named("H2")).numberingLevel == 2u);
+    CHECK(paragraphOf(d, named("Child")).numberingLevel == 2u);
+    ParagraphProps direct = named("H2"); // a level nearer to the paragraph does count
+    direct.numberingLevel = 0;
+    CHECK(paragraphOf(d, direct).numberingLevel == 0u);
+}
+
+TEST_CASE("the table style takes part in the exclusive-or of toggles") {
+    const Document d = with(
+        {style("T", StyleKind::Table, boldness(true)), style("P", StyleKind::Paragraph, boldness(true))});
+    TablePlace place;
+    place.table = ref(only(&TableProps::style, "T"));
+    CHECK(resolve(d, {}, {}, place).bold == true);
+    CHECK(resolve(d, named("P"), {}, place).bold == false);
+}
+
+TEST_CASE("the same properties at another place do not share a cached result") {
+    Style t = style("T", StyleKind::Table);
+    TablePartStyle first;
+    first.part = TablePart::FirstRow;
+    first.paragraph = ref(start(5));
+    first.run = ref(sized(5));
+    t.parts.push_back(first);
+    Style other = t;
+    other.id = "U";
+    other.parts[0].paragraph = ref(start(7));
+    other.parts[0].run = ref(sized(7));
+    const Document d = with({t, other});
+    const auto tableOf = [](StyleId id) {
+        TableProps props = only(&TableProps::style, std::move(id));
+        props.look = TableLook{true, false, false, false, false, false};
+        return ref(props);
+    };
+    const auto table = tableOf("T");
+    const TablePlace top{table, 0, 2, 0, 1};
+    const TablePlace below{table, 1, 2, 0, 1};
+    const TablePlace elsewhere{tableOf("U"), 0, 2, 0, 1};
+    const auto paragraph = ref(ParagraphProps{});
+    const auto run = ref(RunProps{});
+    StyleResolver resolver;
+    for (int again = 0; again < 2; ++again) {
+        CHECK(resolver.paragraph(d, paragraph, top)->indentStart == 5);
+        CHECK(resolver.paragraph(d, paragraph, below)->indentStart == 0);
+        CHECK(resolver.paragraph(d, paragraph, elsewhere)->indentStart == 7);
+        CHECK(resolver.run(d, paragraph, run, top)->size == 5);
+        CHECK(resolver.run(d, paragraph, run, below)->size == fromPoints(10));
+        CHECK(resolver.run(d, paragraph, run, elsewhere)->size == 7);
+    }
+}
+
+TEST_CASE("what is remembered about a table follows a changed style sheet") {
+    const auto sheetWith = [](Emu height) {
+        Style t = style("T", StyleKind::Table);
+        t.row = ref(only(&RowProps::height, height));
+        return with({t});
+    };
+    const Document low = sheetWith(1);
+    const Document high = sheetWith(2);
+    const TablePlace place{ref(only(&TableProps::style, "T")), 0, 1, 0, 1};
+    StyleResolver resolver;
+    CHECK(resolver.row(low, ref(RowProps{}), place).height == 1);
+    CHECK(resolver.row(high, ref(RowProps{}), place).height == 2);
+    CHECK(resolver.row(low, ref(RowProps{}), place).height == 1);
+    // Temporaries: an address is reused at once unless the object is held.
+    for (std::size_t i = 0; i < 2 * StyleResolver::maxCached; ++i) {
+        const auto indent = static_cast<Emu>(i);
+        REQUIRE(resolver.table(low, ref(only(&TableProps::indent, indent))).indent == indent);
+        REQUIRE(resolver.cached() <= StyleResolver::maxCached);
+    }
+}
+
+TEST_CASE("of two styles or lists with one ID the first counts") {
+    Numbering n = list(start(1));
+    n.instances.push_back({{1}, {7}, {}}); // a second list 1, over a definition that does not exist
+    n.abstracts.push_back({{0}, {}, {}, {}, {}});
+    const Document d =
+        with({style("P", StyleKind::Paragraph, sized(1)), style("P", StyleKind::Paragraph, sized(2))}, {}, {},
+             std::move(n));
+    CHECK(resolve(d, named("P")).size == 1);
+    CHECK(paragraphOf(d, listed(1)).indentStart == 1);
+}
+
+TEST_CASE("the character style of a list level formats the label, toggles by exclusive-or") {
+    Numbering n = list({});
+    RunProps level = charStyled("Level");
+    n.abstracts[0].levels[0].run = ref(level);
+    RunProps levelStyle = boldness(true);
+    levelStyle.caps = true;
+    levelStyle.size = 40;
+    const Document d = with(
+        {style("P", StyleKind::Paragraph, boldness(true)), style("Level", StyleKind::Character, levelStyle)},
+        {}, {}, n);
+    ParagraphProps item = named("P");
+    item.numbering = NumId{1};
+    StyleResolver resolver;
+    const RunProps got = *resolver.label(d, ref(item), ref(RunProps{}));
+    CHECK(got.caps == true);
+    CHECK(got.size == 40);
+    CHECK(got.bold == false); // paragraph style and level style cancel out
+    CHECK(got.style == "");   // the mark's, not the level's
+    CHECK(resolver.label(d, ref(item), ref(boldness(true)))->bold == true); // direct is absolute
+
+    n.abstracts[0].levels[0].run = ref(charStyled("Level", true));
+    Document forced = d;
+    forced.numbering = ref(n);
+    CHECK(resolver.label(forced, ref(item), ref(boldness(false)))->bold == true); // the level's direct wins
+}

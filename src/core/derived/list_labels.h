@@ -14,7 +14,7 @@ struct ListLabel {
     BlockId paragraph;
     NumId list;
     std::uint32_t level = 0;
-    std::u16string text; // at most maxLabelLength units
+    std::u16string text; // at most maxLabelLength units, from no more of the level text than that
     LabelSuffix suffix = LabelSuffix::Tab;
     Alignment alignment = Alignment::Start;
 };

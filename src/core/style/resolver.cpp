@@ -253,12 +253,16 @@ ParagraphProps effectiveParagraph(const Document& document, const ParagraphProps
         layers.push_back({&valueOf(style->paragraph), style});
     layers.push_back({&direct, nullptr});
 
-    // The strongest layer that names a list, and the strongest level given anywhere.
+    // The strongest layer that names a list, and the strongest level given. If a style names the list, a
+    // level from below it is one for some other list: only that style and the layers above it count.
     std::size_t naming = layers.size();
     std::optional<std::uint32_t> level;
     for (std::size_t i = 0; i < layers.size(); ++i) {
-        if (layers[i].props->numbering)
+        if (layers[i].props->numbering) {
             naming = i;
+            if (layers[i].owner)
+                level.reset();
+        }
         if (layers[i].props->numberingLevel)
             level = layers[i].props->numberingLevel;
     }
@@ -288,8 +292,10 @@ constexpr std::optional<bool> RunProps::* toggles[] = {
     &RunProps::bold, &RunProps::boldComplex, &RunProps::italic, &RunProps::italicComplex,
     &RunProps::caps, &RunProps::smallCaps,   &RunProps::strike, &RunProps::hidden};
 
+// `level` is what the character style of a list level says, when the run is a label: its toggles count like
+// those of any character style, its other values beat the direct formatting of the paragraph mark.
 RunProps effectiveRun(const Document& document, const ParagraphProps& paragraph, const RunProps& direct,
-                      const TablePlace& place) {
+                      const TablePlace& place, RunProps level = {}) {
     const StyleSheet& sheet = sheetOf(document);
     const RunProps& defaults = valueOf(sheet.defaultRun);
     const std::vector<const Style*> characters = chain(sheet, direct.style, StyleKind::Character);
@@ -308,10 +314,12 @@ RunProps effectiveRun(const Document& document, const ParagraphProps& paragraph,
     overlay(result, characterStyles);
     for (const auto toggle : toggles) {
         const bool combined = (table.*toggle).value_or(false) != (paragraphStyles.*toggle).value_or(false);
-        result.*toggle =
-            (defaults.*toggle).value_or(false) || combined != (characterStyles.*toggle).value_or(false);
+        const bool character = (characterStyles.*toggle).value_or(false) != (level.*toggle).value_or(false);
+        result.*toggle = (defaults.*toggle).value_or(false) || combined != character;
+        (level.*toggle).reset();
     }
     overlay(result, direct);
+    overlay(result, level);
     result.style = lastId(characters);
     return result;
 }
@@ -359,20 +367,27 @@ Ref<RunProps> StyleResolver::run(const Document& document, const Ref<ParagraphPr
 
 Ref<RunProps> StyleResolver::label(const Document& document, const Ref<ParagraphProps>& paragraph,
                                    const Ref<RunProps>& mark, const TablePlace& place) {
-    RunProps result = *run(document, paragraph, mark, place);
     const Ref<ParagraphProps> props = this->paragraph(document, paragraph, place);
     const std::optional<ListLevel> found =
         findListLevel(numberingOf(document), sheetOf(document), props->numbering.value_or(NumId{}),
                       props->numberingLevel.value_or(0));
-    if (found && found->level) {
-        const RunProps& own = valueOf(found->level->run);
-        if (own.style)
-            for (const Style* style : chain(sheetOf(document), own.style, StyleKind::Character))
-                overlay(result, valueOf(style->run));
-        const std::optional<StyleId> character = result.style;
-        overlay(result, own);
-        result.style = character;
+    Ref<RunProps> plain = run(document, paragraph, mark, place);
+    if (!found || !found->level)
+        return plain;
+
+    const RunProps& own = valueOf(found->level->run);
+    RunProps result = *plain;
+    const Ref<Style> named = own.style ? sheetOf(document).find(*own.style) : nullptr;
+    // An unknown style stands for the default one, which the mark has already: it is not applied twice.
+    if (named && named->kind == StyleKind::Character) {
+        RunProps styled;
+        for (const Style* style : chain(sheetOf(document), own.style, StyleKind::Character))
+            overlay(styled, valueOf(style->run));
+        result = effectiveRun(document, valueOf(paragraph), valueOf(mark), place, std::move(styled));
     }
+    const std::optional<StyleId> character = result.style;
+    overlay(result, own);
+    result.style = character;
     return std::make_shared<const RunProps>(std::move(result));
 }
 
