@@ -19,7 +19,8 @@ enum class RevisionKind : std::uint8_t { Insertion, Deletion, Formatting };
 //
 // A range means the text in it and the paragraph ends that it reaches over, both with their formatting, the
 // formatting of paragraphs, tables, rows and cells that it touches, and the rows and cells of which it has
-// all text. The end of the last paragraph of a story belongs to a range that ends there.
+// all text, with the end of the last paragraph in them. The end of the last paragraph of a story belongs to
+// a range that ends there.
 struct RevisionFilter {
     std::optional<TextRange> range = {}; // in one story; its ends may come in any order
     std::optional<std::u16string> author = {};

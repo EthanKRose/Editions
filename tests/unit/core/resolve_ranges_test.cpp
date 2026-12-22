@@ -55,6 +55,20 @@ TEST_CASE("a row or cell is meant if all of its text is selected") {
     check(u"{x} T({a}|:-{[b]}) {}", acceptIt(), u"{x} T({a^}) {}");
 }
 
+TEST_CASE("a row or cell that is covered has nothing marked afterwards") {
+    // The last paragraph end is in it, although no selection goes over that alone.
+    check(u"T(-{[-a-}-|{-b]-}- / -{-c-}-|{}-) {}", rejectIt(), u"T({[a}|{b]} / -{-c-}-|{}-) {}");
+    check(u"T(+{[+a+}+|{+b]+}+ / {c}|{}) {}", acceptIt(), u"T({[a}|{b]} / {c}|{}) {}");
+    check(u"T({a}|:-{[-b]-}-) {}", rejectIt(), u"T({a}|{[b]}) {}");
+    check(u"T({a}|:+{[+b+}+ {+c]+}+) {}", acceptIt(), u"T({a}|{[b} {c]}) {}");
+    check(u"T(+{+a+}+ T(+{[+b]+}+) {}+) {}", acceptIt(), u"T(+{+a+}+ T({[b]}) {}+) {}");
+    check(u"T(+{[+a+}+ T(+{+b+}+) {+c]+}+) {}", acceptIt(), u"T({[a} T({b}) {c]}) {}");
+    // Only rows and cells have one that no selection reaches over.
+    check(u"W({[+a+]}+) {b}", acceptIt(), u"W({[a]}+) {b}");
+    // Not that of a cell of which only a part is selected.
+    check(u"T(-{-a[b]-}-) {}", rejectIt(), u"T(-{-a-[b]}-) {}");
+}
+
 TEST_CASE("a range, an author and a kind together mean what all of them mean") {
     check(u"{+a+[+b+&c&@d@]&e&}", selected(Resolution::Accept, by(u"Bo")), u"{+a+[+b+c]&e&}");
     check(u"{[+b+&c&-d-]}", selected(Resolution::Reject, only(RevisionKind::Insertion)), u"{[-d-]}");

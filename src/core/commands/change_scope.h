@@ -34,7 +34,8 @@ public:
         bool isTouched = true;
     };
     Part partOf(BlockId paragraph) const;
-    // Whether the range has all text of a row or cell, or touches a table, row or cell.
+    // Whether the range has all text of a row or cell, and so its last paragraph end too, or touches a table,
+    // row or cell.
     bool covers(BlockId node) const { return !filter_.range || covered_.contains(node); }
     bool touches(BlockId node) const { return !filter_.range || touched_.contains(node); }
     // Whether it touches the end of the body.
@@ -54,6 +55,7 @@ public:
 private:
     struct Reach;
     template <class Node> Reach reachOf(const Node& node);
+    Reach reachOf(const Paragraph& paragraph);
     Reach reachOf(const BlockList& blocks);
     void collect(const BlockList& blocks);
     void collect(const Ref<RevisionMarks>& marks, const Taken& taken);

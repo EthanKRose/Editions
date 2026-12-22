@@ -15,8 +15,10 @@ namespace de {
 // How far the range covers a node.
 struct ChangeScope::Reach {
     bool isAny = false, isAll = true;
+    Part* last = nullptr; // of the last paragraph in both
 
     void add(const Reach& other) {
+        last = other.last ? other.last : last;
         isAny = isAny || other.isAny;
         isAll = isAll && other.isAll;
     }
@@ -29,12 +31,17 @@ ChangeScope::Reach ChangeScope::reachOf(const BlockList& blocks) {
     return result;
 }
 
+ChangeScope::Reach ChangeScope::reachOf(const Paragraph& paragraph) {
+    const auto found = parts_.find(paragraph.id);
+    if (found == parts_.end())
+        return {false, false};
+    Part& part = found->second;
+    return {true, part.from == 0 && part.to >= paragraph.text.size(), &part};
+}
+
 template <class Node> ChangeScope::Reach ChangeScope::reachOf(const Node& node) {
     Reach result;
-    if constexpr (std::is_same_v<Node, Paragraph>) {
-        const Part part = partOf(node.id);
-        return {part.isTouched, part.isTouched && part.from == 0 && part.to >= node.text.size()};
-    } else if constexpr (holdsBlocks<Node>) {
+    if constexpr (holdsBlocks<Node>) {
         result = reachOf(node.children);
     } else if constexpr (!isLeaf<Node>) {
         for (const auto& child : childrenOf(node))
@@ -42,8 +49,12 @@ template <class Node> ChangeScope::Reach ChangeScope::reachOf(const Node& node) 
     }
     if (result.isAny)
         touched_.insert(node.id);
-    if (result.isAny && result.isAll)
+    if (result.isAny && result.isAll) {
         covered_.insert(node.id);
+        // No selection reaches over the last end in a row or cell without going on behind it.
+        if (std::is_same_v<Node, Row> || std::is_same_v<Node, Cell>)
+            result.last->isEnd = true;
+    }
     return result;
 }
 
