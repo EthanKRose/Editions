@@ -97,7 +97,9 @@ struct Taking {
 
 struct Piece {
     Nodes nodes;
-    bool openStart = false, openEnd = false;
+    bool openEnd = false;
+    bool isText = false;    // of the inside of one paragraph
+    bool isAllText = false; // and all that is in it
 };
 
 Piece take(const Nodes& source, Position from, Position to) {
@@ -116,12 +118,16 @@ Piece take(const Nodes& source, Position from, Position to) {
     } else {
         result.nodes = Taking{from, to}.take(source);
     }
-    result.openStart = isOne || (result.nodes.front().id == from.block && from.offset > 0);
     result.openEnd = result.nodes.back().id == to.block;
     if (result.nodes.size() > 1 && result.openEnd && result.nodes.back().units.empty()) {
         result.nodes.pop_back();
         result.openEnd = false;
     }
+    result.isText = result.openEnd && result.nodes.size() == 1;
+    result.isAllText =
+        result.isText && from.offset == 0 && std::ranges::any_of(paragraphs, [to](const Node& node) {
+            return node.id == to.block && node.units.size() == to.offset;
+        });
     return result;
 }
 
@@ -224,7 +230,7 @@ void put(Nodes& body, Position at, Piece piece, bool asLine, bool isBody) {
         flatten(piece.nodes, line.units, waiting);
         if (!piece.openEnd && waiting)
             line.units.push_back(*waiting);
-        piece = {{line}, true, true};
+        piece = {{line}, true, true, false};
     }
     if (!isBody || !mayEndSection(body, at.block))
         each(piece.nodes, [](Node& node) { node.attributes.mark.sectionBreak = nullptr; });
@@ -233,7 +239,14 @@ void put(Nodes& body, Position at, Piece piece, bool asLine, bool isBody) {
         [&](Nodes& list, std::size_t i) {
             Units& units = list[i].units;
             const auto middle = units.begin() + at.offset;
-            if (piece.nodes.size() == 1 && piece.openStart && piece.openEnd) {
+            if (piece.isText) {
+                const ParagraphProps& props = *list[i].attributes.props;
+                if (piece.isAllText && units.empty() && !props.style &&
+                    props.numbering.value_or(NumId{}) == NumId{}) {
+                    const ParagraphMark mark = list[i].attributes.mark;
+                    list[i].attributes = piece.nodes.front().attributes;
+                    list[i].attributes.mark = mark;
+                }
                 const Units& added = piece.nodes.front().units;
                 units.insert(middle, added.begin(), added.end());
                 return;
@@ -248,8 +261,8 @@ void put(Nodes& body, Position at, Piece piece, bool asLine, bool isBody) {
             list.insert(list.begin() + signedOf(i + 1), piece.nodes.begin(), piece.nodes.end());
             if (piece.openEnd)
                 joinNext(list, i + piece.nodes.size());
-            if (piece.openStart) {
-                joinNext(list, i);
+            if (piece.nodes.front().kind == Kind::Paragraph) {
+                joinNext(list, i);              // it goes on
             } else if (list[i].units.empty()) { // nothing is before the caret, so nothing stays there
                 const Node before = list[i];
                 list.erase(list.begin() + signedOf(i));
@@ -481,6 +494,7 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
                 REQUIRE(paragraphs.at(id) == paragraph);
         }
 
+        seen["all text"] += piece.isAllText && !asLine ? 1 : 0;
         ++seen[asLine ? "line" : piece.nodes.size() > 1 ? "blocks" : "text"];
         seen["table"] += std::ranges::count(piece.nodes, Kind::Table, &Node::kind) > 0 ? 1 : 0;
         REQUIRE(editor.undo());
@@ -494,6 +508,7 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
     CHECK(seen["text"] > 25);
     CHECK(seen["table"] > 40);
     CHECK(seen["anchor"] > 25);
+    CHECK(seen["all text"] > 5);
 }
 
 TEST_CASE("many pastes one after the other can all be undone") {

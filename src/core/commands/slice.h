@@ -25,15 +25,17 @@ struct Slice {
     // those that lie in all of these. The style sheet and the numbering are the whole ones, shared.
     // `content.id` is that of the document the slice was copied from.
     Document content;
-    // Whether the first paragraph was copied without its beginning, and the last one without its end. Such an
-    // end is joined with the text around it. Without meaning if there is another block.
-    bool openStart = false, openEnd = false;
+    // Whether the last block is a paragraph that was selected without its end, so that the text after a paste
+    // goes on in it. If it is the only block, the slice is text for the inside of a paragraph.
+    bool openEnd = false;
+    // Whether the slice is such text, and all that its paragraph has.
+    bool isAllText = false;
 
     bool isEmpty() const;
 };
 
 // Copies what is selected, as if all tracked changes in it were accepted.
-// - A selection inside one paragraph gives its text, open at both ends, also if that is all of it.
+// - A selection inside one paragraph gives its text, also if that is all of it.
 // - A paragraph end that is selected belongs to the slice: up to the start of a paragraph, the slice ends
 //   with a closed one before that.
 // - Of a table with an end of the selection inside, all rows from the first to the last that are touched are
@@ -66,12 +68,11 @@ using DropReport = std::map<Dropped, std::size_t>; // how many of each
 struct PreparedSlice {
     std::vector<Step> definitions; // styles, lists, notes and comments that the target does not have
     std::vector<Block> blocks;
-    bool openStart = false, openEnd = false; // as in Slice; true only if there is a paragraph at that end
-    std::vector<AnchorRecord> anchors;       // places in `blocks`, and in the stories in `definitions`
+    bool openEnd = false;              // as in Slice
+    bool isInline = false;             // one paragraph, of which the text goes inside another one
+    bool bringsProps = false;          // that is inline and gives the other one its properties as well
+    std::vector<AnchorRecord> anchors; // places in `blocks`, and in the stories in `definitions`
     DropReport dropped;
-
-    // Whether it is text for the inside of one paragraph.
-    bool isInline() const { return blocks.size() == 1 && openStart && openEnd; }
 };
 
 // Does everything about a paste that depends on where it goes, and changes nothing but the source of IDs.
@@ -82,10 +83,14 @@ struct PreparedSlice {
 // Editor accepts or refuses. An Error names the limit in DocumentLimits that the paste would break.
 Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, Position at, IdSource& ids);
 
-// Puts the slice in the place of the selection, as one undo step, with the caret behind it. Text of one
-// paragraph goes into the target paragraph. Of a longer slice, the ends that are open are joined with the
-// text around them as after a deletion (joinOf); a closed one gets a paragraph end between. `dropped`, if
-// given, receives what was left out. With nothing to paste, the selection stays and there is no step.
+// Puts the slice in the place of the selection, as one undo step, with the caret behind it.
+// - Text of one paragraph goes into the target paragraph. That gets the properties of the copied one if the
+//   slice has all of its text, and the target is empty, in no list and in the default style.
+// - Of a longer slice, a first paragraph goes on after the text before the caret, or keeps its properties if
+//   there is none (joinOf). The text behind the caret goes on after an open end; otherwise it is, even if
+//   empty, a paragraph of its own.
+// `dropped`, if given, receives what was left out. With nothing to paste, the selection stays and there is no
+// step.
 Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, DropReport* dropped = nullptr);
 
 } // namespace de

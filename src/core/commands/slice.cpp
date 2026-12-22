@@ -303,10 +303,7 @@ Slice copySlice(const Document& document, const Selection& selection) {
     acceptChanges(result.content);
 
     const BlockList& blocks = result.content.stories->body()->blocks;
-    const Paragraph* first = asParagraph(blocks.front());
     last = asParagraph(blocks.back());
-    const bool isOne = range->from.block == range->to.block;
-    result.openStart = first && (isOne || (first->id == range->from.block && range->from.offset > 0));
     result.openEnd = last && endsInParagraph;
     if (result.openEnd && last->text.empty() && blocks.size() > 1) {
         // Only the end of the paragraph before this one is selected. A step, so that anchors follow.
@@ -315,6 +312,9 @@ Slice copySlice(const Document& document, const Selection& selection) {
         result.content = draft.document();
         result.openEnd = false;
     }
+    const Ref<Paragraph> end = findParagraph(document, range->to.block);
+    result.isAllText = result.openEnd && result.content.stories->body()->blocks.size() == 1 &&
+                       range->from.offset == 0 && range->to.offset == end->text.size();
     return result;
 }
 

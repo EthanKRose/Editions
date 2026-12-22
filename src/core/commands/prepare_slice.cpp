@@ -8,6 +8,7 @@
 #include "core/commands/slice_prepare.h"
 #include "core/commands/tables.h"
 #include "core/edit/block_path.h"
+#include "core/style/style_index.h"
 #include "core/text/legal_text.h"
 
 #include <algorithm>
@@ -504,6 +505,16 @@ template <class Node> bool isParagraph(const Node& node) {
     return std::holds_alternative<Ref<Paragraph>>(node);
 }
 
+// Whether nobody has given this paragraph anything yet that a paste should keep.
+bool isPlainAndEmpty(const Document& document, const Paragraph& paragraph) {
+    if (!paragraph.text.empty() || withoutList(document, paragraph))
+        return false;
+    const StyleIndex styles(*document.styles);
+    const std::optional<StyleId>& id = paragraph.props->style;
+    const Style* style = id ? styles.find(*id, StyleKind::Paragraph) : nullptr;
+    return !style || style == styles.fallback(StyleKind::Paragraph); // an unknown style is the default one
+}
+
 } // namespace
 
 Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, Position at, IdSource& ids) {
@@ -533,7 +544,6 @@ Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, P
     Document content = slice.content;
     acceptChanges(content);
     Ref<Story> body = content.stories->body();
-    bool openStart = slice.openStart && isParagraph(body->blocks.front());
     bool openEnd = slice.openEnd && isParagraph(body->blocks.back());
     DropReport dropped;
     if (asLine) {
@@ -542,12 +552,16 @@ Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, P
             return Error{ErrorCode::LimitExceeded, "the text is too long for one paragraph", "paste"};
         content = *std::move(result);
         body = content.stories->body();
-        openStart = openEnd = true;
+        openEnd = true;
     }
-    if (openStart && openEnd && body->blocks.size() == 1) {
-        // Only its content is pasted, so nothing else needs a definition in the target.
+    const bool isInline = openEnd && body->blocks.size() == 1;
+    const bool bringsProps = isInline && !asLine && slice.isAllText &&
+                             isPlainAndEmpty(target, *std::get<Ref<Paragraph>>(path->levels.front().node));
+    if (isInline) {
+        // Nothing else is pasted, so nothing else needs a definition in the target.
         Paragraph plain = *std::get<Ref<Paragraph>>(body->blocks.front());
-        plain.props = emptyOf<ParagraphProps>();
+        if (!bringsProps)
+            plain.props = emptyOf<ParagraphProps>();
         plain.mark = {};
         Story line = *body;
         line.blocks = BlockList(std::vector<Block>{std::make_shared<const Paragraph>(std::move(plain))});
@@ -557,8 +571,9 @@ Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, P
     PreparedSlice result = Renewal(content, target, ids)
                                .prepare(*body, mayEndSection ? Sections::Anywhere : Sections::Nowhere,
                                         path->story->kind == StoryKind::Body);
-    result.openStart = openStart;
     result.openEnd = openEnd;
+    result.isInline = isInline;
+    result.bringsProps = bringsProps;
     for (const auto& [kind, count] : dropped)
         result.dropped[kind] += count;
     return result;

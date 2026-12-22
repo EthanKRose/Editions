@@ -31,6 +31,12 @@ void pasteText(Draft& draft, PreparedSlice& slice, const Range& range) {
     addAll(draft, slice.definitions);
     draft.add(ReplaceText{
         range.from.block, range.from.offset, range.to.offset, {text.text, text.runs, text.objects}});
+    const Ref<Paragraph> now = findParagraph(draft.document(), range.from.block);
+    if (slice.bringsProps && now) {
+        ParagraphAttrs attrs = attrsOf(text);
+        attrs.mark = now->mark; // as in joinOf()
+        draft.add(SetBlockAttrs{now->id, attrs});
+    }
     draft.moveCaret({range.from.block, range.from.offset + static_cast<std::uint32_t>(text.text.size())});
     moveAnchors(slice.anchors, text.id, range.from);
 }
@@ -68,10 +74,10 @@ void pasteBlocks(Draft& draft, PreparedSlice& slice, IdSource& ids) {
         draft.moveCaret({last.id, static_cast<std::uint32_t>(last.text.size())});
         join(draft, last.id, rest);
     }
-    if (slice.openStart && isSplit) {
-        const BlockId first = std::get<Ref<Paragraph>>(slice.blocks.front())->id;
-        join(draft, caret.block, first);
-        moveAnchors(slice.anchors, first, caret);
+    const auto* first = std::get_if<Ref<Paragraph>>(&slice.blocks.front());
+    if (first && isSplit) {
+        join(draft, caret.block, (*first)->id);
+        moveAnchors(slice.anchors, (*first)->id, caret);
     }
 }
 
@@ -99,7 +105,7 @@ Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, D
     PreparedSlice& prepared = result.value();
     if (dropped)
         *dropped = prepared.dropped;
-    const bool isText = prepared.isInline();
+    const bool isText = prepared.isInline;
     if (prepared.blocks.empty() ||
         (isText && std::get<Ref<Paragraph>>(prepared.blocks.front())->text.empty()))
         return Transaction{};

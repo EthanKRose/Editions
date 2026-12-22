@@ -21,11 +21,29 @@ TEST_CASE("text of one paragraph goes into the target paragraph and leaves its p
     checkPaste(u"{a[bc]d}", u"{x^y}", u"{xbc^y}");
     checkPaste(u"{a]bc[d}", u"{x^y}", u"{xbc^y}");
     checkPaste(u"H{a[$b$c]d}", u"c{*x*^y}", u"c{*x*$b$c^y}");
-    checkPaste(u"Hc{[ab]}", u"{^}", u"{ab^}"); // also all of its text, and into an empty one
-    checkPaste(u"{[ab]}b", u"c{^}S", u"c{ab^}S");
+    checkPaste(u"Hc{[ab]}", u"{x^y}", u"{xab^y}"); // also all of its text
     checkPaste(u"T({a[b]}) {}", u"{x^y}", u"{xb^y}");
     checkPaste(u"{[a~b%c]}", u"{x^y}", u"{xa~b%c^y}");
     checkPaste(u"{a^b}", u"{x[y]z}", u"{x[y]z}"); // nothing was copied, so nothing goes
+}
+
+TEST_CASE("all text of a paragraph brings its properties into an empty plain paragraph") {
+    checkPaste(u"Hc{[ab]}", u"{^}", u"Hc{ab^}");
+    checkPaste(u"Hc{ab]cd[}", u"{^}", u"{cd^}"); // not all of it
+    checkPaste(u"Hc{[ab]cd}", u"{^}", u"{ab^}");
+    checkPaste(u"H{[ab]}b", u"c{^}S", u"H{ab^}S"); // the mark is the target's
+    checkPaste(u"H{[ab]}", u"n0{^}", u"H{ab^}");
+    checkPaste(u"H{[ab]}", u"Q{^}", u"Q{ab^}");   // in another style
+    checkPaste(u"H{[ab]}", u"n1{^}", u"n1{ab^}"); // in a list
+    checkPaste(u"H{[ab]}", u"L{^}", u"L{ab^}");   // in the list of its style
+    checkPaste(Origin::Same, u"n1l1{[ab]}", u"{^}", u"n1l1{ab^}");
+    checkPaste(Origin::Other, u"n1l1{[ab]}", u"{^}", u"n3l1{ab^}");
+    checkPaste(u"H{[ab]}", u"T({^}) {}", u"T(H{ab^}) {}");
+    checkPaste(u"T(H{[ab]}) {}", u"{^}", u"H{ab^}");
+    // Over a selection that leaves an empty paragraph, but not over the text of a content control.
+    checkPaste(u"H{[ab]}", u"{[xy]}", u"H{ab^}");
+    checkPaste(u"H{[ab]}", u"{[x} c{y]}", u"H{ab^}");
+    checkPaste(u"H{[ab]}", u"c{([xy])}", u"c{(ab^)}");
 }
 
 TEST_CASE("pasting over a selection deletes it first") {
@@ -50,7 +68,8 @@ TEST_CASE("pasting text over a selection in one paragraph is one step") {
 
 // --- Several paragraphs
 
-TEST_CASE("open ends are joined with the text around, and the paragraphs between keep their properties") {
+TEST_CASE(
+    "the first paragraph goes on, an open last one is joined, and those between keep their properties") {
     checkPaste(u"{a[b} c{cd} H{e]f}", u"{x^y}", u"{xb} c{cd} H{e^y}");
     checkPaste(u"H{a[b} c{c]d}", u"{x^y}", u"{xb} c{c^y}");
     checkPaste(u"H{a[b} c{c]d}", u"{x^y}b", u"{xb} c{c^y}b"); // the mark is the target's
@@ -61,15 +80,17 @@ TEST_CASE("open ends are joined with the text around, and the paragraphs between
     checkPaste(u"{a[} H{b]c}", u"{x^y}", u"{x} H{b^y}");
 }
 
-TEST_CASE("a paragraph that was copied from its beginning or with its end gets a paragraph of its own") {
-    checkPaste(u"H{[ab} c{c]d}", u"{x^y}", u"{x} H{ab} c{c^y}");
+TEST_CASE("the first paragraph also goes on if it was copied whole, and an end that was copied stays") {
+    checkPaste(u"H{[ab} c{c]d}", u"{x^y}", u"{xab} c{c^y}");
     checkPaste(u"H{[ab} c{c]d}", u"{^y}", u"H{ab} c{c^y}"); // no empty paragraph before it
-    checkPaste(u"H{[ab} c{]cd}", u"{x^y}", u"{x} H{ab} {^y}");
+    checkPaste(u"H{[ab} c{]cd}", u"{x^y}", u"{xab} {^y}");
     checkPaste(u"H{[ab} c{]cd}", u"{^y}", u"H{ab} {^y}");
-    checkPaste(u"H{[ab} c{]cd}", u"{x^}", u"{x} H{ab} {^}");
+    checkPaste(u"H{[ab} c{]cd}", u"{x^}", u"{xab} {^}");
     checkPaste(u"H{a[b} c{]cd}", u"{x^y}", u"{xb} {^y}");
+    checkPaste(u"H{[a} c{b} {]}", u"{x^}", u"{xa} c{b} {^}");
+    checkPaste(Origin::Other, u"{[a} O H{b]}", u"{^}", u"{a} H{b^}", {{Dropped::OpaqueContent, 1}});
     checkPaste(u"{a[} {]b}", u"c{x^y}", u"c{x} c{^y}"); // only a paragraph end
-    checkPaste(u"H{[} c{]}", u"{x^y}", u"{x} H{} {^y}");
+    checkPaste(u"H{[} c{]}", u"{x^y}", u"{x} {^y}");
 }
 
 TEST_CASE("an empty target paragraph takes the properties of the pasted one") {
@@ -86,8 +107,8 @@ TEST_CASE("pasting works in every container and story") {
              {u"{a[b} {c]d}", u"W({x^y})", u"W({xb} {c^y})"},
              {u"{a[b} {c]d}", u"F({^} {z}) {}", u"F({b} {c^} {z}) {}"},
              {u"{a[b} {c]d}", u"F({z} {^}) {}", u"F({z} {b} {c^}) {}"},
-             {u"{[a} T({b}) {]}", u"T({x^}) {}", u"T({x} {a} T({b}) {^}) {}"},
-             {u"{[a} T({b}) {]}", u"F({x^}) {}", u"F({x} {a} T({b}) {^}) {}"},
+             {u"{[a} T({b}) {]}", u"T({x^}) {}", u"T({xa} T({b}) {^}) {}"},
+             {u"{[a} T({b}) {]}", u"F({x^}) {}", u"F({xa} T({b}) {^}) {}"},
              {u"{[ab]}", u"T({^}) {}", u"T({ab^}) {}"}})
         for (const StoryKind kind :
              {StoryKind::Body, StoryKind::Header, StoryKind::Footer, StoryKind::Footnote, StoryKind::Comment})
@@ -97,8 +118,8 @@ TEST_CASE("pasting works in every container and story") {
 // --- Tables and containers
 
 TEST_CASE("whole tables are copied") {
-    checkPaste(u"{[a} T({b}|{c} / {d}|{e}) {f]}", u"{x^y}", u"{x} {a} T({b}|{c} / {d}|{e}) {f^y}");
-    checkPaste(u"{[a} T({b}) {]}", u"{x^y}", u"{x} {a} T({b}) {^y}");
+    checkPaste(u"{[a} T({b}|{c} / {d}|{e}) {f]}", u"{x^y}", u"{xa} T({b}|{c} / {d}|{e}) {f^y}");
+    checkPaste(u"{[a} T({b}) {]}", u"{x^y}", u"{xa} T({b}) {^y}");
     checkPaste(u"T({[a}) {b]}", u"{^}", u"T({a}) {b^}");
     checkPaste(u"T({[a}) {b]}", u"{x^y}", u"{x} T({a}) {b^y}");
     checkPaste(u"T({[a}) {b]}", u"{^y}", u"T({a}) {b^y}");
@@ -121,7 +142,7 @@ TEST_CASE("a container is copied only as a whole") {
     checkPaste(u"{a[b} W({c]d} {e}) {}", u"{x^y}", u"{xb} {c^y}");
     checkPaste(u"F({a} {b[c}) {d]e}", u"{x^y}", u"{xc} {d^y}");
     checkPaste(u"F({a} {b[c}) W(H{d} T({e}) {f]g})", u"{^}", u"{c} H{d} T({e}) {f^}");
-    checkPaste(u"W({[ab} {c]d}) {}", u"{x^y}", u"{x} {ab} {c^y}");
+    checkPaste(u"W({[ab} {c]d}) {}", u"{x^y}", u"{xab} {c^y}");
     checkPaste(Origin::Same, u"W({[ab} {cd]})", u"{^}", u"W({ab} {cd}) {^}"); // the whole story
     checkPaste(u"W({[ab]})", u"{x^y}", u"{xab^y}");
 }
@@ -147,7 +168,7 @@ TEST_CASE("opaque content is pasted within one document, and dropped from anothe
 TEST_CASE("complete fields get a new pair, and incomplete ones lose their markers") {
     checkPaste(Origin::Same, u"{[<1=1ab>1]}", u"{x^y}", u"{x<1=1ab>1^y}");
     checkPaste(Origin::Same, u"{[<1=1ab>1]}", u"{<7>7^}", u"{<7>7<8=8ab>8^}");
-    checkPaste(Origin::Same, u"{[a<1b} {c>1d]e}", u"{x^y}", u"{x} {a<1b} {c>1d^y}");
+    checkPaste(Origin::Same, u"{[a<1b} {c>1d]e}", u"{x^y}", u"{xa<1b} {c>1d^y}");
     checkPaste(Origin::Same, u"{[a<3b<4>4]c>3}", u"{x^y}", u"{xab<1>1^y}", {{Dropped::Field, 1}});
     checkPaste(u"{<1[=1a} {b>1]}", u"{x^y}", u"{xa} {b^y}", {{Dropped::Field, 1}});
     checkPaste(u"{[<1]a>1}", u"{x[z]y}", u"{x[z]y}", {{Dropped::Field, 1}}); // nothing is left to paste
@@ -182,7 +203,7 @@ TEST_CASE("note references are pasted only in the body") {
     checkPaste(u"{[a#b} {#]}", u"T({^}) {}", u"T({a#b} {#^}) {}");
     for (const StoryKind kind :
          {StoryKind::Header, StoryKind::Footer, StoryKind::Footnote, StoryKind::Comment})
-        checkPaste(u"{[a#b} {#]c}", u"{x^y}", u"{x} {ab} {^y}", kind, {{Dropped::Note, 2}});
+        checkPaste(u"{[a#b} {#]c}", u"{x^y}", u"{xab} {^y}", kind, {{Dropped::Note, 2}});
 }
 
 TEST_CASE("an inline content control is copied only as a whole") {
@@ -204,14 +225,14 @@ TEST_CASE("inside an inline content control paragraph ends become line breaks an
     checkPaste(u"{[a}b {b]}", u"{(y^z)}", u"{(ya*~*b^z)}"); // the break looks like the mark
     checkPaste(Origin::Same, u"{[a<1} {b>1]}", u"{(y^z)}", u"{(ya<1~b>1^z)}");
     checkPaste(Origin::Same, u"{[a} {b(c)]}", u"{(y^z)}", u"{(ya~b(c)^z)}");
-    checkPaste(u"{[a} {b]}", u"{(yz^)w}", u"{(yz)} {a} {b^w}"); // at its edge the caret is outside
+    checkPaste(u"{[a} {b]}", u"{(yz^)w}", u"{(yz)a} {b^w}"); // at its edge the caret is outside
 }
 
 TEST_CASE("pasting over the text of an inline content control fills it in") {
     checkPaste(u"{[ab]}", u"{x([yz])w}", u"{x(ab^)w}");
     checkPaste(u"{[a} {b]}", u"{x([yz])w}", u"{x(a~b^)w}");
     checkPaste(u"{[a} {b]}", u"{x([y]z)w}", u"{x(a~b^z)w}");
-    checkPaste(u"{[a} {b]}", u"{x[(y)z]w}", u"{x} {a} {b^w}"); // more than its text
+    checkPaste(u"{[a} {b]}", u"{x[(y)z]w}", u"{xa} {b^w}"); // more than its text
 }
 
 // --- Links and lists

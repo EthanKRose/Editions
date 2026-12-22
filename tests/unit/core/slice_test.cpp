@@ -166,21 +166,30 @@ TEST_CASE("a slice shares nodes, and outlives and does not keep the document") {
     CHECK(print(slice.content, {}) == "{b} {c} {d}");
 }
 
-TEST_CASE("the ends of a slice are open where a paragraph was not copied whole") {
+TEST_CASE("a slice knows whether its end was selected, and whether it is all text of a paragraph") {
     const auto ends = [](std::u16string_view source) {
         const Slice slice = copied(source);
-        return std::string(slice.openStart ? "<" : "[") + print(slice.content, {}) +
-               (slice.openEnd ? ">" : "]");
+        return (slice.isAllText ? "all " : "") + print(slice.content, {}) + (slice.openEnd ? "" : "]");
     };
-    CHECK(ends(u"{[ab]}") == "<{ab}>");
-    CHECK(ends(u"{[ab} {c]d}") == "[{ab} {c}>");
-    CHECK(ends(u"{a[b} {]cd}") == "<{b}]");
-    CHECK(ends(u"{[ab} {]cd}") == "[{ab}]");
-    CHECK(ends(u"{ab[} {cd]}") == "<{} {cd}>");
-    CHECK(ends(u"{a[b} T({c]}) {}") == "<{b} T({c})]");
-    CHECK(ends(u"T({[b}) {c]}") == "[T({b}) {c}>");
+    CHECK(ends(u"{[ab]}") == "all {ab}");
+    CHECK(ends(u"{[a]b}") == "{a}");
+    CHECK(ends(u"{a[b]}") == "{b}");
+    CHECK(ends(u"{[ab} {c]d}") == "{ab} {c}");
+    CHECK(ends(u"{a[b} {]cd}") == "{b}]");
+    CHECK(ends(u"{[ab} {]cd}") == "{ab}]");
+    CHECK(ends(u"{ab[} {cd]}") == "{} {cd}");
+    CHECK(ends(u"{a[b} T({c]}) {}") == "{b} T({c})]");
+    CHECK(ends(u"T({[b}) {c]}") == "T({b}) {c}");
     CHECK(copied(u"{a^b}").isEmpty());
     CHECK(Slice().isEmpty());
+
+    // Paragraphs of which the end is deleted are one.
+    Paragraph first = p(u"ab");
+    first.mark.marks = ref(RevisionMarks{{}, ChangeMark{ref(RevisionInfo{u"Ann", {}}), {}}, {}});
+    const Document document = doc(first, p(u"cd"));
+    CHECK(copySlice(document, {{{1}, 0}, {{2}, 2}}).isAllText);
+    CHECK_FALSE(copySlice(document, {{{1}, 1}, {{2}, 2}}).isAllText);
+    CHECK_FALSE(copySlice(document, {{{1}, 0}, {{2}, 1}}).isAllText);
 }
 
 TEST_CASE("tracked deletions are left out of a slice, and all records of changes") {
@@ -228,11 +237,14 @@ TEST_CASE("tracked deletions are left out of a slice, and all records of changes
 
 TEST_CASE("deleted text goes at once as it would go piece by piece") {
     const auto gone = ref(RevisionMarks{{}, ChangeMark{ref(RevisionInfo{u"Ann", {}}), {}}, {}});
-    std::mt19937 random(20261222);
-    const auto pick = [&random](std::uint32_t count) { return static_cast<std::uint32_t>(random() % count); };
+    constexpr std::uint32_t firstSeed = 20261222;
     std::size_t removed = 0;
-    for (int round = 0; round < 200; ++round) {
-        INFO("round " << round);
+    for (std::uint32_t seed = firstSeed; seed < firstSeed + 200; ++seed) {
+        INFO("seed " << seed);
+        std::mt19937 random(seed);
+        const auto pick = [&random](std::uint32_t count) {
+            return static_cast<std::uint32_t>(random() % count);
+        };
         std::vector<Paragraph> paragraphs;
         for (int i = 0; i < 2; ++i) {
             Paragraph text = p();
@@ -654,7 +666,7 @@ TEST_CASE("a list from another document is a new one for each paste, with one co
     const Slice slice = copied(u"{[} n1{a} n1l1{b} n2{c} {]}");
     const Document target = parse(u"n1{x}").document;
     const Document once = pasted(target, slice);
-    CHECK(print(once, {}) == "n1{x} {} n3{a} n3l1{b} n4{c} n1{}");
+    CHECK(print(once, {}) == "n1{x} n3{a} n3l1{b} n4{c} n1{}");
     const Document twice = pasted(once, slice);
     CHECK(twice.numbering->instances.size() == 6);
     CHECK(twice.numbering->abstracts.size() == 6);
