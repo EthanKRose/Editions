@@ -155,10 +155,13 @@ std::u16string chooseText(const Choices& choices, std::size_t argument) {
     return texts.at(choices.pick(argument, texts.size()));
 }
 
-// Only what replaces something can be the same as that.
+// Only what replaces something can be the same as that, and nothing is not.
 Allowed replacing(const Session& session, std::vector<std::string_view> errors = {}) {
     const Selection& selection = session.editor.selection();
     return {std::move(errors), selection.anchor != selection.head};
+}
+Allowed replacing(const Session& session, const std::u16string& text) {
+    return text.empty() ? Allowed{} : replacing(session);
 }
 
 std::string unitsOf(std::u16string_view text) {
@@ -171,7 +174,7 @@ std::string unitsOf(std::u16string_view text) {
 void type(Session& session, const Choices& choices) {
     const std::u16string text = chooseText(choices, 0);
     session.note(unitsOf(text));
-    session.run(insertText(session.editor.context(), text), replacing(session));
+    session.run(insertText(session.editor.context(), text), replacing(session, text));
 }
 
 // Several keys, mostly quick enough to be one undo step.
@@ -198,7 +201,8 @@ void replaceByInputMethod(Session& session, const Choices& choices) {
     session.note(unitsOf(text) + " for block " + std::to_string(range.from.block.value) + " offset " +
                  std::to_string(range.from.offset) + " to block " + std::to_string(range.to.block.value) +
                  " offset " + std::to_string(range.to.offset));
-    session.run(insertText(session.editor.context(), text, range), {{}, range.from != range.to});
+    session.run(insertText(session.editor.context(), text, range),
+                {{}, range.from != range.to && !text.empty()});
 }
 
 template <DeleteUnit unit> void erase(Session& session, const Choices& /*choices*/) {

@@ -12,6 +12,7 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <utility>
 
 // Proof that the generator finds what is wrong, on correct code with faults that are put in here.
 namespace de::test::property {
@@ -42,6 +43,40 @@ struct Bench {
     Editor editor;
     Session session;
 };
+
+// All commands of M1.8 with their weights then. Named, so that a new command does not change what the seeds
+// below do.
+constexpr std::array commandsOfM18{std::pair{"move the caret", 12U},
+                                   std::pair{"move by a cluster", 4U},
+                                   std::pair{"select in a paragraph", 8U},
+                                   std::pair{"select nearby", 10U},
+                                   std::pair{"select far", 2U},
+                                   std::pair{"select everything", 2U},
+                                   std::pair{"move into an inline control", 5U},
+                                   std::pair{"type", 8U},
+                                   std::pair{"type keys", 5U},
+                                   std::pair{"input method", 4U},
+                                   std::pair{"backspace", 5U},
+                                   std::pair{"delete", 3U},
+                                   std::pair{"delete the word before", 2U},
+                                   std::pair{"delete the word after", 2U},
+                                   std::pair{"delete over a merged row", 5U},
+                                   std::pair{"enter", 7U},
+                                   std::pair{"format text", 5U},
+                                   std::pair{"format paragraphs", 4U},
+                                   std::pair{"style", 4U},
+                                   std::pair{"set list", 3U},
+                                   std::pair{"start list", 3U},
+                                   std::pair{"list level", 4U},
+                                   std::pair{"copy", 5U},
+                                   std::pair{"paste", 6U},
+                                   std::pair{"copy from another document", 5U},
+                                   std::pair{"paste from another document", 6U},
+                                   std::pair{"undo", 5U},
+                                   std::pair{"redo", 5U},
+                                   std::pair{"save snapshot", 2U},
+                                   std::pair{"mark saved", 3U},
+                                   std::pair{"wait", 2U}};
 
 // The hash of everything that some seeds do with these commands, each as likely as the others.
 class Hash {
@@ -80,7 +115,10 @@ TEST_CASE("shrinking keeps only the calls that matter and their simplest argumen
 }
 
 TEST_CASE("a wrong edit is reported with its seed and a short sequence") {
-    std::vector<EditCommand> commands = editCommands();
+    std::vector<EditCommand> commands;
+    commands.reserve(commandsOfM18.size() + 1);
+    for (const auto& [name, weight] : commandsOfM18)
+        commands.push_back({name, weight, editCommands().at(call(name).command).act});
     std::string expected;
     SECTION("one that leaves a cell without a paragraph at its end") {
         expected = "the editor refused the transaction";
@@ -308,37 +346,8 @@ TEST_CASE("a seed gives the same report everywhere") {
 TEST_CASE("a seed gives the same documents everywhere, with every command of M1.8") {
     Hash hash;
     std::vector<EditCommand> commands;
-    for (const char* name : {"move the caret",
-                             "move by a cluster",
-                             "select in a paragraph",
-                             "select nearby",
-                             "select far",
-                             "select everything",
-                             "move into an inline control",
-                             "type",
-                             "type keys",
-                             "input method",
-                             "backspace",
-                             "delete",
-                             "delete the word before",
-                             "delete the word after",
-                             "delete over a merged row",
-                             "enter",
-                             "format text",
-                             "format paragraphs",
-                             "style",
-                             "set list",
-                             "start list",
-                             "list level",
-                             "copy",
-                             "paste",
-                             "copy from another document",
-                             "paste from another document",
-                             "undo",
-                             "redo",
-                             "save snapshot",
-                             "mark saved",
-                             "wait"}) {
+    for (const auto& each : commandsOfM18) {
+        const char* const name = each.first;
         const auto act = editCommands().at(call(name).command).act;
         commands.push_back({name, 1, [act, &hash](Session& session, const Choices& choices) {
                                 act(session, choices);
