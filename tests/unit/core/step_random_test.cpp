@@ -9,9 +9,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <map>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <type_traits>
@@ -57,50 +57,59 @@ void checkSurvivors(const Places& before, const Places& after, const Mapping& ma
 
 using Ids = std::set<BlockId>;
 
-// The paragraphs of the story that holds one of the nodes, in reading order. None if no story does.
-std::vector<Ref<Paragraph>> storyWith(const Document& document, const Ids& nodes) {
-    for (const Ref<Story>& story : document.stories->all()) {
-        std::vector<Ref<Paragraph>> result;
-        bool here = false;
+// The paragraphs of each story in reading order, nesting ignored.
+using Flat = std::map<StoryId, std::vector<Ref<Paragraph>>>;
+Flat flat(const Document& document) {
+    Flat result;
+    for (const Ref<Story>& story : document.stories->all())
         eachNode(story->blocks, [&](const auto& node) {
-            here = here || nodes.contains(node->id);
             if constexpr (std::is_same_v<decltype(node), const Ref<Paragraph>&>)
-                result.push_back(node);
+                result[story->id].push_back(node);
         });
-        if (here)
-            return result;
+    return result;
+}
+
+std::size_t indexIn(const std::vector<Ref<Paragraph>>& paragraphs, BlockId id) {
+    const auto found =
+        std::ranges::find_if(paragraphs, [id](const Ref<Paragraph>& node) { return node->id == id; });
+    return static_cast<std::size_t>(found - paragraphs.begin());
+}
+
+std::uint32_t lengthOf(const Paragraph& paragraph) {
+    return static_cast<std::uint32_t>(paragraph.text.size());
+}
+
+// SPEC 5.2, read off the flat lists: from the removed paragraph step by step back to one that is still there,
+// or else forward to one. If there is none, the start of the story; without a story nowhere.
+Position expectedFallback(const Flat& before, const Flat& after, BlockId removed) {
+    for (const auto& [story, old] : before) {
+        const std::size_t index = indexIn(old, removed);
+        if (index == old.size())
+            continue;
+        const auto found = after.find(story);
+        if (found == after.end())
+            return {};
+        const std::vector<Ref<Paragraph>>& now = found->second;
+        for (std::size_t i = index; i-- > 0;)
+            if (const std::size_t there = indexIn(now, old[i]->id); there < now.size())
+                return {now[there]->id, lengthOf(*now[there])};
+        for (std::size_t i = index + 1; i < old.size(); ++i)
+            if (indexIn(now, old[i]->id) < now.size())
+                return {old[i]->id, 0};
+        return {now.front()->id, 0};
     }
     return {};
 }
 
-// Where positions in `gone` must be, by the plain order of all paragraphs: at the end of the last one before
-// the replaced nodes, or else at the start of the first one after that place. `gone` and `came` are all nodes
-// in the old and in the new children.
-std::optional<Position> expectedFallback(const Document& before, const Ids& gone, const Document& after,
-                                         const Ids& came) {
-    const std::vector<Ref<Paragraph>> old = storyWith(before, gone);
-    const auto first = std::ranges::find_if(old, [&](const auto& node) { return gone.contains(node->id); });
-    if (first == old.end())
-        return std::nullopt; // no paragraph is gone, so nothing asks for it
-    if (first != old.begin())
-        return Position{(*std::prev(first))->id,
-                        static_cast<std::uint32_t>((*std::prev(first))->text.size())};
-    // The new children, if any, or else what followed the old ones.
-    const std::vector<Ref<Paragraph>> now = storyWith(after, came);
-    if (!now.empty())
-        return Position{now.front()->id, 0};
-    const auto next = std::ranges::find_if(old, [&](const auto& node) { return !gone.contains(node->id); });
-    return next != old.end() ? std::optional(Position{(*next)->id, 0}) : std::nullopt;
-}
-
 // A position is deleted exactly if the units on both sides of it are gone, or its whole block with the
-// children it was in. Then it is at the fallback, or nowhere.
+// children it was in. Then it is at the fallback: the named one if there is one.
 void checkDeleted(const Shadow& before, const Places& after, const Mapping& mapping, const Ids& gone,
-                  const Ids& came, std::optional<Position> fallback) {
+                  const Ids& came, const Flat& flatBefore, const Flat& flatAfter,
+                  std::optional<Position> named) {
     for (const auto& [block, units] : before) {
         if (gone.contains(block) && !came.contains(block)) {
             INFO("removed block " << block.value);
-            const Mapped expected{fallback.value_or(Position{}), true};
+            const Mapped expected{named ? *named : expectedFallback(flatBefore, flatAfter, block), true};
             for (const std::size_t offset : {std::size_t{0}, units.size()}) {
                 const Position position{block, static_cast<std::uint32_t>(offset)};
                 REQUIRE(mapping.map(position, Gravity::Before) == expected);
@@ -117,6 +126,56 @@ void checkDeleted(const Shadow& before, const Places& after, const Mapping& mapp
             REQUIRE(mapping.map(position, Gravity::After).deleted == inside);
         }
     }
+}
+
+// Whether the paragraphs that both have are in the same order.
+bool keepsOrder(const std::vector<Ref<Paragraph>>& before, const std::vector<Ref<Paragraph>>& after) {
+    std::size_t last = 0;
+    for (const Ref<Paragraph>& node : before) {
+        const std::size_t index = indexIn(after, node->id);
+        if (index < after.size() && index < last)
+            return false;
+        last = index < after.size() ? index : last;
+    }
+    return true;
+}
+
+// Random pairs of positions of a story keep their order if the surviving paragraphs keep theirs. Returns how
+// many stories lost their order, for which nothing is checked.
+int checkOrder(const Flat& before, const Flat& after, const Mapping& mapping, std::mt19937& random) {
+    int reordered = 0;
+    for (const auto& [story, old] : before) {
+        const auto found = after.find(story);
+        const std::vector<Ref<Paragraph>> now =
+            found == after.end() ? std::vector<Ref<Paragraph>>() : found->second;
+        if (!keepsOrder(old, now)) {
+            ++reordered;
+            continue;
+        }
+        const auto place = [&](std::size_t index, std::uint32_t offset) { // to compare
+            return std::pair(index, offset);
+        };
+        const auto any = [&] {
+            const std::size_t index = random() % old.size();
+            return place(index, static_cast<std::uint32_t>(random() % (lengthOf(*old[index]) + 1)));
+        };
+        for (int i = 0; i < 12; ++i) {
+            const auto [first, second] = std::minmax({any(), any()});
+            const Position start{old[first.first]->id, first.second};
+            const Position end{old[second.first]->id, second.second};
+            for (const Gravity gravity : {Gravity::Before, Gravity::After}) {
+                const Position newStart = mapping.map(start, gravity).pos;
+                const Position newEnd = mapping.map(end, gravity).pos;
+                INFO("range from block " << start.block.value << ", offset " << start.offset << " to block "
+                                         << end.block.value << ", offset " << end.offset);
+                INFO("became block " << newStart.block.value << ", offset " << newStart.offset << " to block "
+                                     << newEnd.block.value << ", offset " << newEnd.offset);
+                REQUIRE(place(indexIn(now, newStart.block), newStart.offset) <=
+                        place(indexIn(now, newEnd.block), newEnd.offset));
+            }
+        }
+    }
+    return reordered;
 }
 
 // Every node of the document, by ID.
@@ -145,10 +204,12 @@ Document start() {
 TEST_CASE("random steps do what a plain model does, map every unit and undo exactly") {
     constexpr std::uint32_t firstSeed = 20261222;
     std::array<int, std::variant_size_v<Step>> made{};
+    int reordered = 0;
     for (std::uint32_t seed = firstSeed; seed < firstSeed + 25; ++seed) {
         Document document = start();
         REQUIRE(validate(document).empty());
         RandomSteps steps(seed, document);
+        std::mt19937 random(seed);
         const Shadow original = steps.shadow;
         std::vector<Document> versions{document};
         std::vector<Applied> history;
@@ -181,12 +242,15 @@ TEST_CASE("random steps do what a plain model does, map every unit and undo exac
             const Places after = placesOf(steps.shadow);
             checkSurvivors(before, after, mapping);
             checkSurvivors(after, before, mapping.inverted());
-            checkDeleted(oldShadow, after, mapping, steps.replaced, steps.added,
-                         steps.fallback
-                             ? steps.fallback
-                             : expectedFallback(oldDocument, steps.replaced, document, steps.added));
-            checkDeleted(steps.shadow, before, mapping.inverted(), steps.added, steps.replaced,
-                         expectedFallback(document, steps.added, oldDocument, steps.replaced));
+            const Flat flatBefore = flat(oldDocument);
+            const Flat flatAfter = flat(document);
+            if (!steps.fallback) // a named one may be anywhere
+                reordered += checkOrder(flatBefore, flatAfter, mapping, random);
+            checkOrder(flatAfter, flatBefore, mapping.inverted(), random);
+            checkDeleted(oldShadow, after, mapping, steps.replaced, steps.added, flatBefore, flatAfter,
+                         steps.fallback);
+            checkDeleted(steps.shadow, before, mapping.inverted(), steps.added, steps.replaced, flatAfter,
+                         flatBefore, {});
 
             whole.append(mapping);
             history.push_back(applied.value());
@@ -214,6 +278,7 @@ TEST_CASE("random steps do what a plain model does, map every unit and undo exac
             REQUIRE(document == versions[i + 1]);
         }
     }
+    CHECK(reordered >= 20); // the generator does move blocks
     for (const int count : made)
         CHECK(count >= 100);
 }

@@ -271,8 +271,68 @@ TEST_CASE("the fallback is the nearest paragraph in the story, before the remove
     CHECK(goesTo(remove(BlockId{2}, 0), {6}) == Position{{8}, 0});  // out of a table
     CHECK(goesTo(remove(bodyId, 5), {12}) == Position{{11}, 1});    // the last one inside
     const Block fresh = withId(30, wrapper(*withId(31, p(u"new"))));
-    CHECK(goesTo(ReplaceChildren{bodyId, 1, 1, list(fresh), {}}, {5}) == Position{{31}, 0});
+    CHECK(goesTo(ReplaceChildren{bodyId, 1, 1, list(fresh), {}}, {5}) == Position{{8}, 0}); // not a new one
     CHECK(goesTo(ReplaceChildren{bodyId, 5, 1, list(fresh), {}}, {12}) == Position{{11}, 1});
+}
+
+TEST_CASE("each removed paragraph falls back to its own nearest surviving one, so ranges keep their order") {
+    // 1 "P", 2 "abc", 3 "gone", 4 "x", 5 "lost", 6 "end"
+    const Document d = doc(p(u"P"), p(u"abc"), p(u"gone"), p(u"x"), p(u"lost"), p(u"end"));
+    const auto at = [&d](std::size_t index) { return Block(body(d).at(index)); };
+    {
+        Document copy = d;
+        const Applied done = apply(copy, ReplaceChildren{bodyId, 1, 2, list(at(1)), {}});
+        checkMap(done, {{2}, 3}, {{2}, 3});
+        checkMap(done, {{3}, 2}, {{2}, 3}, {{2}, 3}, true);
+    }
+    {
+        // Two groups, one of them at a paragraph that is shorter now.
+        Document copy = d;
+        const Applied done = apply(copy, ReplaceChildren{bodyId, 1, 4, list(withId(2, p(u"a")), at(3)), {}});
+        checkMap(done, {{3}, 0}, {{2}, 1}, {{2}, 1}, true);
+        checkMap(done, {{5}, 4}, {{4}, 1}, {{4}, 1}, true);
+        // Backwards, the ones that the undo brings are gone in the same way.
+        const Applied undone = apply(copy, done.inverse);
+        checkBack(undone, {{3}, 2}, {{2}, 1}, true);
+        checkBack(undone, {{5}, 2}, {{4}, 1}, true);
+    }
+    {
+        // New ones between survivors, backwards.
+        Document copy = d;
+        const Applied done =
+            apply(copy, ReplaceChildren{bodyId,
+                                        0,
+                                        3,
+                                        list(withId(30, p(u"n1")), at(0), withId(31, p(u"n2")), at(2),
+                                             withId(32, p(u"n3"))),
+                                        {}});
+        checkBack(done, {{30}, 1}, {{1}, 0}, true); // nothing before it survives, so the next one
+        checkBack(done, {{31}, 1}, {{1}, 1}, true);
+        checkBack(done, {{32}, 1}, {{3}, 4}, true);
+    }
+    {
+        // Survivors that changed places: the neighbour in the old order counts.
+        Document copy = d;
+        const Applied done = apply(copy, ReplaceChildren{bodyId, 1, 3, list(at(3), at(1)), {}});
+        checkMap(done, {{3}, 1}, {{2}, 3}, {{2}, 3}, true);
+    }
+    Story story = *d.stories->body();
+    story.blocks = BlockList(list(at(1), at(3), at(5)));
+    Document copy = d;
+    const Applied done = apply(copy, SetPart{SetStory{ref(story)}});
+    checkMap(done, {{1}, 1}, {{2}, 0}, {{2}, 0}, true);
+    checkMap(done, {{3}, 2}, {{2}, 3}, {{2}, 3}, true);
+    checkMap(done, {{5}, 2}, {{4}, 1}, {{4}, 1}, true);
+}
+
+TEST_CASE("if no paragraph survives, all go to the start of the story's first new one") {
+    Document d = doc(p(u"a"), p(u"b"));
+    const Applied done =
+        apply(d, ReplaceChildren{
+                     bodyId, 0, 2, list(withId(30, wrapper(*withId(31, p(u"new")))), withId(32, p())), {}});
+    checkMap(done, {{1}, 1}, {{31}, 0}, {{31}, 0}, true);
+    checkMap(done, {{2}, 1}, {{31}, 0}, {{31}, 0}, true);
+    checkBack(done, {{32}, 0}, {{1}, 0}, true);
 }
 
 TEST_CASE("without any other paragraph in the story there is no fallback") {
@@ -315,7 +375,7 @@ TEST_CASE("blocks that are rebuilt in place keep their positions, as far as thei
     checkMap(done, {{4}, 7}, {{4}, 6}, {{4}, 6}, true);
     checkMap(done, {{4}, 11}, {{4}, 6});
     checkIdentity(done, {5}, 5);
-    checkMap(done, {{6}, 2}, {{1}, 1}, {{1}, 1}, true);
+    checkMap(done, {{6}, 2}, {{5}, 14}, {{5}, 14}, true); // 5 was before it, with a shorter text
     checkBack(done, {{30}, 1}, {{1}, 1}, true);
     checkBack(done, {{4}, 6}, {{4}, 6}, false);
     checkBack(done, {{5}, 5}, {{5}, 5}, false);
@@ -526,15 +586,15 @@ TEST_CASE("a story is added, replaced and removed, and undo restores the very st
     CHECK(d.stories->find({2}) == before.stories->find({2}));
 }
 
-TEST_CASE("the body can be replaced: what is gone falls back to the start of the new one") {
+TEST_CASE("the body can be replaced: what is gone falls back to the paragraph that stays") {
     Document d = sample();
     Story changed = *d.stories->body();
     changed.blocks = BlockList(list(withId(30, p(u"new")), Block(body(d).at(5))));
     const Applied done = apply(d, SetPart{SetStory{ref(changed)}});
-    checkMap(done, {{5}, 1}, {{30}, 0}, {{30}, 0}, true);
-    checkMap(done, {{1}, 3}, {{30}, 0}, {{30}, 0}, true);
+    checkMap(done, {{5}, 1}, {{17}, 0}, {{17}, 0}, true);
+    checkMap(done, {{1}, 3}, {{17}, 0}, {{17}, 0}, true);
     checkIdentity(done, {17}, 4);
-    checkBack(done, {{30}, 2}, {{1}, 0}, true);
+    checkBack(done, {{30}, 2}, {{17}, 0}, true);
 }
 
 TEST_CASE("a story part is rejected if it is missing, empty, or would leave no body or two") {

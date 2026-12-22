@@ -108,12 +108,15 @@ struct Trace {
     bool isParagraph = false;
     std::uint32_t length = 0; // of a paragraph's text
 };
-using Traces = std::vector<Trace>; // sorted by ID once complete
+using Traces = std::vector<Trace>;
 
-void sortById(Traces& traces) { std::ranges::sort(traces, {}, &Trace::id); }
+Traces sortedById(Traces traces) {
+    std::ranges::sort(traces, {}, &Trace::id);
+    return traces;
+}
 
-bool contains(const Traces& traces, BlockId id) {
-    return std::ranges::binary_search(traces, id, {}, &Trace::id);
+bool contains(const Traces& sorted, BlockId id) {
+    return std::ranges::binary_search(sorted, id, {}, &Trace::id);
 }
 
 std::uint32_t lengthOf(const Paragraph& paragraph) {
@@ -173,8 +176,8 @@ template <class Node> Result<void> checkNew(const Ref<Node>& node, Traces& trace
     }
 }
 
-// Whether the new IDs are unique and none belongs to a node that stays. Walks the document only if one is
-// new.
+// Whether the new IDs are unique and none belongs to a node that stays. Both lists are sorted. Walks the
+// document only if an ID is new.
 Result<void> checkIds(const Document& working, const Traces& removed, const Traces& added) {
     const auto twin = std::ranges::adjacent_find(added, {}, &Trace::id);
     if (twin != added.end())
@@ -195,29 +198,73 @@ Result<void> checkIds(const Document& working, const Traces& removed, const Trac
     return {};
 }
 
-// A paragraph that is there before and after keeps its positions. An ID that changes its kind does not.
-Mapping mappingOf(const Traces& removed, std::optional<Position> fallback, const Traces& added,
-                  std::optional<Position> fallbackBack) {
-    Mapping::OneSided gone{{}, fallback};
-    Mapping::OneSided fresh{{}, fallbackBack};
-    std::vector<Mapping::Resized> resized;
-    const auto partner = [](const Traces& traces, const Trace& wanted) {
-        const auto found = std::ranges::lower_bound(traces, wanted.id, {}, &Trace::id);
-        return found != traces.end() && found->id == wanted.id && found->isParagraph == wanted.isParagraph
+// The nodes that a step removes or adds.
+struct Change {
+    explicit Change(Traces nodes) : inOrder(std::move(nodes)), sorted(sortedById(inOrder)) {}
+
+    Traces inOrder; // as read
+    Traces sorted;
+
+    // The one with the same ID that is a paragraph as well, or no paragraph as well.
+    const Trace* find(const Trace& wanted) const {
+        const auto found = std::ranges::lower_bound(sorted, wanted.id, {}, &Trace::id);
+        return found != sorted.end() && found->id == wanted.id && found->isParagraph == wanted.isParagraph
                    ? &*found
                    : nullptr;
-    };
-    for (const Trace& old : removed) {
-        const Trace* now = partner(added, old);
-        if (!now)
-            gone.blocks.push_back(old.id);
-        else if (now->length != old.length)
-            resized.push_back({old.id, old.length, now->length});
     }
-    for (const Trace& now : added)
-        if (!partner(removed, now))
-            fresh.blocks.push_back(now.id);
-    return Mapping::rebuilt(std::move(gone), std::move(fresh), std::move(resized));
+};
+
+// The nearest paragraphs around the changed nodes, which are the same before and after the step.
+struct Surroundings {
+    std::optional<Position> before, after;
+};
+
+// The nodes on one side that the other side does not have. Positions in them go to the end of the nearest
+// paragraph before them, in the order of their own side, that both sides have, or else to the start of the
+// nearest one after them (SPEC 5.2). If there is none, the start of the other side is all that is left.
+Mapping::OneSided oneSided(const Change& side, const Change& other, const Surroundings& around) {
+    Mapping::OneSided result;
+    const auto isShared = [&other](const Trace& node) { return node.isParagraph && other.find(node); };
+    std::optional<Position> fallback = around.before;
+    if (!fallback) {
+        const auto shared = std::ranges::find_if(side.inOrder, isShared);
+        const auto first = std::ranges::find_if(other.inOrder, &Trace::isParagraph);
+        if (shared != side.inOrder.end())
+            fallback = Position{shared->id, 0};
+        else if (around.after)
+            fallback = around.after;
+        else if (first != other.inOrder.end())
+            fallback = Position{first->id, 0};
+    }
+    result.fallbacks.push_back(fallback.value_or(Position{}));
+    bool isUsed = false; // whether a node has the last fallback
+    for (const Trace& node : side.inOrder) {
+        const Trace* partner = other.find(node);
+        if (!partner) {
+            result.blocks.push_back({node.id, static_cast<std::uint32_t>(result.fallbacks.size() - 1)});
+            isUsed = true;
+        } else if (partner->isParagraph) {
+            if (isUsed)
+                result.fallbacks.emplace_back();
+            result.fallbacks.back() = {partner->id, partner->length};
+            isUsed = false;
+        }
+    }
+    std::ranges::sort(result.blocks, {}, &Mapping::OneSided::Entry::block);
+    return result;
+}
+
+// A paragraph that is there before and after keeps its positions. An ID that changes its kind does not.
+Mapping mappingOf(const Change& removed, const Change& added, const Surroundings& around,
+                  std::optional<Position> named) {
+    Mapping::OneSided gone = oneSided(removed, added, around);
+    if (named)
+        std::ranges::fill(gone.fallbacks, *named);
+    std::vector<Mapping::Resized> resized;
+    for (const Trace& old : removed.sorted)
+        if (const Trace* now = added.find(old); now && now->length != old.length)
+            resized.push_back({old.id, old.length, now->length});
+    return Mapping::rebuilt(std::move(gone), oneSided(added, removed, around), std::move(resized));
 }
 
 // --- The nearest paragraph
@@ -277,10 +324,6 @@ const Paragraph* nearest(Side side, BlockPath parent, std::size_t index) {
         index = parent.levels.front().index + (side == Side::First ? 1 : 0);
         parent = parent.parent();
     }
-}
-
-std::optional<Position> startOf(const Paragraph* paragraph) {
-    return paragraph ? std::optional(Position{paragraph->id, 0}) : std::nullopt;
 }
 
 // --- Parents and children
@@ -343,22 +386,19 @@ Result<Applied> applyPart(Document& working, const SetPart& step, const SetStory
     if ((story.id == working.stories->body()->id) != (story.kind == StoryKind::Body))
         return invalid(story.id, "the document would have no body or two");
     const Ref<Story> old = working.stories->find(story.id);
-    Traces before;
-    Traces after;
+    Traces oldNodes;
+    Traces newNodes;
     if (old)
-        trace(old->blocks, before);
-    if (const auto checked = checkAllNew(story.blocks, after); !checked)
+        trace(old->blocks, oldNodes);
+    if (const auto checked = checkAllNew(story.blocks, newNodes); !checked)
         return checked.error();
-    sortById(before);
-    sortById(after);
-    if (const auto checked = checkIds(working, before, after); !checked)
+    const Change before(std::move(oldNodes));
+    const Change after(std::move(newNodes));
+    if (const auto checked = checkIds(working, before.sorted, after.sorted); !checked)
         return checked.error();
 
-    const auto start = [](const Ref<Story>& each) {
-        return each ? startOf(outermost(Side::First, each->blocks, 0, each->blocks.size())) : std::nullopt;
-    };
     Applied applied{step, old ? SetPart{SetStory{old}} : SetPart{RemoveStory{story.id}},
-                    mappingOf(before, start(added.story), after, start(old))};
+                    mappingOf(before, after, {}, {})};
     replaceStory(working, story.id, added.story);
     return applied;
 }
@@ -369,10 +409,9 @@ Result<Applied> applyPart(Document& working, const SetPart& step, const RemoveSt
         return invalid(removed.id, "there is no such story");
     if (old->kind == StoryKind::Body)
         return invalid(removed.id, "the body cannot be removed");
-    Traces before;
-    trace(old->blocks, before);
-    sortById(before);
-    Applied applied{step, SetPart{SetStory{old}}, mappingOf(before, {}, {}, {})};
+    Traces nodes;
+    trace(old->blocks, nodes);
+    Applied applied{step, SetPart{SetStory{old}}, mappingOf(Change(std::move(nodes)), Change({}), {}, {})};
     replaceStory(working, removed.id, nullptr);
     return applied;
 }
@@ -420,25 +459,25 @@ Result<Applied> apply(Document& working, const ReplaceChildren& step) {
     if (added == 0 && step.count == size && std::holds_alternative<std::vector<Block>>(old))
         return rejected("the story, cell or container would be empty");
 
-    Traces before;
-    Traces after;
+    Traces oldNodes;
+    Traces newNodes;
     std::visit(
-        [&before](const auto& nodes) {
+        [&oldNodes](const auto& nodes) {
             for (const auto& node : nodes) {
                 if constexpr (std::is_same_v<std::remove_cvref_t<decltype(node)>, Block>)
-                    trace(BlockList::Entry{blockId(node), node}, before);
+                    trace(BlockList::Entry{blockId(node), node}, oldNodes);
                 else
-                    trace(node, before);
+                    trace(node, oldNodes);
             }
         },
         old);
     const auto checkedNodes =
-        std::visit([&after](const auto& nodes) { return checkAllNew(nodes, after); }, step.newChildren);
+        std::visit([&newNodes](const auto& nodes) { return checkAllNew(nodes, newNodes); }, step.newChildren);
     if (!checkedNodes)
         return checkedNodes.error();
-    sortById(before);
-    sortById(after);
-    if (const auto checked = checkIds(working, before, after); !checked)
+    const Change before(std::move(oldNodes));
+    const Change after(std::move(newNodes));
+    if (const auto checked = checkIds(working, before.sorted, after.sorted); !checked)
         return checked.error();
 
     Document changed = working;
@@ -446,19 +485,13 @@ Result<Applied> apply(Document& working, const ReplaceChildren& step) {
     if (step.fallback && !exists(changed, parent->story->id, *step.fallback))
         return invalid(step.fallback->block, "the fallback is not a place in the story after the step");
 
-    // What comes before the children is the same in both versions, and so is what follows them.
     const Paragraph* previous = nearest(Side::Last, *parent, step.index);
-    const auto fallbackAmong = [&](const Children& children) {
-        if (previous)
-            return std::optional(Position{previous->id, lengthOf(*previous)});
-        const Paragraph* first = std::visit(
-            [](const auto& nodes) { return outermost(Side::First, nodes, 0, nodes.size()); }, children);
-        return startOf(first ? first : nearest(Side::First, *parent, step.index + step.count));
-    };
-    // The inverse needs no fallback: by the same rule it finds the one that the mapping has.
+    const Paragraph* next = nearest(Side::First, *parent, step.index + step.count);
+    const Surroundings around{previous ? std::optional(Position{previous->id, lengthOf(*previous)})
+                                       : std::nullopt,
+                              next ? std::optional(Position{next->id, 0}) : std::nullopt};
     Applied applied{step, ReplaceChildren{step.parent, step.index, added, old, {}},
-                    mappingOf(before, step.fallback ? step.fallback : fallbackAmong(step.newChildren), after,
-                              fallbackAmong(old))};
+                    mappingOf(before, after, around, step.fallback)};
     working = std::move(changed);
     return applied;
 }

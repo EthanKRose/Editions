@@ -3,7 +3,6 @@
 #include "core/model/anchors.h"
 
 #include <cstdint>
-#include <optional>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -15,9 +14,10 @@ enum class Gravity : std::uint8_t { Before, After };
 
 struct Mapped {
     Position pos;
-    // The position was strictly inside a range that one step replaced. A range that several steps remove
-    // piece by piece leaves its positions unmarked where the pieces met, so a caller that holds a range must
-    // also check whether it collapsed.
+    // The position was strictly inside a range that one step replaced, or anywhere in a block that one step
+    // removed, also at its start or end. A range that several steps remove piece by piece leaves its
+    // positions unmarked where the pieces met, so a caller that holds a range must also check whether it
+    // collapsed.
     bool deleted = false;
 
     friend bool operator==(const Mapped&, const Mapped&) = default;
@@ -39,12 +39,17 @@ public:
     static Mapping joined(BlockId first, std::uint32_t length, BlockId second);
 
     // Blocks that exist only before or only after a change, and where positions in them are on the other
-    // side. Without a fallback there is no such place, and they become the position without a block.
+    // side. Neighbours share one fallback, so there are few. Position{} means that there is no such place.
     struct OneSided {
-        std::vector<BlockId> blocks; // sorted
-        std::optional<Position> fallback;
+        struct Entry {
+            BlockId block;
+            std::uint32_t group = 0; // index into fallbacks
+        };
+        std::vector<Entry> blocks; // sorted by block
+        std::vector<Position> fallbacks;
     };
-    // A paragraph that exists on both sides with another length. Offsets stay, up to the new length.
+    // A paragraph that exists on both sides with another length. Offsets stay, up to the new length. The
+    // mapping does not know the text, so a kept offset may lie inside a surrogate pair of the new one.
     struct Resized {
         BlockId block;
         std::uint32_t oldLength, newLength;

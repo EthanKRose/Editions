@@ -42,8 +42,9 @@ Mapping::Split Mapping::Joined::inverted() const { return {first, length, second
 
 void Mapping::Rebuilt::apply(Mapped& mapped, Gravity /*nothing was inserted at a position*/) const {
     Position& pos = mapped.pos;
-    if (std::ranges::binary_search(removed->blocks, pos.block)) {
-        mapped = {removed->fallback.value_or(Position{}), true};
+    const auto gone = std::ranges::lower_bound(removed->blocks, pos.block, {}, &OneSided::Entry::block);
+    if (gone != removed->blocks.end() && gone->block == pos.block) {
+        mapped = {removed->fallbacks[gone->group], true};
         return;
     }
     const auto found = std::ranges::lower_bound(resized, pos.block, {}, &Resized::block);

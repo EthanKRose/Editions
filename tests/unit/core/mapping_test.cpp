@@ -71,9 +71,9 @@ TEST_CASE("a join moves the second paragraph behind the first") {
 
 TEST_CASE("blocks that are gone map to the fallback, and longer or shorter ones keep their offsets") {
     const Mapping mapping =
-        Mapping::rebuilt({{a, c}, Position{d, 7}}, {{e}, Position{b, 1}}, {{b, 5, 2}, {f, 2, 5}});
+        Mapping::rebuilt({{{a, 0}, {c, 1}}, {{d, 7}, {f, 0}}}, {{{e, 0}}, {{b, 1}}}, {{b, 5, 2}, {f, 2, 5}});
     check(mapping, {a, 0}, {d, 7}, {d, 7}, true);
-    check(mapping, {c, 9}, {d, 7}, {d, 7}, true);
+    check(mapping, {c, 9}, {f, 0}, {f, 0}, true);
     check(mapping, {d, 3}, {d, 3});
     check(mapping, {b, 2}, {b, 2});
     check(mapping, {b, 3}, {b, 2}, {b, 2}, true);
@@ -92,17 +92,17 @@ TEST_CASE("blocks that are gone map to the fallback, and longer or shorter ones 
 }
 
 TEST_CASE("without a fallback a position in a block that is gone has no block, whatever comes later") {
-    Mapping mapping = Mapping::rebuilt({{a}, {}}, {}, {});
+    Mapping mapping = Mapping::rebuilt({{{a, 0}}, {{}}}, {}, {});
     mapping.append(Mapping::replaced(b, 0, 0, 3));
     check(mapping, {a, 4}, {}, {}, true);
     check(mapping, {b, 1}, {b, 4});
-    mapping.append(Mapping::rebuilt({}, {{a}, {}}, {}));
+    mapping.append(Mapping::rebuilt({}, {{{a, 0}}, {{}}}, {}));
     check(mapping, {a, 4}, {}, {}, true);
     check(mapping.inverted(), {a, 4}, {}, {}, true);
 }
 
 TEST_CASE("a fallback moves with later changes and stays deleted") {
-    Mapping mapping = Mapping::rebuilt({{a}, Position{b, 2}}, {}, {});
+    Mapping mapping = Mapping::rebuilt({{{a, 0}}, {{b, 2}}}, {}, {});
     mapping.append(Mapping::replaced(b, 0, 0, 3));
     mapping.append(Mapping::split(b, 5, c));
     check(mapping, {a, 1}, {b, 5}, {c, 0}, true);

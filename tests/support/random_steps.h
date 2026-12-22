@@ -441,9 +441,24 @@ private:
         });
     }
 
-    // The same nodes and IDs, but some paragraphs with a shorter or longer text.
+    // Drops one of the nodes [first, last) and swaps two of them, sometimes.
+    template <class Node> void shuffle(std::vector<Node>& nodes, std::size_t first, std::size_t last) {
+        if (first < last && pick(2) == 0) {
+            nodes.erase(nodes.begin() + signedOf(first + pick(last - first)));
+            --last;
+        }
+        const std::size_t count = last > first ? last - first : 0;
+        if (count >= 2 && pick(3) > 0) {
+            const std::size_t a = pick(count);
+            const std::size_t b = (a + 1 + pick(count - 1)) % count; // another one
+            std::swap(nodes[first + a], nodes[first + b]);
+        }
+    }
+
+    // The same nodes and IDs, but some paragraphs with a shorter or longer text, and in nested lists some
+    // blocks dropped or moved. The first and last stay there, so the lists stay valid.
     BlockList rebuilt(const BlockList& old) {
-        return withLists(old, {}, [this](BlockList list, BlockId /*parent*/) {
+        return withLists(old, {}, [this](BlockList list, BlockId parent) {
             for (std::size_t i = 0; i < list.size(); ++i) {
                 const Block child = list.at(i);
                 const auto* node = std::get_if<Ref<Paragraph>>(&child);
@@ -460,7 +475,12 @@ private:
                 setContent(copy, units);
                 list = list.replace(i, ref(std::move(copy)));
             }
-            return list;
+            if (parent == BlockId{}) // the caller knows what it may do with these
+                return list;
+            std::vector<Block> nodes(list.begin(), list.end());
+            shuffle(nodes, 1, std::max<std::size_t>(nodes.size(), 1) - 1);
+            const BlockList changed(nodes);
+            return sharesNodes(list, changed) ? list : changed;
         });
     }
 
@@ -520,12 +540,14 @@ private:
             [&](const auto& children) -> Step {
                 using Nodes = std::remove_cvref_t<decltype(children)>;
                 const std::size_t index = pick(children.size() + 1);
-                const std::size_t count = pick(std::min<std::size_t>(children.size() - index, 3) + 1);
+                const std::size_t count = pick(std::min<std::size_t>(children.size() - index, 5) + 1);
                 const auto from = children.begin() + signedOf(index);
                 const Children old = Nodes(from, from + signedOf(count));
                 Nodes now;
-                if (pick(3) == 0) // the same blocks again, some with other text
+                if (pick(2) == 0) { // the same nodes again, some with other text, some gone or moved
                     now = std::get<Nodes>(fromList(rebuilt(asList(old)), old));
+                    shuffle(now, 0, now.size());
+                }
                 if constexpr (std::is_same_v<Nodes, std::vector<Ref<Cell>>>)
                     addNew(now, parent, pick(3), count);
                 else
@@ -572,7 +594,14 @@ private:
         if (which < all.size()) {
             story = *all[which];
             old = story.blocks;
-            story.blocks = pick(4) == 0 ? BlockList() : rebuilt(old);
+            if (pick(4) == 0) {
+                story.blocks = {};
+            } else {
+                const BlockList same = rebuilt(old);
+                std::vector<Block> nodes(same.begin(), same.end());
+                shuffle(nodes, 0, nodes.size() - 1); // the last may have to end the story
+                story.blocks = BlockList(nodes);
+            }
         }
         const std::vector<Block> more{newBlock(), newParagraph()};
         story.blocks = story.blocks.insert(pick(2) == 0 ? 0 : story.blocks.size(), more);

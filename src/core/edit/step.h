@@ -117,9 +117,10 @@ struct ReplaceChildren {
     ParentId parent;
     std::size_t index = 0, count = 0;
     Children newChildren = {};
-    // A place in the same story after the step. Empty: the end of the nearest paragraph before the removed
-    // children, else the start of the nearest one after that point, new children included. Without any, the
-    // positions map to Position{}, which has no block.
+    // Where positions in all removed blocks go: a place in the same story after the step. Empty: for each
+    // removed paragraph the end of the nearest one before it, in the old order, that is still there, or else
+    // the start of the nearest one after it. So positions keep their order if the remaining paragraphs do.
+    // If none remains, the start of the story's first paragraph; if there is none, Position{}.
     std::optional<Position> fallback = {};
 };
 
@@ -132,8 +133,8 @@ struct RemoveStory {
     StoryId id;
 };
 
-// Replaces one part of the document. Of stories, positions behave as in ReplaceChildren: in a replaced one
-// they fall back to the start of its first paragraph, and in a removed one they map to Position{}.
+// Replaces one part of the document. Of stories, positions behave as in ReplaceChildren without a fallback;
+// in a removed one they map to Position{}.
 struct SetPart {
     std::variant<Ref<StyleSheet>, Ref<Numbering>, Ref<DocSettings>, Ref<SectionProps>, // the final section
                  Ref<CommentTable>, SetStory, RemoveStory>
@@ -150,7 +151,9 @@ struct AnchorPatch {
     std::optional<AnchorRecord> before, after;
 };
 
-// A step that was applied, with what it takes to undo it. Shares the old content.
+// A step that was applied, with what it takes to undo it. Shares the old content. Positions follow undo
+// and redo through `mapping`, inverted for undo, never through the mapping of the applied inverse: that one
+// does not know a fallback that the step named.
 struct Applied {
     Step step;
     Step inverse;    // applied to the result, gives a document deeply equal to the original
