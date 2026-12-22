@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <tuple>
 #include <type_traits>
@@ -99,8 +100,8 @@ auto members(const OpaqueBlock& v) {
     return std::tie(id, xml);
 }
 auto members(const Story& v) {
-    const auto& [id, kind, blocks] = v;
-    return std::tie(id, kind, blocks);
+    const auto& [id, kind, blocks, docxId] = v;
+    return std::tie(id, kind, blocks, docxId);
 }
 
 // Anchors
@@ -113,8 +114,8 @@ auto members(const Anchor& v) {
     return std::tie(id, kind, start, end);
 }
 auto members(const AnchorPayload& v) {
-    const auto& [name, xml, comment] = v;
-    return std::tie(name, xml, comment);
+    const auto& [name, xml, comment, unknown] = v;
+    return std::tie(name, xml, comment, unknown);
 }
 auto members(const AnchorRecord& v) {
     const auto& [anchor, payload] = v;
@@ -147,16 +148,16 @@ auto members(const AbstractNumbering& v) {
     return std::tie(id, levels, styleLink, numStyleLink, unknown);
 }
 auto members(const LevelOverride& v) {
-    const auto& [level, start, definition] = v;
-    return std::tie(level, start, definition);
+    const auto& [level, start, definition, unknown] = v;
+    return std::tie(level, start, definition, unknown);
 }
 auto members(const NumberingInstance& v) {
-    const auto& [id, abstractId, overrides] = v;
-    return std::tie(id, abstractId, overrides);
+    const auto& [id, abstractId, overrides, unknown] = v;
+    return std::tie(id, abstractId, overrides, unknown);
 }
 auto members(const Numbering& v) {
-    const auto& [abstracts, instances] = v;
-    return std::tie(abstracts, instances);
+    const auto& [abstracts, instances, unknown] = v;
+    return std::tie(abstracts, instances, unknown);
 }
 
 auto members(const Document& v) {
@@ -166,6 +167,28 @@ auto members(const Document& v) {
 
 template <class T>
 concept HasMembers = requires(const T& value) { members(value); };
+
+// What neighbours share by pointer is content, although the pointers themselves are not: runs with one link,
+// rows or cells in one content control.
+bool shareLink(const Run& a, const Run& b) { return a.link == b.link; }
+
+using Shells = std::vector<Ref<OpaqueXml>>;
+
+// Whether two neighbours are in the same control, for each level that both have.
+std::vector<bool> sharedShells(const Shells& a, const Shells& b) {
+    std::vector<bool> shared(std::min(a.size(), b.size()));
+    for (std::size_t i = 0; i < shared.size(); ++i)
+        shared[i] = a[i] == b[i];
+    return shared;
+}
+
+// Whether tracking made the end of one paragraph and the formatting of the next in one action (SPEC 6.4).
+bool shareRevision(const Block& block, const Block& next) {
+    const auto* a = std::get_if<Ref<Paragraph>>(&block);
+    const auto* b = std::get_if<Ref<Paragraph>>(&next);
+    return a && b && *a && *b && (*a)->mark.marks && (*a)->mark.marks->inserted && (*b)->propsChange &&
+           (*a)->mark.marks->inserted->info == (*b)->propsChange->info;
+}
 
 // Which block ID of one tree stands for which of the other.
 struct Partners {
@@ -203,6 +226,17 @@ public:
 
     template <class T> bool same(const std::vector<T>& a, const std::vector<T>& b) { return sameRange(a, b); }
 
+    bool same(const std::vector<Run>& a, const std::vector<Run>& b) {
+        return sameRange(a, b) && sameNeighbours(a, b, shareLink);
+    }
+    template <class Node>
+        requires requires(const Node& node) { node.shells; }
+    bool same(const std::vector<Ref<Node>>& a, const std::vector<Ref<Node>>& b) {
+        return sameRange(a, b) && sameNeighbours(a, b, [](const Ref<Node>& left, const Ref<Node>& right) {
+                   return left && right ? sharedShells(left->shells, right->shells) : std::vector<bool>();
+               });
+    }
+
     template <class T> bool same(const std::optional<T>& a, const std::optional<T>& b) {
         return a.has_value() == b.has_value() && (!a || same(*a, *b));
     }
@@ -214,7 +248,9 @@ public:
                    a);
     }
 
-    bool same(const BlockList& a, const BlockList& b) { return sameRange(a, b); }
+    bool same(const BlockList& a, const BlockList& b) {
+        return sameRange(a, b) && sameNeighbours(a, b, shareRevision);
+    }
     bool same(const StoryMap& a, const StoryMap& b) { return sameRange(a.all(), b.all()); }
 
     bool same(const AnchorTable& a, const AnchorTable& b) {
@@ -238,6 +274,22 @@ private:
     template <class Range> bool sameRange(const Range& a, const Range& b) {
         return std::equal(a.begin(), a.end(), b.begin(), b.end(),
                           [this](const auto& left, const auto& right) { return this->same(left, right); });
+    }
+
+    // Whether relation(neighbour, next) gives the same in both, which are equally long.
+    template <class Range, class Relation>
+    static bool sameNeighbours(const Range& a, const Range& b, Relation relation) {
+        if (a.empty())
+            return true;
+        auto left = a.begin();
+        auto right = b.begin();
+        for (auto leftNext = std::next(left); leftNext != a.end(); left = leftNext++) {
+            const auto rightNext = std::next(right);
+            if (relation(*left, *leftNext) != relation(*right, *rightNext))
+                return false;
+            right = rightNext;
+        }
+        return true;
     }
 
     Partners* partners_;

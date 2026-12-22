@@ -18,10 +18,13 @@ namespace de {
 
 // What stands inside a paragraph (SPEC 4.2, 4.5, 4.6). Immutable once shared; equality is deep.
 
+// Its pointer is its identity: runs that share it are one link, runs with equal but separate ones are two.
+// Unknown content belongs to the link, not to a run, so it never keeps runs of one link from being merged.
 struct Link {
     std::u16string url;    // empty: a place in this document
     std::u16string anchor; // bookmark name
     std::u16string tooltip;
+    UnknownProps unknown = {};
 
     friend bool operator==(const Link&, const Link&) = default;
 };
@@ -144,6 +147,7 @@ struct FieldSpec {
     std::u16string instruction; // the full text, unknown switches included
     std::u16string target;      // bookmark or sequence name
     bool locked = false;
+    UnknownProps unknown = {};
 
     friend bool operator==(const FieldSpec&, const FieldSpec&) = default;
 };

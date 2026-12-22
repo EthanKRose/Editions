@@ -37,6 +37,7 @@ struct DocSettings {
     bool evenAndOddHeaders = false;
     bool trackChanges = false; // as in the file; the live switch belongs to the editor (SPEC 5.3)
     NoteNumbering footnotes;
+    UnknownProps unknown = {}; // of the document element itself, such as w:background
 
     friend bool operator==(const DocSettings&, const DocSettings&) = default;
 };

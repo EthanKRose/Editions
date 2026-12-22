@@ -32,7 +32,8 @@ struct OpaqueXml {
     friend bool operator==(const OpaqueXml&, const OpaqueXml&) = default;
 };
 
-// An unknown attribute of a known property element, such as w:asciiTheme on w:rFonts.
+// An unknown attribute of a known element, such as w:asciiTheme on w:rFonts. `element` is the path from the
+// owner's element, with a position where names repeat, such as w:tabs/w:tab[2]; empty for the owner itself.
 struct UnknownAttribute {
     std::string element, name, value;
     std::string namespaceUri; // of the attribute's prefix

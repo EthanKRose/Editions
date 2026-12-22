@@ -44,6 +44,7 @@ struct LevelOverride {
     std::uint32_t level = 0;
     std::optional<std::uint32_t> start;
     std::optional<NumberingLevel> definition;
+    UnknownProps unknown = {};
 };
 bool operator==(const LevelOverride&, const LevelOverride&);
 
@@ -52,6 +53,7 @@ struct NumberingInstance {
     NumId id;
     AbstractNumId abstractId;
     std::vector<LevelOverride> overrides;
+    UnknownProps unknown = {};
 };
 bool operator==(const NumberingInstance&, const NumberingInstance&);
 
@@ -59,6 +61,7 @@ bool operator==(const NumberingInstance&, const NumberingInstance&);
 struct Numbering {
     std::vector<AbstractNumbering> abstracts;
     std::vector<NumberingInstance> instances;
+    UnknownProps unknown = {}; // such as the pictures of picture bullets
 
     // nullptr if there is none. Linear.
     const NumberingInstance* findInstance(NumId id) const;

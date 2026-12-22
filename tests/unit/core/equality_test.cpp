@@ -170,6 +170,77 @@ TEST_CASE("equal lists may be cut into different chunks") {
     CHECK(whole == grown);
 }
 
+TEST_CASE("equality sees which neighbours share a link") {
+    const auto linked = [](bool one) {
+        const Link target{u"https://example.org", {}, {}};
+        Piece a = r(u"a", bold());
+        Piece b = r(u"b");
+        a.run.link = ref(target);
+        b.run.link = one ? a.run.link : ref(target);
+        return p({a, b});
+    };
+    CHECK(linked(true) == linked(true));
+    CHECK(linked(false) == linked(false));
+    CHECK_FALSE(linked(true) == linked(false));
+    CHECK(equalIgnoringBlockIds(doc(linked(false)), doc(linked(false))));
+    CHECK_FALSE(equalIgnoringBlockIds(doc(linked(true)), doc(linked(false))));
+}
+
+TEST_CASE("equality sees which neighbouring rows and cells share a content control") {
+    const auto shell = [] { return ref(OpaqueXml{"<w:sdt/>", {}, {}, {}, {}}); };
+    const auto rows = [&shell](bool one) {
+        Row a = row(cell(p()));
+        Row b = a;
+        a.shells = {shell()};
+        b.shells = one ? a.shells : std::vector{shell()};
+        return table(a, b);
+    };
+    const auto cells = [&shell](bool one) {
+        Cell a = cell(p());
+        Cell b = a;
+        a.shells = {shell(), shell()};
+        b.shells = {a.shells[0], one ? a.shells[1] : shell()};
+        return table(row(a, b));
+    };
+    CHECK(rows(true) == rows(true));
+    CHECK(rows(false) == rows(false));
+    CHECK_FALSE(rows(true) == rows(false));
+    CHECK(cells(true) == cells(true));
+    CHECK_FALSE(cells(true) == cells(false));
+    CHECK_FALSE(equalIgnoringBlockIds(doc(rows(true), p()), doc(rows(false), p())));
+    CHECK_FALSE(equalIgnoringBlockIds(doc(cells(true), p()), doc(cells(false), p())));
+}
+
+TEST_CASE("equality sees whether a split and the new paragraph's formatting are one change") {
+    const auto split = [](bool one) {
+        Paragraph first = p(u"a");
+        Paragraph second = p(u"b");
+        const auto info = ref(RevisionInfo{u"Ann", "2026"});
+        first.mark.marks = ref(RevisionMarks{ChangeMark{info, {}}, {}, {}});
+        second.propsChange = ref(PropsChange<ParagraphProps>{one ? info : ref(*info), ref(ParagraphProps{})});
+        return doc(first, second);
+    };
+    CHECK(split(true) == split(true));
+    CHECK(split(false) == split(false));
+    CHECK_FALSE(split(true) == split(false));
+    CHECK_FALSE(equalIgnoringBlockIds(split(true), split(false)));
+}
+
+TEST_CASE("equality sees unknown content and file identities") {
+    UnknownProps extra;
+    extra.attributes.push_back({"w:x", "w:y", "1", "urn:w"});
+    CHECK(changeIsSeen(Story{}, [](Story& v) { v.docxId = "5"; }));
+    CHECK(changeIsSeen(NumberingInstance{}, [&](NumberingInstance& v) { v.unknown = extra; }));
+    CHECK(changeIsSeen(LevelOverride{}, [&](LevelOverride& v) { v.unknown = extra; }));
+    CHECK(changeIsSeen(Numbering{}, [&](Numbering& v) { v.unknown = extra; }));
+    CHECK(changeIsSeen(Link{}, [&](Link& v) { v.unknown = extra; }));
+    CHECK(changeIsSeen(Comment{}, [&](Comment& v) { v.unknown = extra; }));
+    CHECK(changeIsSeen(RevisionInfo{}, [&](RevisionInfo& v) { v.unknown = extra; }));
+    CHECK(changeIsSeen(FieldSpec{}, [&](FieldSpec& v) { v.unknown = extra; }));
+    CHECK(changeIsSeen(AnchorPayload{}, [&](AnchorPayload& v) { v.unknown = extra; }));
+    CHECK(changeIsSeen(DocSettings{}, [&](DocSettings& v) { v.unknown = extra; }));
+}
+
 TEST_CASE("comparison without block IDs maps them one to one, also in anchors") {
     const Document a = sample();
     const Document b = renumbered();

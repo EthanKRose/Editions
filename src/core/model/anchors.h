@@ -35,9 +35,10 @@ static_assert(std::is_trivially_copyable_v<Anchor>);
 
 // What the kind needs; the rest stays empty.
 struct AnchorPayload {
-    std::u16string name; // Bookmark
-    Ref<OpaqueXml> xml;  // InlineWrapper, OpaqueRange: not null
-    CommentId comment;   // CommentRange: the thread's root
+    std::u16string name;       // Bookmark
+    Ref<OpaqueXml> xml;        // InlineWrapper, OpaqueRange: not null
+    CommentId comment;         // CommentRange: the thread's root
+    UnknownProps unknown = {}; // of the range's markers, such as w:colFirst
 };
 bool operator==(const AnchorPayload&, const AnchorPayload&);
 
@@ -47,8 +48,8 @@ struct AnchorRecord {
 };
 bool operator==(const AnchorRecord&, const AnchorRecord&);
 
-// All anchors of a document, sorted by ID. Immutable. The payloads sit behind a pointer of their own, so that
-// a table in which anchors only moved can share them.
+// All anchors of a document, sorted by ID. Immutable. Copying it copies the anchors and shares the
+// payloads.
 class AnchorTable {
 public:
     AnchorTable() = default;

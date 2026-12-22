@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/model/ids.h"
+#include "core/model/opaque.h"
 
 #include <optional>
 #include <span>
@@ -18,6 +19,7 @@ struct Comment {
     bool resolved = false;
     StoryId story;
     std::string docxId, docxParagraphId, docxDurableId; // kept from the file, empty for new comments
+    UnknownProps unknown;
 
     friend bool operator==(const Comment&, const Comment&) = default;
 };

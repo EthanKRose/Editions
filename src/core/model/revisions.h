@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/model/ids.h"
+#include "core/model/opaque.h"
 #include "core/model/properties.h"
 
 #include <optional>
@@ -13,7 +14,8 @@ namespace de {
 // Who and when. One user action shares one pointer to it.
 struct RevisionInfo {
     std::u16string author;
-    std::string dateText; // as in the file
+    std::string dateText;      // as in the file
+    UnknownProps unknown = {}; // such as w16du:dateUtc
 
     friend bool operator==(const RevisionInfo&, const RevisionInfo&) = default;
 };

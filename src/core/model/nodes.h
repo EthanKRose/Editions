@@ -15,8 +15,11 @@
 namespace de {
 
 // The document tree (SPEC 4.2). Nodes are immutable once held by a Ref, so an unchanged pointer means
-// unchanged content. Equality is deep and includes block IDs. Pointers are never null in a valid document
-// unless the field says so.
+// unchanged content. Equality is deep and includes block IDs. It ignores which nodes and values are shared,
+// except where sharing is content: whether neighbouring runs share a link, neighbouring rows or cells a
+// content control, and an inserted paragraph mark its RevisionInfo with the next sibling's propsChange
+// (SPEC 6.4). It does not compare that last one across other blocks, nor any other sharing of a RevisionInfo.
+// Pointers are never null in a valid document unless the field says so.
 
 // The paragraph's end, a real thing that can be tracked.
 struct ParagraphMark {
@@ -96,6 +99,7 @@ struct Story {
     StoryId id;
     StoryKind kind = StoryKind::Body;
     BlockList blocks;
+    std::string docxId = {}; // note ID or part name in the file, empty for a new story
 };
 bool operator==(const Story&, const Story&);
 
