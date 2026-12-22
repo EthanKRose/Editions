@@ -311,6 +311,8 @@ A `Slice` holds blocks, open ends, its own anchors, and the styles, numbering de
 | Section breaks | Removed where rule 3 of 4.3 forbids them |
 | Bookmarks; comments | Kept only if the name is not in the document, and a dropped one is reported unless its name is hidden (starts with `_`); copied as new threads |
 | Opaque content | Pasted within the same document, in any story (8.4). Elsewhere dropped with a status message, because it depends on parts of its package |
+| Tables without rows | Dropped with a status message |
+| A block that is left out between two tables | An empty paragraph takes its place, so that the tables do not touch |
 
 ### 5.6 Editor interface
 
