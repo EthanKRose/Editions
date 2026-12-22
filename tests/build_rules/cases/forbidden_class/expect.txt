@@ -1,0 +1,5 @@
+src/app rule: src/app/window.cpp:1: forbidden include <QTextDocument>
+src/app rule: src/app/window.cpp:2: forbidden include <qtextcursor.h>
+src/app rule: src/app/window.cpp:3: forbidden include <QtWidgets>
+src/app rule: src/app/window.cpp:4: forbidden include <QtGui/QtGui>
+src/app rule: src/app/window.cpp:5: forbidden class QTextEdit

@@ -1,0 +1,8 @@
+src/core rule: src/core/bad.cpp:2: forbidden include <QString>
+src/core rule: src/core/bad.cpp:3: forbidden include "platform/shaper.h"
+src/core rule: src/core/bad.cpp:4: forbidden include "core/../platform/shaper.h"
+src/core rule: src/core/bad.cpp:5: forbidden include "bad.h"
+src/core rule: src/core/bad.cpp:6: forbidden include HEADER
+src/core rule: src/core/bad.cpp:7: forbidden include <windows.h>
+src/core rule: src/core/bad.cpp:8: forbidden include "vector"
+no include rule: src/other/stray.h

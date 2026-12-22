@@ -1,0 +1,1 @@
+de_core must link third::party PRIVATE

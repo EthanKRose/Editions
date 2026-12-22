@@ -1,6 +1,9 @@
 # format-check and tidy cover our files in src/ and tests/. A missing tool fails the target.
 file(GLOB_RECURSE de_sources CONFIGURE_DEPENDS src/*.cpp tests/*.cpp)
 file(GLOB_RECURSE de_headers CONFIGURE_DEPENDS src/*.h tests/*.h)
+# The build_rules cases break the rules on purpose.
+list(FILTER de_sources EXCLUDE REGEX "/tests/build_rules/cases/")
+list(FILTER de_headers EXCLUDE REGEX "/tests/build_rules/cases/")
 
 set(de_llvm_dirs "")
 if(APPLE)

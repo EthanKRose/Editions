@@ -1,0 +1,1 @@
+src/core rule: src/core/thing.h:3: forbidden include <QString>
