@@ -17,4 +17,9 @@ Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, P
 // Counts an anchor that a paste leaves out, as what it is.
 void countDropped(const AnchorRecord& anchor, DropReport& dropped);
 
+// Takes what cannot be pasted out of the blocks, at any depth, which checkSlice() has limited: opaque blocks
+// and Wrappers, but not what is in these. With tracking on also FieldBlocks and tables without rows, since
+// nothing could mark them (SPEC 6.4). Where such a block stood between two tables, an empty paragraph does.
+BlockList withoutUnpasteable(const BlockList& blocks, bool isTracked, DropReport& dropped);
+
 } // namespace de

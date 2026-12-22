@@ -127,10 +127,43 @@ TEST_CASE("tracked: containers and opaque blocks cannot be pasted, but what is i
     checkAnn(u"{^}", pasted(u"{[x} W({y} T(W({z})) {}) O F({u}) {]}", dropped),
              u"{+x+}+ {+y+}+ T(+{+z+}+) {}+ {+u+}+ {^}");
     checkAnn(u"{a^}", pasted(u"{[} O {]}", {{Dropped::OpaqueContent, 1}}), u"{a}+ {^}");
-    checkAnn(u"{^}", pasted(u"{[x} T() {]}"), u"{+x+}+ {^}"); // without a row there is nothing to mark
+    checkAnn(u"{^}", pasted(u"{[x} T() {]}", {{Dropped::EmptyTable, 1}}),
+             u"{+x+}+ {^}"); // without a row there is nothing to mark
     // Nor from another document.
     checkAnn(u"{^}", paste(copied(u"{[x} W({y}) {]}"), Origin::Other, {{Dropped::ContentControl, 1}}),
              u"{+x+}+ {+y+}+ {^}");
+}
+
+TEST_CASE("a paste keeps tables apart where it leaves out a block between them") {
+    const DropReport opaque{{Dropped::OpaqueContent, 1}};
+    const auto checkBoth = [](std::u16string_view source, const DropReport& dropped,
+                              std::u16string_view tracked, std::u16string_view plain) {
+        checkAnn(u"{^}", pasted(source, dropped), tracked);
+        check(u"{^}", paste(copied(source), Origin::Other, dropped), plain);
+    };
+    checkBoth(u"{[} T({x}) O T({y}) {]}", opaque, u"{}+ T(+{+x+}+) {}+ T(+{+y+}+) {^}",
+              u"{} T({x}) {} T({y}) {^}");
+    checkBoth(u"{[} T({x}) O O T({y}) {]}", {{Dropped::OpaqueContent, 2}},
+              u"{}+ T(+{+x+}+) {}+ T(+{+y+}+) {^}", u"{} T({x}) {} T({y}) {^}");
+    // In a control that goes too, and in a cell.
+    checkBoth(u"{[} T({x}) W(O T({y}) {}) {]}", {{Dropped::OpaqueContent, 1}, {Dropped::ContentControl, 1}},
+              u"{}+ T(+{+x+}+) {}+ T(+{+y+}+) {}+ {^}", u"{} T({x}) {} T({y}) {} {^}");
+    checkBoth(u"{[} T({} T({x}) O T({y}) {}) {]}", opaque, u"{}+ T(+{}+ T(+{+x+}+) {}+ T(+{+y+}+) {}+) {^}",
+              u"{} T({} T({x}) {} T({y}) {}) {^}");
+    // Only there: not where a control goes, whose edge is no block.
+    checkBoth(u"{[} T({x}) W(T({y}) {}) {]}", {{Dropped::ContentControl, 1}},
+              u"{}+ T(+{+x+}+) T(+{+y+}+) {}+ {^}", u"{} T({x}) T({y}) {} {^}");
+    checkBoth(u"{[} T({x}) O {z} T({y}) T({v}) {]}", opaque,
+              u"{}+ T(+{+x+}+) {+z+}+ T(+{+y+}+) T(+{+v+}+) {^}", u"{} T({x}) {z} T({y}) T({v}) {^}");
+    checkBoth(u"{[} O T({x}) O {]}", {{Dropped::OpaqueContent, 2}}, u"{}+ T(+{+x+}+) {^}", u"{} T({x}) {^}");
+    // In a contents list, which only a paste from another document keeps.
+    check(u"{^}", paste(copied(u"{[} F({b} T({x}) O T({y}) {c}) {]}"), Origin::Other, opaque),
+          u"{} F({b} T({x}) {} T({y}) {c}) {^}");
+    // Without rows a table has no marks, so a tracked paste leaves it out, and says so.
+    checkAnn(u"{^}", pasted(u"{[} T({x}) T() T({y}) {]}", {{Dropped::EmptyTable, 1}}),
+             u"{}+ T(+{+x+}+) {}+ T(+{+y+}+) {^}");
+    check(u"{^}", paste(copied(u"{[} T({x}) T() T({y}) {]}"), Origin::Other, {}),
+          u"{} T({x}) T() T({y}) {^}");
 }
 
 TEST_CASE("tracked: a paste and a new table obey the limits of the place where they go") {

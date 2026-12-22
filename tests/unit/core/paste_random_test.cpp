@@ -132,14 +132,30 @@ Piece take(const Nodes& source, Position from, Position to) {
 }
 
 // Whether a paragraph or container holds anything but itself; for what another document cannot take.
+// Where an opaque block was between two tables, an empty paragraph is.
 Nodes withoutOpaque(const Nodes& nodes) {
+    Nodes flat; // without Wrappers
+    const auto add = [&flat](const auto& self, const Nodes& list) -> void {
+        for (const Node& node : list) {
+            if (node.kind == Kind::Wrapper)
+                self(self, node.children);
+            else
+                flat.push_back(node);
+        }
+    };
+    add(add, nodes);
     Nodes result;
-    for (Node node : nodes) {
+    bool isOpaque = false; // the last one
+    for (Node& node : flat) {
+        if (node.kind == Kind::Opaque) {
+            isOpaque = true;
+            continue;
+        }
+        if (isOpaque && node.kind == Kind::Table && !result.empty() && result.back().kind == Kind::Table)
+            result.push_back({Kind::Paragraph, {node.id.value + 500'000}});
+        isOpaque = false;
         node.children = withoutOpaque(node.children);
-        if (node.kind == Kind::Wrapper)
-            result.insert(result.end(), node.children.begin(), node.children.end());
-        else if (node.kind != Kind::Opaque)
-            result.push_back(std::move(node));
+        result.push_back(std::move(node));
     }
     return result;
 }

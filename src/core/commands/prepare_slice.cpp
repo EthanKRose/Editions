@@ -127,7 +127,9 @@ public:
     }
 
 private:
-    std::vector<Block> copyStory(const BlockList& blocks, Sections sections, bool mayHaveNotes) {
+    std::vector<Block> copyStory(const BlockList& all, Sections sections, bool mayHaveNotes) {
+        // Controls and opaque blocks depend on their package.
+        const BlockList blocks = isSame_ ? all : withoutUnpasteable(all, false, dropped_);
         mayHaveNotes_ = mayHaveNotes;
         FieldScan fields(isSame_);
         walk(blocks, [&fields](BlockId /*id*/, const Paragraph* paragraph) {
@@ -169,17 +171,9 @@ private:
     }
 
     void add(std::vector<Block>& to, const OpaqueBlock& old, Sections /*sections*/) {
-        if (isSame_)
-            to.emplace_back(shared(renewed(old)));
-        else
-            ++dropped_[Dropped::OpaqueContent];
+        to.emplace_back(shared(renewed(old)));
     }
     void add(std::vector<Block>& to, const Wrapper& old, Sections sections) {
-        if (!isSame_) { // the control depends on its package, its content does not
-            ++dropped_[Dropped::ContentControl];
-            std::ranges::move(list(old.children, sections), std::back_inserter(to));
-            return;
-        }
         Wrapper result = renewed(old);
         result.children = BlockList(list(old.children, sections));
         to.emplace_back(shared(std::move(result)));
@@ -501,42 +495,6 @@ bool isPlainAndEmpty(const Document& document, const Paragraph& paragraph) {
     return !style || style == styles.fallback(StyleKind::Paragraph); // an unknown style is the default one
 }
 
-// The blocks without containers and opaque blocks, at any depth, which checkSlice() has limited.
-BlockList withoutContainers(const BlockList& blocks, DropReport& dropped) {
-    std::vector<Block> result;
-    const auto addAll = [&](const BlockList& children, Dropped kind) {
-        ++dropped[kind];
-        const BlockList left = withoutContainers(children, dropped);
-        result.insert(result.end(), left.begin(), left.end());
-    };
-    for (const Block& block : blocks) {
-        if (const auto* wrapper = std::get_if<Ref<Wrapper>>(&block)) {
-            addAll((*wrapper)->children, Dropped::ContentControl);
-        } else if (const auto* field = std::get_if<Ref<FieldBlock>>(&block)) {
-            addAll((*field)->children, Dropped::Field);
-        } else if (std::holds_alternative<Ref<OpaqueBlock>>(block)) {
-            ++dropped[Dropped::OpaqueContent];
-        } else if (const auto* held = std::get_if<Ref<Table>>(&block)) {
-            Table table = **held;
-            if (table.rows.empty()) // nor can this one be marked
-                continue;
-            for (Ref<Row>& each : table.rows) {
-                Row row = *each;
-                for (Ref<Cell>& inner : row.cells) {
-                    Cell cell = *inner;
-                    cell.children = withoutContainers(cell.children, dropped);
-                    inner = std::make_shared<const Cell>(std::move(cell));
-                }
-                each = std::make_shared<const Row>(std::move(row));
-            }
-            result.emplace_back(std::make_shared<const Table>(std::move(table)));
-        } else {
-            result.push_back(block);
-        }
-    }
-    return BlockList(result);
-}
-
 } // namespace
 
 void countDropped(const AnchorRecord& anchor, DropReport& dropped) {
@@ -586,7 +544,7 @@ Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, P
     DropReport dropped;
     if (tracked && !asLine) {
         Story plain = *body;
-        plain.blocks = withoutContainers(body->blocks, dropped);
+        plain.blocks = withoutUnpasteable(body->blocks, true, dropped);
         if (plain.blocks.empty()) {
             PreparedSlice nothing;
             nothing.dropped = std::move(dropped);

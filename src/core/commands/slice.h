@@ -63,6 +63,7 @@ enum class Dropped : std::uint8_t {
                        // or a contents list with tracking on
     SectionBreak,      // where no section may end
     HeadersAndFooters, // of a section, from another document
+    EmptyTable,        // one without rows, with tracking on
     UnknownFormatting  // that depends on its document or may hold a name; styles and lists without definition
 };
 using DropReport = std::map<Dropped, std::size_t>; // how many of each
