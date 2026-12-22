@@ -27,11 +27,15 @@ endif()
 if(BUILD_TESTING)
     add_executable(de_core_tests
         tests/unit/core/block_list_test.cpp
+        tests/unit/core/default_document_test.cpp
         tests/unit/core/document_test.cpp
         tests/unit/core/equality_test.cpp
         tests/unit/core/graphemes_test.cpp
         tests/unit/core/legal_text_test.cpp
+        tests/unit/core/list_labels_test.cpp
+        tests/unit/core/resolver_test.cpp
         tests/unit/core/result_test.cpp
+        tests/unit/core/table_style_test.cpp
         tests/unit/core/units_test.cpp
         tests/unit/core/validate_random_test.cpp
         tests/unit/core/validate_test.cpp
