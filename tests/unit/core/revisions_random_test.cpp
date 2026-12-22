@@ -20,6 +20,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -139,7 +140,7 @@ std::map<AnchorId, std::pair<std::size_t, std::size_t>> anchorPlaces(const Docum
     return result;
 }
 
-// --- Accepting all changes, for letters and paragraph ends only
+// --- Accepting all changes, for letters, paragraph ends and the properties of paragraphs only
 
 using Letter = std::pair<char16_t, const void*>; // the object tells object characters apart
 using Letters = std::vector<Letter>;
@@ -156,6 +157,9 @@ struct Item {
     Letters letters = {};
     std::vector<Position> places = {}; // in the tracked document: before each letter, and at the end
     Position start = {};
+    // Those of the first paragraph of it that has something left, which ends here.
+    Ref<ParagraphProps> props = nullptr;
+    Position propsEnd = {};
     std::size_t joined = 1; // how many paragraphs it was
     bool isWaiting = false; // a deleted paragraph end here has nothing to join with, now or perhaps later
 
@@ -184,6 +188,7 @@ Items accepted(const BlockList& list, bool mustStart) {
             const Paragraph& paragraph = **held;
             Item item;
             item.start = {paragraph.id, 0};
+            item.props = paragraph.props;
             std::uint32_t offset = 0;
             for (const Unit& unit : unitsOf(paragraph.text, paragraph.runs, paragraph.objects)) {
                 if (!isDeleted(unit.attributes.marks)) {
@@ -193,6 +198,7 @@ Items accepted(const BlockList& list, bool mustStart) {
                 ++offset;
             }
             item.places.push_back({paragraph.id, offset});
+            item.propsEnd = {paragraph.id, offset};
             if (!isDeleted(paragraph.mark.marks) || result.empty()) {
                 prepend({item});
             } else if (result.front().isParagraph()) {
@@ -201,6 +207,10 @@ Items accepted(const BlockList& list, bool mustStart) {
                 next.letters.insert(next.letters.begin(), item.letters.begin(), item.letters.end());
                 next.places.insert(next.places.begin(), item.places.begin(), item.places.end());
                 next.start = item.start;
+                if (!item.letters.empty()) {
+                    next.props = item.props;
+                    next.propsEnd = item.propsEnd;
+                }
                 next.joined += 1;
             } else if (!item.letters.empty() || (mustStart && i == 0 && !isStart(result))) {
                 item.isWaiting = true;
@@ -243,6 +253,36 @@ bool areSame(const Items& a, const Items& b) {
     });
 }
 
+bool haveSameProps(const Items& a, const Items& b) {
+    return std::ranges::equal(a, b, [](const Item& one, const Item& two) {
+        return !one.isParagraph() || *one.props == *two.props;
+    });
+}
+
+// Whether a paragraph that others were joined to, and that gave them its properties, has lost all that was
+// left of it. Accepted at once it gives way, as an empty one; without tracking the join is over (SPEC 5.5).
+bool isEmptiedAfterJoin(const Items& before, const Document& after) {
+    return std::ranges::any_of(before, [&after](const Item& item) {
+        if (item.joined == 1 || item.letters.empty())
+            return false;
+        const Ref<Paragraph> first = findParagraph(after, item.propsEnd.block);
+        return !first || (isDeleted(first->mark.marks) && isAllDeleted(*first));
+    });
+}
+
+// Whether the edit took back an Enter that had changed the properties of the second half. Those from before
+// it return, with tracking only (SPEC 6.5).
+bool isEnterTakenBack(const Document& before, const Document& after, StoryKind kind) {
+    return std::ranges::any_of(placed(blocksOf(before, kind)).paragraphs, [&](BlockId id) {
+        const Ref<PropsChange<ParagraphProps>> change = findParagraph(before, id)->propsChange;
+        const Ref<Paragraph> first = change ? previousSibling(before, id) : nullptr;
+        if (!first || !isInserted(first->mark.marks) || first->mark.marks->inserted->info != change->info)
+            return false;
+        const Ref<Paragraph> now = findParagraph(after, first->id);
+        return !now || !isInserted(now->mark.marks) || now->mark.marks->inserted->info != change->info;
+    });
+}
+
 // How many blocks a document has that tracking cannot delete (SPEC 6.4), and tables without rows.
 std::size_t untrackable(const Document& document) {
     std::size_t result = 0;
@@ -265,6 +305,8 @@ struct NamedCommand {
     std::string name;
     Command run;
     bool replaces = false; // puts text in the place of a selection
+
+    bool isForParagraphs = false;
 
     bool deletes() const { return replaces || name.starts_with("backspace") || name.starts_with("delete"); }
 };
@@ -290,16 +332,26 @@ std::vector<NamedCommand> commandsWith(char16_t letter) {
          [](const EditContext& c) {
              return applyParagraphProps(
                  c, ParagraphPropsPatch().set(&ParagraphProps::alignment, Alignment::Center));
-         }},
+         },
+         false, true},
+        {"no alignment or space",
+         [](const EditContext& c) {
+             return applyParagraphProps(
+                 c,
+                 ParagraphPropsPatch().clear(&ParagraphProps::alignment).clear(&ParagraphProps::spaceBefore));
+         },
+         false, true},
         {"list of the style",
          [](const EditContext& c) {
              return applyParagraphProps(c, ParagraphPropsPatch().clear(&ParagraphProps::numbering));
-         }},
-        {"heading", [](const EditContext& c) { return applyStyle(c, "Heading").value(); }},
+         },
+         false, true},
+        {"heading", [](const EditContext& c) { return applyStyle(c, "Heading").value(); }, false, true},
+        {"normal", [](const EditContext& c) { return applyStyle(c, "Normal").value(); }, false, true},
         {"strong", [](const EditContext& c) { return applyStyle(c, "Strong").value(); }},
-        {"no list", [](const EditContext& c) { return setList(c, NumId{}).value(); }},
-        {"numbers", [](const EditContext& c) { return startList(c, ListKind::Numbered); }},
-        {"deeper", [](const EditContext& c) { return changeListLevel(c, 1); }}};
+        {"no list", [](const EditContext& c) { return setList(c, NumId{}).value(); }, false, true},
+        {"numbers", [](const EditContext& c) { return startList(c, ListKind::Numbered); }, false, true},
+        {"deeper", [](const EditContext& c) { return changeListLevel(c, 1); }, false, true}};
 }
 
 constexpr char16_t firstTyped = 0x7000; // the documents have letters from 0x4E00 on
@@ -416,10 +468,16 @@ TEST_CASE("one tracked edit accepted is the edit without tracking") {
 
 TEST_CASE("many tracked edits accepted give the text of the same edits without tracking") {
     std::map<std::string, int> edits;
-    for (std::uint32_t seed = firstSeed; seed < firstSeed + 20; ++seed) {
+    for (std::uint32_t seed = firstSeed; seed < firstSeed + 160; ++seed) {
         Random random(seed);
         // Controls would lie around other text than without tracking, and so change what Enter does.
-        const Document start = withoutAnchors(random.document(withoutRevisions(random.body()), seed));
+        // Mostly in little text, where paragraphs often get back what they had.
+        const bool isSmall = seed % 5 != 0;
+        if (isSmall)
+            random.kind = StoryKind::Body;
+        const Document start = isSmall
+                                   ? parse(u"N{a} {}").document
+                                   : withoutAnchors(random.document(withoutRevisions(random.body()), seed));
         Session tracked(start, true);
         Session plain(start, false);
         char16_t letter = firstTyped;
@@ -434,7 +492,10 @@ TEST_CASE("many tracked edits accepted give the text of the same edits without t
             std::vector<BlockId> ids; // of the paragraphs, one for each item that is one
             for (const Item& item : was)
                 ids.push_back(item.start.block);
-            const Position head = random.place(before);
+            // Often where the last edit left the caret, so that one meets what another one did.
+            const Position caret = plain.editor.selection().head;
+            const bool isAtCaret = random.pick(2) == 0 && std::ranges::find(ids, caret.block) != ids.end();
+            const Position head = isAtCaret ? caret : random.place(before);
             const Selection at{random.pick(2) == 0 ? head : random.place(before), head};
             const auto itemOf = [&ids](Position place) {
                 return static_cast<std::size_t>(std::ranges::find(ids, place.block) - ids.begin());
@@ -453,7 +514,24 @@ TEST_CASE("many tracked edits accepted give the text of the same edits without t
             };
             Selection atTracked{same(at.anchor, at.head), same(at.head, at.anchor)};
             const std::vector<NamedCommand> commands = commandsWith(letter++);
-            const NamedCommand& command = commands[random.pick(8)]; // those for text, and bold
+            constexpr std::array<std::string_view, 6> forStyles{
+                "heading", "normal", "center", "no alignment or space", "enter", "backspace"};
+            const NamedCommand& command =
+                isSmall ? *std::ranges::find(commands, forStyles.at(random.pick(forStyles.size())),
+                                             &NamedCommand::name)
+                        : commands[random.pick(commands.size())];
+            if (command.isForParagraphs) {
+                // They change paragraphs as they are now, not as they will be joined: here the one that
+                // counts.
+                const auto inProps = [&](Position place, Position other) {
+                    const Position end = wasTracked.at(itemOf(place)).propsEnd;
+                    // An empty last paragraph is changed too, but not one with deleted text.
+                    const bool isEmptyEnd = isFirst(other, place) && !placeAfter(before, place.block) &&
+                                            was.at(itemOf(place)).letters.empty();
+                    return place.offset > 0 || isEmptyEnd ? end : Position{end.block, 0};
+                };
+                atTracked = {inProps(at.anchor, at.head), inProps(at.head, at.anchor)};
+            }
             if (at.anchor == at.head && command.deletes() && !command.replaces) {
                 // The key has to meet what it meets without tracking, and not step over something first.
                 const Item& item = wasTracked.at(itemOf(head));
@@ -544,6 +622,23 @@ TEST_CASE("many tracked edits accepted give the text of the same edits without t
                 isInList(before, head) != isInList(tracked.editor.document(), atTracked.head))
                 continue;
 
+            // The list goes on from the paragraph directly before, which here may be a deleted one, or one
+            // that will be joined to that.
+            if (command.name == "numbers") {
+                const Document& document = tracked.editor.document();
+                const Item& first = wasTracked.at(itemOf(isAnchorFirst ? at.anchor : head));
+                const Ref<Paragraph> previous = previousSibling(document, first.propsEnd.block);
+                const Ref<Paragraph> second = previous ? previousSibling(document, previous->id) : nullptr;
+                if ((previous && isDeleted(previous->mark.marks)) ||
+                    (second && isDeleted(second->mark.marks)))
+                    continue;
+            }
+            // The new paragraph is like the one that Enter splits, not like one that will be joined before
+            // it.
+            const bool isOtherSplit =
+                command.name == "enter" &&
+                wasTracked.at(itemOf(isHeadLast ? head : at.anchor)).propsEnd.block != last->id;
+
             INFO("seed " << seed << ", edit " << i << ", " << command.name << " at "
                          << print(before, at, random.kind));
             INFO("tracked: " << print(tracked.editor.document(), atTracked, random.kind));
@@ -552,11 +647,19 @@ TEST_CASE("many tracked edits accepted give the text of the same edits without t
             if (untrackable(trial.editor.document()) != untrackable(before))
                 continue;
             plain.run(command, at);
+            const Document old = tracked.editor.document();
             edits[command.name] += tracked.run(command, atTracked) ? 1 : 0;
             INFO("gives  " << print(tracked.editor.document(), tracked.editor.selection(), random.kind));
             INFO("wanted " << print(plain.editor.document(), plain.editor.selection(), random.kind));
-            REQUIRE(areSame(accepted(blocksOf(tracked.editor.document(), random.kind), false),
-                            accepted(blocksOf(plain.editor.document(), random.kind), false)));
+            const Items isNow = accepted(blocksOf(tracked.editor.document(), random.kind), false);
+            const Items wanted = accepted(blocksOf(plain.editor.document(), random.kind), false);
+            REQUIRE(areSame(isNow, wanted));
+            // Which paragraph stays where an end has nothing to join with is also decided later.
+            if (isOtherSplit || std::ranges::any_of(isNow, &Item::isWaiting) ||
+                isEmptiedAfterJoin(wasTracked, tracked.editor.document()) ||
+                isEnterTakenBack(old, tracked.editor.document(), random.kind))
+                break;
+            REQUIRE(haveSameProps(isNow, wanted));
         }
     }
     for (const auto& [name, count] : edits) {
