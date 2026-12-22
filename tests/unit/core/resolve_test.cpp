@@ -173,6 +173,50 @@ TEST_CASE("the saved result of a field is resolved with the field") {
     CHECK(after({TextRange{{{1}, 1}, {{1}, 2}}, {}, {}}, Resolution::Accept) == field.cached);
 }
 
+TEST_CASE("a field stays when a field in its saved result loses a marker") {
+    const auto marker = [](MarkerRole role) { return obj(OpaqueInline{emptyOf<OpaqueXml>(), role, {1}}); };
+    const auto withMark = [](Piece piece) {
+        piece.run.marks = notation::marksOf({false, false, true, false}); // deleted by Ann
+        return piece;
+    };
+    Field inner;
+    inner.cached = test::slice({r(u"n"), marker(MarkerRole::FieldEnd)});
+    Field field;
+    field.cached = test::slice({r(u"a"), withMark(marker(MarkerRole::FieldBegin)), r(u"b"),
+                                marker(MarkerRole::FieldSeparate), r(u"c"), obj(inner), r(u"d")});
+    const Document document = doc(p({r(u"x"), obj(field), r(u"y")}));
+    REQUIRE(validate(document).empty());
+    Editor editor(document);
+    REQUIRE(editor.run(resolveRevisions(editor.context(), {}, Resolution::Accept)).ok());
+    const Paragraph now = get<Paragraph>(body(editor.document()), 0);
+    CHECK(now.text == u"x\uFFFCy");
+    Field left;
+    left.cached = test::slice({r(u"n")});
+    REQUIRE(now.objects.size() == 1);
+    CHECK(std::get<Ref<Field>>(now.objects[0])->cached == test::slice({r(u"abc"), obj(left), r(u"d")}));
+    REQUIRE(editor.undo());
+    CHECK(editor.document() == document);
+}
+
+TEST_CASE("only a marker goes from a saved result outside the range") {
+    const auto marker = [](MarkerRole role) { return obj(OpaqueInline{emptyOf<OpaqueXml>(), role, {1}}); };
+    const auto withMark = [](Piece piece) {
+        piece.run.marks = notation::marksOf({false, false, true, false}); // deleted by Ann
+        return piece;
+    };
+    Field field;
+    field.cached = test::slice({withMark(r(u"a")), marker(MarkerRole::FieldEnd), r(u"b")});
+    const Document document = doc(p(
+        {withMark(marker(MarkerRole::FieldBegin)), r(u"x"), marker(MarkerRole::FieldSeparate), obj(field)}));
+    Editor editor(document);
+    const RevisionFilter first{TextRange{{{1}, 0}, {{1}, 1}}, {}, {}};
+    REQUIRE(editor.run(resolveRevisions(editor.context(), first, Resolution::Accept)).ok());
+    const Paragraph now = get<Paragraph>(body(editor.document()), 0);
+    CHECK(now.text == u"x\uFFFC");
+    REQUIRE(now.objects.size() == 1);
+    CHECK(std::get<Ref<Field>>(now.objects[0])->cached == test::slice({withMark(r(u"a")), r(u"b")}));
+}
+
 TEST_CASE("a field marker that goes takes its partners along") {
     check(u"{^a-<1-b} {c>1d}", accept(), u"{^ab} {cd}");
     check(u"{^a-<1-b} {c>1d}", reject(), u"{^a<1b} {c>1d}");
@@ -427,6 +471,74 @@ TEST_CASE("an anchor does not move into an inserted table that may go again") {
     REQUIRE(editor.run(resolveRevisions(editor.context(), deletions(), Resolution::Accept)).ok());
     CHECK(print(editor.document(), {}) == "{x} T(+{+b+}+) {c}");
     CHECK(editor.document().anchors->anchors()[0].start == Position{{7}, 0});
+}
+
+TEST_CASE("an anchor that ends in an inserted table stays around what is left of its range") {
+    const auto at = [](std::uint64_t block, std::uint32_t offset) { return Position{{block}, offset}; };
+    using Ends = std::pair<Position, Position>;
+    const auto after = [](std::u16string_view text, AnchorKind kind, const Ends& ends,
+                          const Command& command) {
+        Document document = parse(text).document;
+        Paragraph note = p(u"comment");
+        note.id = {100};
+        document = withStory(std::move(document), {{2}, StoryKind::Comment, blocks(note), {}});
+        Comment comment;
+        comment.id = {1};
+        comment.story = {2};
+        document.comments = ref(CommentTable({comment}));
+        AnchorPayload payload;
+        if (kind == AnchorKind::Bookmark)
+            payload.name = u"x";
+        else if (kind == AnchorKind::CommentRange)
+            payload.comment = {1};
+        else
+            payload.xml = emptyOf<OpaqueXml>();
+        document.anchors =
+            ref(AnchorTable({AnchorRecord{{{9}, kind, ends.first, ends.second}, ref(std::move(payload))}}));
+        REQUIRE(validate(document).empty());
+        Editor editor(document);
+        REQUIRE(editor.run(command(editor.context())).ok());
+        const Document now = editor.document();
+        CHECK(validate(now).empty());
+        REQUIRE(editor.undo());
+        CHECK(editor.document() == document);
+        const std::optional<AnchorRecord> found = now.anchors->find({9});
+        return found ? std::optional(Ends(found->anchor.start, found->anchor.end)) : std::nullopt;
+    };
+    // {x}1 {}2 T3 row4 cell5 {c}6 {z}7
+    constexpr std::u16string_view deleted = u"{x} {}- T(&{&c&}&) {z}";
+    constexpr std::u16string_view inserted = u"{x} {}+ T(&{&c&}&) {z}";
+    const std::vector<std::pair<std::u16string_view, Command>> cases{
+        {deleted, accept(ann())}, {deleted, accept(deletions())}, {inserted, reject(ann())}};
+    for (const auto& [text, command] : cases) {
+        for (const AnchorKind kind :
+             {AnchorKind::Bookmark, AnchorKind::CommentRange, AnchorKind::OpaqueRange}) {
+            CHECK(after(text, kind, {at(2, 0), at(6, 1)}, command) == Ends(at(6, 0), at(6, 1)));
+            CHECK(after(text, kind, {at(1, 1), at(6, 1)}, command) == Ends(at(1, 1), at(6, 1)));
+            CHECK(after(text, kind, {at(1, 0), at(2, 0)}, command) == Ends(at(1, 0), at(7, 0)));
+            CHECK(after(text, kind, {at(2, 0), at(7, 1)}, command) == Ends(at(7, 0), at(7, 1)));
+        }
+        // Only the paragraph end was in it.
+        CHECK(after(text, AnchorKind::Bookmark, {at(2, 0), at(6, 0)}, command) == std::nullopt);
+        CHECK(after(text, AnchorKind::OpaqueRange, {at(2, 0), at(6, 0)}, command) ==
+              Ends(at(6, 0), at(6, 0)));
+        CHECK(after(text, AnchorKind::InlineWrapper, {at(2, 0), at(2, 0)}, command) ==
+              Ends(at(7, 0), at(7, 0)));
+    }
+    // The start goes to where the deletion began, or with a row of the table.
+    constexpr auto bookmark = AnchorKind::Bookmark;
+    CHECK(after(u"{-x-}- {}- T(&{&c&}&) {z}", bookmark, {at(2, 0), at(6, 1)}, accept(ann())) ==
+          Ends(at(6, 0), at(6, 1)));
+    // {x}1 {}2 T3 row4 cell5 {b}6 row7 cell8 {c}9 {z}10
+    CHECK(after(u"{} {}- T(&-{&b&}& / &{&c&}&) {z}", bookmark, {at(6, 0), at(9, 1)}, accept(ann())) ==
+          Ends(at(9, 0), at(9, 1)));
+    // {x}1 {}2 T3 row4 cell5 {b}6 T7 row8 cell9 {c}10 {z}11
+    CHECK(after(u"{x} {}- T(&{&b&}&) T(&{&c&}&) {z}", bookmark, {at(2, 0), at(10, 1)}, accept(ann())) ==
+          Ends(at(6, 0), at(10, 1)));
+    // {x}1 {}2 T3 row4 cell5 {<1}6 T7 row8 cell9 {c}10 {}11 {=1>1}12. The first marker goes with the second,
+    // so its paragraph is only empty after that.
+    CHECK(after(u"{x} {}- T(&{<1}- T(&{&c&}&) {}&) {-=1->1}", bookmark, {at(2, 0), at(10, 1)},
+                accept(ann())) == Ends(at(10, 0), at(10, 1)));
 }
 
 TEST_CASE("an anchor in text that is deleted goes to the same place with and without tracking") {

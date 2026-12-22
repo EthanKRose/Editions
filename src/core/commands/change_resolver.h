@@ -75,12 +75,14 @@ private:
     Ref<Table> table(const Ref<Table>& old);
     template <class Node> void lose(const Node& node); // with all paragraphs in it
     void placeGone(const BlockList& blocks);
+    std::vector<AnchorRecord> anchorsIn(const Document& old, const StoryMap& stories) const;
 
     // The paragraph without what goes. Its end keeps the mark if that goes. The record of what was changed
     // with the end before it, `linked`, is left for when that goes.
     Ref<Paragraph> withoutChanges(const Ref<Paragraph>& old, const RevisionInfo* linked, bool& isEndGoing);
-    InlineSlice savedResult(const InlineSlice& old) const;
-    std::vector<Piece> piecesOf(const Paragraph& paragraph, std::vector<InlineObject>& objects) const;
+    InlineSlice savedResult(const InlineSlice& old, bool isInRange) const;
+    std::vector<Piece> piecesOf(const std::u16string& text, const std::vector<Run>& runs,
+                                std::vector<InlineObject>& objects, const ChangeScope::Part& part) const;
     static InlineSlice leftOf(const std::u16string& text, const std::vector<Piece>& pieces,
                               const std::vector<InlineObject>& objects, std::vector<Gone>* gone);
     Block finished(const Joined& joined);
@@ -92,6 +94,7 @@ private:
     std::unordered_set<BlockId> lost_;         // paragraphs that went with all around them
     std::unordered_set<BlockId> removed_; // paragraphs that went because they were empty, and are in moved_
     std::unordered_map<BlockId, Position> instead_; // the places in the old document that stand for these
+    std::unordered_map<BlockId, BlockId> next_;     // the first paragraph behind them that is left
 };
 
 } // namespace de

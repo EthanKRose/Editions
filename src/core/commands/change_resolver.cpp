@@ -100,44 +100,34 @@ InlineSlice ChangeResolver::leftOf(const std::u16string& text, const std::vector
     return result;
 }
 
-// Of a field that is in the range. Nothing points into it.
-InlineSlice ChangeResolver::savedResult(const InlineSlice& old) const {
-    std::vector<Piece> pieces;
-    for (const Run& run : old.runs) {
-        Piece piece{run};
-        piece.isGoing =
-            resolveMarks(piece.run.marks, piece.run.props, scope_.taken(run.marks, true), scope_.isReject());
-        pieces.push_back(std::move(piece));
-    }
+// Nothing points into the saved result of a field. Out of the range, only markers go from it.
+InlineSlice ChangeResolver::savedResult(const InlineSlice& old, bool isInRange) const {
     std::vector<InlineObject> objects = old.objects;
-    for (InlineObject& object : objects) {
-        const Field* field = fieldIn(object);
-        if (!field || !isTracked(field->cached.runs, field->cached.objects))
-            continue;
-        Field changed = *field;
-        changed.cached = savedResult(field->cached);
-        object = std::make_shared<const Field>(std::move(changed));
-    }
+    const ChangeScope::Part part = isInRange ? ChangeScope::Part{} : ChangeScope::Part{0, 0, false, false};
+    const std::vector<Piece> pieces = piecesOf(old.text, old.runs, objects, part);
     return leftOf(old.text, pieces, objects, nullptr);
 }
 
 // The text cut where what happens to it changes. Also resolves the changes in saved results.
-std::vector<ChangeResolver::Piece> ChangeResolver::piecesOf(const Paragraph& paragraph,
-                                                            std::vector<InlineObject>& objects) const {
-    const ChangeScope::Part part = scope_.partOf(paragraph.id);
+std::vector<ChangeResolver::Piece> ChangeResolver::piecesOf(const std::u16string& text,
+                                                            const std::vector<Run>& runs,
+                                                            std::vector<InlineObject>& objects,
+                                                            const ChangeScope::Part& part) const {
     std::vector<std::uint32_t> broken; // the places of markers that go with others
     std::size_t index = 0;
-    for (std::uint32_t i = 0; index < objects.size() && i < paragraph.text.size(); ++i) {
-        if (paragraph.text[i] != objectCharacter)
+    for (std::uint32_t i = 0; index < objects.size() && i < text.size(); ++i) {
+        if (text[i] != objectCharacter)
             continue;
         InlineObject& object = objects[index++];
+        const bool isInRange = i >= part.from && i < part.to;
+        const bool isBroken = !broken_.empty() && holdsPair(object, broken_);
         const Field* field = fieldIn(object);
-        if (!broken_.empty() && holdsPair(object, broken_)) {
+        if (isBroken && !field) {
             broken.push_back(i);
-        } else if (field && i >= part.from && i < part.to &&
-                   isTracked(field->cached.runs, field->cached.objects)) {
+        } else if (field &&
+                   (isBroken || (isInRange && isTracked(field->cached.runs, field->cached.objects)))) {
             Field changed = *field;
-            changed.cached = savedResult(field->cached);
+            changed.cached = savedResult(field->cached, isInRange);
             object = std::make_shared<const Field>(std::move(changed));
         }
     }
@@ -145,7 +135,7 @@ std::vector<ChangeResolver::Piece> ChangeResolver::piecesOf(const Paragraph& par
     std::vector<Piece> result;
     std::uint32_t begin = 0;
     auto lone = broken.begin();
-    for (const Run& run : paragraph.runs) {
+    for (const Run& run : runs) {
         while (begin < run.end) {
             std::uint32_t end = run.end;
             for (const std::uint32_t edge : {part.from, part.to})
@@ -177,7 +167,7 @@ Ref<Paragraph> ChangeResolver::withoutChanges(const Ref<Paragraph>& old, const R
         return old;
 
     Paragraph result = *old;
-    const std::vector<Piece> pieces = piecesOf(*old, result.objects);
+    const std::vector<Piece> pieces = piecesOf(old->text, old->runs, result.objects, scope_.partOf(old->id));
     std::vector<Gone> gone;
     InlineSlice left = leftOf(old->text, pieces, result.objects, &gone);
     result.text = std::move(left.text);
@@ -392,11 +382,16 @@ BlockList ChangeResolver::list(const BlockList& blocks, bool mustStart) {
 void ChangeResolver::placeGone(const BlockList& blocks) {
     std::optional<Position> before; // the end of the last paragraph, or what stands for it
     bool isEndGoing = false;
-    std::vector<BlockId> waiting;
+    std::vector<BlockId> waiting, gone;
     walk(blocks, [&](BlockId id, const Paragraph* paragraph) {
         if (!paragraph)
             return;
         const bool isLost = lost_.contains(id);
+        if (isLost || removed_.contains(id))
+            gone.push_back(id);
+        else
+            for (const BlockId each : std::exchange(gone, {}))
+                next_.emplace(each, id);
         if (isLost && !before) {
             waiting.push_back(id);
         } else if (before && (isLost || (isEndGoing && removed_.contains(id)))) {
@@ -430,6 +425,34 @@ Position ChangeResolver::placeOf(Position old) const {
     return {start.block, start.offset + offset};
 }
 
+// The anchors that are left, where they are in the new stories.
+std::vector<AnchorRecord> ChangeResolver::anchorsIn(const Document& old, const StoryMap& stories) const {
+    std::unordered_map<BlockId, std::size_t> order; // of the new paragraphs
+    if (!next_.empty())
+        for (const Ref<Story>& story : stories.all())
+            walk(story->blocks, [&order](BlockId id, const Paragraph* paragraph) {
+                if (paragraph)
+                    order.emplace(id, order.size());
+            });
+    std::vector<AnchorRecord> result;
+    for (std::size_t i = 0; i < old.anchors->size(); ++i) {
+        AnchorRecord record = old.anchors->at(i);
+        Anchor& anchor = record.anchor;
+        const bool isEmpty = anchor.start == anchor.end;
+        const auto next = next_.find(anchor.start.block);
+        anchor.start = placeOf(anchor.start);
+        anchor.end = placeOf(anchor.end);
+        // The start went past a table that may go again, but the end is in there: it starts with what is
+        // left.
+        if (next != next_.end() && order.at(anchor.start.block) > order.at(anchor.end.block))
+            anchor.start = placeOf({next->second, 0});
+        const bool isLost = !isEmpty && anchor.start == anchor.end; // all that it covered
+        if (!isLost || anchor.kind == AnchorKind::OpaqueRange)
+            result.push_back(std::move(record));
+    }
+    return result;
+}
+
 Document ChangeResolver::resolved(const Document& document, bool takesPartners) {
     Document result;
     const PairCounts complete = takesPartners ? pairsIn(document) : PairCounts();
@@ -438,6 +461,7 @@ Document ChangeResolver::resolved(const Document& document, bool takesPartners) 
         lost_.clear();
         removed_.clear();
         instead_.clear();
+        next_.clear();
         result = document;
         std::vector<Ref<Story>> stories;
         for (const Ref<Story>& old : document.stories->all()) {
@@ -468,21 +492,9 @@ Document ChangeResolver::resolved(const Document& document, bool takesPartners) 
     if (section->propsChange && scope_.takesRecord(section->propsChange->info, scope_.touchesFinalSection()))
         result.finalSection = resolvedSection(*section, scope_.isReject());
 
-    std::vector<AnchorRecord> anchors;
-    bool isMoved = false;
-    for (std::size_t i = 0; i < document.anchors->size(); ++i) {
-        AnchorRecord record = document.anchors->at(i);
-        Anchor& anchor = record.anchor;
-        const Anchor old = anchor;
-        anchor.start = placeOf(old.start);
-        anchor.end = placeOf(old.end);
-        const bool isLost = old.start != old.end && anchor.start == anchor.end; // all that it covered
-        isMoved = isMoved || anchor != old;
-        if (!isLost || anchor.kind == AnchorKind::OpaqueRange)
-            anchors.push_back(std::move(record));
-    }
-    if (isMoved)
-        result.anchors = std::make_shared<const AnchorTable>(std::move(anchors));
+    auto anchors = std::make_shared<const AnchorTable>(anchorsIn(document, *result.stories));
+    if (!std::ranges::equal(anchors->anchors(), document.anchors->anchors()))
+        result.anchors = std::move(anchors);
     return result;
 }
 
