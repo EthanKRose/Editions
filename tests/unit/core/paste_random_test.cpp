@@ -138,7 +138,8 @@ Nodes withoutOpaque(const Nodes& nodes) {
     return result;
 }
 
-// As it arrives: no tracked changes, only whole fields, and links and IDs of its own.
+// As it arrives: no tracked changes, only whole fields and only in the same document, and links and IDs of
+// its own.
 void renew(Piece& piece, const Nodes& source, bool isSame) {
     const Pairs whole = pairsOf(source);
     const Pairs left = pairsOf(piece.nodes);
@@ -150,7 +151,7 @@ void renew(Piece& piece, const Nodes& source, bool isSame) {
         node.attributes.mark.marks = nullptr;
         std::erase_if(node.units, [&](const Unit& unit) {
             const auto pair = pairOf(unit);
-            return pair && *pair != PairId{} && left.at(*pair) != whole.at(*pair);
+            return pair && *pair != PairId{} && (!isSame || left.at(*pair) != whole.at(*pair));
         });
         for (Unit& unit : node.units) {
             unit.attributes.marks = nullptr;

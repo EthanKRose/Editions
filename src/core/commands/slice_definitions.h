@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/commands/slice.h"
 #include "core/edit/editor.h"
 #include "core/model/document.h"
 #include "core/style/numbering.h"
@@ -27,7 +28,8 @@ namespace de {
 // Refers to both documents, which must outlive it. Copes with any definitions, however broken.
 class SliceDefinitions {
 public:
-    SliceDefinitions(const Document& source, const Document& target, IdSource& ids);
+    // Counts in `dropped`, which must outlive this as well, what it leaves out.
+    SliceDefinitions(const Document& source, const Document& target, IdSource& ids, DropReport& dropped);
 
     // The properties as the target needs them; the same pointer if nothing changes, equal pointers for equal
     // ones. Null stays null.
@@ -38,8 +40,9 @@ public:
         return props ? changed(props, [this](Props& copy) { return clean(copy.unknown); }) : props;
     }
 
-    // Takes out what depends on a part of the source's package. Returns whether there was any.
-    bool clean(UnknownProps& unknown) const;
+    // Takes out what another document must not get: what depends on a part of the source's package, and what
+    // may hold text or a name that nobody saw when copying. Returns whether there was any.
+    bool clean(UnknownProps& unknown);
 
     // The steps that add what was asked for, and all that it refers to. Once, at the end.
     std::vector<Step> steps();
@@ -63,11 +66,13 @@ private:
     void finish(NumberingLevel& level);
     void finish(AbstractNumbering& definition);
     void finish(NumberingInstance& list);
-    void cutChains(std::vector<Style>& added) const;
+    void clear(UnknownProps& unknown); // of a list
+    void cutChains(std::vector<Style>& added);
 
     const Document& source_;
     const Document& target_;
     IdSource& ids_;
+    DropReport& dropped_;
     bool isSame_; // both are versions of one document
     StyleIndex sourceStyles_, targetStyles_;
     std::map<std::pair<StyleKind, std::u16string>, const Style*> targetNames_;

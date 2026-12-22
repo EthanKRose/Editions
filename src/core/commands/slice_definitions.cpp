@@ -1,6 +1,7 @@
 #include "core/commands/slice_definitions.h"
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <string_view>
 
@@ -16,10 +17,69 @@ std::u16string nameOf(const Style& style) {
     return style.name.empty() ? std::u16string(style.id.begin(), style.id.end()) : style.name;
 }
 
+std::string_view localName(std::string_view name) { return name.substr(name.find(':') + 1); }
+
+// Whether an attribute names a person, such as w:author of a tracked change that we do not know.
+bool namesPerson(std::string_view attribute) {
+    constexpr std::array<std::string_view, 3> names{"author", "initials", "userId"};
+    return std::ranges::find(names, localName(attribute)) != names.end();
+}
+
+// Whether some XML has text between its tags, or an attribute that names a person. XML that is more than
+// tags, such as a comment, counts as text.
+bool holdsTextOrPerson(std::string_view xml) {
+    constexpr std::string_view spaces = " \t\r\n";
+    char quote = 0;
+    bool isInTag = false;
+    std::string_view name; // of the attribute
+    for (std::size_t i = 0; i < xml.size(); ++i) {
+        const char c = xml[i];
+        const bool isSpace = spaces.find(c) != std::string_view::npos;
+        if (quote != 0) {
+            quote = c == quote ? '\0' : quote;
+        } else if (!isInTag) {
+            if (c != '<' && !isSpace)
+                return true;
+            isInTag = c == '<';
+            name = {};
+            if (isInTag && i + 1 < xml.size() && (xml[i + 1] == '!' || xml[i + 1] == '?'))
+                return true;
+        } else if (c == '"' || c == '\'') {
+            quote = c;
+            name = {};
+        } else if (c == '=') {
+            if (namesPerson(name))
+                return true;
+        } else if (c == '>') {
+            isInTag = false;
+        } else if (!isSpace) { // a name goes on, or starts after a space
+            const bool goesOn = !name.empty() && name.data() + name.size() == xml.data() + i;
+            name = xml.substr(goesOn ? i - name.size() : i, goesOn ? name.size() + 1 : 1);
+        }
+    }
+    return false;
+}
+
+bool mayNotCross(const OpaqueXml& element) {
+    return !element.relationships.empty() || !element.plainText.empty() || holdsTextOrPerson(element.xml);
+}
+
+// Whether something unknown of a list, an element or attribute, only tells it from others, as an ID does.
+bool isListIdentity(std::string_view name) {
+    constexpr std::array<std::string_view, 4> names{"nsid", "tmpl", "tplc", "durableId"};
+    return std::ranges::find(names, localName(name)) != names.end();
+}
+
+std::string_view elementName(std::string_view xml) {
+    const std::size_t start = xml.find('<') + 1;
+    return xml.substr(start, xml.find_first_of(" \t\r\n/>", start) - start);
+}
+
 } // namespace
 
-SliceDefinitions::SliceDefinitions(const Document& source, const Document& target, IdSource& ids)
-    : source_(source), target_(target), ids_(ids), isSame_(source.id == target.id),
+SliceDefinitions::SliceDefinitions(const Document& source, const Document& target, IdSource& ids,
+                                   DropReport& dropped)
+    : source_(source), target_(target), ids_(ids), dropped_(dropped), isSame_(source.id == target.id),
       sourceStyles_(*source.styles), targetStyles_(*target.styles) {
     for (const Ref<Style>& style : target.styles->styles) {
         targetNames_.try_emplace({style->kind, nameOf(*style)}, style.get());
@@ -27,10 +87,31 @@ SliceDefinitions::SliceDefinitions(const Document& source, const Document& targe
     }
 }
 
-bool SliceDefinitions::clean(UnknownProps& unknown) const {
-    return !isSame_ && std::erase_if(unknown.elements, [](const OpaqueXml& element) {
-                           return !element.relationships.empty();
-                       }) > 0;
+bool SliceDefinitions::clean(UnknownProps& unknown) {
+    if (isSame_)
+        return false;
+    const std::size_t count = std::erase_if(unknown.elements, mayNotCross) +
+                              std::erase_if(unknown.attributes, [](const UnknownAttribute& each) {
+                                  return namesPerson(each.name);
+                              });
+    if (count > 0)
+        dropped_[Dropped::UnknownFormatting] += count;
+    return count > 0;
+}
+
+// What a list has beyond our fields ties it to its document: pictures for bullets, and an identity by which
+// Word would take two lists for one. So another document gets none of it.
+void SliceDefinitions::clear(UnknownProps& unknown) {
+    if (isSame_)
+        return;
+    const auto count =
+        std::ranges::count_if(unknown.elements,
+                              [](const OpaqueXml& each) { return !isListIdentity(elementName(each.xml)); }) +
+        std::ranges::count_if(unknown.attributes,
+                              [](const UnknownAttribute& each) { return !isListIdentity(each.name); });
+    if (count > 0)
+        dropped_[Dropped::UnknownFormatting] += static_cast<std::size_t>(count);
+    unknown = {};
 }
 
 // --- Properties
@@ -100,7 +181,10 @@ std::optional<StyleId> SliceDefinitions::styleFor(const StyleId& id, StyleKind k
     const Style* style = sourceStyles_.find(id, kind);
     std::optional<StyleId> result;
     if (!style) {
-        result = isSame_ ? std::optional(id) : std::nullopt;
+        if (isSame_)
+            result = id;
+        else
+            ++dropped_[Dropped::UnknownFormatting];
     } else if (const auto twin = targetNames_.find({kind, nameOf(*style)}); twin != targetNames_.end()) {
         result = twin->second->id;
     } else {
@@ -137,7 +221,7 @@ void SliceDefinitions::finish(Style& style) {
 }
 
 // A style whose chain comes back to it, or is longer than any reader follows, is based on nothing.
-void SliceDefinitions::cutChains(std::vector<Style>& added) const {
+void SliceDefinitions::cutChains(std::vector<Style>& added) {
     std::unordered_map<std::string_view, Style*> byId;
     for (Style& style : added)
         byId.emplace(style.id, &style);
@@ -146,6 +230,7 @@ void SliceDefinitions::cutChains(std::vector<Style>& added) const {
         for (std::optional<StyleId> next = style.basedOn; next;) {
             if (++length > maxChain) { // a cycle has no end
                 style.basedOn.reset();
+                ++dropped_[Dropped::UnknownFormatting];
                 break;
             }
             const auto own = byId.find(*next);
@@ -170,6 +255,8 @@ std::optional<NumId> SliceDefinitions::listFor(NumId id) {
         result = isSame_ ? id : ids_.next<NumId>();
         addedLists_.push_back(*list);
         addedLists_.back().id = *result;
+    } else {
+        ++dropped_[Dropped::UnknownFormatting];
     }
     lists_.emplace(id, result);
     return result;
@@ -187,14 +274,11 @@ AbstractNumId SliceDefinitions::definitionFor(AbstractNumId id) {
     return known->second;
 }
 
-// What a list has beyond our fields ties it to its document: pictures for bullets, and an identity by which
-// Word would take two lists for one. So another document does not get it.
 void SliceDefinitions::finish(NumberingLevel& level) {
     renew(level.paragraphStyle, StyleKind::Paragraph);
     level.paragraph = renewed(level.paragraph);
     level.run = renewed(level.run);
-    if (!isSame_)
-        level.unknown = {};
+    clear(level.unknown);
 }
 
 void SliceDefinitions::finish(AbstractNumbering& definition) {
@@ -204,8 +288,7 @@ void SliceDefinitions::finish(AbstractNumbering& definition) {
         definition.styleLink.reset(); // the target's style has a definition
     for (NumberingLevel& level : definition.levels)
         finish(level);
-    if (!isSame_)
-        definition.unknown = {};
+    clear(definition.unknown);
 }
 
 void SliceDefinitions::finish(NumberingInstance& list) {
@@ -213,11 +296,9 @@ void SliceDefinitions::finish(NumberingInstance& list) {
     for (LevelOverride& each : list.overrides) {
         if (each.definition)
             finish(*each.definition);
-        if (!isSame_)
-            each.unknown = {};
+        clear(each.unknown);
     }
-    if (!isSame_)
-        list.unknown = {};
+    clear(list.unknown);
 }
 
 std::vector<Step> SliceDefinitions::steps() {

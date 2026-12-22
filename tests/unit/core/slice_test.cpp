@@ -402,7 +402,8 @@ TEST_CASE("a field can take the place of a part of another field") {
     const Marked target = parse(u"{<1x[y>1z]}");
     Editor editor(target.document);
     REQUIRE(editor.setSelection(target.selection).ok());
-    REQUIRE(editor.run(pasteSlice(editor.context(), copied(u"{[<1a>1]}")).value()).ok());
+    REQUIRE(
+        editor.run(pasteSlice(editor.context(), from(target.document, copied(u"{[<1a>1]}"))).value()).ok());
     CHECK(validate(editor.document()).empty());
     CHECK(lastOf(editor.document()).text == u"x\uFFFCa\uFFFC");
     REQUIRE(editor.undo());
@@ -413,7 +414,7 @@ TEST_CASE("an anchor whose content cannot be pasted is not pasted") {
     const Paragraph text = p({r(u"a"), obj(OpaqueInline{}), r(u"b")});
     const Document document = withBookmark(doc(text), 1, {{1}, 1}, {{1}, 2}, u"object");
     const Slice slice = copyAll(withBookmark(document, 2, {{1}, 2}, {{1}, 3}, u"b"));
-    const Document result = pasted(doc(p()), slice, {{Dropped::OpaqueContent, 1}});
+    const Document result = pasted(doc(p()), slice, {{Dropped::OpaqueContent, 1}, {Dropped::Bookmark, 1}});
     CHECK(lastOf(result).text == u"ab");
     REQUIRE(result.anchors->size() == 1);
     CHECK(result.anchors->payload(0)->name == u"b");
@@ -451,6 +452,91 @@ TEST_CASE("a section keeps its headers only within its document") {
     const Document other = pasted(doc(p()), copyAll(document), {{Dropped::HeadersAndFooters, 1}});
     CHECK_FALSE(sectionOf(other)->headerDefault);
     CHECK(sectionOf(other)->columnCount == 2U);
+}
+
+// --- Unknown formatting
+
+TEST_CASE("unknown formatting that cannot go to another document is counted") {
+    const auto element = [](std::string xml) { return OpaqueXml{std::move(xml), {}, {}, {}, {}}; };
+    OpaqueXml picture = element("<w:x r:id=\"rId1\"/>");
+    picture.relationships.emplace_back();
+    UnknownProps unknown;
+    unknown.elements = {picture,
+                        element("<w14:glow w14:rad=\"1\"><w14:color/></w14:glow>"),
+                        element("<w:x w:val='a > b'/>"),
+                        element("<w:x>Ann was here</w:x>"),
+                        element("<w:x><![CDATA[Ann]]></w:x>"),
+                        element("<w:cellMerge w:id=\"1\" w:author=\"Ann\"/>"),
+                        element("<w:x w:initials = 'A'/>")};
+    unknown.attributes = {{"", "w:themeColor", "accent1", {}}, {"", "w:author", "Ann", {}}};
+    RunProps run;
+    run.unknown = unknown;
+    const Document source = doc(p({r(u"a", run)}));
+    const Document result = pasted(doc(p()), copyAll(source), {{Dropped::UnknownFormatting, 6}});
+    const UnknownProps& left = lastOf(result).runs[0].props->unknown;
+    CHECK(left.elements == std::vector<OpaqueXml>{unknown.elements[1], unknown.elements[2]});
+    CHECK(left.attributes == std::vector<UnknownAttribute>{unknown.attributes[0]});
+    CHECK(lastOf(pasted(source, copyAll(source))).runs[0].props->unknown == unknown);
+}
+
+TEST_CASE("unknown data of a list is counted, but not what only tells lists apart") {
+    const auto element = [](std::string xml) { return OpaqueXml{std::move(xml), {}, {}, {}, {}}; };
+    NumberingLevel level;
+    level.unknown.elements = {element("<w:lvlPicBulletId w:val=\"0\"/>")};
+    level.unknown.attributes = {{"", "w:tplc", "04090001", {}}, {"", "w:tentative", "1", {}}};
+    Numbering numbering;
+    numbering.abstracts.push_back({{1}, {level}, {}, {}, {}});
+    numbering.abstracts[0].unknown.elements = {element("<w:nsid w:val=\"1\"/>"),
+                                               element("<w:tmpl w:val=\"1\"/>"),
+                                               element("<w:name w:val=\"list\"/>")};
+    numbering.instances.push_back({{1}, {1}, {{0, {}, level, {}}}, {}});
+    numbering.instances[0].overrides[0].unknown.elements = {element("<w:x/>")};
+    numbering.instances[0].unknown.attributes = {{"", "w16cid:durableId", "1", {}}, {"", "w:x", "1", {}}};
+    Paragraph text = p(u"a");
+    text.props = ref(only(&ParagraphProps::numbering, NumId{1}));
+    Document source = doc(text, p(u"b"));
+    source.numbering = ref(numbering);
+    // Two of each level, and one each of the definition, the override and the list.
+    const Document result = pasted(doc(p()), copyAll(source), {{Dropped::UnknownFormatting, 7}});
+    CHECK(result.numbering->abstracts.at(0).levels.at(0).unknown == UnknownProps{});
+    CHECK(pasted(source, copyAll(source)).numbering == source.numbering);
+}
+
+TEST_CASE("nothing of a field marker's XML gets into another document") {
+    const Document source = parse(u"{<1a=1b>1}").document;
+    Paragraph secret = get<Paragraph>(body(source), 0);
+    for (InlineObject& object : secret.objects) {
+        OpaqueInline marker = *std::get<Ref<OpaqueInline>>(object);
+        marker.xml = ref(OpaqueXml{"<w:r><w:delInstrText>Ann</w:delInstrText></w:r>", {}, {}, {}, {}});
+        object = ref(marker);
+    }
+    const Document result =
+        pasted(doc(p()), copyAll(withBody(source, blocks(secret))), {{Dropped::Field, 1}});
+    CHECK(lastOf(result).text == u"ab");
+    CHECK(lastOf(result).objects.empty());
+}
+
+TEST_CASE("an anchor that is lost with its content is counted, but no bookmark with a hidden name") {
+    const Document text = doc(p({r(u"a"), obj(OpaqueInline{}), r(u"b")}));
+    const auto lost = [](const Document& document) {
+        DropReport dropped;
+        Editor editor(doc(p()));
+        CHECK(pasteSlice(editor.context(), copyAll(document), &dropped).ok());
+        dropped[Dropped::OpaqueContent] -= 1; // the object
+        std::erase_if(dropped, [](const auto& each) { return each.second == 0; });
+        return dropped;
+    };
+    CHECK(lost(withThread(text, {{1}, 1}, {{1}, 2})) == DropReport{{Dropped::Comment, 1}});
+    CHECK(lost(withBookmark(text, 1, {{1}, 1}, {{1}, 2}, u"_Toc1")).empty());
+    AnchorPayload payload;
+    payload.xml = emptyOf<OpaqueXml>();
+    CHECK(lost(withAnchor(text, AnchorKind::OpaqueRange, 1, {{1}, 1}, {{1}, 2}, payload)) ==
+          DropReport{{Dropped::OpaqueContent, 1}});
+    CHECK(lost(withAnchor(text, AnchorKind::InlineWrapper, 1, {{1}, 1}, {{1}, 2}, payload)) ==
+          DropReport{{Dropped::ContentControl, 1}});
+
+    const Document hidden = withBookmark(parse(u"{ab}").document, 1, {{1}, 0}, {{1}, 1}, u"_Ref1");
+    CHECK(pasted(hidden, copyAll(hidden)).anchors->size() == 1);
 }
 
 // --- Styles
@@ -557,7 +643,7 @@ TEST_CASE("references to styles are translated wherever they are") {
 TEST_CASE("text that looks the same in one style after a paste is one run") {
     RunProps lost = only(&RunProps::style, "Unknown");
     const Document source = doc(p({r(u"a"), r(u"b", lost)}));
-    CHECK(lastOf(pasted(doc(p()), copyAll(source))).runs.size() == 1);
+    CHECK(lastOf(pasted(doc(p()), copyAll(source), {{Dropped::UnknownFormatting, 1}})).runs.size() == 1);
     CHECK(lastOf(pasted(source, copyAll(source))).text == u"abab"); // here an unknown style is kept
     CHECK(lastOf(pasted(source, copyAll(source))).runs.size() == 4);
 }
@@ -670,7 +756,9 @@ TEST_CASE("cycles and gaps in style chains are cut") {
     const Document source = withStyles(
         doc(styled(u"a", "A"), styled(u"b", "Self"), styled(u"c", "L0"), styled(u"d", "Missing"), p(u"e")),
         styles);
-    const Document result = pasted(doc(p()), copyAll(source));
+    // Three references to nothing (of A, B and L199, and "Missing" in the text is that of A), and the chains
+    // of A, Self and the 135 styles of more than 64 others.
+    const Document result = pasted(doc(p()), copyAll(source), {{Dropped::UnknownFormatting, 140}});
     CHECK_FALSE(styleNamed(result, u"a").next);
     CHECK_FALSE(styleNamed(result, u"b").link);
     CHECK_FALSE(get<Paragraph>(body(result), 3).props->style);
@@ -707,8 +795,12 @@ TEST_CASE("missing lists, notes and comments are left out") {
     slice.openEnd = true;
     for (const bool isSame : {false, true}) {
         const Document target = doc(p());
-        const Document result =
-            pasted(target, isSame ? from(target, slice) : slice, {{Dropped::Note, 2}, {Dropped::Comment, 2}});
+        const Document result = pasted(target, isSame ? from(target, slice) : slice,
+                                       {{Dropped::Note, 2},
+                                        {Dropped::Comment, 2},
+                                        {Dropped::Bookmark, 2},
+                                        {Dropped::OpaqueContent, 1},
+                                        {Dropped::UnknownFormatting, 1}});
         CHECK(get<Paragraph>(body(result), 0).text == u"ab");
         CHECK_FALSE(get<Paragraph>(body(result), 0).props->numbering);
         CHECK(result.anchors->size() == 0);

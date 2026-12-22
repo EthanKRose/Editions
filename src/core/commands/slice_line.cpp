@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -66,15 +67,29 @@ private:
     }
     void add(const Table& table) {
         for (const Ref<Row>& row : table.rows) {
+            count(row->shells);
             for (const Ref<Cell>& cell : row->cells) {
+                count(cell->shells);
                 add(cell->children);
                 next_ = u'\t';
             }
             next_ = u'\n';
         }
+        lastShells_.clear();
     }
-    void add(const Wrapper& wrapper) { add(wrapper.children); }
-    void add(const FieldBlock& block) { add(block.children); }
+    void count(const std::vector<Ref<OpaqueXml>>& shells) { // neighbours that share a control count once
+        for (const Ref<OpaqueXml>& shell : shells)
+            if (lastShells_.insert(shell).second)
+                ++dropped_[Dropped::ContentControl];
+    }
+    void add(const Wrapper& wrapper) {
+        ++dropped_[Dropped::ContentControl];
+        add(wrapper.children);
+    }
+    void add(const FieldBlock& block) {
+        ++dropped_[Dropped::Field];
+        add(block.children);
+    }
     void add(const OpaqueBlock& /*block*/) { ++dropped_[Dropped::OpaqueContent]; }
 
     // Puts what separates the paragraph before from what follows it. It looks like the mark of that.
@@ -91,6 +106,7 @@ private:
     DropReport& dropped_;
     Paragraph result_;
     std::unordered_map<BlockId, std::size_t> starts_;
+    std::unordered_set<Ref<OpaqueXml>> lastShells_;
     Ref<RunProps> look_;
     char16_t next_ = u'\n';
 };

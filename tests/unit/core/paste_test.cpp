@@ -145,13 +145,21 @@ TEST_CASE("opaque content is pasted within one document, and dropped from anothe
 }
 
 TEST_CASE("complete fields get a new pair, and incomplete ones lose their markers") {
-    checkPaste(u"{[<1=1ab>1]}", u"{x^y}", u"{x<1=1ab>1^y}");
-    checkPaste(u"{[<1=1ab>1]}", u"{<7>7^}", u"{<7>7<8=8ab>8^}");
-    checkPaste(u"{[a<1b} {c>1d]e}", u"{x^y}", u"{x} {a<1b} {c>1d^y}");
-    checkPaste(u"{[a<3b<4>4]c>3}", u"{x^y}", u"{xab<1>1^y}", {{Dropped::Field, 1}});
+    checkPaste(Origin::Same, u"{[<1=1ab>1]}", u"{x^y}", u"{x<1=1ab>1^y}");
+    checkPaste(Origin::Same, u"{[<1=1ab>1]}", u"{<7>7^}", u"{<7>7<8=8ab>8^}");
+    checkPaste(Origin::Same, u"{[a<1b} {c>1d]e}", u"{x^y}", u"{x} {a<1b} {c>1d^y}");
+    checkPaste(Origin::Same, u"{[a<3b<4>4]c>3}", u"{x^y}", u"{xab<1>1^y}", {{Dropped::Field, 1}});
     checkPaste(u"{<1[=1a} {b>1]}", u"{x^y}", u"{xa} {b^y}", {{Dropped::Field, 1}});
     checkPaste(u"{[<1]a>1}", u"{x[z]y}", u"{x[z]y}", {{Dropped::Field, 1}}); // nothing is left to paste
     checkPaste(u"{[ab]}", u"{x<1[y>1z]}", u"{xab^}"); // of the replaced text, the partners go
+}
+
+TEST_CASE("in another document fields become their text") {
+    checkPaste(Origin::Other, u"{[<1=1ab>1]}", u"{x^y}", u"{xab^y}", {{Dropped::Field, 1}});
+    checkPaste(Origin::Other, u"{[<1=1ab>1]}", u"{<7>7^}", u"{<7>7ab^}", {{Dropped::Field, 1}});
+    checkPaste(Origin::Other, u"{[a<1b} {c>1d]e}", u"{^y}", u"{ab} {cd^y}", {{Dropped::Field, 1}});
+    checkPaste(Origin::Other, u"{[a<3b<4>4]c>3}", u"{x^y}", u"{xab^y}", {{Dropped::Field, 2}});
+    checkPaste(Origin::Other, u"{[a<1} {b>1]}", u"{(y^z)}", u"{(ya~b^z)}", {{Dropped::Field, 1}});
 }
 
 TEST_CASE("section breaks are pasted only where a section may end") {
@@ -190,10 +198,11 @@ TEST_CASE("inside an inline content control paragraph ends become line breaks an
     checkPaste(u"{[ab} {]cd}", u"{x(y^z)w}", u"{x(yab~^z)w}");
     checkPaste(u"{[a} T({b}|{c} / {d} {e}|{f}) {g]}", u"{(y^z)}", u"{(ya~b\tc~d~e\tf~g^z)}");
     checkPaste(u"{[a} T({b}|T({c}|{d}) {}) {e]}", u"{(y^z)}", u"{(ya~b\tc\td~~e^z)}");
-    checkPaste(u"{[a} W({b}) F({c}S) {d]}", u"{(y^z)}", u"{(ya~b~c~d^z)}", {{Dropped::SectionBreak, 1}});
+    checkPaste(u"{[a} W({b}) F({c}S) {d]}", u"{(y^z)}", u"{(ya~b~c~d^z)}",
+               {{Dropped::SectionBreak, 1}, {Dropped::ContentControl, 1}, {Dropped::Field, 1}});
     checkPaste(u"{[a} O {b]}", u"{(y^z)}", u"{(ya~b^z)}", {{Dropped::OpaqueContent, 1}});
     checkPaste(u"{[a}b {b]}", u"{(y^z)}", u"{(ya*~*b^z)}"); // the break looks like the mark
-    checkPaste(u"{[a<1} {b>1]}", u"{(y^z)}", u"{(ya<1~b>1^z)}");
+    checkPaste(Origin::Same, u"{[a<1} {b>1]}", u"{(y^z)}", u"{(ya<1~b>1^z)}");
     checkPaste(Origin::Same, u"{[a} {b(c)]}", u"{(y^z)}", u"{(ya~b(c)^z)}");
     checkPaste(u"{[a} {b]}", u"{(yz^)w}", u"{(yz)} {a} {b^w}"); // at its edge the caret is outside
 }

@@ -33,8 +33,9 @@ using Pairs = std::unordered_map<PairId, std::optional<PairId>>;
 
 class FieldScan {
 public:
-    // `mayDepend`: whether a marker may refer to a part of a package.
-    explicit FieldScan(bool mayDepend) : mayDepend_(mayDepend) {}
+    // To another document no marker goes: its XML may hold deleted text and names, and refer to a part of a
+    // package.
+    explicit FieldScan(bool isSame) : isSame_(isSame) {}
 
     void add(const std::vector<InlineObject>& objects) {
         for (const InlineObject& object : objects) {
@@ -51,8 +52,7 @@ public:
                 order_.push_back(marker.pair);
             Group& group = found->second;
             group.isComplete = group.isComplete && marker.role > group.last &&
-                               isFirst == (marker.role == MarkerRole::FieldBegin) &&
-                               (mayDepend_ || marker.xml->relationships.empty());
+                               isFirst == (marker.role == MarkerRole::FieldBegin);
             group.last = marker.role;
         }
     }
@@ -60,7 +60,8 @@ public:
         Pairs result;
         for (const PairId pair : order_) {
             const Group& group = groups_.at(pair);
-            const bool stays = pair != PairId{} && group.isComplete && group.last == MarkerRole::FieldEnd;
+            const bool stays =
+                isSame_ && pair != PairId{} && group.isComplete && group.last == MarkerRole::FieldEnd;
             result.emplace(pair, stays ? std::optional(ids.next<PairId>()) : std::nullopt);
             if (!stays)
                 ++dropped[Dropped::Field];
@@ -73,7 +74,7 @@ private:
         MarkerRole last = MarkerRole::None;
         bool isComplete = true; // so far: begin, perhaps separate, and end, in this order (SPEC 4.6)
     };
-    bool mayDepend_;
+    bool isSame_;
     std::unordered_map<PairId, Group> groups_;
     std::vector<PairId> order_; // as read, so that IDs are the same each time
 };
@@ -87,7 +88,7 @@ class Renewal {
 public:
     Renewal(const Document& source, const Document& target, IdSource& ids)
         : source_(source), target_(target), ids_(ids), isSame_(source.id == target.id),
-          definitions_(source, target, ids) {
+          definitions_(source, target, ids, dropped_) {
         for (std::size_t i = 0; i < source.anchors->size(); ++i)
             anchorsAt_[source.anchors->anchors()[i].start.block].push_back(i);
         for (const Comment& comment : source.comments->all())
@@ -116,6 +117,9 @@ public:
             result.definitions.emplace_back(
                 SetPart{std::make_shared<const CommentTable>(std::move(comments_))});
         }
+        // shortcut: one step for each note and one for each anchor, and each SetAnchor walks the document, so
+        // thousands of them take up to a second. Add a step that sets many at once when an import or a
+        // measurement needs it.
         result.anchors = std::move(anchors_);
         result.dropped = std::move(dropped_);
         return result;
@@ -408,25 +412,45 @@ private:
         return result;
     }
 
+    void drop(const AnchorRecord& old) {
+        switch (old.anchor.kind) {
+        case AnchorKind::Bookmark: // Word makes the hidden ones, for links and contents lists
+            if (!old.payload || !old.payload->name.starts_with(u'_'))
+                ++dropped_[Dropped::Bookmark];
+            break;
+        case AnchorKind::CommentRange:
+            ++dropped_[Dropped::Comment];
+            break;
+        case AnchorKind::InlineWrapper:
+            ++dropped_[Dropped::ContentControl];
+            break;
+        case AnchorKind::OpaqueRange:
+            ++dropped_[Dropped::OpaqueContent];
+            break;
+        }
+    }
+
     void anchor(const AnchorRecord& old) {
         const std::optional<Position> start = moved(old.anchor.start);
         const std::optional<Position> end = moved(old.anchor.end);
         const bool isBroken = !old.payload || !start || !end;
-        if (isBroken || (*start == *end && old.anchor.start != old.anchor.end))
-            return; // or nothing is left of what it was around
+        if (isBroken || (*start == *end && old.anchor.start != old.anchor.end)) {
+            drop(old); // or nothing is left of what it was around
+            return;
+        }
         AnchorPayload payload = *old.payload;
         bool isChanged = definitions_.clean(payload.unknown);
         switch (old.anchor.kind) {
         case AnchorKind::Bookmark:
             if (!names_.insert(payload.name).second) {
-                ++dropped_[Dropped::Bookmark];
+                drop(old);
                 return;
             }
             break;
         case AnchorKind::CommentRange: {
             const std::optional<CommentId> root = thread(payload.comment);
             if (!root) {
-                ++dropped_[Dropped::Comment];
+                drop(old);
                 return;
             }
             payload.comment = *root;
@@ -436,8 +460,7 @@ private:
         case AnchorKind::InlineWrapper:
         case AnchorKind::OpaqueRange:
             if (!isSame_ || !payload.xml) {
-                ++dropped_[old.anchor.kind == AnchorKind::InlineWrapper ? Dropped::ContentControl
-                                                                        : Dropped::OpaqueContent];
+                drop(old);
                 return;
             }
             break;
@@ -451,7 +474,8 @@ private:
     const Document& target_;
     IdSource& ids_;
     bool isSame_; // both are versions of one document
-    SliceDefinitions definitions_;
+    DropReport dropped_;
+    SliceDefinitions definitions_; // counts in dropped_
 
     // Of the source, by what they are looked up with.
     std::unordered_map<BlockId, std::vector<std::size_t>> anchorsAt_; // by the paragraph they start in
@@ -473,7 +497,6 @@ private:
     std::vector<Step> stories_;
     std::vector<Comment> comments_;
     std::vector<AnchorRecord> anchors_;
-    DropReport dropped_;
 };
 
 // Of a block or a node in a path.

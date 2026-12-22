@@ -46,17 +46,19 @@ struct Slice {
 // An empty selection gives an empty slice.
 Slice copySlice(const Document& document, const Selection& selection);
 
-// What a paste leaves out, for the UI to put in words.
+// What a paste leaves out, for the UI to put in words. An anchor of which all content is left out counts as
+// what it is. Nothing counts IDs, which are always new.
 enum class Dropped : std::uint8_t {
-    OpaqueContent,    // content that Editions keeps but does not understand, from another document
-    ContentControl,   // only the control around text, which is pasted; from another document
-    ImageDetails,     // effects of a picture, which is pasted; from another document
-    Note,             // a reference where none may be, or without a note
-    Comment,          // a thread that is not complete
-    Bookmark,         // its name is taken
-    Field,            // the markers of a field of which not all were copied; its text is pasted
-    SectionBreak,     // where no section may end
-    HeadersAndFooters // of a section, from another document
+    OpaqueContent,     // content that Editions keeps but does not understand, from another document
+    ContentControl,    // only the control around content that is pasted; from another document or into a line
+    ImageDetails,      // effects of a picture, which is pasted; from another document
+    Note,              // a reference where none may be, or without a note
+    Comment,           // a thread that is not complete
+    Bookmark,          // its name is taken; not counted if that is hidden, that is, starts with `_`
+    Field,             // only the field around text that is pasted; from another document, or not all copied
+    SectionBreak,      // where no section may end
+    HeadersAndFooters, // of a section, from another document
+    UnknownFormatting  // that depends on its document or may hold a name; styles and lists without definition
 };
 using DropReport = std::map<Dropped, std::size_t>; // how many of each
 
