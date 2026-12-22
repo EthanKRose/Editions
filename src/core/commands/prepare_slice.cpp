@@ -530,17 +530,15 @@ Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, P
     const std::optional<BlockPath> path = findNode(target, at.block);
     if (!path || !isParagraph(path->levels.front().node))
         return Error{ErrorCode::InvalidArgument, "the place is not in a paragraph", "paste"};
-    std::size_t depth = 0;
     bool mayEndSection = path->story->kind == StoryKind::Body;
     for (const BlockPath::Level& level : path->levels) {
         const bool isWrapper = std::holds_alternative<Ref<Wrapper>>(level.node);
         const bool isBlock = std::holds_alternative<Ref<Table>>(level.node) || isWrapper ||
                              std::holds_alternative<Ref<FieldBlock>>(level.node);
-        depth += isBlock ? 1 : 0;
         // In a FieldBlock only its last paragraph may, and that is never a pasted one.
         mayEndSection = mayEndSection && (!isBlock || isWrapper);
     }
-    if (const auto checked = checkSlice(slice, asLine ? 0 : depth); !checked)
+    if (const auto checked = checkSlice(slice, asLine ? 0 : nestingOf(*path)); !checked)
         return checked.error();
     if (slice.isEmpty())
         return PreparedSlice{};

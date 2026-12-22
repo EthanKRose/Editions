@@ -156,6 +156,14 @@ std::optional<Position> placeBefore(const Document& document, BlockId paragraph)
     });
 }
 
+std::size_t nestingOf(const BlockPath& path) {
+    return static_cast<std::size_t>(std::ranges::count_if(path.levels, [](const BlockPath::Level& level) {
+        return std::holds_alternative<Ref<Table>>(level.node) ||
+               std::holds_alternative<Ref<Wrapper>>(level.node) ||
+               std::holds_alternative<Ref<FieldBlock>>(level.node);
+    }));
+}
+
 const Run& runAt(const Paragraph& paragraph, std::uint32_t offset) {
     return *std::ranges::upper_bound(paragraph.runs, offset, {}, &Run::end);
 }

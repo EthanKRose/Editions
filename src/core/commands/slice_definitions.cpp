@@ -1,5 +1,7 @@
 #include "core/commands/slice_definitions.h"
 
+#include "core/commands/unknown_xml.h"
+
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -17,51 +19,9 @@ std::u16string nameOf(const Style& style) {
     return style.name.empty() ? std::u16string(style.id.begin(), style.id.end()) : style.name;
 }
 
-std::string_view localName(std::string_view name) { return name.substr(name.find(':') + 1); }
-
-// Whether an attribute names a person, such as w:author of a tracked change that we do not know.
-bool namesPerson(std::string_view attribute) {
-    constexpr std::array<std::string_view, 3> names{"author", "initials", "userId"};
-    return std::ranges::find(names, localName(attribute)) != names.end();
-}
-
-// Whether some XML has text between its tags, or an attribute that names a person. XML that is more than
-// tags, such as a comment, counts as text.
-bool holdsTextOrPerson(std::string_view xml) {
-    constexpr std::string_view spaces = " \t\r\n";
-    char quote = 0;
-    bool isInTag = false;
-    std::string_view name; // of the attribute
-    for (std::size_t i = 0; i < xml.size(); ++i) {
-        const char c = xml[i];
-        const bool isSpace = spaces.find(c) != std::string_view::npos;
-        if (quote != 0) {
-            quote = c == quote ? '\0' : quote;
-        } else if (!isInTag) {
-            if (c != '<' && !isSpace)
-                return true;
-            isInTag = c == '<';
-            name = {};
-            if (isInTag && i + 1 < xml.size() && (xml[i + 1] == '!' || xml[i + 1] == '?'))
-                return true;
-        } else if (c == '"' || c == '\'') {
-            quote = c;
-            name = {};
-        } else if (c == '=') {
-            if (namesPerson(name))
-                return true;
-        } else if (c == '>') {
-            isInTag = false;
-        } else if (!isSpace) { // a name goes on, or starts after a space
-            const bool goesOn = !name.empty() && name.data() + name.size() == xml.data() + i;
-            name = xml.substr(goesOn ? i - name.size() : i, goesOn ? name.size() + 1 : 1);
-        }
-    }
-    return false;
-}
-
 bool mayNotCross(const OpaqueXml& element) {
-    return !element.relationships.empty() || !element.plainText.empty() || holdsTextOrPerson(element.xml);
+    return !element.relationships.empty() || !element.plainText.empty() ||
+           holdsTextOr(element.xml, namesPerson);
 }
 
 // Whether an unknown element or attribute of a list changes nothing about how it looks: IDs, and hints for
@@ -70,11 +30,6 @@ bool isInvisibleInList(std::string_view name) {
     constexpr std::array<std::string_view, 7> names{
         "nsid", "tmpl", "tplc", "durableId", "multiLevelType", "restartNumberingAfterBreak", "tentative"};
     return std::ranges::find(names, localName(name)) != names.end();
-}
-
-std::string_view elementName(std::string_view xml) {
-    const std::size_t start = xml.find('<') + 1;
-    return xml.substr(start, xml.find_first_of(" \t\r\n/>", start) - start);
 }
 
 } // namespace

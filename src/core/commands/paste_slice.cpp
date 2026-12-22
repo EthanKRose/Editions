@@ -48,34 +48,21 @@ void join(Draft& draft, BlockId first, BlockId second) {
         draft.add(joinOf(*one, *two));
 }
 
-// Puts blocks at the caret. What is before it in its paragraph stays there, and what is behind it comes after
-// the blocks, also if that is nothing: so there is always a paragraph at the end.
+// Puts blocks at the caret, as insertBlocks(), and joins their open ends to what is around them.
 void pasteBlocks(Draft& draft, PreparedSlice& slice, IdSource& ids) {
     const Position caret = draft.caret();
-    const std::optional<BlockPath> path = findNode(draft.document(), caret.block);
-    const Ref<Paragraph> paragraph = findParagraph(draft.document(), caret.block);
-    if (!path || !paragraph)
-        return;
     addAll(draft, slice.definitions);
-    const std::size_t index = path->levels.front().index;
-    const bool isSplit = caret.offset > 0 || !mayGoFromStart(*path, slice.blocks.front());
-    BlockId rest = caret.block;
-    if (isSplit) {
-        const ParagraphAttrs second = attrsOf(*paragraph);
-        ParagraphAttrs first = second;
-        first.mark = {first.mark.props, nullptr, nullptr};
-        rest = ids.next<BlockId>();
-        draft.add(SplitParagraph{caret.block, caret.offset, first, second, rest});
-    }
-    draft.add(ReplaceChildren{parentOf(*path), index + (isSplit ? 1 : 0), 0, slice.blocks});
-    draft.moveCaret({rest, 0});
+    const std::optional<bool> isSplit = insertBlocks(draft, slice.blocks, ids);
+    if (!isSplit)
+        return;
     if (slice.openEnd) {
+        const BlockId rest = draft.caret().block;
         const Paragraph& last = *std::get<Ref<Paragraph>>(slice.blocks.back());
         draft.moveCaret({last.id, static_cast<std::uint32_t>(last.text.size())});
         join(draft, last.id, rest);
     }
     const auto* first = std::get_if<Ref<Paragraph>>(&slice.blocks.front());
-    if (first && isSplit) {
+    if (first && *isSplit) {
         join(draft, caret.block, (*first)->id);
         moveAnchors(slice.anchors, (*first)->id, caret);
     }

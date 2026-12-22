@@ -32,15 +32,6 @@ bool endsWithParagraph(const Block& block) {
     return !std::holds_alternative<Ref<Table>>(block) && !std::holds_alternative<Ref<OpaqueBlock>>(block);
 }
 
-std::optional<Position> startOf(const Block& block) {
-    std::optional<Position> first;
-    walk(BlockList::Entry{blockId(block), block}, [&first](BlockId id, const Paragraph* paragraph) {
-        if (paragraph && !first)
-            first = Position{id, 0};
-    });
-    return first;
-}
-
 // --- What lies between the ends
 
 // The way from a node down to a paragraph that holds an end of the range: the index at each level. Empty at
@@ -178,21 +169,6 @@ private:
     }
 };
 
-// Replaces the old children from `first` on, but only those between the first and the last that changed.
-template <class Nodes, class Same>
-void replaceChanged(Draft& draft, const ParentId& parent, std::size_t first, const Nodes& old,
-                    const Nodes& now, const Same& same) {
-    const auto [oldFrom, nowFrom] = std::ranges::mismatch(old, now, same);
-    const auto [oldTo, nowTo] =
-        std::ranges::mismatch(std::ranges::subrange(oldFrom, old.end()) | std::views::reverse,
-                              std::ranges::subrange(nowFrom, now.end()) | std::views::reverse, same);
-    const Nodes added(nowFrom, nowTo.base());
-    const auto count = static_cast<std::size_t>(oldTo.base() - oldFrom);
-    if (count > 0 || !added.empty())
-        draft.add(
-            ReplaceChildren{parent, first + static_cast<std::size_t>(oldFrom - old.begin()), count, added});
-}
-
 std::vector<std::size_t> wayTo(const BlockPath& path) {
     std::vector<std::size_t> result;
     for (const BlockPath::Level& level : path.levels | std::views::reverse)
@@ -271,6 +247,15 @@ PairCounts pairsIn(const Story& story) {
 
 } // namespace
 
+std::optional<Position> startOf(const Block& block) {
+    std::optional<Position> first;
+    walk(BlockList::Entry{blockId(block), block}, [&first](BlockId id, const Paragraph* paragraph) {
+        if (paragraph && !first)
+            first = Position{id, 0};
+    });
+    return first;
+}
+
 ParentId parentOf(const BlockPath& path) {
     return path.levels.size() == 1
                ? ParentId(path.story->id)
@@ -286,6 +271,27 @@ bool mayGoFromStart(const BlockPath& path, const Block& next) {
             break;
     }
     return true;
+}
+
+std::optional<bool> insertBlocks(Draft& draft, const std::vector<Block>& blocks, IdSource& ids,
+                                 bool mustSplit) {
+    const Position caret = draft.caret();
+    const std::optional<BlockPath> path = findNode(draft.document(), caret.block);
+    const Ref<Paragraph> paragraph = findParagraph(draft.document(), caret.block);
+    if (!path || !paragraph)
+        return {};
+    const bool isSplit = mustSplit || caret.offset > 0 || !mayGoFromStart(*path, blocks.front());
+    BlockId rest = caret.block;
+    if (isSplit) {
+        const ParagraphAttrs second = attrsOf(*paragraph);
+        ParagraphAttrs first = second;
+        first.mark = {first.mark.props, nullptr, nullptr};
+        rest = ids.next<BlockId>();
+        draft.add(SplitParagraph{caret.block, caret.offset, first, second, rest});
+    }
+    draft.add(ReplaceChildren{parentOf(*path), path->levels.front().index + (isSplit ? 1 : 0), 0, blocks});
+    draft.moveCaret({rest, 0});
+    return isSplit;
 }
 
 void deleteLoneMarkers(Draft& draft, const Document& before) {

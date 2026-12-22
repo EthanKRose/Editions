@@ -7,10 +7,12 @@
 #include "core/model/ids.h"
 #include "core/model/nodes.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <vector>
 
@@ -113,6 +115,36 @@ JoinParagraphs joinOf(const Paragraph& first, const Paragraph& second);
 
 // What holds the node, as steps name it.
 ParentId parentOf(const BlockPath& path);
+
+// How many tables, content controls and contents lists are around the node, or are the node
+// (DocumentLimits::blockNesting).
+std::size_t nestingOf(const BlockPath& path);
+
+// The place at the start of the first paragraph in the block, or nothing if it has none.
+std::optional<Position> startOf(const Block& block);
+
+// Replaces the old children from `first` on, but only those between the first and the last that changed.
+template <class Nodes, class Same>
+void replaceChanged(Draft& draft, const ParentId& parent, std::size_t first, const Nodes& old,
+                    const Nodes& now, const Same& same) {
+    const auto [oldFrom, nowFrom] = std::ranges::mismatch(old, now, same);
+    const auto [oldTo, nowTo] =
+        std::ranges::mismatch(std::ranges::subrange(oldFrom, old.end()) | std::views::reverse,
+                              std::ranges::subrange(nowFrom, now.end()) | std::views::reverse, same);
+    const Nodes added(nowFrom, nowTo.base());
+    const auto count = static_cast<std::size_t>(oldTo.base() - oldFrom);
+    if (count > 0 || !added.empty())
+        draft.add(
+            ReplaceChildren{parent, first + static_cast<std::size_t>(oldFrom - old.begin()), count, added});
+}
+
+// Puts blocks at the caret. What is before it in its paragraph stays there, and what is behind it comes after
+// the blocks, also if that is nothing: so there is always a paragraph at the end. The caret goes to the start
+// of that. The paragraph is split if there is text before the caret, if the blocks cannot come first in a
+// contents list (4.3, rule 1), or if `mustSplit`. Returns whether it was, or nothing if there is no such
+// paragraph.
+std::optional<bool> insertBlocks(Draft& draft, const std::vector<Block>& blocks, IdSource& ids,
+                                 bool mustSplit = false);
 
 // Whether this block may go although it is the first in some FieldBlock, which must start with a paragraph
 // (4.3, rule 1): `next` comes in its place, or after it in its list.
