@@ -454,7 +454,8 @@ TEST_CASE("tracked: Backspace takes Enter back, but not what changed after it") 
     // Formatting it goes on with the change of Enter, so it is taken back with that, as without an older one.
     s.run(align(Alignment::Center));
     CHECK(s.text() == written(u"H{}+p Nc{^}p"));
-    CHECK(s.paragraph(1).propsChange->info == s.paragraph(0).mark.marks->inserted->info);
+    CHECK(s.paragraph(1).propsChange->info ==
+          s.paragraph(0).mark.marks->inserted.value_or(ChangeMark{}).info);
     s.run(backspace);
     CHECK(s.editor.document() == before);
     Session plain(u"H{^}");
