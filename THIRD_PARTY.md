@@ -11,3 +11,16 @@ build machine, at least 6.8. Licenses were read from the source or headers of th
 
 The Catch2 source archive also holds a GPL-3.0 documentation script, `tools/scripts/updateDocumentToC.py`.
 It is not built, run, linked or shipped by this project.
+
+## Used by CI only
+
+Nothing here is linked into or shipped with the app. Actions are pinned by commit in `.github/workflows/ci.yml`;
+the Python packages in `.github/lint-requirements.txt` are pinned with SHA-256.
+
+| Name | Version | License |
+|---|---|---|
+| [actions/checkout](https://github.com/actions/checkout) | 7.0.1 | MIT |
+| [jurplel/install-qt-action](https://github.com/jurplel/install-qt-action) | 4.5.0 | MIT |
+| [ilammy/msvc-dev-cmd](https://github.com/ilammy/msvc-dev-cmd) | 1.13.0 | MIT |
+| [aqtinstall](https://github.com/miurahr/aqtinstall), run by install-qt-action | 3.3.0 | MIT |
+| [clang-format, clang-tidy](https://pypi.org/project/clang-tidy/) wheels | 23.1.8 | Apache-2.0 |
