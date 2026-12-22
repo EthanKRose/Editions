@@ -215,6 +215,9 @@ TEST_CASE("tracked: a cell in the columns of two deletions goes with the second 
     checkTable(u"~: ~a @b c / d- e", noColumns, "~: ~a @~b c / ~d- e"); // a mark in a deleted row counts
     checkTable(u"~a @b c / d- e / f g h", noColumns, "~a @~b c / d- e / f ~g h"); // f keeps the first one
     checkTable(u"~a @+b c / d- e", noColumns, "~a @c / ~d e"); // also if the second goes for real
+    checkTable(u"~a @b c / d- e / ~: f g h", noColumns, "~a @~b c / ~d- e / ~: f ~g h"); // this f does not
+    checkTable(u"~a @+b c / +d- e", noColumns, "~a @c / +~d e"); // which one of mine then does not
+    checkTable(u"a @+b ~c / d +e-", noColumns, "a @~c / d +~e");
     checkTable(u"~a @b ~c d / e-- f", noColumns, "~a @~b ~c d / ~e-- f");
 }
 
@@ -332,12 +335,45 @@ TEST_CASE("a deletion without tracking leaves the caret in an inserted table") {
     CHECK(print(result.document, result.selection) == "{a} T(+{^y}+) {b}");
 }
 
+TEST_CASE("tracked: my paragraph ends in rows of others join from the last to the first") {
+    checkAnn(u"T({^a}|{x}+ {y}+ {z}) {}", noRows, u"T(-{^-a-}-|{-xyz-}-) {}");
+    checkAnn(u"T({^a}|W({x}+ {y}+ {z}) {}) {}", noRows, u"T(-{^-a-}-|W({-xyz-}-) {}-) {}");
+    checkAnn(u"T({^a}|{x}+ T({y}+ {z}) {}) {}", noRows, u"T(-{^-a-}-|{-x-} T(-{-yz-}-) {}-) {}");
+    // Where the range ends, an end that is deleted already may have to stay for one before it.
+    checkAnn(u"T(T({[a}) {y} {]}- T({v}) {}) {}", backspace, u"T(T({^-a-}-) {-y-} {}- T({v}) {}) {}");
+    checkAnn(u"T({[a} / {x}+ {y} {]z}- {w}) {}", backspace, u"T({^-a-}- / {-xy-}- {z}- {w}) {}");
+}
+
+TEST_CASE("tracked: places in a table move with the text that goes for real around them") {
+    // Each letter is one offset, and in both paragraphs one before the place goes.
+    const Marked start = parse(u"{x} T({[a]}|{+b+cd}|{+e+fg}) {}");
+    const BlockList& blocks = body(start.document);
+    const auto idOf = [&](std::size_t cell) {
+        return get<Paragraph>(get<Table>(blocks, 1).rows.front()->cells.at(cell)->children, 0).id;
+    };
+    const Document document = withBookmark(start.document, 7, {idOf(1), 2}, {idOf(2), 2}, u"mark");
+    Editor editor(document);
+    REQUIRE(editor.setSelection(start.selection).ok());
+    editor.setTracking(true);
+    editor.setAuthor(u"Ann");
+    REQUIRE(editor.run(deleteRows(editor.context())).ok());
+    CHECK(editor.document().anchors->anchors().front().start == Position{idOf(1), 1});
+    CHECK(editor.document().anchors->anchors().front().end == Position{idOf(2), 1});
+    REQUIRE(editor.undo());
+    CHECK(editor.document() == document);
+}
+
+TEST_CASE("tracked: the caret moves with a field marker that goes before it") {
+    checkAnn(u"T({a}|{+<1+[b}|{x+>1+]yz}) {}", backspace, u"T({a}|{^-b-}-|{-x-yz}) {}");
+}
+
 TEST_CASE("the steps of deleting a column do not grow with the fields that it cuts") {
     // Each step copies the row list.
     for (const std::u16string_view sign : {u"", u"+"})
-        for (const bool isTracking : {true, false}) {
-            const auto steps = [&](char16_t rows) {
-                std::u16string text = u"T({[a]}|{b}";
+        for (const auto& [before, after] :
+             {std::pair(u"", u" {}"), std::pair(u"W(", u" {}) {}"), std::pair(u"F({} ", u" {}) {}")}) {
+            const auto steps = [&](char16_t rows, bool isTracking) {
+                std::u16string text = std::u16string(before) + u"T({[a]}|{b}";
                 for (char16_t pair = u'1'; pair < u'1' + rows; ++pair)
                     text.append(u" / {")
                         .append(sign)
@@ -348,7 +384,7 @@ TEST_CASE("the steps of deleting a column do not grow with the fields that it cu
                         .append({u'>', pair})
                         .append(sign)
                         .append(u"}");
-                const Marked start = parse(text.append(u") {}"));
+                const Marked start = parse(text.append(u")").append(after));
                 Editor editor(start.document);
                 REQUIRE(editor.setSelection(start.selection).ok());
                 editor.setTracking(isTracking);
@@ -359,7 +395,8 @@ TEST_CASE("the steps of deleting a column do not grow with the fields that it cu
                 CHECK(editor.document() == start.document);
                 return transaction.steps.size();
             };
-            CHECK(steps(9) == steps(2));
+            CHECK(steps(9, true) == steps(2, true));
+            CHECK(steps(9, false) == steps(2, false));
         }
 }
 

@@ -734,7 +734,8 @@ TEST_CASE("tracked: the steps of a deletion do not grow with the rows or runs") 
     };
     for (const std::u16string_view row :
          {u" / {one}|{two}", u" / {o+n+e}|T({&two&}) {}", u" / {}|W({-x-}- {y}) {}",
-          u" / &{&x&}+ {+y+}+ {z}&", u" / {}|T({x} / +{+y+}+) {z}", u" / {}|{x}+ T(+{y}+) {z}"}) {
+          u" / &{&x&}+ {+y+}+ {z}&", u" / {}|T({x} / +{+y+}+) {z}", u" / {}|{x}+ T(+{y}+) {z}",
+          u" / {}|W({x}+ {y}) {}"}) {
         const auto table = [&](int count) { return repeated(u"{[a} T({x}|{y}", row, count, u") {b]}"); };
         CHECK(stepsToDelete(table(40)) == stepsToDelete(table(1)));
     }

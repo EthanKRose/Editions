@@ -37,10 +37,9 @@ struct Revisions::Tables {
     // Paragraphs with a place in them, and those of which only a part goes. No text may go here in them, and
     // none may be joined around them.
     std::set<BlockId> held;
-    BlockId waiting = {};          // paragraph ends directly in this cell or container get no mark here
-    std::set<BlockId> done;        // paragraphs that need no other step for their text
-    std::set<BlockId> ended;       // and those that need none for their end
-    std::set<BlockId> losing = {}; // tables of which my rows go in a step of their own
+    BlockId waiting = {};    // paragraph ends directly in this cell or container get no mark here
+    std::set<BlockId> done;  // paragraphs that need no other step for their text
+    std::set<BlockId> ended; // and those that need none for their end
 };
 
 struct Revisions::Segment {

@@ -82,13 +82,11 @@ Ref<Table> Revisions::marked(const Ref<Table>& table, Tables& tables, bool /*isW
     std::vector<Ref<Row>> rows = table->rows;
     std::vector<bool> isGoing(rows.size(), false);
     bool isLosing = false;
-    bool isHeld = false;
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const bool isCovered = i >= going.first && i < going.end;
         if (isCovered && isMine(rows[i]->marks)) {
             isGoing[i] = true;
             isLosing = true;
-            isHeld = isHeld || holdsAny(rows[i], tables.held);
             continue;
         }
         Row row = *rows[i];
@@ -99,9 +97,7 @@ Ref<Table> Revisions::marked(const Ref<Table>& table, Tables& tables, bool /*isW
         if (row.cells != rows[i]->cells || row.marks != rows[i]->marks)
             rows[i] = std::make_shared<const Row>(std::move(row));
     }
-    if (isHeld)
-        tables.losing.insert(table->id);
-    else if (isLosing)
+    if (isLosing)
         rows = withoutRows(rows, isGoing);
     if (rows == table->rows)
         return table;
@@ -121,10 +117,8 @@ template <class Node> Ref<Node> Revisions::marked(const Ref<Node>& node, Tables&
         const bool isSame = sameNode(now, block);
         isChanged = isChanged || !isSame;
         const auto* table = isSame ? nullptr : std::get_if<Ref<Table>>(&now);
-        if (!table || !(*table)->rows.empty())
+        if (!table || !(*table)->rows.empty()) // one that lost all rows goes; a paragraph is always left
             children.push_back(std::move(now));
-        else if (node->children.size() == 1) // as replaceRows()
-            children.emplace_back(emptyWith((*table)->id));
     }
     if (!isChanged)
         return node;
@@ -166,17 +160,6 @@ void Revisions::markTables(Draft& draft, const Deletion& deletion, Tables& table
             replaceRows(draft, table->id, {});
         else
             replaceChanged(draft, table->id, 0, table->rows, now->rows, std::equal_to<>());
-    }
-    for (const BlockId id : tables.losing) {
-        const std::optional<BlockPath> path = findNode(draft.document(), id);
-        if (!path)
-            continue;
-        const std::vector<Ref<Row>> rows = std::get<Ref<Table>>(path->levels.front().node)->rows;
-        const Rows& going = deletion.rows.at(id);
-        std::vector<bool> isGoing(rows.size(), false);
-        for (std::size_t i = going.first; i < going.end; ++i)
-            isGoing[i] = isMine(rows[i]->marks);
-        replaceRows(draft, id, withoutRows(rows, isGoing));
     }
 }
 

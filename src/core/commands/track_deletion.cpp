@@ -41,7 +41,7 @@ public:
 private:
     void add(const Ref<Paragraph>& paragraph) {
         const bool isEnd = paragraph->id == from_ || paragraph->id == to_;
-        isTouched_ = isTouched_ || isInside_ || isEnd;
+        isTouched_ = isTouched_ || isEnd;
         if (!isStory_ && isEnd)
             isInside_ = paragraph->id == from_;
     }
