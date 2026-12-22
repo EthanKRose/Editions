@@ -7,6 +7,7 @@
 #include <QMenuBar>
 #include <QRegularExpression>
 #include <QTest>
+#include <QTimer>
 
 namespace {
 
@@ -41,6 +42,18 @@ QMenu* fileMenu(const de::MainWindow& window) {
 QAction* quitAction(const de::MainWindow& window) {
     const QMenu* menu = fileMenu(window);
     return menu && menu->actions().size() == 1 ? menu->actions().front() : nullptr;
+}
+
+// Runs the application like main() does, performs the action, and reports whether the application ended by
+// itself.
+template <class Action> bool quitsAfter(Action action) {
+    constexpr int stillRunning = 1;
+    QTimer::singleShot(0, qApp, action);
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, qApp, [] { QCoreApplication::exit(stillRunning); });
+    guard.start(500);
+    return QApplication::exec() != stillRunning;
 }
 
 } // namespace
@@ -104,9 +117,20 @@ private slots:
         window.installEventFilter(&watcher);
         window.show();
         QVERIFY(quitAction(window));
-        quitAction(window)->trigger();
+        QVERIFY(quitsAfter([&] { quitAction(window)->trigger(); }));
         QCOMPARE(watcher.requests, 1);
         QVERIFY(!window.isVisible());
+    }
+
+    void quitClosesEveryWindow() {
+        de::MainWindow first;
+        de::MainWindow second;
+        first.show();
+        second.show();
+        QVERIFY(quitAction(first));
+        QVERIFY(quitsAfter([&] { quitAction(first)->trigger(); }));
+        QVERIFY(!first.isVisible());
+        QVERIFY(!second.isVisible());
     }
 
     void quitCanBeRefusedByTheCloseEvent() {
@@ -116,7 +140,7 @@ private slots:
         window.installEventFilter(&watcher);
         window.show();
         QVERIFY(quitAction(window));
-        quitAction(window)->trigger();
+        QVERIFY(!quitsAfter([&] { quitAction(window)->trigger(); }));
         QCOMPARE(watcher.requests, 1);
         QVERIFY(window.isVisible());
     }
@@ -129,7 +153,7 @@ private slots:
         const QAction* quit = quitAction(window);
         QVERIFY(quit && !quit->shortcuts().isEmpty());
         const QKeyCombination key = quit->shortcuts().front()[0];
-        QTest::keyClick(&window, key.key(), key.keyboardModifiers());
+        QVERIFY(quitsAfter([&] { QTest::keyClick(&window, key.key(), key.keyboardModifiers()); }));
         QVERIFY(!window.isVisible());
     }
 };

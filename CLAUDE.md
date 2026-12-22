@@ -27,7 +27,7 @@ cmake --build --preset debug --target format-check tidy
 open build/debug/Editions.app
 ```
 
-- All of these must pass before a commit. CI runs them on macOS, Windows and Linux: `gh run list --branch <branch>`.
+- All of these must pass before a commit. CI runs debug and release on macOS, Windows and Linux, and asan, format-check and tidy on Linux only: `gh run list --branch <branch>`.
 - New library: `de_add_library` in `cmake/AddLibrary.cmake`. Include rules per directory: `cmake/CheckIncludes.cmake`.
 - Qt 6 comes from Homebrew (`qtbase`, `qtsvg`) under `/opt/homebrew`.
 - `clang-format` and `clang-tidy` are at `/opt/homebrew/opt/llvm/bin/`, not on `PATH`. The compiler is Apple clang.

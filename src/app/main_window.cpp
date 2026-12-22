@@ -1,6 +1,7 @@
 #include "app/main_window.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QKeySequence>
 #include <QMenu>
 #include <QMenuBar>
@@ -18,8 +19,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     if (keys.isEmpty()) // Windows has no standard Quit key
         keys = {QKeySequence(Qt::CTRL | Qt::Key_Q)};
     quit->setShortcuts(keys);
-    // close(), not QApplication::quit(), so that a later close prompt can refuse.
-    connect(quit, &QAction::triggered, this, &QWidget::close);
+    // Asks every window to close first; one that refuses keeps the app open. Queued, so that no window
+    // closes inside its own menu's event handler.
+    connect(quit, &QAction::triggered, qApp, &QApplication::quit, Qt::QueuedConnection);
 }
 
 } // namespace de
