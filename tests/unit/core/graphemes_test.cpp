@@ -246,6 +246,42 @@ TEST_CASE("an object character and a line break are each a range of their own") 
     CHECK(word(u"a\n\nb", 1) == u"\n");
 }
 
+TEST_CASE("a long run of flags is one range, found from any part of it") {
+    std::u16string flags;
+    for (int i = 0; i < 16000; ++i)
+        flags += u"\U0001F1FA\U0001F1F8";
+    const std::u16string text = u"ab " + flags + u" cd";
+    for (const std::size_t offset : {std::size_t{3}, text.size() / 2, 3 + flags.size() - 1}) {
+        INFO("offset " << offset);
+        CHECK(wordAt(text, offset).begin == 3);
+        CHECK(wordAt(text, offset).end == 3 + flags.size());
+    }
+}
+
+TEST_CASE("the word ranges of random text cover it once, whatever offset inside one is asked") {
+    // Flags, joiners and conjuncts put the places a walk may restart far from the ends of a range.
+    constexpr char32_t alphabet[] = {U'a',    U' ',   U'\'',  U'.',   U'\n',  0x0301, 0x200D, 0x1F1FA,
+                                     0x1F469, 0x0915, 0x094D, 0x093C, 0x0600, 0xFFFC, 0x200F};
+    constexpr std::uint32_t seed = 20261221;
+    std::mt19937 random(seed); // NOLINT(bugprone-random-generator-seed): tests are deterministic
+    for (int round = 0; round < 20000; ++round) {
+        std::u16string text;
+        for (auto left = random() % 14; left > 0; --left)
+            appendCodePoint(text, alphabet[random() % std::size(alphabet)]);
+        INFO("seed " << seed << ", round " << round);
+        for (std::size_t begin = 0; begin < text.size();) {
+            const de::WordRange range = wordAt(text, begin);
+            REQUIRE(range.begin == begin);
+            REQUIRE(range.end > begin);
+            for (std::size_t offset = begin; offset < range.end; ++offset) {
+                REQUIRE(wordAt(text, offset).begin == range.begin);
+                REQUIRE(wordAt(text, offset).end == range.end);
+            }
+            begin = range.end;
+        }
+    }
+}
+
 TEST_CASE("at or past the end the last word is found, and empty text has an empty one") {
     CHECK(word(u"one two", 7) == u"two");
     CHECK(word(u"one two", 99) == u"two");

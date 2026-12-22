@@ -114,16 +114,44 @@ CharClass baseClass(utf8proc_int32_t codePoint) {
     return CharClass::Punctuation;
 }
 
-// The class of the cluster that starts at begin, decided by its first code point.
-CharClass clusterClass(std::u16string_view text, std::size_t begin) {
+constexpr auto unknown = std::u16string_view::npos;
+
+// The class of the cluster [begin, end), decided by its first code point. previous is where the cluster
+// before it starts, or unknown.
+CharClass clusterClass(std::u16string_view text, std::size_t begin, std::size_t end, std::size_t previous) {
     const utf8proc_int32_t first = codePointAt(text, begin).value;
-    if ((first == u'\'' || first == 0x2019) && begin > 0) { // an apostrophe between letters
-        const std::size_t after = nextGrapheme(text, begin);
-        if (after < text.size() && baseClass(codePointAt(text, after).value) == CharClass::Word &&
-            baseClass(codePointAt(text, prevGrapheme(text, begin)).value) == CharClass::Word)
+    // An apostrophe between letters belongs to the word.
+    if ((first == u'\'' || first == 0x2019) && begin > 0 && end < text.size() &&
+        baseClass(codePointAt(text, end).value) == CharClass::Word) {
+        if (previous == unknown)
+            previous = prevGrapheme(text, begin);
+        if (baseClass(codePointAt(text, previous).value) == CharClass::Word)
             return CharClass::Word;
     }
     return baseClass(first);
+}
+
+// Where a walk over clusters stands: the run of one class that ends it, and the last cluster.
+struct Run {
+    std::size_t begin, end, last;
+    CharClass kind;
+    utf8proc_int32_t state;
+};
+
+// Walks once from the safe start `from` up to the cluster that holds offset.
+Run runUpTo(std::u16string_view text, std::size_t from, std::size_t offset) {
+    Run run{from, from, unknown, CharClass::Single, 0};
+    do {
+        const std::size_t begin = run.end;
+        run.end = boundaryAfter(text, begin, run.state);
+        const CharClass kind = clusterClass(text, begin, run.end, run.last);
+        if (kind != run.kind || kind == CharClass::Single) {
+            run.begin = begin;
+            run.kind = kind;
+        }
+        run.last = begin;
+    } while (run.end <= offset);
+    return run;
 }
 
 } // namespace
@@ -156,16 +184,28 @@ WordRange wordAt(std::u16string_view text, std::size_t offset) {
     if (text.empty())
         return {0, 0};
     offset = std::min(offset, text.size() - 1);
-    std::size_t begin = prevGrapheme(text, nextGrapheme(text, offset));
-    std::size_t end = nextGrapheme(text, begin);
-    const CharClass wanted = clusterClass(text, begin);
-    if (wanted == CharClass::Single)
-        return {begin, end};
-    while (begin > 0 && clusterClass(text, prevGrapheme(text, begin)) == wanted)
-        begin = prevGrapheme(text, begin);
-    while (end < text.size() && clusterClass(text, end) == wanted)
-        end = nextGrapheme(text, end);
-    return {begin, end};
+    // Every part of the run is walked once. Asking for one boundary at a time would return to the start of
+    // a run of flags on each step.
+    std::size_t from = safeStart(text, offset);
+    Run run = runUpTo(text, from, offset);
+    if (run.kind == CharClass::Single)
+        return {run.begin, run.end};
+    std::size_t begin = run.begin;
+    while (begin == from && from > 0) { // the run may start before the place the walk started
+        from = safeStart(text, begin - 1);
+        const Run before = runUpTo(text, from, begin - 1);
+        if (before.kind != run.kind)
+            break;
+        begin = before.begin;
+    }
+    while (run.end < text.size()) {
+        const std::size_t next = boundaryAfter(text, run.end, run.state);
+        if (clusterClass(text, run.end, next, run.last) != run.kind)
+            break;
+        run.last = run.end;
+        run.end = next;
+    }
+    return {begin, run.end};
 }
 
 } // namespace de
