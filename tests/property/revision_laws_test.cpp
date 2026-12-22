@@ -307,6 +307,7 @@ public:
             const bool isForwards = placeOf(a, false) < placeOf(b, false);
             from_ = placeOf(isForwards ? a : b, false);
             to_ = placeOf(isForwards ? b : a, true);
+            wholeTo_ = placeOf(isForwards ? b : a, false);
         }
         order_ = std::move(order);
         for (const Ref<Story>& story : document.stories->all())
@@ -325,13 +326,14 @@ private:
         return !filter_.range || (from_ <= place && place < to_);
     }
     // Whether it means all text in the blocks: at least one paragraph, from its start on.
-    bool isAllInRange(const BlockList& blocks) const {
+    bool isAllInRange(const BlockList& blocks) const { return isAllBefore(blocks, to_); }
+    bool isAllBefore(const BlockList& blocks, const Place& to) const {
         bool result = true;
         eachNode(blocks, [&]([[maybe_unused]] const auto& node) {
             if constexpr (std::is_same_v<decltype(node), const Ref<Paragraph>&>) {
                 const std::size_t place = order_.at(node->id);
                 result = result && (!filter_.range ||
-                                    (from_ <= Place(place, 0) && Place(place, node->text.size()) <= to_));
+                                    (from_ <= Place(place, 0) && Place(place, node->text.size()) <= to));
             }
         });
         return result;
@@ -358,7 +360,7 @@ private:
     void add(const Paragraph& paragraph, bool isGoing) {
         const Ref<RevisionMarks>& end = paragraph.mark.marks;
         const Place start(order_.at(paragraph.id), 0);
-        if (from_ <= start && start.first < to_.first && !(end && (end->inserted || end->deleted)))
+        if (from_ <= start && start.first < wholeTo_.first && !(end && (end->inserted || end->deleted)))
             whole_.insert(paragraph.id);
         std::size_t offset = 0;
         for (const Unit& unit : unitsOf(paragraph.text, paragraph.runs, paragraph.objects)) {
@@ -374,10 +376,12 @@ private:
             const bool isRowInRange = std::ranges::all_of(
                 row->cells, [this](const Ref<Cell>& cell) { return isAllInRange(cell->children); });
             const bool isRowGoing = isMoved(row->marks) || (isMeant(row->marks) && isRowInRange);
-            if (isRowInRange)
+            if (!row->cells.empty() && std::ranges::all_of(row->cells, [this](const Ref<Cell>& cell) {
+                    return isAllBefore(cell->children, wholeTo_);
+                }))
                 whole_.insert(row->id);
             for (const Ref<Cell>& cell : row->cells) {
-                if (isAllInRange(cell->children))
+                if (isAllBefore(cell->children, wholeTo_))
                     addWhole(*cell);
                 add(cell->children, isGoing || isRowGoing || isMoved(cell->marks) ||
                                         (isMeant(cell->marks) && isAllInRange(cell->children)));
@@ -391,6 +395,7 @@ private:
     bool isAccept_;
     std::map<BlockId, std::size_t> order_;
     Place from_, to_;
+    Place wholeTo_; // a range that ends inside a cluster does not have that cluster
     std::u16string text_;
     std::set<BlockId> whole_;
 };
