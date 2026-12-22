@@ -46,6 +46,19 @@ Before beforeOf(const BlockPath& path, std::uint32_t offset) {
     return result;
 }
 
+// The place with the indexes that the containers around it will have.
+BlockPath afterDeletions(BlockPath path) {
+    for (std::size_t i = 1; i < path.levels.size(); ++i) {
+        const BlockPath container{{path.levels.begin() + static_cast<std::ptrdiff_t>(i), path.levels.end()},
+                                  path.story};
+        const BlockList* siblings = container.siblings();
+        std::size_t& index = path.levels[i].index;
+        while (siblings && index > 0 && willGo(siblings->at(index - 1)))
+            --index;
+    }
+    return path;
+}
+
 // Whether the paragraph at the index will go, and a table then comes in its place.
 bool leavesTable(const BlockList& siblings, std::size_t index) {
     if (!willGo(siblings.at(index)))
@@ -124,7 +137,8 @@ std::optional<Position> Revisions::insertBlocks(Draft& draft, const Paragraph& l
     path->levels.front().index = before.index;
     const bool isBehindTable = keepsApart && before.index > 0 && isTable(siblings.at(before.index - 1));
     // Whether a paragraph stays before the blocks when all is accepted.
-    const bool isKept = before.isText || isBehindTable || !mayGoFromStart(*path, blocks.front());
+    const bool isKept =
+        before.isText || isBehindTable || !mayGoFromStart(afterDeletions(*path), blocks.front());
 
     const auto* firstBlock = std::get_if<Ref<Paragraph>>(&blocks.front());
     const Ref<Paragraph> first = firstBlock ? *firstBlock : nullptr;

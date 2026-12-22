@@ -518,6 +518,8 @@ BlockList withoutContainers(const BlockList& blocks, DropReport& dropped) {
             ++dropped[Dropped::OpaqueContent];
         } else if (const auto* held = std::get_if<Ref<Table>>(&block)) {
             Table table = **held;
+            if (table.rows.empty()) // nor can this one be marked
+                continue;
             for (Ref<Row>& each : table.rows) {
                 Row row = *each;
                 for (Ref<Cell>& inner : row.cells) {

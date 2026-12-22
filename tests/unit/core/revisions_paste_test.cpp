@@ -126,6 +126,7 @@ TEST_CASE("tracked: containers and opaque blocks cannot be pasted, but what is i
     checkAnn(u"{^}", pasted(u"{[x} W({y} T(W({z})) {}) O F({u}) {]}", dropped),
              u"{+x+}+ {+y+}+ T(+{+z+}+) {}+ {+u+}+ {^}");
     checkAnn(u"{a^}", pasted(u"{[} O {]}", {{Dropped::OpaqueContent, 1}}), u"{a}+ {^}");
+    checkAnn(u"{^}", pasted(u"{[x} T() {]}"), u"{+x+}+ {^}"); // without a row there is nothing to mark
     // Nor from another document.
     checkAnn(u"{^}", paste(copied(u"{[x} W({y}) {]}"), Origin::Other, {{Dropped::ContentControl, 1}}),
              u"{+x+}+ {+y+}+ {^}");

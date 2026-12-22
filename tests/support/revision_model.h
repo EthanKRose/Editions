@@ -41,13 +41,14 @@ public:
     // rows, null.
     Ref<Table> structure(const Table& table) const {
         // A column goes if a cell that goes covers it, but no other cell that lies in such columns alone.
+        // Marks in rows that go count too: they may be the only ones.
         std::vector<bool> isGone(table.grid.size(), false);
         const auto eachCell = [&](const auto& visit) {
             for (const Ref<Row>& row : table.rows) {
                 std::size_t column = row->props->gridBefore.value_or(0);
                 for (const Ref<Cell>& cell : row->cells) {
                     const std::size_t end = column + cell->props->gridSpan.value_or(1);
-                    if (!goes(row->marks))
+                    if (goes(cell->marks) || !goes(row->marks))
                         visit(goes(cell->marks), column, end);
                     column = end;
                 }

@@ -310,7 +310,9 @@ inline BlockList blocksOf(const Document& document, StoryKind kind) {
 
 class Random {
 public:
-    explicit Random(std::uint32_t seed) : random_(seed) {
+    // `firstLetter`: of the text, for two documents that share none.
+    explicit Random(std::uint32_t seed, char16_t firstLetter = 0x4E00)
+        : random_(seed), nextLetter_(firstLetter) {
         constexpr std::array others{StoryKind::Header, StoryKind::Footer, StoryKind::Footnote,
                                     StoryKind::Comment};
         kind = pick(2) == 0 ? StoryKind::Body : others[pick(others.size())];
@@ -508,7 +510,7 @@ private:
 
     std::mt19937 random_;
     std::uint64_t nextId_ = 1, nextPair_ = 1;
-    char16_t nextLetter_ = 0x4E00;
+    char16_t nextLetter_;
     std::array<Ref<Link>, 2> links_{ref(Link{u"https://example.org", {}, {}}),
                                     ref(Link{u"https://example.org", {}, {}})};
 };

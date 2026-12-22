@@ -206,6 +206,8 @@ bool mayGoIfEmpty(const Document& document, BlockId paragraph, bool overDeleted 
 // Whether nothing is left of this paragraph or table once all deletions are accepted and it is joined with
 // what follows.
 bool willGo(const Block& block);
+// Whether all rows of this block, which is a table, are inserted, so that it goes if they are rejected.
+bool isInsertedTable(const Block& block);
 // Whether the paragraph has no text but deleted text, and is all that keeps two tables apart once the
 // deletions around it are accepted.
 bool isLastBetweenTables(const Document& document, BlockId paragraph);

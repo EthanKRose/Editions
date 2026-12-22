@@ -246,6 +246,13 @@ bool willGo(const Block& block) {
            });
 }
 
+bool isInsertedTable(const Block& block) {
+    const auto* table = std::get_if<Ref<Table>>(&block);
+    return table && !(*table)->rows.empty() && std::ranges::all_of((*table)->rows, [](const Ref<Row>& row) {
+               return row->marks && row->marks->inserted;
+           });
+}
+
 void countPairs(const std::vector<InlineObject>& objects, PairCounts& counts) {
     for (const InlineObject& object : objects) {
         if (const auto* opaque = std::get_if<Ref<OpaqueInline>>(&object)) {
@@ -361,7 +368,14 @@ void removeParagraphMark(Draft& draft, BlockId id, bool overDeleted) {
         draft.add(
             joinOf(paragraph, **second, overDeleted ? isAllDeleted(paragraph) : paragraph.text.empty()));
     } else if (next && paragraph.text.empty() && mayGoFromStart(*path, *next)) {
-        draft.add(ReplaceChildren{parentOf(*path), index, 1, {}, startOf(*next)});
+        // What was at its start stays before what comes next once tables that may go again are gone.
+        std::size_t old = index + 1;
+        while (old + 1 < siblings.size() && isInsertedTable(siblings.at(old)))
+            ++old;
+        const bool isCaretHere = draft.caret().block == id;
+        draft.add(ReplaceChildren{parentOf(*path), index, 1, {}, startOf(siblings.at(old))});
+        if (const std::optional<Position> start = startOf(*next); start && isCaretHere)
+            draft.moveCaret(*start);
     } else if (paragraph.mark.marks) {
         ParagraphAttrs untracked = attrsOf(paragraph);
         untracked.mark.marks = nullptr;

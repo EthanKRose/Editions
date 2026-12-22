@@ -2,6 +2,7 @@
 #include "core/commands/text.h"
 #include "support/commands.h"
 #include "support/revision_model.h"
+#include "support/slices.h"
 #include "support/table_notation.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -231,6 +232,8 @@ TEST_CASE("tracked: a new table is inserted by me, with the paragraph end that i
     checkAnn(u"c{a^b}S", newTable, u"c{a}+ T(+{^}+) c{b}S");
     checkAnn(u"{a[b]c}", newTable, u"{a-b-}+ T(+{^}+) {c}");
     checkAnn(u"{a[b} {c]d}", newTable, u"{a-b-}- {-c-}+ T(+{^}+) {d}");
+    checkAnn(u"F({[a} W({b]c})) {}", newTable,
+             u"F({-a-}- W({-b-}+ T(+{^}+) {c})) {}");                         // starts with a paragraph
     checkAnn(u"{a[x} {(b]c)d}", newTable, u"{a-x-}- {}+ T(+{^}+) {(-b-c)d}"); // not inside the control
     checkAnn(u"{+[a]+b}", newTable, u"T(+{^}+) {b}");
     checkAnn(u"T({a^b}) {}", newTable, u"T({a}+ T(+{^}+) {b}) {}");
@@ -268,6 +271,22 @@ TEST_CASE("tracked: a paragraph end of mine before a new table joins once that i
     checkAnn(u"{-a-}+- T(+{x^}) {b}", noRows, u"{-a-}+- {^b}");
     checkLaws(u"{a^b}", {newTable, backspace, backspace, backspace});
     checkLaws(u"{a^b}", {newTable, noRows});
+}
+
+TEST_CASE("tracked: an anchor never moves into an inserted table when a paragraph before it goes") {
+    const Marked start = parse(u"{a} {^}+ T(+{b}+) {c}");
+    const BlockList& blocks = body(start.document);
+    const BlockId own = get<Paragraph>(blocks, 1).id;
+    const Document document = withBookmark(start.document, 7, {own, 0}, {own, 0}, u"mark");
+    Editor editor(document);
+    REQUIRE(editor.setSelection(start.selection).ok());
+    editor.setTracking(true);
+    editor.setAuthor(u"Ann");
+    REQUIRE(editor.run(deleteSelection(editor.context(), DeleteUnit::GraphemeAfter)).ok());
+    CHECK(print(editor.document(), editor.selection()) == "{a} T(+{^b}+) {c}");
+    CHECK(editor.document().anchors->anchors().front().start == Position{get<Paragraph>(blocks, 3).id, 0});
+    REQUIRE(editor.undo());
+    CHECK(editor.document() == document);
 }
 
 } // namespace de::test::revision_tables
