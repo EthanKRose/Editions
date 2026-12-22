@@ -12,6 +12,15 @@ include(cmake/Dependencies.cmake)
 include(cmake/AddLibrary.cmake)
 
 de_add_library(de_core DIR src/core)
+de_add_library(de_app DIR src/app ALLOWED Qt6::Widgets QT_ALLOWED)
+target_link_libraries(de_app PRIVATE Qt6::Widgets)
+
+qt_add_executable(editions WIN32 MACOSX_BUNDLE src/app/main.cpp)
+target_link_libraries(editions PRIVATE de_app Qt6::Widgets)
+de_set_warnings(editions)
+if(APPLE)
+    set_target_properties(editions PROPERTIES OUTPUT_NAME Editions MACOSX_BUNDLE_BUNDLE_NAME Editions)
+endif()
 
 if(BUILD_TESTING)
     add_executable(de_core_tests tests/unit/core/units_test.cpp)
@@ -19,7 +28,16 @@ if(BUILD_TESTING)
     de_set_warnings(de_core_tests)
     catch_discover_tests(de_core_tests EXTRA_ARGS --rng-seed=1)  # one token: a list arrives joined by ";"
 
+    add_executable(main_window_test tests/ui/main_window_test.cpp)
+    target_link_libraries(main_window_test PRIVATE de_app Qt6::Widgets Qt6::Test)
+    de_set_warnings(main_window_test)
+    add_test(NAME ui_main_window COMMAND main_window_test)
+    set_tests_properties(ui_main_window PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
     add_subdirectory(tests/build_rules)
 endif()
 
 include(cmake/Lint.cmake)
+if(BUILD_TESTING)
+    add_dependencies(tidy main_window_test_autogen)  # clang-tidy reads the .moc the test includes
+endif()
