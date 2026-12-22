@@ -58,3 +58,4 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-22 | Losing a whole range is decided by comparing an anchor before and after each step | A paragraph break is content too; the mapping's `deleted` does not report it |
 | 2026-12-22 | "Accept all equals the untracked edit" does not cover anchor ranges after a replacement | New text goes after the deleted text when tracking is on, so a bookmark that ends there does not take it in. Text, structure and formatting must still be equal |
 | 2026-12-22 | Enter and Backspace leave a list as Word and Google Docs do; a paragraph style resets direct paragraph formatting | Users expect both; the spec was silent |
+| 2026-12-22 | Bold and other text formatting continue after Enter; the look of a link or note reference does not spread to text typed after it | Users expect both; taking the look of the character before would have made text after a footnote superscript |
