@@ -8,10 +8,12 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 #include <exception>
 #include <iterator>
 #include <random>
 #include <sstream>
+#include <stdexcept>
 #include <system_error>
 #include <type_traits>
 #include <variant>
@@ -507,6 +509,17 @@ std::optional<SeedRange> seedsFrom(std::string_view text) {
     if (!first || !last || *first > *last)
         return {};
     return SeedRange{*first, *last};
+}
+
+SeedRange chosenSeeds(SeedRange otherwise) {
+    const char* const given = std::getenv("DE_PROPERTY_SEEDS");
+    if (!given)
+        return otherwise;
+    const std::optional<SeedRange> range = seedsFrom(given);
+    if (!range)
+        throw std::invalid_argument("DE_PROPERTY_SEEDS is neither <seed> nor <first>-<last>: " +
+                                    std::string(given));
+    return *range;
 }
 
 RandomEdits::RandomEdits(std::uint32_t seed, std::vector<EditCommand> commands)

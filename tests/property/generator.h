@@ -205,5 +205,8 @@ private:
 using SeedRange = std::pair<std::uint32_t, std::uint32_t>;
 // Reads "<seed>" or "<first>-<last>"; nothing else is a range.
 std::optional<SeedRange> seedsFrom(std::string_view text);
+// Those in the environment variable DE_PROPERTY_SEEDS, if it is set, or these. Throws std::invalid_argument
+// if it is no range.
+SeedRange chosenSeeds(SeedRange otherwise);
 
 } // namespace de::test::property

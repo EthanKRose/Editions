@@ -6,7 +6,6 @@
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <cstdlib>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -30,13 +29,7 @@ std::size_t lengthOf(std::uint32_t seed) { return 20 + std::mt19937(seed)() % 18
 TEMPLATE_TEST_CASE_SIG("random edits stay valid and can all be undone and redone", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
     constexpr std::uint32_t parts = 8;
-    SeedRange seeds{firstSeed, firstSeed + DE_PROPERTY_SEQUENCES - 1};
-    if (const char* given = std::getenv("DE_PROPERTY_SEEDS")) {
-        const std::optional<SeedRange> range = seedsFrom(given);
-        if (!range)
-            FAIL("DE_PROPERTY_SEEDS is neither <seed> nor <first>-<last>: \"" << given << '"');
-        seeds = range.value_or(seeds);
-    }
+    const SeedRange seeds = chosenSeeds({firstSeed, firstSeed + DE_PROPERTY_SEQUENCES - 1});
 
     Coverage coverage;
     std::size_t merged = 0;

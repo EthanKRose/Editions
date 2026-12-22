@@ -207,6 +207,43 @@ private:
                                             ref(RevisionInfo{u"Bob", "2027"})};
 };
 
+void dropRevisions(Nodes& nodes) {
+    random_documents::each(nodes, [](Node& node) {
+        node.attributes.propsChange = nullptr;
+        node.attributes.mark.marks = nullptr;
+        for (Unit& unit : node.units)
+            unit.attributes.marks = nullptr;
+    });
+}
+
+template <class Node> Ref<Node> withoutRevision(Node node) {
+    node.propsChange = nullptr;
+    if constexpr (requires { node.marks; })
+        node.marks = nullptr;
+    return ref(std::move(node));
+}
+
+// Without tracked changes of tables, rows and cells.
+BlockList withPlainTables(const BlockList& blocks) {
+    return withLists(blocks, {}, [](BlockList list, BlockId /*parent*/) {
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const Block child = list.at(i);
+            const auto* held = std::get_if<Ref<Table>>(&child);
+            if (!held)
+                continue;
+            Table table = **held;
+            for (Ref<Row>& each : table.rows) {
+                Row row = *each;
+                for (Ref<Cell>& cell : row.cells)
+                    cell = withoutRevision(*cell);
+                each = withoutRevision(std::move(row));
+            }
+            list = list.replace(i, withoutRevision(std::move(table)));
+        }
+        return list;
+    });
+}
+
 std::size_t sizeOf(const Nodes& nodes) {
     std::size_t result = 0;
     random_documents::each(nodes, [&result](const Node& /*node*/) { ++result; });
@@ -229,7 +266,7 @@ Ref<StyleSheet> withOwnStyle(const StyleSheet& old, std::size_t number) {
 
 } // namespace
 
-Document startDocument(std::uint32_t seed) {
+Document startDocument(std::uint32_t seed, bool hasRevisions) {
     random_documents::Random random(seed);
     Decorator decorator(seed);
     Document result = notation::emptyDocument();
@@ -248,8 +285,10 @@ Document startDocument(std::uint32_t seed) {
         if (kind == StoryKind::Body)
             for (const StoryId note : notes)
                 decorator.addNote(nodes, note);
-        stories.push_back(
-            ref(Story{id, kind, decorator.withTrackedTables(random_documents::toBlocks(nodes)), {}}));
+        if (!hasRevisions)
+            dropRevisions(nodes);
+        BlockList blocks = decorator.withTrackedTables(random_documents::toBlocks(nodes));
+        stories.push_back(ref(Story{id, kind, hasRevisions ? blocks : withPlainTables(blocks), {}}));
     };
     add({1}, StoryKind::Body);
     add(header, StoryKind::Header);

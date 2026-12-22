@@ -1,0 +1,493 @@
+#include "core/commands/draft.h"
+#include "core/commands/resolve_revisions.h"
+#include "core/text/graphemes.h"
+#include "property/generator.h"
+#include "property/start_document.h"
+#include "support/revision_model.h"
+#include "support/tracked_edits.h"
+
+#include <catch2/catch_message.hpp>
+#include <catch2/catch_template_test_macros.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+// The laws of accepting and rejecting (SPEC 6.5) on the random edits of generator.h.
+
+// A namespace of its own, so that no name in a header hides one from here.
+namespace de::test::property::laws {
+
+namespace {
+
+constexpr std::uint32_t firstSeed = 20261222;
+constexpr std::uint32_t parts = 8;
+
+using Commands = std::vector<EditCommand>;
+using CommandsFor = std::function<Commands(const Document& start)>;
+
+// Runs the sequences of one part; each has its own commands. Returns how often each command did anything.
+std::map<std::string, std::size_t> runSequences(std::uint32_t part, bool hasRevisions, bool isTracking,
+                                                std::size_t length, const CommandsFor& commandsFor) {
+    std::map<std::string, std::size_t> effects;
+    const SeedRange seeds = chosenSeeds({firstSeed, firstSeed + DE_PROPERTY_SEQUENCES - 1});
+    for (std::uint64_t next = std::uint64_t{seeds.first} + part; next <= seeds.second; next += parts) {
+        const auto seed = static_cast<std::uint32_t>(next);
+        INFO("seed " << seed); // also printed when an assertion or a sanitizer stops the program
+        const Document start = startDocument(seed, hasRevisions);
+        RandomEdits edits(seed, commandsFor(start));
+        Editor editor(start, edits.clock());
+        editor.setTracking(isTracking);
+        editor.setAuthor(u"Ann");
+        if (const std::optional<Failure> failure = edits.run(editor, length)) {
+            std::cerr << failure->report; // Catch2 would break the lines
+            FAIL("seed " << seed << " failed, see above");
+        }
+        for (const auto& [command, counts] : edits.coverage())
+            if (const auto found = counts.find("effects"); found != counts.end())
+                effects[command] += found->second;
+    }
+    return effects;
+}
+
+Commands editsWithout(const std::vector<std::string_view>& names) {
+    Commands result = editCommands();
+    std::erase_if(result, [&names](const EditCommand& command) {
+        return std::ranges::find(names, command.name) != names.end();
+    });
+    return result;
+}
+
+// --- Comparing
+
+std::vector<Emu> widthsIn(const Document& document) {
+    std::vector<Emu> result;
+    for (const Ref<Story>& story : document.stories->all())
+        eachNode(story->blocks, [&result]([[maybe_unused]] const auto& node) {
+            if constexpr (std::is_same_v<decltype(node), const Ref<Table>&>)
+                result.insert(result.end(), node->grid.begin(), node->grid.end());
+        });
+    return result;
+}
+
+// Without what is not tracked: anchors, stories, styles, lists and comments that `like` does not have.
+Document withoutAdditions(const Document& document, const Document& like) {
+    Document result = document;
+    std::vector<Ref<Story>> stories;
+    for (const Ref<Story>& story : document.stories->all())
+        if (like.stories->find(story->id))
+            stories.push_back(story);
+    result.stories = ref(StoryMap(std::move(stories)));
+    std::vector<AnchorRecord> anchors;
+    for (std::size_t i = 0; i < document.anchors->size(); ++i)
+        if (const AnchorRecord record = document.anchors->at(i); like.anchors->find(record.anchor.id))
+            anchors.push_back(record);
+    result.anchors = ref(AnchorTable(std::move(anchors)));
+    result.styles = like.styles;
+    result.numbering = like.numbering;
+    result.comments = like.comments;
+    return result;
+}
+
+// Widths that were scaled to make room and back are rounded, but not by more than this for each column.
+constexpr Emu nearly = 100;
+
+// What is different, or nothing. `like` is the document before the edits.
+std::string difference(const Document& is, const Document& wanted, const Document& like, bool withAnchors) {
+    Document a = withoutAdditions(is, like);
+    Document b = withoutAdditions(wanted, like);
+    if (!withAnchors)
+        a.anchors = b.anchors = emptyOf<AnchorTable>();
+    if (equalIgnoringBlockIds(a, b))
+        return {};
+    const std::vector<Emu> widths = widthsIn(a);
+    const std::vector<Emu> others = widthsIn(b);
+    const bool areNear = std::ranges::equal(
+        widths, others, [](Emu one, Emu other) { return one - other <= nearly && other - one <= nearly; });
+    if (areNear) {
+        const Ref<AnchorTable> anchorsA = a.anchors;
+        const Ref<AnchorTable> anchorsB = b.anchors;
+        a = revision_model::comparable(a, like);
+        b = revision_model::comparable(b, like);
+        a.anchors = anchorsA;
+        b.anchors = anchorsB;
+        if (equalIgnoringBlockIds(a, b))
+            return {};
+    }
+    std::string result = areNear ? "" : " also in the widths,";
+    std::istringstream left(printDocument(a, {}));
+    std::istringstream right(printDocument(b, {}));
+    for (std::string one, other; std::getline(left, one) && std::getline(right, other);)
+        if (one != other)
+            result.append("\nis        ").append(one).append("\nshould be ").append(other);
+    return result;
+}
+
+// --- The laws
+
+// Rejects everything, compares with the document that the edits began with, and takes that back.
+void rejectAll(Session& session, const Document& start) {
+    const Document marked = session.editor.document();
+    const Transaction transaction = resolveRevisions(session.editor.context(), {}, Resolution::Reject);
+    session.run(transaction);
+    if (const std::string wrong = difference(session.editor.document(), start, start, true); !wrong.empty())
+        session.fail("rejecting all does not give the document from before:" + wrong);
+    if (transaction.steps.empty())
+        return;
+    session.undo();
+    if (session.editor.document() != marked)
+        session.fail("undoing the rejection does not give the marked document back");
+    session.redo();
+    session.undo();
+}
+
+struct Edited {
+    Document document;
+    Selection at; // where the first change was
+};
+
+// Runs a command on a new editor with this document, and accepts it if it is tracked. Null if something is
+// wrong.
+std::optional<Edited> editedBy(const EditCommand& command, Session& session, const Choices& choices,
+                               bool isTracking) {
+    Session::Time now;
+    Editor editor(session.editor.document(), [&now] { return now; });
+    editor.setTracking(isTracking);
+    editor.setAuthor(u"Ann");
+    if (!editor.setSelection(session.editor.selection()))
+        return {};
+    Transaction look;
+    look.typingProps = session.editor.context().typingProps;
+    if (!editor.run(look))
+        return {};
+    Session own(editor, session.other, now);
+    // Tracked, a paste leaves out what cannot be marked (SPEC 6.4).
+    own.copied = isTracking ? session.copied : tracked_edits::unwrapped(session.copied);
+    own.copiedElsewhere =
+        isTracking ? session.copiedElsewhere : tracked_edits::unwrapped(session.copiedElsewhere);
+    command.act(own, Choices(choices));
+    if (own.problem())
+        session.fail((isTracking ? "tracked: " : "untracked: ") + *own.problem());
+    else if (isTracking)
+        own.run(resolveRevisions(editor.context(), {}, Resolution::Accept));
+    const Document result = editor.document();
+    own.unwind();
+    if (own.problem()) {
+        session.fail("accepting all: " + *own.problem());
+        return {};
+    }
+    while (editor.undo()) {
+    }
+    return Edited{result, editor.selection()};
+}
+
+// Whether tracking can say what the edit did (SPEC 6.4).
+bool isTrackable(const std::string& name, const Document& before, const Edited& after) {
+    if (tracked_edits::loseUntrackable(before, after.document))
+        return false;
+    if (name != "delete columns")
+        return true;
+    const std::optional<TableArea> area = touchedArea(before, after.at);
+    return !area || tracked_edits::haveCells(*area);
+}
+
+// Before each command does its work without tracking, it does it on two copies.
+EditCommand compared(const EditCommand& edit) {
+    EditCommand result = edit;
+    result.act = [held = ref(edit)](Session& session, const Choices& choices) {
+        const EditCommand& command = *held;
+        static constexpr std::array<std::string_view, 7> replacements{
+            "type",          "type keys", "input method", "enter", "paste", "paste from another document",
+            "insert a table"};
+        const Document before = session.editor.document();
+        const std::optional<Edited> plain = editedBy(command, session, choices, false);
+        const std::optional<Edited> tracked = editedBy(command, session, choices, true);
+        command.act(session, choices);
+        if (session.problem() || !plain || !tracked || !isTrackable(command.name, before, *plain))
+            return;
+        const bool isReplacement = std::ranges::find(replacements, command.name) != replacements.end() &&
+                                   (plain->at.anchor != plain->at.head || command.name == "input method");
+        const std::string wrong =
+            difference(tracked->document, plain->document, plain->document, !isReplacement);
+        if (!wrong.empty())
+            session.fail("the accepted edit is not the untracked one:" + wrong);
+    };
+    return result;
+}
+
+// --- Resolving in parts
+
+// Calls visit(author, kind) for every tracked change.
+template <class Visit> void eachRevision(const Document& document, const Visit& visit) {
+    const auto record = [&visit](const auto& change) {
+        if (change)
+            visit(change->info->author, RevisionKind::Formatting);
+    };
+    const auto marks = [&](const Ref<RevisionMarks>& held) {
+        if (held && held->inserted)
+            visit(held->inserted->info->author, RevisionKind::Insertion);
+        if (held && held->deleted)
+            visit(held->deleted->info->author, RevisionKind::Deletion);
+        if (held)
+            record(held->formatted);
+    };
+    record(document.finalSection->propsChange);
+    for (const Ref<Story>& story : document.stories->all())
+        eachNode(story->blocks, [&]([[maybe_unused]] const auto& node) {
+            using Node = std::remove_cvref_t<decltype(*node)>;
+            if constexpr (requires { node->propsChange; })
+                record(node->propsChange);
+            if constexpr (std::is_same_v<Node, Paragraph>) {
+                marks(node->mark.marks);
+                if (node->mark.sectionBreak)
+                    record(node->mark.sectionBreak->propsChange);
+                for (const Run& run : node->runs)
+                    marks(run.marks);
+                for (const InlineObject& object : node->objects)
+                    if (const auto* field = std::get_if<Ref<Field>>(&object))
+                        for (const Run& run : (*field)->cached.runs)
+                            marks(run.marks);
+            } else if constexpr (std::is_same_v<Node, Row> || std::is_same_v<Node, Cell>) {
+                marks(node->marks);
+            }
+        });
+}
+
+// The text of the document that a filter leaves alone, by a plain reading of SPEC 6.5: all but what has a
+// mark that it means, or is in a row or cell that has one, or belongs to a move or a field with markers,
+// which may go with their other parts.
+class LeftAlone {
+public:
+    LeftAlone(const Document& document, const RevisionFilter& filter, Resolution resolution)
+        : filter_(filter), isAccept_(resolution == Resolution::Accept) {
+        std::map<BlockId, std::size_t> order;
+        for (const StoryText& text : storyTexts(document))
+            for (const Paragraph* paragraph : text.paragraphs)
+                order.emplace(paragraph->id, order.size());
+        if (filter.range) {
+            const auto placeOf = [&](Position at, bool isEnd) {
+                const std::u16string& text = findParagraph(document, at.block)->text;
+                const std::size_t start = clusterStart(text, at.offset);
+                return Place(order.at(at.block),
+                             isEnd && start != at.offset ? nextGrapheme(text, at.offset) : start);
+            };
+            const auto& [a, b] = *filter.range;
+            const bool isForwards = placeOf(a, false) < placeOf(b, false);
+            from_ = placeOf(isForwards ? a : b, false);
+            to_ = placeOf(isForwards ? b : a, true);
+        }
+        order_ = std::move(order);
+        for (const Ref<Story>& story : document.stories->all())
+            add(story->blocks, false);
+    }
+    const std::u16string& text() const { return text_; }
+
+private:
+    using Place = std::pair<std::size_t, std::size_t>; // of a paragraph in the document, and in its text
+
+    bool isInRange(const Paragraph& paragraph, std::size_t offset) const {
+        const Place place(order_.at(paragraph.id), offset);
+        return !filter_.range || (from_ <= place && place < to_);
+    }
+    // Whether it means all text in the blocks: at least one paragraph, from its start on.
+    bool isAllInRange(const BlockList& blocks) const {
+        bool result = true;
+        eachNode(blocks, [&]([[maybe_unused]] const auto& node) {
+            if constexpr (std::is_same_v<decltype(node), const Ref<Paragraph>&>) {
+                const std::size_t place = order_.at(node->id);
+                result = result && (!filter_.range ||
+                                    (from_ <= Place(place, 0) && Place(place, node->text.size()) <= to_));
+            }
+        });
+        return result;
+    }
+    bool isMeant(const Ref<RevisionMarks>& marks) const {
+        const auto kind = isAccept_ ? RevisionKind::Deletion : RevisionKind::Insertion;
+        const auto& mark = !marks ? std::nullopt : isAccept_ ? marks->deleted : marks->inserted;
+        return mark && filter_.kind.value_or(kind) == kind &&
+               (!filter_.author || *filter_.author == mark->info->author);
+    }
+    static bool isMoved(const Ref<RevisionMarks>& marks) {
+        return marks &&
+               ((marks->deleted && marks->deleted->move) || (marks->inserted && marks->inserted->move));
+    }
+
+    void add(const BlockList& blocks, bool isGoing) {
+        for (std::size_t i = 0; i < blocks.size(); ++i)
+            std::visit([&](const auto& node) { add(*node, isGoing); }, blocks.at(i));
+    }
+    void add(const Paragraph& paragraph, bool isGoing) {
+        std::size_t offset = 0;
+        for (const Unit& unit : unitsOf(paragraph.text, paragraph.runs, paragraph.objects)) {
+            const Ref<RevisionMarks>& marks = unit.attributes.marks;
+            if (!isGoing && !isMoved(marks) && !random_documents::pairOf(unit) &&
+                !(isMeant(marks) && isInRange(paragraph, offset)))
+                text_ += unit.character;
+            ++offset;
+        }
+    }
+    void add(const Table& table, bool isGoing) {
+        for (const Ref<Row>& row : table.rows) {
+            const bool isRowInRange = std::ranges::all_of(
+                row->cells, [this](const Ref<Cell>& cell) { return isAllInRange(cell->children); });
+            const bool isRowGoing = isMoved(row->marks) || (isMeant(row->marks) && isRowInRange);
+            for (const Ref<Cell>& cell : row->cells)
+                add(cell->children, isGoing || isRowGoing || isMoved(cell->marks) ||
+                                        (isMeant(cell->marks) && isAllInRange(cell->children)));
+        }
+    }
+    void add(const OpaqueBlock& /*block*/, bool /*isGoing*/) {}
+    template <class Node> void add(const Node& container, bool isGoing) { add(container.children, isGoing); }
+
+    const RevisionFilter& filter_;
+    bool isAccept_;
+    std::map<BlockId, std::size_t> order_;
+    Place from_, to_;
+    std::u16string text_;
+};
+
+std::u16string textOf(const Document& document) {
+    std::u16string result;
+    for (const StoryText& text : storyTexts(document))
+        for (const Paragraph* paragraph : text.paragraphs)
+            result += paragraph->text;
+    return result;
+}
+
+// Whether the letters are all there, in this order.
+bool contains(std::u16string_view all, std::u16string_view letters) {
+    for (const char16_t letter : all)
+        if (!letters.empty() && letters.front() == letter)
+            letters.remove_prefix(1);
+    return letters.empty();
+}
+
+std::map<PairId, std::size_t> markersOf(const Document& document) {
+    std::map<PairId, std::size_t> result;
+    for (const StoryText& text : storyTexts(document))
+        for (const Paragraph* paragraph : text.paragraphs)
+            for (const Unit& unit : unitsOf(paragraph->text, paragraph->runs, paragraph->objects))
+                if (const std::optional<PairId> pair = random_documents::pairOf(unit))
+                    ++result[*pair];
+    return result;
+}
+
+// Whether only some of the markers of a field are left. The plain model does not take the others along
+// (SPEC 4.6).
+bool hasBrokenField(const Document& before, const Document& after) {
+    std::map<PairId, std::size_t> whole = markersOf(before);
+    return std::ranges::any_of(markersOf(after),
+                               [&whole](const auto& pair) { return whole[pair.first] != pair.second; });
+}
+
+// Resolves what the filter means and checks what became of the rest.
+void resolve(Session& session, const RevisionFilter& filter, Resolution resolution) {
+    if (session.problem())
+        return;
+    const bool isAccept = resolution == Resolution::Accept;
+    session.note(std::string(isAccept ? "accept" : "reject") + (filter.range ? " the selected" : " all") +
+                 (filter.author ? " by " + std::string(filter.author->begin(), filter.author->end()) : "") +
+                 (filter.kind ? " of kind " + std::to_string(static_cast<int>(*filter.kind)) : ""));
+    const Document before = session.editor.document();
+    session.run(resolveRevisions(session.editor.context(), filter, resolution));
+    if (session.problem())
+        return;
+    const Document& after = session.editor.document();
+    if (!contains(textOf(after), LeftAlone(before, filter, resolution).text()))
+        session.fail("text went that was not meant");
+    if (filter.range)
+        return;
+    eachRevision(after, [&](const std::u16string& author, RevisionKind kind) {
+        if (filter.author.value_or(author) == author && filter.kind.value_or(kind) == kind)
+            session.fail("a change that was meant is still there");
+    });
+    if (filter.author || filter.kind)
+        return;
+    const Document wanted = isAccept ? revision_model::accepted(before) : revision_model::rejected(before);
+    if (!hasBrokenField(before, wanted) && !equalIgnoringBlockIds(revision_model::comparable(after, before),
+                                                                  revision_model::comparable(wanted, before)))
+        session.fail("not what the plain model gives:" + difference(after, wanted, before, false));
+}
+
+RevisionFilter chooseFilter(Session& session, const Choices& choices, bool withRange) {
+    static const std::array<std::optional<std::u16string>, 4> authors{std::nullopt, u"Ann", u"Bo", u"Bob"};
+    RevisionFilter result;
+    result.author = authors.at(choices.pick(0, authors.size()));
+    if (const std::size_t kind = choices.pick(1, 4); kind > 0)
+        result.kind = static_cast<RevisionKind>(kind - 1);
+    if (withRange && choices.pick(1, 2) == 1)
+        result.range = TextRange{session.editor.selection().anchor, session.editor.selection().head};
+    return result;
+}
+
+void resolveSome(Session& session, const Choices& choices) {
+    resolve(session, chooseFilter(session, choices, true),
+            choices.pick(2, 2) == 0 ? Resolution::Accept : Resolution::Reject);
+}
+
+// One author and kind after the other, each accepted or rejected, until nothing is left.
+void resolveInParts(Session& session, const Choices& choices) {
+    static const std::array<std::u16string, 3> authors{u"Bob", u"Ann", u"Bo"};
+    for (std::size_t i = 0; i < 9; ++i)
+        resolve(session, {{}, authors.at(i % 3), static_cast<RevisionKind>((i + i / 3) % 3)},
+                choices.pick(i % 3, 2) == 0 ? Resolution::Accept : Resolution::Reject);
+    if (!session.problem())
+        eachRevision(session.editor.document(), [&session](const std::u16string& /*author*/, RevisionKind) {
+            session.fail("a change is left");
+        });
+}
+
+} // namespace
+
+TEMPLATE_TEST_CASE_SIG("rejecting all tracked edits gives the document from before", "",
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
+    const auto effects = runSequences(part, false, true, 40, [](const Document& start) {
+        Commands result = editsWithout({"track changes"});
+        result.push_back({"reject all", 12, [start](Session& session, const Choices& /*choices*/) {
+                              rejectAll(session, start);
+                          }});
+        return result;
+    });
+    CHECK(effects.contains("reject all"));
+}
+
+TEMPLATE_TEST_CASE_SIG("accepting a tracked edit gives what it does without tracking", "",
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
+    runSequences(part, false, false, 20, [](const Document& /*start*/) {
+        Commands result;
+        for (const EditCommand& command :
+             editsWithout({"track changes", "undo", "redo", "save snapshot", "mark saved", "wait"}))
+            result.push_back(compared(command));
+        return result;
+    });
+}
+
+TEMPLATE_TEST_CASE_SIG("resolving in parts ends without revisions and takes only what is meant", "",
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
+    const auto effects = runSequences(part, true, true, 30, [](const Document& /*start*/) {
+        Commands result = editCommands();
+        result.push_back({"resolve some", 25, resolveSome});
+        result.push_back({"resolve in parts", 6, resolveInParts});
+        result.push_back({"resolve all", 10, [](Session& session, const Choices& choices) {
+                              resolve(session, {},
+                                      choices.pick(0, 2) == 0 ? Resolution::Accept : Resolution::Reject);
+                          }});
+        return result;
+    });
+    for (const char* command : {"resolve some", "resolve in parts", "resolve all"})
+        CHECK(effects.contains(command));
+}
+
+} // namespace de::test::property::laws

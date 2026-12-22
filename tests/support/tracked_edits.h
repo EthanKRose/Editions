@@ -113,6 +113,23 @@ inline bool loseUntrackable(const Document& before, const Document& after) {
     return !std::ranges::includes(untrackable(after), untrackable(before));
 }
 
+// Whether a cell lies wholly in each of the touched columns. Tracking marks cells, so nothing can say that a
+// column without one goes.
+inline bool haveCells(const TableArea& area) {
+    std::set<std::size_t> covered;
+    for (const Ref<Row>& row : area.table->rows) {
+        std::size_t column = row->props->gridBefore.value_or(0);
+        for (const Ref<Cell>& cell : row->cells) {
+            const std::size_t end = column + cell->props->gridSpan.value_or(1);
+            if (column >= area.firstColumn && end <= area.endColumn)
+                for (std::size_t i = column; i < end; ++i)
+                    covered.insert(i);
+            column = end;
+        }
+    }
+    return covered.size() == area.endColumn - area.firstColumn;
+}
+
 using Letter = std::pair<char16_t, const void*>; // the object tells object characters apart
 
 inline const void* identityOf(const Unit& unit) {
@@ -240,13 +257,39 @@ inline Slice unwrapped(Slice slice) {
     return slice;
 }
 
+// With one bookmark around any part of the text, and one at a place. A slice keeps only those that were
+// copied whole, which random ones hardly ever are.
+inline Document withBookmarks(Document document, Random& random, std::uint32_t number) {
+    const std::vector<BlockId> order = placed(blocksOf(document, StoryKind::Body)).paragraphs;
+    const auto isBefore = [&order](Position a, Position b) {
+        return std::pair(std::ranges::find(order, a.block), a.offset) <
+               std::pair(std::ranges::find(order, b.block), b.offset);
+    };
+    for (const std::uint64_t id : {std::uint64_t{901}, std::uint64_t{902}}) {
+        Position start = random.place(document);
+        Position end = id == 901 ? random.place(document) : start;
+        if (isBefore(end, start))
+            std::swap(start, end);
+        AnchorPayload payload;
+        payload.name = u"pasted" + std::u16string(1, static_cast<char16_t>(u'0' + number % 1000)) +
+                       (id == 901 ? u"range" : u"place");
+        REQUIRE(
+            applyStep(document,
+                      SetAnchor{{id}, AnchorRecord{{{id}, AnchorKind::Bookmark, start, end}, ref(payload)}})
+                .ok());
+    }
+    return document;
+}
+
 // `source` seeds what is pasted; its letters are not in the documents, and others for each `source` that is
 // near.
 inline std::vector<NamedCommand> structuralCommands(std::uint32_t source) {
     Random random(source, static_cast<char16_t>(0x8000 + 0x200 * (source % 15)));
     random.kind = StoryKind::Body;
     const Document other = random.document(random.body(), source);
-    const Slice slice = copySlice(other, {random.place(other), random.place(other)});
+    Slice slice = copySlice(other, {random.place(other), random.place(other)});
+    if (!slice.isEmpty())
+        slice.content = withBookmarks(std::move(slice.content), random, source);
     const auto orNothing = [](Result<Transaction> result) {
         return result ? std::move(result).value() : Transaction{};
     };

@@ -49,22 +49,6 @@ void checkAllDid(std::map<std::string, int>& edits) {
     }
 }
 
-// Whether a cell lies wholly in each of the touched columns.
-bool haveCells(const TableArea& area) {
-    std::set<std::size_t> covered;
-    for (const Ref<Row>& row : area.table->rows) {
-        std::size_t column = row->props->gridBefore.value_or(0);
-        for (const Ref<Cell>& cell : row->cells) {
-            const std::size_t end = column + cell->props->gridSpan.value_or(1);
-            if (column >= area.firstColumn && end <= area.endColumn)
-                for (std::size_t i = column; i < end; ++i)
-                    covered.insert(i);
-            column = end;
-        }
-    }
-    return covered.size() == area.endColumn - area.firstColumn;
-}
-
 std::vector<BlockId> paragraphsIn(const BlockList& blocks) {
     std::vector<BlockId> result;
     eachNode(blocks, [&result]([[maybe_unused]] const auto& node) {
@@ -120,6 +104,7 @@ TEST_CASE("tracked edits taken back give the old document") {
 TEST_CASE("one tracked edit accepted is the edit without tracking") {
     std::map<std::string, int> edits;
     std::size_t compared = 0; // edits of tables and pastes, with their anchors
+    std::size_t brought = 0;  // pastes that had anchors of their own
     for (std::uint32_t seed = firstSeed; seed < firstSeed + 500; ++seed) {
         Random random(seed);
         const Document start = random.document(withoutRevisions(random.body()), seed);
@@ -148,6 +133,7 @@ TEST_CASE("one tracked edit accepted is the edit without tracking") {
                 acceptChanges(whole);
                 REQUIRE(anchorPlaces(whole, isDeleted) == anchorPlaces(wanted, isDeleted));
                 ++compared;
+                brought += wanted.anchors->size() > start.anchors->size() ? 1U : 0U;
             }
             now = comparable(accepted(now), start);
             wanted = comparable(wanted, start);
@@ -156,15 +142,14 @@ TEST_CASE("one tracked edit accepted is the edit without tracking") {
         }
         INFO("accepted " << print(now, {}, random.kind));
         INFO("wanted   " << print(wanted, plain.editor.selection(), random.kind));
-        // New text is behind the old one's anchors. And where an anchor goes with paragraphs that go is for
-        // accepting to decide.
-        if (at.anchor != at.head && (command.replaces || at.anchor.block != at.head.block)) {
+        if (at.anchor != at.head && command.replaces) { // new text is behind the old one's anchors
             now = withoutAnchors(now);
             wanted = withoutAnchors(wanted);
         }
         REQUIRE(equalIgnoringBlockIds(now, wanted));
     }
     CHECK(compared > 100);
+    CHECK(brought > 5);
     checkAllDid(edits);
 }
 
