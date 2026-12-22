@@ -29,12 +29,31 @@ inline bool obeysRule1(Document document, const std::vector<Step>& steps) {
     return true;
 }
 
+// The document with its body as a story of another kind, and with a body of one empty paragraph.
+inline Document movedTo(StoryKind kind, const Document& document) {
+    if (kind == StoryKind::Body)
+        return document;
+    Paragraph empty = p();
+    empty.id = {100000};
+    Document result = withStory(withBody(document, blocks(empty)), {{3}, kind, body(document), {}});
+    if (kind == StoryKind::Comment) {
+        Comment comment;
+        comment.id = {1};
+        comment.story = {3};
+        result.comments = ref(CommentTable({comment}));
+    }
+    return result;
+}
+
 // Runs the command on the document written in `before`, and checks that it gives `after`, by valid steps that
-// can be undone and redone exactly. If only the selection differs, there must be no step.
-inline void check(std::u16string_view before, const Command& command, std::u16string_view after) {
-    const Marked start = parse(before);
+// can be undone and redone exactly. If only the selection differs, there must be no step. The text can stand
+// for a story of another kind.
+inline void check(std::u16string_view before, const Command& command, std::u16string_view after,
+                  StoryKind kind = StoryKind::Body) {
+    Marked start = parse(before);
     const std::string expected = print(parse(after));
-    INFO("before:   " << print(start));
+    start.document = movedTo(kind, start.document);
+    INFO("before:   " << print(start.document, start.selection, kind));
     INFO("expected: " << expected);
     REQUIRE(validate(start.document).empty());
     Editor editor(start.document);
@@ -45,7 +64,7 @@ inline void check(std::u16string_view before, const Command& command, std::u16st
     const Result<void> done = editor.run(transaction);
     INFO((done ? std::string() : done.error().message));
     REQUIRE(done.ok());
-    CHECK(print(editor.document(), editor.selection()) == expected);
+    CHECK(print(editor.document(), editor.selection(), kind) == expected);
 
     const Document changed = editor.document();
     if (changed == start.document) {

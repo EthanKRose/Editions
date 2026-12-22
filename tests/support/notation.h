@@ -27,7 +27,8 @@
 //           c centred, n<number> list, l<number> list level, i indented; c, n, l and i are direct.
 // After }   S section break, b bold mark, + mark inserted by Ann.
 // In {...}  [ anchor and ] head of the selection, ^ both; *bold* $italic$ _link_ +inserted by Ann+; ( and )
-//           inline content control; ~ line break, % page break, <1 =1 >1 field markers of pair 1.
+//           inline content control; ~ line break, % page break, # note reference, <1 =1 >1 field markers of
+//           pair 1.
 //
 // List 1 is numbered and list 2 bulleted, with nine levels each.
 namespace de::test {
@@ -85,6 +86,8 @@ inline Document emptyDocument() {
 
 class Parser {
 public:
+    static constexpr StoryId noteStory{2};
+
     explicit Parser(std::u16string_view text) : text_(text) {}
 
     Marked parse() {
@@ -93,6 +96,12 @@ public:
             throw std::invalid_argument("notation: a closing bracket too many");
         Marked result{emptyDocument(), {anchor_, head_}};
         result.document.stories = ref(StoryMap({ref(std::move(body))}));
+        if (hasNote_) {
+            Paragraph note = p(u"note");
+            note.id = {200000};
+            result.document =
+                withStory(result.document, {noteStory, StoryKind::Footnote, test::blocks(note), {}});
+        }
         result.document.anchors = ref(AnchorTable(std::move(controls_)));
         return result;
     }
@@ -273,6 +282,10 @@ private:
             case u'%':
                 add(obj(Break{}));
                 break;
+            case u'#':
+                add(obj(NoteRef{noteStory, false}));
+                hasNote_ = true;
+                break;
             case u'<':
             case u'=':
             case u'>': {
@@ -298,6 +311,7 @@ private:
     std::size_t at_ = 0;
     std::uint64_t nextId_ = 1;
     Position anchor_, head_;
+    bool hasNote_ = false;
     std::vector<AnchorRecord> controls_;
 };
 
@@ -406,6 +420,8 @@ private:
     static std::string print(const InlineObject& object) {
         if (std::holds_alternative<Ref<Break>>(object))
             return "%";
+        if (std::holds_alternative<Ref<NoteRef>>(object))
+            return "#";
         const auto* marker = std::get_if<Ref<OpaqueInline>>(&object);
         if (!marker || (*marker)->role == MarkerRole::None)
             return "?";
@@ -424,9 +440,15 @@ private:
 // The document, whose blocks are numbered 1, 2, 3, ... in reading order, a parent before its children.
 inline Marked parse(std::u16string_view text) { return notation::Parser(text).parse(); }
 
-// The body in the same notation. Parsing and printing a text brings it into one form for comparing.
-inline std::string print(const Document& document, const Selection& selection) {
-    return notation::Printer(document, selection).blocks(body(document));
+// The body, or the last story of another kind, in the same notation. Parsing and printing a text brings it
+// into one form for comparing.
+inline std::string print(const Document& document, const Selection& selection,
+                         StoryKind kind = StoryKind::Body) {
+    Ref<Story> story;
+    for (const Ref<Story>& each : document.stories->all())
+        if (each->kind == kind)
+            story = each;
+    return notation::Printer(document, selection).blocks(story->blocks);
 }
 inline std::string print(const Marked& marked) { return print(marked.document, marked.selection); }
 

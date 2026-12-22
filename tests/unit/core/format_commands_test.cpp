@@ -192,6 +192,19 @@ TEST_CASE("formatting chosen at a caret waits for the next typed text") {
     }
 }
 
+TEST_CASE("the empty last paragraph of a story is formatted with the ones before it") {
+    check(u"{a[b} {]}", makeBold, u"{a[*b*}b {]}b");
+    check(u"{a[b} {]}", center, u"c{a[b} c{]}");
+    check(u"{a[b} W({]})", center, u"c{a[b} W(c{]})");
+    check(u"{a[b} {]}", center, u"c{a[b} c{]}", StoryKind::Header);
+    check(u"{a[b} {]}", numbers, u"n3l0{a[b} n3l0{]}");
+    // Another paragraph that the selection only reaches the start of is not.
+    check(u"{a[b} {]} {c}", makeBold, u"{a[*b*}b {]} {c}");
+    check(u"{a[b} {]} {c}", center, u"c{a[b} {]} {c}");
+    check(u"{a[b} T({]}) {}", center, u"c{a[b} T({]}) {}");
+    check(u"{a[b} {]c}", makeBold, u"{a[*b*}b {]c}");
+}
+
 TEST_CASE("formatting chosen in a paragraph that then became empty stays in step with its mark") {
     Session s(u"{^a}");
     s.run(makeBold);

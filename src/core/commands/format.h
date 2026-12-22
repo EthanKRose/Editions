@@ -10,11 +10,13 @@ namespace de {
 // Formatting commands (SPEC 5.5). See text.h for what holds for all commands. The selection stays.
 
 // Changes the selected text, one step per paragraph, and by another step the mark of each paragraph whose end
-// is selected. Links and tracked changes stay. At a caret in an empty paragraph it changes the mark;
-// elsewhere it only sets how the next typed text looks (EditContext::typingProps).
+// is selected, or which is the empty last one of its story. Links and tracked changes stay. At a caret in an
+// empty paragraph it changes the mark; elsewhere it only sets how the next typed text looks
+// (EditContext::typingProps).
 Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch);
 
 // Changes every paragraph that the selection touches, except a last one of which it only reaches the start.
+// The empty last paragraph of a story counts as touched.
 Transaction applyParagraphProps(const EditContext& context, const ParagraphPropsPatch& patch);
 
 // Gives those paragraphs a paragraph style in the place of all their direct formatting, lists included; what

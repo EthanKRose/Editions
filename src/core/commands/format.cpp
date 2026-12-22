@@ -69,6 +69,13 @@ Transaction withSelection(const EditContext& context, std::vector<Step> steps, U
     return {std::move(steps), context.selection, label};
 }
 
+// Whether the range reaches the empty last paragraph of a story from an earlier one. It is formatted as well:
+// no selection can hold more of it.
+bool reachesEmptyEnd(const Document& document, const Range& range) {
+    return range.from.block != range.to.block && findParagraph(document, range.to.block)->text.empty() &&
+           !placeAfter(document, range.to.block);
+}
+
 } // namespace
 
 Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch) {
@@ -92,6 +99,7 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
         return result;
     }
 
+    const bool isEndIncluded = reachesEmptyEnd(context.document, *range);
     std::vector<Step> steps;
     for (const Paragraph* paragraph : paragraphsIn(context.document, *range)) {
         const bool isLast = paragraph->id == to.block;
@@ -99,7 +107,7 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
         const auto end = isLast ? to.offset : static_cast<std::uint32_t>(paragraph->text.size());
         if (const std::optional<SetRuns> step = formatText(*paragraph, start, end, patched))
             steps.emplace_back(*step);
-        if (!isLast)
+        if (!isLast || isEndIncluded)
             if (const std::optional<SetBlockAttrs> step = formatMark(*paragraph, patched))
                 steps.emplace_back(*step);
     }
@@ -111,9 +119,11 @@ Transaction changeParagraphs(const EditContext& context, UndoLabel label, const 
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range)
         return {};
+    const bool isEndLeftOut = range->to.offset == 0 && range->from.block != range->to.block &&
+                              !reachesEmptyEnd(context.document, *range);
     std::vector<Step> steps;
     for (const Paragraph* paragraph : paragraphsIn(context.document, *range)) {
-        if (paragraph->id == range->to.block && range->to.offset == 0 && range->from.block != range->to.block)
+        if (isEndLeftOut && paragraph->id == range->to.block)
             continue;
         std::optional<ParagraphProps> now = change(*paragraph);
         if (!now || *now == *paragraph->props)
