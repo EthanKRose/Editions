@@ -1,0 +1,30 @@
+#include <QGenericPlugin>
+#include <QGuiApplication>
+#include <QTimer>
+#include <QWindow>
+
+// Test code that Qt itself loads into the built app (QT_QPA_GENERIC_PLUGINS), so the app needs none. Waits
+// for a window on screen, reports it and closes it. The caller of create() owns the returned timer.
+class StartupProbe : public QGenericPlugin {
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID QGenericPluginFactoryInterface_iid FILE "startup_probe.json")
+
+public:
+    QObject* create(const QString& /*key*/, const QString& /*specification*/) override {
+        auto* timer = new QTimer;
+        QObject::connect(timer, &QTimer::timeout, timer, [timer] {
+            for (QWindow* window : QGuiApplication::topLevelWindows()) {
+                if (!window->isExposed())
+                    continue;
+                timer->stop();
+                qInfo("startup probe: window shown: %s", qUtf8Printable(window->title()));
+                window->close();
+                return;
+            }
+        });
+        timer->start(20);
+        return timer;
+    }
+};
+
+#include "startup_probe.moc"

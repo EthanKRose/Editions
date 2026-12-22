@@ -4,6 +4,9 @@ file(GLOB_RECURSE de_headers CONFIGURE_DEPENDS src/*.h tests/*.h)
 # The build_rules cases break the rules on purpose.
 list(FILTER de_sources EXCLUDE REGEX "/tests/build_rules/cases/")
 list(FILTER de_headers EXCLUDE REGEX "/tests/build_rules/cases/")
+# The sanitizer probes are wrong on purpose and built only in sanitizer builds: formatted, not analysed.
+set(de_tidy_sources ${de_sources})
+list(FILTER de_tidy_sources EXCLUDE REGEX "/tests/sanitizers/")
 
 set(de_llvm_dirs "")
 if(APPLE)
@@ -29,4 +32,4 @@ endfunction()
 de_add_lint_target(format-check "${DE_CLANG_FORMAT}" clang-format
     --dry-run --Werror ${de_sources} ${de_headers})
 de_add_lint_target(tidy "${DE_CLANG_TIDY}" clang-tidy
-    -p ${PROJECT_BINARY_DIR} --quiet ${de_sources})
+    -p ${PROJECT_BINARY_DIR} --quiet ${de_tidy_sources})

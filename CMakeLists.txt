@@ -39,12 +39,37 @@ if(BUILD_TESTING)
         file(TO_CMAKE_PATH "$ENV{SystemRoot}/Fonts" windows_fonts)
         list(APPEND ui_test_environment "QT_QPA_FONTDIR=${windows_fonts}")
     endif()
-    set_tests_properties(ui_main_window PROPERTIES ENVIRONMENT "${ui_test_environment}")
+    # Starts the real program. Qt loads the probe into it, which closes the window it finds.
+    qt_add_plugin(startup_probe PLUGIN_TYPE generic CLASS_NAME StartupProbe tests/ui/startup_probe.cpp)
+    set_target_properties(startup_probe PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/test_plugins/generic)
+    target_link_libraries(startup_probe PRIVATE Qt6::Gui)
+    de_set_warnings(startup_probe)
+    add_test(NAME ui_editions_starts
+        COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:editions> "-DEXPECT=window shown: Editions" -DEXIT=zero
+            -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
+
+    set_tests_properties(ui_main_window ui_editions_starts
+        PROPERTIES ENVIRONMENT "${ui_test_environment}" RUN_SERIAL ON)  # their timers dislike a loaded machine
+    set_property(TEST ui_editions_starts APPEND PROPERTY ENVIRONMENT
+        QT_PLUGIN_PATH=${PROJECT_BINARY_DIR}/test_plugins QT_QPA_GENERIC_PLUGINS=startup_probe)
+
+    if(DE_SANITIZE)  # proof that the sanitizers are active: each tiny program must be caught
+        foreach(probe IN ITEMS "heap_overflow=heap-buffer-overflow" "signed_overflow=signed integer overflow")
+            string(REGEX MATCH "^([^=]+)=(.*)$" unused "${probe}")
+            set(name ${CMAKE_MATCH_1})
+            set(report "${CMAKE_MATCH_2}")
+            add_executable(${name} tests/sanitizers/${name}.cpp)
+            add_test(NAME sanitizer.${name}
+                COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:${name}> "-DEXPECT=${report}" -DEXIT=nonzero
+                    -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
+        endforeach()
+    endif()
 
     add_subdirectory(tests/build_rules)
 endif()
 
 include(cmake/Lint.cmake)
 if(BUILD_TESTING)
-    add_dependencies(tidy main_window_test_autogen)  # clang-tidy reads the .moc the test includes
+    add_dependencies(tidy main_window_test_autogen startup_probe_autogen)  # clang-tidy reads the .moc the test includes
 endif()
