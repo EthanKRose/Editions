@@ -435,6 +435,7 @@ Edge rules:
 - If a mark goes away but what follows is not a paragraph under the same parent (a table, an opaque block, the start or end of a `Wrapper` or `FieldBlock`, the end of the cell or story), there is nothing to join. If the paragraph is now empty and is not the last block of its container, it is removed. Otherwise it stays and its mark becomes untracked.
 - Rejecting an inserted mark also restores the `propsChange` of the next paragraph if it has the same `RevisionInfo`; accepting it drops that record. This holds even if the filter names only insertions.
 - Rejecting an inserted table row that contains text someone else inserted removes that text too.
+- A row or cell whose text is all in the range is covered with its last paragraph end too, so nothing in it stays marked.
 - Resolving part of a run splits the run.
 - Resolving a paragraph-crossing deletion by selection affects only what is selected.
 
