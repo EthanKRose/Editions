@@ -89,7 +89,9 @@ Ref<Table> repairTable(const Ref<Table>& table) {
 
 std::vector<Ref<Row>> withoutRows(const std::vector<Ref<Row>>& rows, const std::vector<bool>& isGoing) {
     std::vector<Ref<Row>> result;
-    std::vector<Place> lost; // the merges that started in the rows just removed and still go on
+    // The cells of the rows just removed that a merge could start in, or go on from one that is lost. Any
+    // cell that continues none may: it needs no mark for that (4.3, rule 5).
+    std::vector<Place> lost;
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const std::vector<Place> places = placesOf(*rows[i]);
         const auto isLost = [&](std::size_t cell) {
@@ -97,7 +99,7 @@ std::vector<Ref<Row>> withoutRows(const std::vector<Ref<Row>>& rows, const std::
         };
         std::vector<Place> stillLost;
         for (std::size_t cell = 0; isGoing[i] && cell < places.size(); ++cell)
-            if (isLost(cell) || rows[i]->cells[cell]->props->verticalMerge == VerticalMerge::Start)
+            if (isLost(cell) || !continues(*rows[i]->cells[cell]))
                 stillLost.push_back(places[cell]);
         if (!isGoing[i]) {
             result.push_back(withCells(rows[i], [&](std::size_t cell, CellProps& props) {

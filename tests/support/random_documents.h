@@ -36,6 +36,8 @@ struct Node {
     Paragraph attributes = {}; // of a paragraph: all but its content
     Units units = {};          // its content
     CellProps cell = {};       // of a cell
+    RowProps row = {};         // of a row
+    std::size_t columns = 0;   // of a table's grid
     std::vector<Node> children = {};
     bool isCovered = false; // lies between the ends of the range; of a paragraph: its mark is selected
 };
@@ -50,6 +52,7 @@ inline BlockList toBlocks(const Nodes& nodes);
 inline Ref<Row> toRow(const Node& node) {
     Row result;
     result.id = node.id;
+    result.props = ref(node.row);
     for (const Node& child : node.children) {
         Cell cell;
         cell.id = child.id;
@@ -67,7 +70,7 @@ inline Block toBlock(const Node& node) {
         result.id = node.id;
         for (const Node& child : node.children)
             result.rows.push_back(toRow(child));
-        result.grid.assign(3, fromPoints(72));
+        result.grid.assign(node.columns, fromPoints(72));
         return ref(std::move(result));
     }
     case Kind::Wrapper: {
@@ -407,7 +410,7 @@ private:
             if (choice == 0 || choice == 1)
                 result.push_back(table(depth));
             else if (choice == 2)
-                result.push_back({Kind::Wrapper, newId(), {}, {}, {}, list(depth + 1, mayEnd, isLastOnly)});
+                result.push_back(holder(Kind::Wrapper, list(depth + 1, mayEnd, isLastOnly)));
             else if (choice == 3)
                 result.push_back(fieldBlock(depth, mayEnd));
             else if (choice == 4)
@@ -420,8 +423,14 @@ private:
         return result;
     }
 
+    Node holder(Kind type, Nodes children) {
+        Node result{type, newId()};
+        result.children = std::move(children);
+        return result;
+    }
+
     Node fieldBlock(int depth, bool mayEndSection) {
-        Node result{Kind::FieldBlock, newId(), {}, {}, {}, list(depth + 1, mayEndSection, true)};
+        Node result = holder(Kind::FieldBlock, list(depth + 1, mayEndSection, true));
         if (!startsWell(result.children))
             result.children.insert(result.children.begin(), paragraph(false));
         return result;
@@ -429,13 +438,25 @@ private:
 
     Node table(int depth) {
         Node result{Kind::Table, newId()};
+        result.columns = 1 + pick(5);
         for (std::size_t rows = pick(6) == 0 ? 0 : 1 + pick(3); rows > 0; --rows) {
             Node row{Kind::Row, newId()};
             // Often the same cells as in the row above, some of them merged with those.
             const Node* above = result.children.empty() || pick(3) == 0 ? nullptr : &result.children.back();
-            std::uint32_t free = 3; // columns of the grid
-            for (std::size_t cells = above ? above->children.size() : 1 + pick(3); cells > 0; --cells) {
-                Node next{Kind::Cell, newId(), {}, {}, {}, list(depth + 1, false, false)};
+            auto free = static_cast<std::uint32_t>(result.columns);
+            if (above) {
+                row.row = above->row;
+            } else {
+                if (free > 1 && pick(3) == 0)
+                    row.row.gridBefore = 1 + static_cast<std::uint32_t>(pick(free - 1));
+                free -= row.row.gridBefore.value_or(0);
+                if (free > 1 && pick(3) == 0)
+                    row.row.gridAfter = 1 + static_cast<std::uint32_t>(pick(free - 1));
+                free -= row.row.gridAfter.value_or(0);
+            }
+            for (std::size_t cells = above ? above->children.size() : 1 + pick(std::min(free, 3U)); cells > 0;
+                 --cells) {
+                Node next = holder(Kind::Cell, list(depth + 1, false, false));
                 const auto room = free - static_cast<std::uint32_t>(cells) + 1;
                 if (above)
                     next.cell.gridSpan = above->children[row.children.size()].cell.gridSpan;

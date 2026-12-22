@@ -222,7 +222,7 @@ TEST_CASE("any command at any selection gives a valid document and can be undone
         {"deeper", [](const EditContext& c) { return changeListLevel(c, 1); }}};
 
     std::map<std::string, int> edits;
-    for (std::uint32_t seed = firstSeed; seed < firstSeed + 25; ++seed) {
+    for (std::uint32_t seed = firstSeed; seed < firstSeed + 30; ++seed) {
         INFO("seed " << seed);
         Random random(seed);
         const Document start = random.document(random.body(), seed);
