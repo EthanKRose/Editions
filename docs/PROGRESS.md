@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M1, document core, on the branch `m1-document-core`. M0 is finished and tagged `m0`.
-**Current task:** M1.10 in `docs/PLAN.md`, in two parts: (a) tracked text, paragraphs and formatting, (b) tracked paste and tables, and the generator
-**Last verified commit:** 6d0a501 (M1.10a; debug, asan and release locally)
-**Next action:** finish and review M1.10b (M1.10a is reviewed), then M1.11. Ethan asked on 2026-12-21 for all of M1 to run without check-ins.
+**Current task:** M1.11 in `docs/PLAN.md`: accept and reject
+**Last verified commit:** 5a10108 (M1.10; debug, asan and release locally)
+**Next action:** finish and review M1.11, then M1.12. Ethan asked on 2026-12-21 for all of M1 to run without check-ins.
 
 ## M1: document core
 
@@ -16,7 +16,8 @@
 - [x] M1.7 Editor, history, saved state
 - [x] M1.8 Text, formatting and paste commands, with the property-test generator
 - [x] M1.9 Table commands
-- [ ] M1.10 to M1.13
+- [x] M1.10 Editing with tracking on
+- [ ] M1.11 to M1.13
 
 ## M0: foundation
 
