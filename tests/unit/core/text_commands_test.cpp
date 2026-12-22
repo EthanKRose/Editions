@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -13,8 +14,8 @@
 
 // SPEC 5.5, rule by rule. support/notation.h explains how the documents are written.
 
-using namespace de;
-using namespace de::test;
+// A namespace of its own, so that no name in a header hides one from here.
+namespace de::test::text_commands {
 
 namespace {
 
@@ -39,7 +40,7 @@ Command type(std::u16string text) {
 // --- Deleting
 
 TEST_CASE("deleting inside a paragraph") {
-    for (const Command& command : {backspace, forward, wordBefore, wordAfter}) {
+    for (const Command& command : std::initializer_list<Command>{backspace, forward, wordBefore, wordAfter}) {
         check(u"{ab[cd]e}", command, u"{ab^e}");
         check(u"{ab]cd[e}", command, u"{ab^e}"); // selected backwards
         check(u"{[abc]}S", command, u"{^}S");
@@ -88,7 +89,7 @@ TEST_CASE("without a selection one word goes, with the spaces between it and the
 }
 
 TEST_CASE("joining keeps the first paragraph's properties unless it is empty, and always the second mark") {
-    for (const Command& command : {backspace, wordBefore}) {
+    for (const Command& command : std::initializer_list<Command>{backspace, wordBefore}) {
         check(u"c{one}b H{^two}", command, u"c{one^two}");
         check(u"c{} H{^two}", command, u"H{^two}");
         check(u"c{} H{^}b", command, u"H{^}b");
@@ -97,7 +98,7 @@ TEST_CASE("joining keeps the first paragraph's properties unless it is empty, an
         check(u"{one} {^two}S", command, u"{one^two}S");
         check(u"{one} {^two}+", command, u"{one^two}+");
     }
-    for (const Command& command : {forward, wordAfter}) {
+    for (const Command& command : std::initializer_list<Command>{forward, wordAfter}) {
         check(u"c{one^}S H{two}b", command, u"c{one^two}b");
         check(u"c{^} H{two}S", command, u"H{^two}S");
         check(u"{one^} n1{two}", command, u"{one^two}");
@@ -387,3 +388,5 @@ TEST_CASE("Enter replaces the selection") {
     check(u"{a[b} {c]d}", enter, u"{a} {^d}");
     check(u"{a[b} T({c]d}) {}", enter, u"{a} {^} T({d}) {}");
 }
+
+} // namespace de::test::text_commands

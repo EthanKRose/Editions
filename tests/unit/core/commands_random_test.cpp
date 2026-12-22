@@ -28,8 +28,8 @@
 // Commands on random nested documents with random selections. Deleting is compared with a plain model, which
 // does what SPEC 5.5 and 6.5 say one block and one paragraph mark at a time, on a tree it can change.
 
-using namespace de;
-using namespace de::test;
+// A namespace of its own, so that no name in a header hides one from here.
+namespace de::test::commands_random {
 
 namespace {
 
@@ -129,7 +129,7 @@ bool startsWell(const Nodes& nodes) {
     return first.kind == Kind::Paragraph ||
            ((first.kind == Kind::Wrapper || first.kind == Kind::FieldBlock) && startsWell(first.children));
 }
-bool obeysRule1(const Nodes& body) {
+bool isValid(const Nodes& body) {
     bool result = endsWell(body);
     each(body, [&result](const Node& node) {
         result = result && (!holdsList(node) || endsWell(node.children)) &&
@@ -191,7 +191,7 @@ void removeMark(Nodes& body, BlockId id) {
             } else if (node.units.empty()) {
                 const Node old = node;
                 list.erase(list.begin() + signedOf(i));
-                if (!obeysRule1(body))
+                if (!isValid(body))
                     list.insert(list.begin() + signedOf(i), old);
             }
         });
@@ -245,7 +245,7 @@ void removeRange(Nodes& body, Position from, Position to) {
                             last = node;
                     });
             std::erase_if(list, isGoing);
-            if (!obeysRule1(body)) // it has to stay, but empty
+            if (!isValid(body)) // it has to stay, but empty
                 list.insert(list.begin() + signedOf(i), last);
         })) {
         }
@@ -576,3 +576,5 @@ TEST_CASE("any command at any selection gives a valid document and can be undone
         CHECK(edits[name] > 8);
     }
 }
+
+} // namespace de::test::commands_random

@@ -14,8 +14,8 @@
 
 // Formatting, styles and lists (SPEC 5.5). support/notation.h explains how the documents are written.
 
-using namespace de;
-using namespace de::test;
+// A namespace of its own, so that no name in a header hides one from here.
+namespace de::test::format_commands {
 
 namespace {
 
@@ -339,3 +339,5 @@ TEST_CASE("each kind of formatting command has its own undo label") {
         CHECK(s.editor.undoLabel() == label);
     }
 }
+
+} // namespace de::test::format_commands
