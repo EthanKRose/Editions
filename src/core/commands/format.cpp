@@ -54,13 +54,13 @@ std::optional<SetRuns> formatText(const Paragraph& paragraph, std::uint32_t from
     return isChanged ? std::optional(std::move(step)) : std::nullopt;
 }
 
-std::optional<SetBlockAttrs> formatMark(const Paragraph& paragraph, SharedPatch& patched,
-                                        Revisions& revisions) {
+std::optional<SetBlockAttrs> formatMark(const Document& document, const Paragraph& paragraph,
+                                        SharedPatch& patched, Revisions& revisions) {
     const Ref<RunProps>& now = patched(paragraph.mark.props);
     if (now == paragraph.mark.props)
         return {};
     ParagraphAttrs attrs = attrsOf(paragraph);
-    attrs.mark = revisions.formatted(attrs.mark, now);
+    attrs.mark = revisions.formatted(document, paragraph, now);
     return SetBlockAttrs{paragraph.id, attrs};
 }
 
@@ -91,7 +91,8 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
         const Ref<Paragraph> paragraph = findParagraph(context.document, from.block);
         Transaction result;
         if (paragraph->text.empty())
-            if (const std::optional<SetBlockAttrs> step = formatMark(*paragraph, patched, revisions))
+            if (const std::optional<SetBlockAttrs> step =
+                    formatMark(context.document, *paragraph, patched, revisions))
                 result = withSelection(context, {*step}, UndoLabel::CharacterFormat);
         // In an empty paragraph the mark is enough, unless something was chosen before it became empty.
         if (context.typingProps)
@@ -111,7 +112,8 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
         if (const std::optional<SetRuns> step = formatText(*paragraph, start, end, patched, revisions))
             steps.emplace_back(*step);
         if (!isLast || isEndIncluded)
-            if (const std::optional<SetBlockAttrs> step = formatMark(*paragraph, patched, revisions))
+            if (const std::optional<SetBlockAttrs> step =
+                    formatMark(context.document, *paragraph, patched, revisions))
                 steps.emplace_back(*step);
     }
     return withSelection(context, std::move(steps), UndoLabel::CharacterFormat);

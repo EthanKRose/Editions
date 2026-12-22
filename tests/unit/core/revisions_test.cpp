@@ -534,6 +534,28 @@ TEST_CASE("tracked: taking back Enter gives the paragraph end the look from befo
     CHECK(s.text() == written(u"{-*a*-^}"));
 }
 
+TEST_CASE("tracked: Backspace takes Enter back with later formatting of the paragraph end") {
+    // By the row Format of SPEC 6.4, that keeps the RevisionInfo of Enter, as for paragraph properties.
+    Session s(u"H{^}b");
+    const Document before = s.editor.document();
+    s.run(enter);
+    CHECK(s.text() == written(u"H{}b+ N{^}\"p"));
+    *s.now += 10s;
+    s.run(makeItalic);
+    CHECK(s.paragraph(1).mark.marks->formatted->info ==
+          s.paragraph(0).mark.marks->inserted.value_or(ChangeMark{}).info);
+    s.run(backspace);
+    CHECK(s.text() == written(u"H{^}b"));
+    CHECK(s.editor.document() == before);
+
+    // But not formatting by somebody else.
+    REQUIRE(s.editor.undo());
+    REQUIRE(s.editor.undo());
+    s.editor.setAuthor(u"Bo");
+    s.run(makeItalic);
+    CHECK(s.paragraph(1).mark.marks->formatted->info->author == u"Bo");
+}
+
 TEST_CASE("tracked: Enter in an empty list item changes its formatting") {
     checkAnn(u"n1l1{^}", enter, u"n1l0{^}p");
     checkAnn(u"n1{^}", enter, u"{^}p");

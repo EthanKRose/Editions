@@ -223,17 +223,35 @@ ParagraphAttrs Revisions::formatted(ParagraphAttrs attrs, const Ref<ParagraphPro
     return attrs;
 }
 
+bool Revisions::isFromInsertedEnd(const Document& document, const Paragraph& paragraph,
+                                  const Ref<RevisionInfo>& info) const {
+    if (info->author != context_.author)
+        return false;
+    const Ref<Paragraph> previous = previousSibling(document, paragraph.id);
+    const Ref<RevisionMarks> marks = previous ? previous->mark.marks : nullptr;
+    return marks && marks->inserted && marks->inserted->info == info;
+}
+
 ParagraphAttrs Revisions::formatted(const Document& document, const Paragraph& paragraph,
                                     ParagraphProps now) {
     ParagraphAttrs result =
         formatted(attrsOf(paragraph), std::make_shared<const ParagraphProps>(std::move(now)));
     const Ref<PropsChange<ParagraphProps>>& old = paragraph.propsChange;
-    if (!isOn() || !result.propsChange || !old || old->info->author != context_.author)
-        return result;
-    const Ref<Paragraph> previous = previousSibling(document, paragraph.id);
-    const Ref<RevisionMarks> marks = previous ? previous->mark.marks : nullptr;
-    if (marks && marks->inserted && marks->inserted->info == old->info)
+    if (isOn() && result.propsChange && old && isFromInsertedEnd(document, paragraph, old->info))
         result.propsChange = old; // with the first old properties, as in the new record
+    return result;
+}
+
+ParagraphMark Revisions::formatted(const Document& document, const Paragraph& paragraph,
+                                   const Ref<RunProps>& now) {
+    ParagraphMark result = formatted(paragraph.mark, now);
+    const Ref<PropsChange<RunProps>> old = paragraph.mark.marks ? paragraph.mark.marks->formatted : nullptr;
+    if (!isOn() || !old || !result.marks || !result.marks->formatted || result.marks->formatted == old ||
+        !isFromInsertedEnd(document, paragraph, old->info))
+        return result;
+    RevisionMarks marks = *result.marks;
+    marks.formatted = old;
+    result.marks = shared(std::move(marks));
     return result;
 }
 
