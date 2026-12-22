@@ -413,23 +413,7 @@ private:
         return result;
     }
 
-    void drop(const AnchorRecord& old) {
-        switch (old.anchor.kind) {
-        case AnchorKind::Bookmark: // Word makes the hidden ones, for links and contents lists
-            if (!old.payload || !old.payload->name.starts_with(u'_'))
-                ++dropped_[Dropped::Bookmark];
-            break;
-        case AnchorKind::CommentRange:
-            ++dropped_[Dropped::Comment];
-            break;
-        case AnchorKind::InlineWrapper:
-            ++dropped_[Dropped::ContentControl];
-            break;
-        case AnchorKind::OpaqueRange:
-            ++dropped_[Dropped::OpaqueContent];
-            break;
-        }
-    }
+    void drop(const AnchorRecord& old) { countDropped(old, dropped_); }
 
     void anchor(const AnchorRecord& old) {
         const std::optional<Position> start = moved(old.anchor.start);
@@ -518,6 +502,24 @@ bool isPlainAndEmpty(const Document& document, const Paragraph& paragraph) {
 }
 
 } // namespace
+
+void countDropped(const AnchorRecord& anchor, DropReport& dropped) {
+    switch (anchor.anchor.kind) {
+    case AnchorKind::Bookmark: // Word makes the hidden ones, for links and contents lists
+        if (!anchor.payload || !anchor.payload->name.starts_with(u'_'))
+            ++dropped[Dropped::Bookmark];
+        break;
+    case AnchorKind::CommentRange:
+        ++dropped[Dropped::Comment];
+        break;
+    case AnchorKind::InlineWrapper:
+        ++dropped[Dropped::ContentControl];
+        break;
+    case AnchorKind::OpaqueRange:
+        ++dropped[Dropped::OpaqueContent];
+        break;
+    }
+}
 
 Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, Position at, IdSource& ids) {
     return prepareSlice(slice, target, at, isInControl(target, at.block, at.offset, at.offset), ids);

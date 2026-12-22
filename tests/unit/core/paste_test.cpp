@@ -194,6 +194,37 @@ TEST_CASE("a paste of which only an empty paragraph is left does nothing") {
             target);
 }
 
+TEST_CASE("anchors at a place are reported when nothing is left around them") {
+    // Of `<1[` to `]b>1` only an empty text is left, with a hidden and an ordinary bookmark, and a comment.
+    const auto withAnchors = [](std::u16string_view source, Position at) {
+        Marked marked = parse(source);
+        Paragraph text = p(u"comment");
+        text.id = {100000};
+        marked.document = withStory(marked.document, {{3}, StoryKind::Comment, blocks(text), {}});
+        Comment comment;
+        comment.id = {1};
+        comment.story = {3};
+        marked.document.comments = ref(CommentTable({comment}));
+        marked.document = withBookmark(marked.document, 1, at, at, u"place");
+        marked.document = withBookmark(marked.document, 2, at, at, u"_hidden");
+        marked.document =
+            withAnchor(marked.document, AnchorKind::CommentRange, 3, at, at, AnchorPayload{{}, {}, {1}});
+        REQUIRE(validate(marked.document).empty());
+        return copySlice(marked.document, marked.selection);
+    };
+    const DropReport lost{{Dropped::Field, 1}, {Dropped::Bookmark, 1}, {Dropped::Comment, 1}};
+    const Slice line = withAnchors(u"{[<1]b>1}", {{1}, 1});
+    check(u"{x^y}", paste(line, Origin::Same, lost), u"{x^y}");
+    check(u"{x^y}", paste(line, Origin::Other, lost), u"{x^y}");
+    check(u"{(x^y)}", paste(line, Origin::Other, lost), u"{(x^y)}");
+
+    Slice blocks = withAnchors(u"{a[} O {<1]b>1}", {{3}, 1});
+    blocks.content = withBody(blocks.content, body(blocks.content).erase(0));
+    DropReport withBlock = lost;
+    withBlock[Dropped::OpaqueContent] = 1;
+    check(u"{x^y}", paste(blocks, Origin::Other, withBlock), u"{x^y}");
+}
+
 TEST_CASE("in another document fields become their text") {
     checkPaste(Origin::Other, u"{[<1=1ab>1]}", u"{x^y}", u"{xab^y}", {{Dropped::Field, 1}});
     checkPaste(Origin::Other, u"{[<1=1ab>1]}", u"{<7>7^}", u"{<7>7ab^}", {{Dropped::Field, 1}});

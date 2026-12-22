@@ -10,4 +10,7 @@ namespace de {
 Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, Position at, bool asLine,
                                    IdSource& ids);
 
+// Counts an anchor that a paste leaves out, as what it is.
+void countDropped(const AnchorRecord& anchor, DropReport& dropped);
+
 } // namespace de

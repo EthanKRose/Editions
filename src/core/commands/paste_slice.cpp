@@ -103,13 +103,17 @@ Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, D
     if (!result)
         return result.error();
     PreparedSlice& prepared = result.value();
-    if (dropped)
-        *dropped = prepared.dropped;
     const bool isText = prepared.isInline;
     // Also not inline: what was before the one open paragraph may have been left out.
     const bool isOnlyOpen = prepared.openEnd && prepared.blocks.size() == 1;
-    if (prepared.blocks.empty() ||
-        (isOnlyOpen && std::get<Ref<Paragraph>>(prepared.blocks.front())->text.empty()))
+    const bool isNothing = prepared.blocks.empty() ||
+                           (isOnlyOpen && std::get<Ref<Paragraph>>(prepared.blocks.front())->text.empty());
+    if (isNothing)
+        for (const AnchorRecord& record : prepared.anchors)
+            countDropped(record, prepared.dropped);
+    if (dropped)
+        *dropped = prepared.dropped;
+    if (isNothing)
         return Transaction{};
 
     if (isText && isInOne) { // in one step, so that anchors at its edges stay around the new text
