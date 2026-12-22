@@ -43,6 +43,7 @@ if(BUILD_TESTING)
         tests/unit/core/paste_test.cpp
         tests/unit/core/resolver_test.cpp
         tests/unit/core/result_test.cpp
+        tests/unit/core/revisions_paste_test.cpp
         tests/unit/core/revisions_random_test.cpp
         tests/unit/core/revisions_tables_test.cpp
         tests/unit/core/revisions_test.cpp

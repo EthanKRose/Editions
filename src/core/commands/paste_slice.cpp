@@ -1,4 +1,5 @@
 #include "core/commands/draft.h"
+#include "core/commands/revisions.h"
 #include "core/commands/slice.h"
 #include "core/commands/slice_prepare.h"
 #include "core/edit/block_path.h"
@@ -7,6 +8,7 @@
 #include <optional>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace de {
 
@@ -26,17 +28,17 @@ void addAll(Draft& draft, const std::vector<Step>& steps) {
 }
 
 // Puts text of one paragraph in the place of [from, to) of another one.
-void pasteText(Draft& draft, PreparedSlice& slice, const Range& range) {
+void pasteText(Draft& draft, PreparedSlice& slice, const Range& range, Revisions& revisions) {
     const Paragraph& text = *std::get<Ref<Paragraph>>(slice.blocks.front());
+    const Ref<Paragraph> target = findParagraph(draft.document(), range.from.block);
+    std::vector<Run> runs = text.runs;
+    for (Run& run : runs)
+        run = revisions.inserted(*target, range.from.offset, range.to.offset, std::move(run));
     addAll(draft, slice.definitions);
     draft.add(ReplaceText{
-        range.from.block, range.from.offset, range.to.offset, {text.text, text.runs, text.objects}});
-    const Ref<Paragraph> now = findParagraph(draft.document(), range.from.block);
-    if (slice.bringsProps && now) {
-        ParagraphAttrs attrs = attrsOf(text);
-        attrs.mark = now->mark; // as in joinOf()
-        draft.add(SetBlockAttrs{now->id, attrs});
-    }
+        range.from.block, range.from.offset, range.to.offset, {text.text, std::move(runs), text.objects}});
+    if (slice.bringsProps) // but not the mark, as in joinOf()
+        draft.add(SetBlockAttrs{target->id, revisions.formatted(attrsOf(*target), text.props)});
     draft.moveCaret({range.from.block, range.from.offset + static_cast<std::uint32_t>(text.text.size())});
     moveAnchors(slice.anchors, text.id, range.from);
 }
@@ -46,6 +48,18 @@ void join(Draft& draft, BlockId first, BlockId second) {
     const Ref<Paragraph> two = findParagraph(draft.document(), second);
     if (one && two) // else a step has failed, and so will the transaction
         draft.add(joinOf(*one, *two));
+}
+
+// The same as pasteBlocks() with tracking on. `like` is the paragraph with the caret without it.
+void pasteTracked(Draft& draft, PreparedSlice& slice, IdSource& ids, Revisions& revisions,
+                  const Paragraph& like) {
+    addAll(draft, slice.definitions);
+    const BlockId first = blockId(slice.blocks.front());
+    for (Block& block : slice.blocks)
+        block = revisions.inserted(block);
+    if (const std::optional<Position> joined =
+            revisions.insertBlocks(draft, like, slice.blocks, slice.openEnd, false, ids))
+        moveAnchors(slice.anchors, first, *joined);
 }
 
 // Puts blocks at the caret, as insertBlocks(), and joins their open ends to what is around them.
@@ -76,9 +90,8 @@ Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, D
     if (!range)
         return Transaction{};
     const auto& [from, to] = *range;
-    Draft draft(context.document, from);
-    if (!deleteStory(draft, *range))
-        deleteRange(draft, *range);
+    Revisions revisions(context);
+    Draft draft = withoutRange(context.document, *range, true, revisions.isOn());
 
     // The document after the deletion decides, so that a bookmark can take the place of itself. But that has
     // lost a control of which all text was selected.
@@ -86,7 +99,17 @@ Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, D
     const bool isInOne = from.block == to.block;
     const bool asLine = isInOne ? isInControl(context.document, from.block, from.offset, to.offset)
                                 : isInControl(draft.document(), caret.block, caret.offset, caret.offset);
-    Result<PreparedSlice> result = prepareSlice(slice, draft.document(), caret, asLine, context.ids);
+    Document target = draft.document();
+    std::optional<Draft> marked;
+    std::optional<BlockPath> place;
+    if (revisions.isOn()) {
+        marked = revisions.withMarks(*range, true, draft);
+        place = findNode(marked->document(), marked->caret().block);
+        target.anchors =
+            context.document.anchors; // deleted bookmarks stay for now, and with them their names
+    }
+    Result<PreparedSlice> result =
+        prepareSlice(slice, target, caret, asLine, context.ids, place ? &*place : nullptr);
     if (!result)
         return result.error();
     PreparedSlice& prepared = result.value();
@@ -103,16 +126,25 @@ Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, D
     if (isNothing)
         return Transaction{};
 
-    if (isText && isInOne) { // in one step, so that anchors at its edges stay around the new text
+    if (isText && isInOne &&
+        revisions.isReplaceable(*findParagraph(context.document, from.block), from.offset, to.offset)) {
+        // In one step, so that anchors at its edges stay around the new text.
         draft = Draft(context.document, from);
-        pasteText(draft, prepared, *range);
+        pasteText(draft, prepared, *range, revisions);
         if (draft.touchesMarkers()) {
             for (const AnchorRecord& record : std::exchange(prepared.anchors, {}))
                 draft.add(SetAnchor{record.anchor.id, record});
             deleteLoneMarkers(draft, context.document);
         }
+    } else if (marked) {
+        const Ref<Paragraph> like = findParagraph(draft.document(), caret.block);
+        draft = *std::move(marked);
+        if (isText)
+            pasteText(draft, prepared, {draft.caret(), draft.caret()}, revisions);
+        else
+            pasteTracked(draft, prepared, context.ids, revisions, *like);
     } else if (isText) {
-        pasteText(draft, prepared, {caret, caret});
+        pasteText(draft, prepared, {caret, caret}, revisions);
     } else {
         pasteBlocks(draft, prepared, context.ids);
     }

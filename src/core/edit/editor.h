@@ -179,8 +179,7 @@ public:
     // other observers are still told. One registered inside a callback hears of the next change.
     [[nodiscard]] Subscription onChange(std::function<void(const Change&)> callback);
 
-    // Settings, not part of the history. pasteSlice() and the table commands do not track yet: that comes
-    // with task M1.10b.
+    // Settings, not part of the history.
     bool tracking() const { return tracking_; }
     void setTracking(bool on) { tracking_ = on; }
     const std::u16string& author() const { return author_; }

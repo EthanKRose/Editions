@@ -501,6 +501,40 @@ bool isPlainAndEmpty(const Document& document, const Paragraph& paragraph) {
     return !style || style == styles.fallback(StyleKind::Paragraph); // an unknown style is the default one
 }
 
+// The blocks without containers and opaque blocks, at any depth, which checkSlice() has limited.
+BlockList withoutContainers(const BlockList& blocks, DropReport& dropped) {
+    std::vector<Block> result;
+    const auto addAll = [&](const BlockList& children, Dropped kind) {
+        ++dropped[kind];
+        const BlockList left = withoutContainers(children, dropped);
+        result.insert(result.end(), left.begin(), left.end());
+    };
+    for (const Block& block : blocks) {
+        if (const auto* wrapper = std::get_if<Ref<Wrapper>>(&block)) {
+            addAll((*wrapper)->children, Dropped::ContentControl);
+        } else if (const auto* field = std::get_if<Ref<FieldBlock>>(&block)) {
+            addAll((*field)->children, Dropped::Field);
+        } else if (std::holds_alternative<Ref<OpaqueBlock>>(block)) {
+            ++dropped[Dropped::OpaqueContent];
+        } else if (const auto* held = std::get_if<Ref<Table>>(&block)) {
+            Table table = **held;
+            for (Ref<Row>& each : table.rows) {
+                Row row = *each;
+                for (Ref<Cell>& inner : row.cells) {
+                    Cell cell = *inner;
+                    cell.children = withoutContainers(cell.children, dropped);
+                    inner = std::make_shared<const Cell>(std::move(cell));
+                }
+                each = std::make_shared<const Row>(std::move(row));
+            }
+            result.emplace_back(std::make_shared<const Table>(std::move(table)));
+        } else {
+            result.push_back(block);
+        }
+    }
+    return BlockList(result);
+}
+
 } // namespace
 
 void countDropped(const AnchorRecord& anchor, DropReport& dropped) {
@@ -526,19 +560,20 @@ Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, P
 }
 
 Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, Position at, bool asLine,
-                                   IdSource& ids) {
+                                   IdSource& ids, const BlockPath* tracked) {
     const std::optional<BlockPath> path = findNode(target, at.block);
     if (!path || !isParagraph(path->levels.front().node))
         return Error{ErrorCode::InvalidArgument, "the place is not in a paragraph", "paste"};
-    bool mayEndSection = path->story->kind == StoryKind::Body;
-    for (const BlockPath::Level& level : path->levels) {
+    const BlockPath& around = tracked ? *tracked : *path;
+    bool mayEndSection = around.story->kind == StoryKind::Body;
+    for (const BlockPath::Level& level : around.levels) {
         const bool isWrapper = std::holds_alternative<Ref<Wrapper>>(level.node);
         const bool isBlock = std::holds_alternative<Ref<Table>>(level.node) || isWrapper ||
                              std::holds_alternative<Ref<FieldBlock>>(level.node);
         // In a FieldBlock only its last paragraph may, and that is never a pasted one.
         mayEndSection = mayEndSection && (!isBlock || isWrapper);
     }
-    if (const auto checked = checkSlice(slice, asLine ? 0 : nestingOf(*path)); !checked)
+    if (const auto checked = checkSlice(slice, asLine ? 0 : nestingOf(around)); !checked)
         return checked.error();
     if (slice.isEmpty())
         return PreparedSlice{};
@@ -546,8 +581,18 @@ Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, P
     Document content = slice.content;
     acceptChanges(content);
     Ref<Story> body = content.stories->body();
-    bool openEnd = slice.openEnd && isParagraph(body->blocks.back());
     DropReport dropped;
+    if (tracked && !asLine) {
+        Story plain = *body;
+        plain.blocks = withoutContainers(body->blocks, dropped);
+        if (plain.blocks.empty()) {
+            PreparedSlice nothing;
+            nothing.dropped = std::move(dropped);
+            return nothing;
+        }
+        body = std::make_shared<const Story>(std::move(plain));
+    }
+    bool openEnd = slice.openEnd && isParagraph(body->blocks.back());
     if (asLine) {
         std::optional<Document> result = asOneLine(content, !openEnd, dropped);
         if (!result)

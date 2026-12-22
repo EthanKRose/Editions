@@ -51,13 +51,16 @@ Slice copySlice(const Document& document, const Selection& selection);
 // What a paste leaves out, for the UI to put in words. An anchor of which all content is left out counts as
 // what it is. IDs, which are always new, and data of a list that does not show are not counted.
 enum class Dropped : std::uint8_t {
-    OpaqueContent,     // content that Editions keeps but does not understand, from another document
-    ContentControl,    // only the control around content that is pasted; from another document or into a line
+    OpaqueContent,     // content that Editions keeps but does not understand, from another document, or a
+                       // block of it with tracking on
+    ContentControl,    // only the control around content that is pasted; from another document, into a line,
+                       // or with tracking on
     ImageDetails,      // effects of a picture, which is pasted; from another document
     Note,              // a reference where none may be, or without a note
     Comment,           // a thread that is not complete
     Bookmark,          // its name is taken; not counted if that is hidden, that is, starts with `_`
-    Field,             // only the field around text that is pasted; from another document, or not all copied
+    Field,             // only the field around text that is pasted; from another document, or not all copied,
+                       // or a contents list with tracking on
     SectionBreak,      // where no section may end
     HeadersAndFooters, // of a section, from another document
     UnknownFormatting  // that depends on its document or may hold a name; styles and lists without definition
@@ -90,7 +93,9 @@ Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, P
 // - Of a longer slice, a first paragraph goes on after the text before the caret, or keeps its properties if
 //   there is none (joinOf). The text behind the caret goes on after an open end; otherwise it is, even if
 //   empty, a paragraph of its own.
-// It edits without tracking, also when it is on, until task M1.10b.
+// With tracking on, what is pasted is marked as inserted, behind the old text, which is marked as deleted
+// (SPEC 6.4). Containers and opaque blocks cannot be marked: they are left out, and the blocks in them are
+// pasted.
 // `dropped`, if given, receives what was left out. With nothing to paste, the selection stays and there is no
 // step.
 Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, DropReport* dropped = nullptr);

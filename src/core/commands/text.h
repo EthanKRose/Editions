@@ -15,8 +15,7 @@ namespace de {
 //
 // With tracking on, all commands here and in format.h and list.h follow the table in SPEC 6.4: what was there
 // stays and is marked, but what this author inserted goes for real. The rest of these comments says what they
-// do without it. pasteSlice() and the table commands do not track yet: that comes with task M1.10b. All may
-// throw std::bad_alloc.
+// do without it. All may throw std::bad_alloc.
 
 // What an input method asks to replace. The ends may come in any order, and lie inside a grapheme cluster:
 // only one inside a surrogate pair moves to the start of that.
