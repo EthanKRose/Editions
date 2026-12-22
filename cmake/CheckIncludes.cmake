@@ -1,6 +1,6 @@
 # cmake -DROOT=<project dir> -DSTAMP=<file> -P CheckIncludes.cmake
 # Checks every #include under ROOT/src against the allow list for its directory (docs/SPEC.md section 9)
-# and bans QTextDocument, QTextEdit and QTextCursor, also in .ui files. Sources are .h and .cpp only; other
+# and bans QTextDocument, QTextEdit, QTextBrowser and QTextCursor, also in .ui files. Sources are .h and .cpp only; other
 # source extensions are errors. STAMP is touched only when nothing is wrong.
 # shortcut: a line scanner, not a preprocessor. Raw string literals are not parsed; one that leaves a comment
 # open at the end of the file is reported. Class headers from other Qt modules pass the scan: <QWidget> in a
@@ -147,7 +147,7 @@ foreach(file IN LISTS files)
             set(allowed FALSE)
             string(TOLOWER "${header}" lower)
             if(header MATCHES "(^|/)\\.\\.(/|$)" OR header MATCHES "\\\\" OR header MATCHES "${wholeModule}"
-               OR lower MATCHES "(^|/)qtext(document|edit|cursor)(\\.h)?$")
+               OR lower MATCHES "(^|/)qtext(document|edit|browser|cursor)(\\.h)?$")
                 # never allowed
             elseif((angled AND header IN_LIST standard) OR header IN_LIST thirdParty)
                 set(allowed TRUE)
@@ -167,7 +167,7 @@ foreach(file IN LISTS files)
             if(NOT allowed)
                 set(problem "forbidden include ${spelled}")
             endif()
-        elseif(bare MATCHES "(^|[^A-Za-z0-9_])(QTextDocument|QTextEdit|QTextCursor)($|[^A-Za-z0-9_])")
+        elseif(bare MATCHES "(^|[^A-Za-z0-9_])(QTextDocument|QTextEdit|QTextBrowser|QTextCursor)($|[^A-Za-z0-9_])")
             set(problem "forbidden class ${CMAKE_MATCH_2}")
         endif()
 
