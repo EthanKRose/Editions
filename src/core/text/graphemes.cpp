@@ -92,12 +92,18 @@ std::size_t boundaryAfter(std::u16string_view text, std::size_t start, utf8proc_
 
 enum class CharClass : std::uint8_t { Word, Space, Punctuation, Single };
 
+// Format characters that sit inside words: soft hyphen, direction marks, word joiner and U+FEFF.
+bool isInvisibleInWord(utf8proc_int32_t codePoint) {
+    return codePoint == 0x00AD || codePoint == 0x200E || codePoint == 0x200F || codePoint == 0x2060 ||
+           codePoint == 0xFEFF;
+}
+
 CharClass baseClass(utf8proc_int32_t codePoint) {
     if (codePoint == u'\n' || codePoint == 0xFFFC)
         return CharClass::Single;
     if (codePoint == u'\t')
         return CharClass::Space;
-    if (codePoint == 0x00AD) // soft hyphen: a format character inside a word
+    if (isInvisibleInWord(codePoint))
         return CharClass::Word;
     const utf8proc_category_t category = utf8proc_category(codePoint);
     if (category == UTF8PROC_CATEGORY_ZS)

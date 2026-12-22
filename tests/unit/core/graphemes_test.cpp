@@ -223,6 +223,16 @@ TEST_CASE("accents and soft hyphens stay inside their word") {
     CHECK(word(u"co\u00ADop", 0) == u"co\u00ADop");
 }
 
+TEST_CASE("invisible format characters do not split a word") {
+    const std::u16string hebrew = u"\u05E9\u05DC\u200F\u05D5\u05DD"; // a direction mark inside
+    for (std::size_t offset = 0; offset < hebrew.size(); ++offset)
+        CHECK(word(hebrew, offset) == hebrew);
+    CHECK(word(u"ab\u200Ecd", 0) == u"ab\u200Ecd");
+    CHECK(word(u"ab\u2060cd", 0) == u"ab\u2060cd"); // word joiner
+    CHECK(word(u"ab\uFEFFcd", 0) == u"ab\uFEFFcd");
+    CHECK(word(u"don\u2060't", 0) == u"don\u2060't"); // also before an apostrophe
+}
+
 TEST_CASE("a letter written as a surrogate pair is part of its word") {
     const std::u16string text = u"a \U0001D400b c"; // mathematical bold capital A
     CHECK(word(text, 2) == u"\U0001D400b");
