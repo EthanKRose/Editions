@@ -1,0 +1,19 @@
+# Warnings are errors for our own targets only, so this is per target, never global.
+function(de_set_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8 /WX)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror)
+    endif()
+endfunction()
+
+# Sanitizers are global on purpose: third-party code must be instrumented too.
+option(DE_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+if(DE_SANITIZE)
+    if(MSVC)
+        message(FATAL_ERROR "DE_SANITIZE needs GCC or Clang")
+    endif()
+    # -fno-sanitize-recover makes undefined behaviour fail the test instead of only printing.
+    add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
