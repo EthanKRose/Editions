@@ -1,9 +1,14 @@
 # Progress
 
-**Milestone:** M0, foundation, finished on 2026-12-21. Next: M1, document core.
-**Current task:** M1.1 in `docs/PLAN.md`
-**Last verified commit:** 7021018 (see M0 below)
-**Next action:** create the branch `m1-document-core` from `main` and start M1.1 with `core-engineer`.
+**Milestone:** M1, document core, on the branch `m1-document-core`. M0 is finished and tagged `m0`.
+**Current task:** M1.2 in `docs/PLAN.md`: nodes, block lists and validation
+**Last verified commit:** 7b114a2 (M1.1; debug, asan and release locally)
+**Next action:** finish and review M1.2, then M1.3. Ethan asked on 2026-12-21 for all of M1 to run without check-ins.
+
+## M1: document core
+
+- [x] M1.1 Results, legal text, grapheme and word boundaries
+- [ ] M1.2 to M1.13
 
 ## M0: foundation
 
