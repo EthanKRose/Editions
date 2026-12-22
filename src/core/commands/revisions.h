@@ -12,10 +12,12 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace de {
@@ -141,6 +143,15 @@ private:
     Ref<RevisionMarks> onlyInserted_; // the same for new blocks
     PairCounts shared_;               // the fields of which not all markers are mine
 };
+
+// Text as a document may hold it, with line breaks for line ends.
+std::u16string typed(std::u16string_view text);
+
+// The document with new inline content in the place of the range, tracked if that is on, and the caret behind
+// it. `content` gives text and objects without runs; it gets the look of what is new (SPEC 5.5).
+using MakeContent = std::function<InlineSlice(const Ref<RunProps>& look)>;
+Draft replacedBy(const EditContext& context, const Range& range, bool isSelection,
+                 const MakeContent& content);
 
 // Takes away a paragraph mark that somebody inserted, as rejecting that does (SPEC 6.5): the next paragraph
 // gets back the formatting, with older records, that Enter changed in the same action, and

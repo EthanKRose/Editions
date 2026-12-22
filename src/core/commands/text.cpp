@@ -18,26 +18,12 @@ namespace de {
 
 namespace {
 
-// Text as a document may hold it, with line breaks for line ends.
-std::u16string typed(std::u16string_view text) {
-    std::u16string result;
-    result.reserve(text.size());
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        if (text[i] != u'\r')
-            result += text[i];
-        else if (i + 1 == text.size() || text[i + 1] != u'\n')
-            result += u'\n';
-    }
-    return legalText(result);
-}
-
-// Replaces [from, to) of a paragraph by text that looks like `run`, and puts the caret behind it.
-void put(Draft& draft, const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, std::u16string text,
-         Run run) {
+// Puts text that looks like `run` at a place in a paragraph, and the caret behind it.
+void put(Draft& draft, Position at, std::u16string text, Run run) {
     const auto length = static_cast<std::uint32_t>(text.size());
     run.end = length;
-    draft.add(ReplaceText{paragraph.id, from, to, {std::move(text), {std::move(run)}, {}}});
-    draft.moveCaret({paragraph.id, from + length});
+    draft.add(ReplaceText{at.block, at.offset, at.offset, {std::move(text), {std::move(run)}, {}}});
+    draft.moveCaret({at.block, at.offset + length});
 }
 
 // The text of a paragraph without field markers, over which the caret steps, and where each unit of it is.
@@ -207,6 +193,54 @@ void split(Draft& draft, const Draft& untracked, IdSource& ids, Revisions& revis
 
 } // namespace
 
+Draft replacedBy(const EditContext& context, const Range& range, bool isSelection,
+                 const MakeContent& content) {
+    const auto& [from, to] = range;
+    Revisions revisions(context);
+    // One step inside a paragraph, so that a content control around the old text stays around the new one.
+    const bool isInside = from.block == to.block;
+    const bool isOneStep = isInside && revisions.isReplaceable(*findParagraph(context.document, from.block),
+                                                               from.offset, to.offset);
+    Draft draft = isInside ? Draft(context.document, from)
+                           : withoutRange(context.document, range, isSelection, revisions.isOn());
+    Position at = draft.caret();
+    std::uint32_t end = isInside ? to.offset : at.offset;
+    // Read before anything is marked, so that new text looks as it does without tracking.
+    Run run = newRunAt(*findParagraph(draft.document(), at.block), at.offset, end, revisions.isOn());
+    if (context.typingProps)
+        run.props = context.typingProps;
+    else if (const Ref<RunProps> look = firstLook(context.document, range, revisions.isOn()))
+        run.props = look;
+    if (revisions.isOn() && !isOneStep) {
+        draft = revisions.withMarks(range, isSelection, draft);
+        at = draft.caret();
+        end = at.offset;
+    }
+    const Ref<Paragraph> target = findParagraph(draft.document(), at.block);
+    InlineSlice added = content(run.props);
+    const auto length = static_cast<std::uint32_t>(added.text.size());
+    run = revisions.inserted(*target, at.offset, end, std::move(run));
+    run.end = length;
+    added.runs = {std::move(run)};
+    draft.add(ReplaceText{target->id, at.offset, end, std::move(added)});
+    draft.moveCaret({target->id, at.offset + length});
+    if (isOneStep)
+        deleteLoneMarkers(draft, context.document);
+    return draft;
+}
+
+std::u16string typed(std::u16string_view text) {
+    std::u16string result;
+    result.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != u'\r')
+            result += text[i];
+        else if (i + 1 == text.size() || text[i + 1] != u'\n')
+            result += u'\n';
+    }
+    return legalText(result);
+}
+
 Transaction insertText(const EditContext& context, std::u16string_view text,
                        std::optional<TextRange> replace) {
     const bool isSelection = !replace;
@@ -215,40 +249,15 @@ Transaction insertText(const EditContext& context, std::u16string_view text,
                 : rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range || (text.empty() && range->isEmpty()))
         return {};
-    const auto& [from, to] = *range;
-    const auto finish = [&text](const Draft& draft) {
-        return draft.finish(UndoLabel::Typing, text.empty() ? CoalesceKey::None : CoalesceKey::Typing);
-    };
-
-    Revisions revisions(context);
-    // One step inside a paragraph, so that a content control around the old text stays around the new one.
-    const bool isInside = !text.empty() && from.block == to.block;
-    const bool isOneStep = isInside && revisions.isReplaceable(*findParagraph(context.document, from.block),
-                                                               from.offset, to.offset);
-    Draft draft = isInside ? Draft(context.document, from)
-                           : withoutRange(context.document, *range, isSelection, revisions.isOn());
-    if (text.empty())
-        return finish(revisions.isOn() ? revisions.withMarks(*range, isSelection, draft) : draft);
-
-    Position at = draft.caret();
-    std::uint32_t end = isInside ? to.offset : at.offset;
-    // Read before anything is marked, so that new text looks as it does without tracking.
-    Run run = newRunAt(*findParagraph(draft.document(), at.block), at.offset, end, revisions.isOn());
-    if (context.typingProps)
-        run.props = context.typingProps;
-    else if (const Ref<RunProps> look = firstLook(context.document, *range, revisions.isOn()))
-        run.props = look;
-    if (revisions.isOn() && !isOneStep) {
-        draft = revisions.withMarks(*range, isSelection, draft);
-        at = draft.caret();
-        end = at.offset;
+    if (text.empty()) {
+        Revisions revisions(context);
+        const Draft draft = withoutRange(context.document, *range, isSelection, revisions.isOn());
+        return (revisions.isOn() ? revisions.withMarks(*range, isSelection, draft) : draft)
+            .finish(UndoLabel::Typing);
     }
-    const Ref<Paragraph> target = findParagraph(draft.document(), at.block);
-    put(draft, *target, at.offset, end, typed(text),
-        revisions.inserted(*target, at.offset, end, std::move(run)));
-    if (isOneStep)
-        deleteLoneMarkers(draft, context.document);
-    return finish(draft);
+    return replacedBy(context, *range, isSelection,
+                      [&text](const Ref<RunProps>& /*look*/) { return InlineSlice{typed(text), {}, {}}; })
+        .finish(UndoLabel::Typing, CoalesceKey::Typing);
 }
 
 Transaction deleteSelection(const EditContext& context, DeleteUnit unit) {
@@ -305,8 +314,7 @@ Transaction splitParagraph(const EditContext& context) {
             run.props = look;
         const Position at = draft.caret();
         const Ref<Paragraph> target = findParagraph(draft.document(), at.block);
-        put(draft, *target, at.offset, at.offset, u"\n",
-            revisions.inserted(*target, at.offset, at.offset, std::move(run)));
+        put(draft, at, u"\n", revisions.inserted(*target, at.offset, at.offset, std::move(run)));
     } else {
         if (revisions.isOn()) // all that is before the caret in such a control is marked as deleted
             leaveControls(draft);

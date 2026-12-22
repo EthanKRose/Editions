@@ -95,19 +95,8 @@ std::vector<Style> builtInStyles(Emu textWidth) {
     caption.run = share(captionRun);
     add(caption);
 
-    for (int level = 0; level < 3; ++level) {
-        const std::string number = std::to_string(level + 1);
-        const char16_t digit = static_cast<char16_t>(u'1' + level);
-        Style toc = make("TOC" + number, std::u16string(u"toc ") + digit);
-        toc.next = "Normal";
-        toc.priority = 39;
-        ParagraphProps paragraph;
-        paragraph.indentStart = fromPoints(11.0 * level);
-        paragraph.spaceAfter = fromPoints(3);
-        paragraph.tabs = std::vector<TabStop>{{textWidth, TabKind::End, TabLeader::Dot}};
-        toc.paragraph = share(paragraph);
-        add(toc);
-    }
+    for (std::uint32_t level = 1; level <= 3; ++level)
+        add(contentsStyle(level, textWidth));
 
     // One line of text with stops in the middle and at the end.
     for (const auto& [id, name] : {std::pair{"Header", u"header"}, std::pair{"Footer", u"footer"}}) {
@@ -163,6 +152,19 @@ std::vector<Style> builtInStyles(Emu textWidth) {
 }
 
 } // namespace
+
+Style contentsStyle(std::uint32_t level, Emu textWidth) {
+    const char16_t digit = static_cast<char16_t>(u'0' + level);
+    Style style = make("TOC" + std::to_string(level), std::u16string(u"toc ") + digit);
+    style.next = "Normal";
+    style.priority = 39;
+    ParagraphProps paragraph;
+    paragraph.indentStart = fromPoints(11.0 * (level - 1));
+    paragraph.spaceAfter = fromPoints(3);
+    paragraph.tabs = std::vector<TabStop>{{textWidth, TabKind::End, TabLeader::Dot}};
+    style.paragraph = share(paragraph);
+    return style;
+}
 
 Document defaultDocument(PageSize size) {
     const bool a4 = size == PageSize::A4;

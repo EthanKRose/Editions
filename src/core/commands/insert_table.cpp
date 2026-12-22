@@ -68,13 +68,13 @@ const SectionProps& sectionOf(const Document& document, BlockId paragraph, Story
     return result ? *result : *document.finalSection;
 }
 
-// How wide a block can be in the place that the path leads to, from this level of it on.
-Emu availableWidth(const Document& document, const BlockPath& path, BlockId paragraph,
-                   std::size_t level = 0) {
+} // namespace
+
+Emu availableWidth(const Document& document, const BlockPath& path, BlockId block, std::size_t level) {
     while (level < path.levels.size() && !std::holds_alternative<Ref<Cell>>(path.levels[level].node))
         ++level;
     if (level == path.levels.size())
-        return textWidth(sectionOf(document, paragraph, path.story->id));
+        return textWidth(sectionOf(document, block, path.story->id));
 
     const Cell& cell = *std::get<Ref<Cell>>(path.levels[level].node);
     const Row& row = *std::get<Ref<Row>>(path.levels[level + 1].node);
@@ -83,7 +83,7 @@ Emu availableWidth(const Document& document, const BlockPath& path, BlockId para
     const ColumnWidths widths(table.grid);
     Emu result = widths.of(place.column, place.end());
     if (result == 0 || !widths.isUsable()) // as if all columns shared what is around the table
-        result = availableWidth(document, path, paragraph, level + 2) * static_cast<Emu>(place.span) /
+        result = availableWidth(document, path, block, level + 2) * static_cast<Emu>(place.span) /
                  static_cast<Emu>(widths.size());
     const TablePlace where{table.props, static_cast<std::uint32_t>(path.levels[level + 1].index),
                            static_cast<std::uint32_t>(table.rows.size()),
@@ -93,6 +93,8 @@ Emu availableWidth(const Document& document, const BlockPath& path, BlockId para
     const Emu inside = result - sane(look.marginStart, 0) - sane(look.marginEnd, 0);
     return inside > 0 ? inside : result;
 }
+
+namespace {
 
 Ref<Table> makeTable(std::size_t rows, const std::vector<Emu>& grid, IdSource& ids) {
     Table result;

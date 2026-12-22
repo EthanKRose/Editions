@@ -133,6 +133,10 @@ ParentId parentOf(const BlockPath& path);
 // (DocumentLimits::blockNesting).
 std::size_t nestingOf(const BlockPath& path);
 
+// How wide a line of text can be for this block, to which the path leads: what the page or the cell around it
+// leaves, in the narrowest column. Starts from this level of the path.
+Emu availableWidth(const Document& document, const BlockPath& path, BlockId block, std::size_t level = 0);
+
 // The place at the start of the first paragraph in the block, or nothing if it has none.
 std::optional<Position> startOf(const Block& block);
 

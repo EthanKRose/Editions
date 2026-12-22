@@ -29,6 +29,7 @@ if(BUILD_TESTING)
         tests/unit/core/anchor_test.cpp
         tests/unit/core/block_list_test.cpp
         tests/unit/core/commands_random_test.cpp
+        tests/unit/core/contents_test.cpp
         tests/unit/core/default_document_test.cpp
         tests/unit/core/document_test.cpp
         tests/unit/core/editor_random_test.cpp
