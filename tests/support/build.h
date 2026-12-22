@@ -135,7 +135,7 @@ inline OpaqueBlock opaque(std::string xml = "<w:unknown/>") {
 }
 
 template <class... Blocks> Story story(StoryKind kind, Blocks... children) {
-    return {{}, kind, blocks(std::move(children)...)};
+    return {{}, kind, blocks(std::move(children)...), {}};
 }
 
 // Gives blocks without an ID the next one, counting up from `next`.
@@ -224,44 +224,52 @@ inline bool sharesNodes(const BlockList& a, const BlockList& b) {
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), sameNode);
 }
 
-// The list with one paragraph changed by change(Paragraph&), wherever it is nested.
-template <class Change> BlockList withParagraph(const BlockList& list, BlockId id, const Change& change) {
-    std::vector<Block> result;
-    for (const Block& child : list) {
-        result.push_back(std::visit(
-            [&](const auto& held) -> Block {
-                auto copy = *held;
-                using Node = decltype(copy);
-                if constexpr (std::is_same_v<Node, Paragraph>) {
-                    if (copy.id != id)
-                        return held;
-                    change(copy);
-                } else if constexpr (std::is_same_v<Node, Table>) {
+// The list after change(BlockList, BlockId parent) on it and on every list nested in it, the innermost first.
+// `parent` names the cell or container that holds the list. Nodes in which nothing changes stay shared.
+template <class Change> BlockList withLists(BlockList list, BlockId parent, const Change& change) {
+    const auto nested = [&change](auto holder) { // a cell or a container
+        holder.children = withLists(holder.children, holder.id, change);
+        return holder;
+    };
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const Block child = list.at(i);
+        std::visit(
+            [&](const auto& held) {
+                if constexpr (requires { held->children; }) {
+                    auto copy = nested(*held);
+                    if (!sharesNodes(copy.children, held->children))
+                        list = list.replace(i, ref(std::move(copy)));
+                } else if constexpr (requires { held->rows; }) {
+                    Table copy = *held;
                     for (auto& eachRow : copy.rows) {
                         Row newRow = *eachRow;
                         for (auto& eachCell : newRow.cells) {
-                            Cell newCell = *eachCell;
-                            newCell.children = withParagraph(newCell.children, id, change);
+                            Cell newCell = nested(*eachCell);
                             if (!sharesNodes(newCell.children, eachCell->children))
                                 eachCell = ref(std::move(newCell));
                         }
                         if (newRow.cells != eachRow->cells)
                             eachRow = ref(std::move(newRow));
                     }
-                    if (copy.rows == held->rows)
-                        return held;
-                } else if constexpr (requires { copy.children; }) {
-                    copy.children = withParagraph(copy.children, id, change);
-                    if (sharesNodes(copy.children, held->children))
-                        return held;
-                } else {
-                    return held;
+                    if (copy.rows != held->rows)
+                        list = list.replace(i, ref(std::move(copy)));
                 }
-                return ref(std::move(copy));
             },
-            child));
+            child);
     }
-    return BlockList(result);
+    return change(std::move(list), parent);
+}
+
+// The list with one paragraph changed by change(Paragraph&), wherever it is nested.
+template <class Change> BlockList withParagraph(const BlockList& list, BlockId id, const Change& change) {
+    return withLists(list, {}, [&](BlockList each, BlockId /*parent*/) {
+        const Block* found = each.find(id);
+        if (!found || !std::holds_alternative<Ref<Paragraph>>(*found))
+            return each;
+        Paragraph copy = *std::get<Ref<Paragraph>>(*found);
+        change(copy);
+        return each.replace(each.indexOf(id), block(std::move(copy)));
+    });
 }
 
 } // namespace de::test

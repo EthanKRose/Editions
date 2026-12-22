@@ -228,6 +228,67 @@ TEST_CASE("touched validation of document parts") {
     checkAgrees(d, withStory(d, Story{{9}, StoryKind::Footnote, {}}), true);
 }
 
+TEST_CASE("touched validation of field markers that moved") {
+    const auto marker = [](MarkerRole role) { return obj(OpaqueInline{ref(OpaqueXml{}), role, {1}}); };
+    const Document d = doc(p({marker(MarkerRole::FieldBegin)}), p({marker(MarkerRole::FieldEnd)}), p(),
+                           story(StoryKind::Footnote, p()));
+    const BlockList& all = body(d);
+
+    // The begin marker moves behind the end marker, which stays in an unchanged paragraph.
+    Paragraph first = p();
+    first.id = {1};
+    Paragraph third = p({marker(MarkerRole::FieldBegin)});
+    third.id = {3};
+    checkAgrees(d, withBody(d, all.splice(0, 3, std::vector<Block>{block(first), all.at(1), block(third)})),
+                true);
+
+    // A new paragraph brings a second end marker, as a paste without new pair IDs would.
+    Paragraph pasted = p({marker(MarkerRole::FieldEnd)});
+    pasted.id = {100};
+    checkAgrees(d, withBody(d, all.insert(2, std::vector<Block>{block(pasted)})), true);
+
+    // The unchanged paragraph with the begin marker moves into the footnote.
+    Story note = *d.stories->find({2});
+    note.blocks = note.blocks.insert(0, std::vector<Block>{all.at(0)});
+    checkAgrees(d, withStory(withBody(d, all.erase(0)), note), true);
+
+    // Into a container of the same story, still in order, and behind the end marker.
+    Wrapper control = wrapper(p());
+    control = get<Wrapper>(Numberer(100).list(blocks(control)), 0);
+    control.children = control.children.insert(0, std::vector<Block>{all.at(0)});
+    checkAgrees(d, withBody(d, all.replace(0, block(control))), false);
+    checkAgrees(d, withBody(d, all.erase(0).insert(1, std::vector<Block>{block(control)})), true);
+}
+
+TEST_CASE("touched validation of a story whose kind changed") {
+    Document d = everything();
+    d.finalSection = ref(only(&SectionProps::headerDefault, StoryId{3}));
+    Story changed = *d.stories->find({3});
+    changed.kind = StoryKind::Footer;
+    CHECK_FALSE(validate(withStory(d, changed)).empty());
+    CHECK_FALSE(validateTouched(d, withStory(d, changed)).empty());
+
+    changed = *d.stories->find({4}); // a comment
+    changed.kind = StoryKind::Header;
+    checkAgrees(d, withStory(d, changed), true);
+}
+
+TEST_CASE("touched validation of crossing inline wrappers") {
+    const auto xml = ref(OpaqueXml{});
+    const auto control = [&xml](std::uint64_t id, std::uint32_t start, std::uint32_t end) {
+        return AnchorRecord{{{id}, AnchorKind::InlineWrapper, {{1}, start}, {{1}, end}},
+                            ref(AnchorPayload{{}, xml, {}})};
+    };
+    Document d = doc(p(u"abcdefgh"), p());
+    const AnchorRecord unchanged = control(1, 0, 3);
+    d.anchors = ref(AnchorTable({unchanged, control(2, 3, 5)}));
+    Document after = d;
+    after.anchors = ref(AnchorTable({unchanged, control(2, 2, 5)})); // the paragraph did not change
+    checkAgrees(d, after, true);
+    after.anchors = ref(AnchorTable({unchanged, control(2, 1, 3)}));
+    checkAgrees(d, after, false);
+}
+
 TEST_CASE("a missing part does not stop touched validation") {
     const Document d = everything();
     Document nothing;

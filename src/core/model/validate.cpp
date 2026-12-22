@@ -2,6 +2,7 @@
 
 #include "core/model/node_checker.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -97,6 +98,12 @@ void collectMarkers(const std::vector<InlineObject>& objects, std::vector<FieldM
     }
 }
 
+std::vector<FieldMarker> markersOf(const Paragraph& paragraph) {
+    std::vector<FieldMarker> markers;
+    collectMarkers(paragraph.objects, markers);
+    return markers;
+}
+
 class Validator {
 public:
     explicit Validator(const Document& document) : document_(document), checker_(document) {}
@@ -125,13 +132,15 @@ private:
     void leave(const Ref<Cell>& cell);
 
     void checkIdsAndAnchors(const BlockIds* only, const std::vector<AnchorRecord>& anchors);
+    void checkCrossings(const BlockIds* only);
     void checkMarkers();
 
     const Document& document_;
     NodeChecker checker_;
     BlockIds new_;     // blocks, rows and cells that appeared
     BlockIds changed_; // paragraphs that changed, and everything that left its place
-    std::vector<FieldMarker> markersBefore_, markersAfter_; // in new, changed and left paragraphs
+    // A paragraph with field markers came, went, or has other markers now, so their groups need a check.
+    bool markersMoved_ = false;
 };
 
 // --- Everything
@@ -157,6 +166,7 @@ std::vector<Violation> Validator::checkAll() {
         for (std::size_t i = 0; i < document_.anchors->size(); ++i)
             anchors.push_back(document_.anchors->at(i));
     checkIdsAndAnchors(nullptr, anchors);
+    checkCrossings(nullptr);
     checkMarkers();
     return checker_.takeViolations();
 }
@@ -178,7 +188,7 @@ void Validator::checkBlock(const Block& block, SectionEnds ends) {
             new_.insert(node->id);
             if constexpr (std::is_same_v<Node, const Paragraph>) {
                 checker_.check(*node, ends != SectionEnds::Nowhere);
-                collectMarkers(node->objects, markersAfter_);
+                markersMoved_ = markersMoved_ || !markersOf(*node).empty();
             } else {
                 checker_.check(*node);
             }
@@ -264,6 +274,36 @@ void Validator::checkIdsAndAnchors(const BlockIds* only, const std::vector<Ancho
     }
 }
 
+// Rule 4: two InlineWrapper ranges in a paragraph are nested or apart. With `only`, in those paragraphs only.
+void Validator::checkCrossings(const BlockIds* only) {
+    struct Range {
+        std::uint32_t start, end;
+    };
+    std::map<BlockId, std::vector<Range>> paragraphs; // sorted, so that reports come in a fixed order
+    for (const Anchor& anchor :
+         document_.anchors ? document_.anchors->anchors() : std::span<const Anchor>()) {
+        const auto& [block, start] = anchor.start;
+        if (anchor.kind == AnchorKind::InlineWrapper && anchor.end.block == block &&
+            start <= anchor.end.offset && (!only || only->contains(block)))
+            paragraphs[block].push_back({start, anchor.end.offset});
+    }
+    for (auto& [block, ranges] : paragraphs) {
+        std::ranges::sort(ranges, [](const Range& a, const Range& b) { // the outer one first
+            return a.start != b.start ? a.start < b.start : a.end > b.end;
+        });
+        std::vector<std::uint32_t> open; // ends of the ranges around the current one, the innermost last
+        for (const Range& range : ranges) {
+            while (!open.empty() && open.back() <= range.start)
+                open.pop_back();
+            if (!open.empty() && open.back() < range.end) {
+                checker_.report(4, block, "two inline wrappers cross");
+                break; // one report per paragraph
+            }
+            open.push_back(range.end);
+        }
+    }
+}
+
 // Each pair is begin, perhaps separate, and end, in this order and in one story (SPEC 4.6).
 void Validator::checkMarkers() {
     struct Group {
@@ -275,7 +315,6 @@ void Validator::checkMarkers() {
     std::map<PairId, Group> groups; // sorted, so that reports come in a fixed order
     if (document_.stories) {
         std::size_t story = 0;
-        std::vector<FieldMarker> markers;
         for (const Ref<Story>& each : document_.stories->all()) {
             ++story;
             if (!each)
@@ -283,9 +322,7 @@ void Validator::checkMarkers() {
             walk(each->blocks, [&](BlockId id, const Paragraph* paragraph) {
                 if (!paragraph)
                     return;
-                markers.clear();
-                collectMarkers(paragraph->objects, markers);
-                for (const FieldMarker& marker : markers) {
+                for (const FieldMarker& marker : markersOf(*paragraph)) {
                     if (marker.pair == PairId{} || marker.role == MarkerRole::None) {
                         checker_.report(2, id, "a field marker has no pair, or a pair no field marker");
                         continue;
@@ -309,14 +346,16 @@ void Validator::checkMarkers() {
 
 std::vector<Violation> Validator::checkSince(const Document& before) {
     const bool storiesChanged = before.stories != document_.stories;
-    bool storyRemoved = false;
+    bool storyRemoved = false; // or of another kind now, which is the same to those that refer to it
     if (storiesChanged) {
         checker_.checkStoryMap();
         compareStories(before.stories ? *before.stories : *emptyOf<StoryMap>(),
                        document_.stories ? *document_.stories : *emptyOf<StoryMap>());
-        for (const Ref<Story>& story : before.stories ? before.stories->all() : std::span<const Ref<Story>>())
-            storyRemoved =
-                storyRemoved || !document_.stories || (story && !document_.stories->find(story->id));
+        for (const Ref<Story>& story :
+             before.stories ? before.stories->all() : std::span<const Ref<Story>>()) {
+            const Ref<Story> now = story && document_.stories ? document_.stories->find(story->id) : nullptr;
+            storyRemoved = storyRemoved || (story && (!now || now->kind != story->kind));
+        }
     }
     const bool numberingChanged = before.numbering != document_.numbering;
     if (numberingChanged || !document_.numbering)
@@ -336,6 +375,7 @@ std::vector<Violation> Validator::checkSince(const Document& before) {
     checker_.checkAnchorTable();
     std::vector<AnchorRecord> anchors;
     BlockIds wanted = new_;
+    BlockIds controlled; // paragraphs in which an InlineWrapper may cross another one now
     const auto moved = [this](BlockId id) { return new_.contains(id) || changed_.contains(id); };
     for (std::size_t i = 0; document_.anchors && i < document_.anchors->size(); ++i) {
         const Anchor& anchor = document_.anchors->anchors()[i];
@@ -346,11 +386,15 @@ std::vector<Violation> Validator::checkSince(const Document& before) {
         if (check) {
             anchors.push_back(document_.anchors->at(i));
             wanted.insert({anchor.start.block, anchor.end.block});
+            if (anchor.kind == AnchorKind::InlineWrapper)
+                controlled.insert(anchor.start.block);
         }
     }
     if (!wanted.empty())
         checkIdsAndAnchors(&wanted, anchors);
-    if (markersBefore_ != markersAfter_)
+    if (!controlled.empty())
+        checkCrossings(&controlled);
+    if (markersMoved_)
         checkMarkers();
     return checker_.takeViolations();
 }
@@ -436,8 +480,7 @@ void Validator::compareBlock(const Block& before, SectionEnds endsBefore, const 
             if constexpr (std::is_same_v<Node, const Paragraph>) {
                 changed_.insert(node->id);
                 checker_.check(*node, ends != SectionEnds::Nowhere);
-                collectMarkers(old.objects, markersBefore_);
-                collectMarkers(node->objects, markersAfter_);
+                markersMoved_ = markersMoved_ || markersOf(old) != markersOf(*node);
             } else {
                 checker_.check(*node);
             }
@@ -497,8 +540,7 @@ void Validator::leave(const BlockList& blocks) {
 void Validator::leave(const Block& block) {
     walk(BlockList::Entry{blockId(block), block}, [this](BlockId id, const Paragraph* paragraph) {
         changed_.insert(id);
-        if (paragraph)
-            collectMarkers(paragraph->objects, markersBefore_);
+        markersMoved_ = markersMoved_ || (paragraph && !markersOf(*paragraph).empty());
     });
 }
 

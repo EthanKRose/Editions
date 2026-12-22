@@ -72,7 +72,7 @@ void NodeChecker::check(const Paragraph& paragraph, bool sectionBreakAllowed) {
     checkParagraphProps(paragraph.props, id);
     if (const ParagraphProps* old = checkChange(paragraph.propsChange, id))
         checkNumber(*old, id);
-    required(paragraph.mark.props, id, "the mark's properties");
+    checkRunProps(paragraph.mark.props, id, "the mark's properties");
     checkMarks(paragraph.mark.marks, id);
     if (paragraph.mark.sectionBreak) {
         checkSection(*paragraph.mark.sectionBreak, id);
@@ -173,7 +173,7 @@ void NodeChecker::checkContent(const std::u16string& text, const std::vector<Run
         end = run.end;
         if (i > 0 && sameAttributes(runs[i - 1], run))
             report(2, block, "neighbouring runs are equal but not merged");
-        required(run.props, block, "a run's properties");
+        checkRunProps(run.props, block, "a run's properties");
         checkMarks(run.marks, block);
         if (run.link) {
             checkLegal(run.link->url, block, "a link's target");
@@ -213,7 +213,7 @@ void NodeChecker::checkObject(const Image& image, BlockId block) {
 
 void NodeChecker::checkObject(const Field& field, BlockId block) {
     checkSpec(field.spec, block);
-    required(field.props, block, "the field's properties");
+    checkRunProps(field.props, block, "the field's properties");
     checkContent(field.cached.text, field.cached.runs, field.cached.objects, block);
 }
 
@@ -263,7 +263,19 @@ void NodeChecker::checkMarks(const Ref<RevisionMarks>& marks, BlockId block) {
         checkRevision(marks->inserted->info, block);
     if (marks->deleted)
         checkRevision(marks->deleted->info, block);
-    checkChange(marks->formatted, block);
+    if (const RunProps* old = checkChange(marks->formatted, block))
+        checkFonts(*old, block);
+}
+
+void NodeChecker::checkFonts(const RunProps& props, BlockId block) {
+    for (const auto* font : {&props.fontAscii, &props.fontHighAnsi, &props.fontEastAsia, &props.fontComplex})
+        if (*font)
+            checkLegal(**font, block, "a font's name");
+}
+
+void NodeChecker::checkRunProps(const Ref<RunProps>& props, BlockId block, std::string_view what) {
+    if (const RunProps* held = required(props, block, what))
+        checkFonts(*held, block);
 }
 
 void NodeChecker::checkNumber(const ParagraphProps& props, BlockId block) {
@@ -319,16 +331,20 @@ void NodeChecker::checkStyles() {
     if (!sheet)
         return;
     checkParagraphProps(sheet->defaultParagraph, {});
-    required(sheet->defaultRun, {}, "the default run properties");
+    checkRunProps(sheet->defaultRun, {}, "the default run properties");
     const auto formatting = [this](const auto& owner) { // a style or a part of one
         checkParagraphProps(owner.paragraph, {});
-        required(owner.run, {}, "a style's run properties");
+        checkRunProps(owner.run, {}, "a style's run properties");
         required(owner.table, {}, "a style's table properties");
         required(owner.row, {}, "a style's row properties");
         required(owner.cell, {}, "a style's cell properties");
     };
+    std::unordered_set<std::string_view> seen;
     for (const Ref<Style>& each : sheet->styles) {
         if (const Style* style = required(each, {}, "a style")) {
+            if (!seen.insert(style->id).second)
+                report(0, {}, "two styles have the ID " + style->id);
+            checkLegal(style->name, {}, "a style's name");
             formatting(*style);
             std::ranges::for_each(style->parts, formatting);
         }
@@ -338,7 +354,7 @@ void NodeChecker::checkStyles() {
 void NodeChecker::checkLevel(const NumberingLevel& level) {
     checkLegal(level.text, {}, "the label of a list level");
     checkParagraphProps(level.paragraph, {});
-    required(level.run, {}, "the label properties of a list level");
+    checkRunProps(level.run, {}, "the label properties of a list level");
 }
 
 void NodeChecker::checkNumbering() {

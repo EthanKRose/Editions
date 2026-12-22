@@ -33,6 +33,7 @@ if(BUILD_TESTING)
         tests/unit/core/legal_text_test.cpp
         tests/unit/core/result_test.cpp
         tests/unit/core/units_test.cpp
+        tests/unit/core/validate_random_test.cpp
         tests/unit/core/validate_test.cpp
         tests/unit/core/validate_touched_test.cpp)
     target_include_directories(de_core_tests PRIVATE tests)  # support/build.h

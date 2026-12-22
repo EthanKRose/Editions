@@ -9,6 +9,7 @@
 #include <limits>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace de;
@@ -141,6 +142,19 @@ TEST_CASE("rule 0: IDs of stories, comments, anchors and lists are unique") {
     CHECK(broken(d) == Rules{0});
 }
 
+TEST_CASE("rule 0: style IDs are unique") {
+    Style style;
+    style.id = "Quote";
+    StyleSheet sheet;
+    sheet.styles = {ref(style)};
+    Document d = doc(p());
+    d.styles = ref(sheet);
+    CHECK(broken(d).empty());
+    sheet.styles.push_back(ref(style));
+    d.styles = ref(sheet);
+    CHECK(broken(d) == Rules{0});
+}
+
 TEST_CASE("rule 1: stories, cells and containers end with a paragraph") {
     CHECK(broken(doc()) == Rules{1});
     CHECK(broken(doc(p(), opaque())) == Rules{1});
@@ -236,6 +250,35 @@ TEST_CASE("rule 2: text is legal wherever a user can see or search it") {
     CHECK(broken(d) == Rules{2});
 }
 
+TEST_CASE("rule 2: style and font names are legal text") {
+    const std::u16string bad = u"\u0001";
+    Style style;
+    style.name = bad;
+    StyleSheet sheet;
+    sheet.styles = {ref(style)};
+    Document d = doc(p());
+    d.styles = ref(sheet);
+    CHECK(broken(d) == Rules{2});
+
+    for (const auto font :
+         {&RunProps::fontAscii, &RunProps::fontHighAnsi, &RunProps::fontEastAsia, &RunProps::fontComplex}) {
+        const auto props = ref(only(font, bad));
+        CHECK(broken(doc(p({r(u"a", *props)}))) == Rules{2});
+        style = {};
+        style.run = props;
+        sheet.styles = {ref(style)};
+        d.styles = ref(sheet);
+        CHECK(broken(d) == Rules{2});
+        Paragraph paragraph = p();
+        paragraph.mark.props = props;
+        CHECK(broken(doc(paragraph)) == Rules{2});
+        paragraph.mark.props = ref(RunProps{});
+        paragraph.mark.marks =
+            ref(RevisionMarks{{}, {}, ref(PropsChange<RunProps>{ref(RevisionInfo{}), props})});
+        CHECK(broken(doc(paragraph)) == Rules{2});
+    }
+}
+
 TEST_CASE("rule 2: field markers come in complete, ordered groups within one story") {
     using enum MarkerRole;
     const auto inOneParagraph = [](const std::vector<OpaqueInline>& markers) {
@@ -318,6 +361,27 @@ TEST_CASE("rule 4: anchor positions exist and are in order") {
     empty = anchor(OpaqueRange, {{1}, 0}, {{1}, 0});
     empty.payload = ref(AnchorPayload{});
     CHECK(broken(withAnchors(d, {empty})) == Rules{0});
+}
+
+TEST_CASE("rule 4: inline wrappers are nested or apart") {
+    using Range = std::pair<std::uint32_t, std::uint32_t>;
+    const auto check = [](const std::vector<Range>& ranges, AnchorKind kind = AnchorKind::InlineWrapper) {
+        std::vector<AnchorRecord> records;
+        records.reserve(ranges.size());
+        for (const auto& [start, end] : ranges) {
+            records.push_back(anchor(kind, {{1}, start}, {{1}, end}));
+            records.back().anchor.id = {records.size()};
+        }
+        return broken(withAnchors(doc(p(u"abcdefgh")), records));
+    };
+    CHECK(check({{0, 3}, {3, 5}}).empty()); // touching
+    CHECK(check({{0, 3}, {0, 3}}).empty());
+    CHECK(check({{1, 2}, {0, 3}, {0, 2}, {5, 8}, {3, 3}}).empty());
+    CHECK(check({{0, 3}, {2, 5}}) == Rules{4});
+    CHECK(check({{2, 5}, {0, 3}}) == Rules{4});
+    CHECK(check({{0, 8}, {1, 3}, {2, 4}}) == Rules{4});
+    CHECK(check({{0, 6}, {1, 2}, {5, 7}}) == Rules{4});
+    CHECK(check({{0, 3}, {2, 5}}, AnchorKind::Bookmark).empty()); // bookmarks may cross
 }
 
 TEST_CASE("rule 5: rows fit the grid") {

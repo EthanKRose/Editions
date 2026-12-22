@@ -61,6 +61,8 @@ private:
     void checkMarks(const Ref<RevisionMarks>& marks, BlockId block);
     // Checks the change, if there is one, and returns the old properties if there are any.
     template <class P> const P* checkChange(const Ref<PropsChange<P>>& propsChange, BlockId block);
+    void checkFonts(const RunProps& props, BlockId block);
+    void checkRunProps(const Ref<RunProps>& props, BlockId block, std::string_view what);
     void checkNumber(const ParagraphProps& props, BlockId block);
     void checkParagraphProps(const Ref<ParagraphProps>& props, BlockId block);
     void checkSection(const SectionProps& props, BlockId block);
