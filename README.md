@@ -49,8 +49,8 @@ Needs GCC or Clang, and Qt 6.8 or later from your distribution or the
 with Qt from the installer:
 
 ```sh
-sudo apt install build-essential cmake ninja-build libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 \
-    libxcb-icccm4 libxcb-keysyms1
+sudo apt install build-essential cmake ninja-build libgl1-mesa-dev libegl1 libfontconfig1 \
+    libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0
 export CMAKE_PREFIX_PATH="$HOME/Qt/6.12.1/gcc_64"
 cmake --workflow --preset debug
 build/debug/editions

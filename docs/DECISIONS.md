@@ -46,3 +46,4 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-21 | In 1.0, text pasted from browsers loses its formatting, and links in exported PDFs are not clickable | Accepted by Ethan. No HTML reader; Qt's PDF writer has no link function |
 | 2026-12-21 | Bundle US and UK English dictionaries only. Hunspell and the UK dictionary (LGPL) stay separate, replaceable files | Accepted by Ethan |
 | 2026-12-21 | macOS bundle identifier `io.github.ethankrose.editions` | Matches the GitHub account, needs no domain. It must not change after release, because macOS keys user data on it |
+| 2026-12-21 | CI installs Qt with aqtinstall at a fixed version, but its Python dependencies are not pinned by hash | CI has a read-only token, no secrets, and publishes nothing. Revisit in M4, before CI builds installers |
