@@ -556,7 +556,7 @@ TEST_CASE("a table without usable widths keeps them, and its cells shrink as if 
     CHECK(tables::tableOf(run(start({0, 100, 200}), right).document).grid ==
           std::vector<Emu>{0, 100, 67, 133});
     // What no page can hold does not overflow.
-    constexpr Emu most = std::numeric_limits<Emu>::max();
+    static constexpr Emu most = std::numeric_limits<Emu>::max(); // static: some GCC want it captured else
     for (const std::vector<Emu>& grid :
          {std::vector<Emu>{most, most, most}, {-most, -1, -5}, {-1, 100, most}})
         for (const Command& command : {Command(left), Command(right), Command(deleteColumns)}) {
