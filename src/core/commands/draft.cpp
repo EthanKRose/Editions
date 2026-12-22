@@ -1,0 +1,155 @@
+#include "core/commands/draft.h"
+
+#include "core/edit/block_path.h"
+#include "core/model/walk.h"
+#include "core/text/graphemes.h"
+
+#include <algorithm>
+#include <type_traits>
+#include <utility>
+#include <variant>
+
+namespace de {
+
+namespace {
+
+bool hasMarkers(const std::vector<InlineObject>& objects) {
+    return std::ranges::any_of(objects, [](const InlineObject& object) {
+        if (const auto* opaque = std::get_if<Ref<OpaqueInline>>(&object))
+            return (*opaque)->role != MarkerRole::None;
+        const auto* field = std::get_if<Ref<Field>>(&object);
+        return field && hasMarkers((*field)->cached.objects);
+    });
+}
+
+// Whether the content that a step took out, as its inverse holds it, has field markers.
+bool tookMarkers(const Step& inverse) {
+    if (const auto* text = std::get_if<ReplaceText>(&inverse))
+        return hasMarkers(text->slice.objects);
+    bool found = false;
+    if (const auto* children = std::get_if<ReplaceChildren>(&inverse)) {
+        walkChildren(children->newChildren, [&found](BlockId /*id*/, const Paragraph* paragraph) {
+            found = found || (paragraph && hasMarkers(paragraph->objects));
+        });
+    }
+    return found;
+}
+
+// Reading order: where the two ways down from the story part.
+bool isBefore(const BlockPath& a, const BlockPath& b) {
+    const auto index = [](const BlockPath::Level& level) { return level.index; };
+    return std::ranges::lexicographical_compare(a.levels.rbegin(), a.levels.rend(), b.levels.rbegin(),
+                                                b.levels.rend(), {}, index, index);
+}
+
+// Calls use(before, after) with the paragraphs around this one in its story, each null if there is none.
+template <class Use> auto withNeighbours(const Document& document, BlockId paragraph, const Use& use) {
+    const Paragraph* before = nullptr;
+    const Paragraph* after = nullptr;
+    if (const std::optional<BlockPath> path = findNode(document, paragraph)) {
+        bool isPast = false;
+        walk(path->story->blocks, [&](BlockId id, const Paragraph* each) {
+            if (id == paragraph)
+                isPast = true;
+            else if (each && !isPast)
+                before = each;
+            else if (each && !after)
+                after = each;
+        });
+    }
+    return use(before, after);
+}
+
+} // namespace
+
+void Draft::add(const Step& step) {
+    steps_.push_back(step);
+    const Result<Applied> applied = applyStep(document_, step);
+    if (!applied)
+        return;
+    caret_ = applied.value().mapping.map(caret_, Gravity::Before).pos;
+    touchesMarkers_ = touchesMarkers_ || tookMarkers(applied.value().inverse);
+}
+
+Transaction Draft::finish(UndoLabel label, CoalesceKey coalesce) const {
+    Position caret = caret_;
+    if (const Ref<Paragraph> paragraph = findParagraph(document_, caret.block))
+        if (clusterStart(paragraph->text, caret.offset) != caret.offset)
+            caret.offset = static_cast<std::uint32_t>(nextGrapheme(paragraph->text, caret.offset));
+    return {steps_, Selection{caret, caret}, label, coalesce};
+}
+
+Ref<Paragraph> findParagraph(const Document& document, BlockId id) {
+    const std::optional<BlockPath> path = findNode(document, id);
+    const auto* paragraph = path ? std::get_if<Ref<Paragraph>>(&path->levels.front().node) : nullptr;
+    return paragraph ? *paragraph : nullptr;
+}
+
+std::uint32_t clusterStart(std::u16string_view text, std::uint32_t offset) {
+    if (offset >= text.size())
+        return static_cast<std::uint32_t>(text.size());
+    const std::size_t start = prevGrapheme(text, offset);
+    return offset == 0 || nextGrapheme(text, start) == offset ? offset : static_cast<std::uint32_t>(start);
+}
+
+std::optional<Range> rangeBetween(const Document& document, Position a, Position b) {
+    const std::optional<BlockPath> pathA = findNode(document, a.block);
+    if (!pathA)
+        return {};
+    const std::optional<BlockPath> pathB = a.block == b.block ? pathA : findNode(document, b.block);
+    if (!pathB || pathA->story != pathB->story)
+        return {};
+    const auto snap = [](const BlockPath& path, Position& position) {
+        const auto* paragraph = std::get_if<Ref<Paragraph>>(&path.levels.front().node);
+        if (paragraph)
+            position.offset = clusterStart((*paragraph)->text, position.offset);
+        return paragraph != nullptr;
+    };
+    if (!snap(*pathA, a) || !snap(*pathB, b))
+        return {};
+    const bool isReversed = a.block == b.block ? b.offset < a.offset : isBefore(*pathB, *pathA);
+    return isReversed ? Range{b, a} : Range{a, b};
+}
+
+std::vector<const Paragraph*> paragraphsIn(const Document& document, const Range& range) {
+    std::vector<const Paragraph*> result;
+    const std::optional<BlockPath> path = findNode(document, range.from.block);
+    if (!path)
+        return result;
+    bool isPast = false;
+    walk(path->story->blocks, [&](BlockId id, const Paragraph* paragraph) {
+        if (paragraph && !isPast && (!result.empty() || id == range.from.block)) {
+            result.push_back(paragraph);
+            isPast = id == range.to.block;
+        }
+    });
+    return result;
+}
+
+std::optional<Position> placeAfter(const Document& document, BlockId paragraph) {
+    return withNeighbours(document, paragraph, [](const Paragraph* /*before*/, const Paragraph* after) {
+        return after ? std::optional(Position{after->id, 0}) : std::nullopt;
+    });
+}
+
+std::optional<Position> placeBefore(const Document& document, BlockId paragraph) {
+    return withNeighbours(document, paragraph, [](const Paragraph* before, const Paragraph* /*after*/) {
+        return before ? std::optional(Position{before->id, static_cast<std::uint32_t>(before->text.size())})
+                      : std::nullopt;
+    });
+}
+
+Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to) {
+    const auto runAt = [&paragraph](std::uint32_t offset) {
+        return &*std::ranges::upper_bound(paragraph.runs, offset, {}, &Run::end);
+    };
+    const Run* before = from > 0 ? runAt(from - 1) : nullptr;
+    const Run* after = to < paragraph.text.size() ? runAt(to) : nullptr;
+    Run result;
+    result.props = before ? before->props : after ? after->props : paragraph.mark.props;
+    if (before && after && before->link == after->link)
+        result.link = before->link;
+    return result;
+}
+
+} // namespace de

@@ -1,0 +1,111 @@
+#pragma once
+
+#include "core/edit/editor.h"
+#include "core/edit/step.h"
+#include "core/model/anchors.h"
+#include "core/model/document.h"
+#include "core/model/ids.h"
+#include "core/model/nodes.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+namespace de {
+
+// Internal to src/core/commands: what the commands share. All may throw std::bad_alloc.
+
+// A transaction in the making. It applies each step to a private copy of the document, so that the next one
+// can be built from the result, and takes the caret along. Shares all content with the document.
+class Draft {
+public:
+    Draft(const Document& document, Position caret) : document_(document), caret_(caret) {}
+
+    const Document& document() const { return document_; }
+    Position caret() const { return caret_; }
+    void moveCaret(Position caret) { caret_ = caret; }
+
+    // A step that fails is kept but changes nothing here, so Editor::run() refuses the whole transaction with
+    // its message.
+    void add(const Step& step);
+    // Whether a step removed or rebuilt content with paired field markers.
+    bool touchesMarkers() const { return touchesMarkers_; }
+
+    // The caret ends as the selection, at the end of the grapheme cluster if it came to lie inside one.
+    Transaction finish(UndoLabel label, CoalesceKey coalesce = CoalesceKey::None) const;
+
+private:
+    Document document_;
+    Position caret_;
+    std::vector<Step> steps_;
+    bool touchesMarkers_ = false;
+};
+
+// The paragraph with this ID, or null.
+Ref<Paragraph> findParagraph(const Document& document, BlockId id);
+
+// The start of the grapheme cluster around the offset, which may lie past the end.
+std::uint32_t clusterStart(std::u16string_view text, std::uint32_t offset);
+
+// Two places of one story in reading order, each at the start of its grapheme cluster.
+struct Range {
+    Position from, to;
+
+    bool isEmpty() const { return from == to; }
+};
+// The range between two places in any order. Nothing if one is not in a paragraph, or they are in two
+// stories.
+std::optional<Range> rangeBetween(const Document& document, Position a, Position b);
+
+// The paragraphs that the range touches, in reading order. They live as long as the document.
+std::vector<const Paragraph*> paragraphsIn(const Document& document, const Range& range);
+
+// Builds one step for each paragraph that applyParagraphProps() is for and to which `change` gives new
+// properties. Nothing, or equal ones, leave it alone. The selection stays.
+using ChangeParagraph = std::function<std::optional<ParagraphProps>(const Paragraph&)>;
+Transaction changeParagraphs(const EditContext& context, UndoLabel label, const ChangeParagraph& change);
+
+// The paragraph's properties without the list it is in, also if that is its style's. Nothing if it is in
+// none.
+std::optional<ParagraphProps> withoutList(const Document& document, const Paragraph& paragraph);
+
+// The place at the start of the nearest paragraph after this one in its story, or at the end of the nearest
+// one before it, at any depth.
+std::optional<Position> placeAfter(const Document& document, BlockId paragraph);
+std::optional<Position> placeBefore(const Document& document, BlockId paragraph);
+
+// How text looks that is put in the place of [from, to) (SPEC 5.5): like the character before it, else like
+// the one after it, else like the paragraph's mark. In a link only strictly inside it, and never tracked. The
+// end of the run is not set.
+Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to);
+
+// What a paragraph becomes when the next one is joined to it (SPEC 5.5): the properties of the first one that
+// has text, or else of the second, and always the mark of the second.
+JoinParagraphs joinOf(const Paragraph& first, const Paragraph& second);
+
+// Takes away one paragraph's mark, for deletions and for resolving tracked ones. It joins the paragraph with
+// the next block if that is a paragraph. Otherwise the edge rules of SPEC 6.5 apply: an empty paragraph goes,
+// and what was in it moves to the next place, unless it ends its container or starts a FieldBlock that must
+// start with one (4.3, rule 1). One that stays gets an untracked mark.
+void removeParagraphMark(Draft& draft, BlockId paragraph);
+
+// Deletes everything in the range, in any nesting, by the rules of SPEC 5.5. The document obeys rule 1 of 4.3
+// after each step.
+// - Paragraphs, tables, containers and opaque blocks that lie between the ends go. A selected paragraph mark
+//   goes as removeParagraphMark() says, so ends that become neighbours are joined.
+// - A table or container with an end of the range inside is only partly covered. It keeps its structure, all
+//   rows and cells included. A cell or container in which nothing is left keeps one empty paragraph, which
+//   looks like its last one.
+// - Field markers whose partners were deleted go too, wherever they are (4.6).
+void deleteRange(Draft& draft, const Range& range);
+
+// Deletes the field markers in the caret's story that lost a partner since `before`, a version in which all
+// groups were complete. For edits that take out content by other means than deleteRange(). A field whose
+// saved result holds such a marker goes as a whole; as its other markers may then lose their partners, this
+// repeats until all groups are complete again.
+void deleteLoneMarkers(Draft& draft, const Document& before);
+
+} // namespace de

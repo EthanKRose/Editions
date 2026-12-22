@@ -154,6 +154,10 @@ Run runUpTo(std::u16string_view text, std::size_t from, std::size_t offset) {
     return run;
 }
 
+CharClass classAt(std::u16string_view text, std::size_t offset) {
+    return baseClass(codePointAt(text, offset).value);
+}
+
 } // namespace
 
 std::size_t nextGrapheme(std::u16string_view text, std::size_t offset) {
@@ -206,6 +210,27 @@ WordRange wordAt(std::u16string_view text, std::size_t offset) {
         run.end = next;
     }
     return {begin, run.end};
+}
+
+std::size_t prevWord(std::u16string_view text, std::size_t offset) {
+    offset = std::min(offset, text.size());
+    if (offset == 0)
+        return 0;
+    const std::size_t begin = wordAt(text, offset - 1).begin;
+    if (begin == 0 || classAt(text, begin) != CharClass::Space)
+        return begin;
+    const std::size_t before = wordAt(text, begin - 1).begin;
+    return classAt(text, before) == CharClass::Single ? begin : before;
+}
+
+std::size_t nextWord(std::u16string_view text, std::size_t offset) {
+    if (offset >= text.size())
+        return text.size();
+    const WordRange word = wordAt(text, offset);
+    if (word.end == text.size() || classAt(text, word.begin) != CharClass::Space ||
+        classAt(text, word.end) == CharClass::Single)
+        return word.end;
+    return wordAt(text, word.end).end;
 }
 
 } // namespace de

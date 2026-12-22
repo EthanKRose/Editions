@@ -19,8 +19,8 @@
 
 namespace de {
 
-// Internal to src/core/edit, shared by the steps: finding a node by its ID, rebuilding the tree above a
-// change, and the checks that more than one step needs.
+// Internal to src/core, shared by the steps and the commands: finding a node by its ID, rebuilding the tree
+// above a change, and the checks that more than one step needs.
 
 // Everything that has a block ID.
 using TreeNode = std::variant<Ref<Paragraph>, Ref<Table>, Ref<FieldBlock>, Ref<Wrapper>, Ref<OpaqueBlock>,

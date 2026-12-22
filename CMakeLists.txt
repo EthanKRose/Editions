@@ -33,6 +33,7 @@ if(BUILD_TESTING)
         tests/unit/core/editor_random_test.cpp
         tests/unit/core/editor_test.cpp
         tests/unit/core/equality_test.cpp
+        tests/unit/core/format_commands_test.cpp
         tests/unit/core/graphemes_test.cpp
         tests/unit/core/legal_text_test.cpp
         tests/unit/core/list_labels_test.cpp
@@ -43,6 +44,7 @@ if(BUILD_TESTING)
         tests/unit/core/step_random_test.cpp
         tests/unit/core/step_test.cpp
         tests/unit/core/table_style_test.cpp
+        tests/unit/core/text_commands_test.cpp
         tests/unit/core/units_test.cpp
         tests/unit/core/validate_random_test.cpp
         tests/unit/core/validate_test.cpp

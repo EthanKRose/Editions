@@ -1,0 +1,341 @@
+#include "core/commands/format.h"
+
+#include "core/commands/list.h"
+#include "core/commands/text.h"
+#include "core/derived/list_labels.h"
+#include "support/commands.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+// Formatting, styles and lists (SPEC 5.5). support/notation.h explains how the documents are written.
+
+using namespace de;
+using namespace de::test;
+
+namespace {
+
+Command runProps(const RunPropsPatch& patch) {
+    return [patch = patch](const EditContext& context) { return applyRunProps(context, patch); };
+}
+Command paragraphProps(const ParagraphPropsPatch& patch) {
+    return [patch = patch](const EditContext& c) { return applyParagraphProps(c, patch); };
+}
+Command style(const StyleId& id) {
+    return [id = id](const EditContext& context) {
+        const Result<Transaction> result = applyStyle(context, id);
+        REQUIRE(result.ok());
+        return result.value();
+    };
+}
+Command list(std::uint64_t id) {
+    return [id](const EditContext& context) {
+        const Result<Transaction> result = setList(context, {id});
+        REQUIRE(result.ok());
+        return result.value();
+    };
+}
+Command deeper(int by) {
+    return [by](const EditContext& context) { return changeListLevel(context, by); };
+}
+
+Transaction makeBold(const EditContext& context) {
+    return applyRunProps(context, RunPropsPatch().set(&RunProps::bold, true));
+}
+Transaction clearBold(const EditContext& context) {
+    return applyRunProps(context, RunPropsPatch().clear(&RunProps::bold));
+}
+Transaction center(const EditContext& context) {
+    return applyParagraphProps(context,
+                               ParagraphPropsPatch().set(&ParagraphProps::alignment, Alignment::Center));
+}
+Transaction numbers(const EditContext& context) { return startList(context, ListKind::Numbered); }
+Transaction bullets(const EditContext& context) { return startList(context, ListKind::Bulleted); }
+
+struct Session {
+    explicit Session(std::u16string_view text) : Session(parse(text)) {}
+    explicit Session(const Marked& marked) : editor(marked.document) {
+        REQUIRE(editor.setSelection(marked.selection).ok());
+    }
+    void run(const Command& command) { REQUIRE(editor.run(command(editor.context())).ok()); }
+    void type(const std::u16string& text) {
+        run([&text](const EditContext& context) { return insertText(context, text); });
+    }
+    std::string shown() const { return print(editor.document(), editor.selection()); }
+
+    Editor editor;
+};
+
+} // namespace
+
+// --- Text
+
+TEST_CASE("a patch sets, clears and leaves alone") {
+    RunProps old = bold();
+    old.italic = true;
+    old.size = 5;
+    const RunProps now = RunPropsPatch()
+                             .set(&RunProps::caps, false)
+                             .set(&RunProps::size, 7)
+                             .clear(&RunProps::bold)
+                             .applied(old);
+    CHECK(now.caps == false);
+    CHECK(now.size == 7);
+    CHECK_FALSE(now.bold.has_value());
+    CHECK(now.italic == true);
+}
+
+TEST_CASE("text formatting changes the selected text and the selected paragraph ends") {
+    check(u"{a[b]c}", makeBold, u"{a[*b*]c}");
+    check(u"{a]b[c}", makeBold, u"{a]*b*[c}");
+    check(u"{a[b} {c} {} {d]e}", makeBold, u"{a[*b*}b {*c*}b {}b {*d*]e}");
+    check(u"{a[b} T({c}|{d]e}) {}", makeBold, u"{a[*b*}b T({*c*}b|{*d*]e}) {}");
+    check(u"{a[*b*]c}", clearBold, u"{a[b]c}");
+    check(u"{[a$b$*c*]}", makeBold, u"{[*a$b$c*]}");
+    check(u"{a[b]}", makeBold, u"{a[*b*]}"); // the end is not selected
+    check(u"{ae[\u0301b]}", makeBold, u"{a*e[\u0301b*]}");
+}
+
+TEST_CASE("text formatting keeps links and tracked changes and leaves no equal neighbours") {
+    check(u"{a[b_cd_+e+]}", makeBold, u"{a[*b_cd_+e+*]}");
+    check(u"{*a*[b]*c*}", makeBold, u"{*a[b]c*}");
+    Session s(u"{*a*[b]*c*}");
+    s.run(makeBold);
+    CHECK(get<Paragraph>(body(s.editor.document()), 0).runs.size() == 1);
+}
+
+TEST_CASE("one patch is one step per paragraph for the text, and one for each selected end") {
+    const Marked m = parse(u"{[a*b*$c$_d_e} {f*g*]}");
+    Editor editor(m.document);
+    REQUIRE(editor.setSelection(m.selection).ok());
+    CHECK(runProps(RunPropsPatch().set(&RunProps::caps, true))(editor.context()).steps.size() == 3);
+    // What already looks that way takes none.
+    check(u"{[*ab*]}", makeBold, u"{[*ab*]}");
+    check(u"{[*ab*}b {*c*]}", makeBold, u"{[*ab*}b {*c*]}");
+}
+
+TEST_CASE("at a caret in an empty paragraph the mark is formatted") {
+    check(u"{^}", makeBold, u"{^}b");
+    check(u"{^}b", clearBold, u"{^}");
+    check(u"T({^}) {}", makeBold, u"T({^}b) {}");
+    Session s(u"{^}");
+    s.run(makeBold);
+    s.type(u"x");
+    CHECK(s.shown() == "{*x*^}b");
+}
+
+TEST_CASE("formatting chosen at a caret waits for the next typed text") {
+    Session s(u"{a^b}");
+    s.run(makeBold);
+    CHECK_FALSE(s.editor.isModified());
+    CHECK_FALSE(s.editor.undoLabel().has_value());
+    CHECK(s.shown() == "{a^b}");
+    REQUIRE(s.editor.context().typingProps);
+    CHECK(s.editor.context().typingProps->bold == true);
+
+    SECTION("which then goes on with it") {
+        s.type(u"x");
+        CHECK(s.editor.context().typingProps == nullptr);
+        s.type(u"y");
+        CHECK(s.shown() == "{a*xy*^b}");
+    }
+    SECTION("and more can be chosen") {
+        s.run(runProps(RunPropsPatch().set(&RunProps::italic, true)));
+        s.type(u"x");
+        CHECK(s.shown() == "{a*$x*$^b}");
+    }
+    SECTION("or it is taken back") {
+        s.run(clearBold);
+        s.type(u"x");
+        CHECK(s.shown() == "{ax^b}");
+    }
+    SECTION("a paragraph command does not drop it") {
+        s.run(center);
+        s.type(u"x");
+        CHECK(s.shown() == "c{a*x*^b}");
+    }
+    SECTION("setting the same selection does not drop it") {
+        REQUIRE(s.editor.setSelection(s.editor.selection()).ok());
+        s.type(u"x");
+        CHECK(s.shown() == "{a*x*^b}");
+    }
+    SECTION("another selection drops it") {
+        const Selection here = s.editor.selection();
+        REQUIRE(s.editor.setSelection({{{1}, 0}, {{1}, 0}}).ok());
+        REQUIRE(s.editor.setSelection(here).ok());
+        s.type(u"x");
+        CHECK(s.shown() == "{ax^b}");
+    }
+    SECTION("a failed transaction does not drop it") {
+        REQUIRE_FALSE(s.editor.run({{ReplaceText{{99}, 0, 0, {}}}, {}}).ok());
+        s.type(u"x");
+        CHECK(s.shown() == "{a*x*^b}");
+    }
+    SECTION("undo and redo drop it") {
+        s.run(center);
+        REQUIRE(s.editor.undo());
+        CHECK(s.editor.context().typingProps == nullptr);
+        s.run(makeBold);
+        REQUIRE(s.editor.redo());
+        CHECK(s.editor.context().typingProps == nullptr);
+    }
+    SECTION("what is left empty meanwhile is formatted along with it") {
+        s.run([](const EditContext& c) { return deleteSelection(c, DeleteUnit::GraphemeAfter); });
+        CHECK(s.shown() == "{a^}");
+        s.run(runProps(RunPropsPatch().set(&RunProps::italic, true)));
+        s.type(u"x");
+        CHECK(s.shown() == "{a*$x*$^}");
+    }
+}
+
+TEST_CASE("formatting chosen in a paragraph that then became empty stays in step with its mark") {
+    Session s(u"{^a}");
+    s.run(makeBold);
+    s.run([](const EditContext& c) { return deleteSelection(c, DeleteUnit::GraphemeAfter); });
+    s.run(clearBold);
+    s.type(u"x");
+    CHECK(s.shown() == "{x^}");
+}
+
+// --- Paragraphs
+
+TEST_CASE("paragraph formatting changes each paragraph that the selection touches") {
+    check(u"{a^b} {c}", center, u"c{a^b} {c}");
+    check(u"{a[b} {c} {d]e}", center, u"c{a[b} c{c} c{d]e}");
+    check(u"{a]b} {c} {d[e}", center, u"c{a]b} c{c} c{d[e}");
+    check(u"{a[b} T({c}|{d]}) {}", center, u"c{a[b} T(c{c}|c{d]}) {}");
+    check(u"{[a} {]b}", center, u"c{[a} {]b}"); // only the start of the last one is reached
+    check(u"{^}", center, u"c{^}");
+    check(u"c{a[b} c{c]}", center, u"c{a[b} c{c]}");
+    check(u"Hc{^a}Sb", paragraphProps(ParagraphPropsPatch().clear(&ParagraphProps::alignment)), u"H{^a}Sb");
+}
+
+TEST_CASE("paragraph formatting keeps a tracked change of the paragraph") {
+    Marked m = parse(u"{^a}");
+    const auto change =
+        ref(PropsChange<ParagraphProps>{ref(RevisionInfo{u"Ann", "2026"}), ref(ParagraphProps{})});
+    m.document = withBody(m.document, withParagraph(body(m.document), {1},
+                                                    [&](Paragraph& each) { each.propsChange = change; }));
+    Session s(m);
+    s.run(center);
+    CHECK(get<Paragraph>(body(s.editor.document()), 0).propsChange == change);
+}
+
+TEST_CASE("a paragraph style replaces the direct paragraph formatting and keeps that of the text") {
+    check(u"n1l1ci{a[*b*}Sb H{c]}", style("Heading"), u"H{a[*b*}Sb H{c]}");
+    check(u"L{^a}", style("Normal"), u"N{^a}");
+    check(u"Ln0{^a}", style("ListItem"), u"L{^a}");
+    Marked m = parse(u"c{^a}");
+    ParagraphProps props = *get<Paragraph>(body(m.document), 0).props;
+    props.unknown.elements.push_back({"<w:framePr/>", {}, {}, {}, {}});
+    m.document = withBody(
+        m.document, withParagraph(body(m.document), {1}, [&](Paragraph& each) { each.props = ref(props); }));
+    Session s(m);
+    s.run(style("Quote"));
+    const ParagraphProps& now = *get<Paragraph>(body(s.editor.document()), 0).props;
+    CHECK(now.style == "Quote");
+    CHECK_FALSE(now.alignment.has_value());
+    CHECK(now.unknown == props.unknown); // preserved content (SPEC 8.4)
+}
+
+TEST_CASE("a character style goes to the text, and other styles are refused") {
+    Session s(u"{a[b]}");
+    s.run(style("Strong"));
+    const Paragraph& now = get<Paragraph>(body(s.editor.document()), 0);
+    REQUIRE(now.runs.size() == 2);
+    CHECK(now.runs[1].props->style == "Strong");
+    CHECK_FALSE(now.props->style.has_value());
+    CHECK_FALSE(applyStyle(s.editor.context(), "NoSuchStyle").ok());
+    StyleSheet sheet = *s.editor.document().styles;
+    Style grid;
+    grid.id = "Grid";
+    grid.kind = StyleKind::Table;
+    sheet.styles.push_back(ref(grid));
+    REQUIRE(s.editor.run({{SetPart{ref(sheet)}}, {}}).ok());
+    CHECK_FALSE(applyStyle(s.editor.context(), "Grid").ok());
+}
+
+// --- Lists
+
+TEST_CASE("paragraphs are put into a list and taken out of it") {
+    check(u"{a[b} c{c]}", list(1), u"n1l0{a[b} cn1l0{c]}");
+    check(u"n1l3{^a}", list(2), u"n2l3{^a}");
+    check(u"i{^a}", list(1), u"n1l0{^a}"); // a direct indent would hide that of the level
+    check(u"cn1l3{^a}", list(0), u"c{^a}");
+    check(u"L{^a}", list(0), u"Ln0{^a}");
+    check(u"{^a}", list(0), u"{^a}");
+    check(u"n1l0{^a}", list(1), u"n1l0{^a}");
+    Session s(u"{^a}");
+    CHECK_FALSE(setList(s.editor.context(), {77}).ok());
+}
+
+TEST_CASE("a list level goes up and down within the nine there are") {
+    check(u"n1{a[b} {c} n1l2{d]}", deeper(1), u"n1l1{a[b} {c} n1l3{d]}");
+    check(u"n1l1{^a}", deeper(-1), u"n1l0{^a}");
+    check(u"n1l0{^a}", deeper(-1), u"n1l0{^a}");
+    check(u"n1l8{^a}", deeper(1), u"n1l8{^a}");
+    check(u"n1{^a}", deeper(2147483647), u"n1l8{^a}");
+    check(u"n1l3{^a}", deeper(-2147483647 - 1), u"n1l0{^a}");
+    check(u"L{^a}", deeper(1), u"Ln1l1{^a}"); // from the style: the paragraph names the list itself now
+    check(u"n1i{^a}", deeper(1), u"n1l1{^a}");
+    check(u"{^a}", deeper(1), u"{^a}");
+}
+
+TEST_CASE("a new list continues the paragraph directly before if that is of the same kind") {
+    check(u"n1l1{a} {^b}", numbers, u"n1l1{a} n1l1{^b}");
+    check(u"n2{a} {b[} {c]d}", bullets, u"n2{a} n2l0{b[} n2l0{c]d}");
+    check(u"L{a} {^b}", numbers, u"L{a} n1l0{^b}"); // a list from the style
+    check(u"n1{a} {^b}", bullets, u"n1{a} n3l0{^b}");
+    check(u"n1{a} {} {^b}", numbers, u"n1{a} {} n3l0{^b}");       // not directly before
+    check(u"n1{a} T({^b}) {}", numbers, u"n1{a} T(n3l0{^b}) {}"); // not the same parent
+    check(u"n1{a} O {^b}", numbers, u"n1{a} O n3l0{^b}");
+}
+
+TEST_CASE("starting a list on items of another kind keeps their levels, and on the same kind extends it") {
+    check(u"n1{[a} n1l1{b]}", bullets, u"n3l0{[a} n3l1{b]}");
+    check(u"n1l2{[a} {b]}", numbers, u"n1l2{[a} n1l2{b]}");
+    check(u"n1{^a}", numbers, u"n1{^a}");
+}
+
+TEST_CASE("a new list has nine levels, its own count and working labels") {
+    Session s(u"n1{a} {b} {[c} {d} {e]f}");
+    s.run(numbers);
+    const std::vector<ListLabel> labels = computeListLabels(s.editor.document());
+    REQUIRE(labels.size() == 4);
+    CHECK(labels[1].text == u"1.");
+    CHECK(labels[3].text == u"3.");
+    CHECK(s.editor.undoLabel() == UndoLabel::List);
+
+    const Numbering& numbering = *s.editor.document().numbering;
+    REQUIRE(numbering.abstracts.size() == 3);
+    REQUIRE(numbering.abstracts[2].levels.size() == 9);
+    for (std::uint32_t level = 0; level < 9; ++level) {
+        CHECK(numbering.abstracts[2].levels[level].level == level);
+        CHECK(numbering.abstracts[2].levels[level].paragraph->indentStart == fromPoints(36.0 * (level + 1)));
+    }
+    REQUIRE(s.editor.undo());
+    CHECK(s.editor.document().numbering->abstracts.size() == 2);
+
+    s.run(bullets);
+    for (const ListLabel& label : computeListLabels(s.editor.document()))
+        if (label.list != NumId{1})
+            CHECK(label.text == u"\u2022");
+}
+
+TEST_CASE("each kind of formatting command has its own undo label") {
+    Session s(u"{a[b]}");
+    const std::vector<std::pair<Command, UndoLabel>> all{{makeBold, UndoLabel::CharacterFormat},
+                                                         {center, UndoLabel::ParagraphFormat},
+                                                         {style("Quote"), UndoLabel::ParagraphStyle},
+                                                         {numbers, UndoLabel::List},
+                                                         {deeper(1), UndoLabel::List},
+                                                         {list(0), UndoLabel::List}};
+    for (const auto& [command, label] : all) {
+        s.run(command);
+        CHECK(s.editor.undoLabel() == label);
+    }
+}
