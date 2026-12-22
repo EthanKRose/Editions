@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M1, document core, on the branch `m1-document-core`. M0 is finished and tagged `m0`.
-**Current task:** M1.11 in `docs/PLAN.md`: accept and reject
-**Last verified commit:** 5a10108 (M1.10; debug, asan and release locally)
-**Next action:** finish and review M1.11, then M1.12. Ethan asked on 2026-12-21 for all of M1 to run without check-ins.
+**Current task:** M1.12 in `docs/PLAN.md`: fields and comments
+**Last verified commit:** 1ae3a1c (M1.11; debug, asan and release locally)
+**Next action:** finish and review M1.12, then close M1 (M1.13). Ethan asked on 2026-12-21 for all of M1 to run without check-ins.
 
 ## M1: document core
 
@@ -17,7 +17,8 @@
 - [x] M1.8 Text, formatting and paste commands, with the property-test generator
 - [x] M1.9 Table commands
 - [x] M1.10 Editing with tracking on
-- [ ] M1.11 to M1.13
+- [x] M1.11 Accept and reject
+- [ ] M1.12 and M1.13
 
 ## M0: foundation
 

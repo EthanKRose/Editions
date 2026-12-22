@@ -175,7 +175,7 @@ struct FieldSpec { FieldKind kind; std::u16string instruction;       // full tex
 struct Field     { FieldSpec spec; InlineSlice cached; Ref<RunProps> props; };  // inline, one offset unit
 struct FieldValue { std::u16string text; bool missingTarget; };
 class FieldValues {                       // derived, immutable, replaced as a whole
- public: const FieldValue* find(const Field&, PageContext) const; };
+ public: const FieldValue* find(BlockId, uint32_t offset) const; };   // by place: equal fields may share one object
 ```
 
 | Kind | Value comes from | When it refreshes |
@@ -185,6 +185,9 @@ class FieldValues {                       // derived, immutable, replaced as a w
 | Toc | headings or TC-style switches | **entries** on "Update contents", and offered before save, print and PDF export when stale; **page numbers** always live, because each entry contains a `PageRef` |
 | Unknown | the cached result | never |
 
+- Tracked deleted text does not count for outline, contents, `Seq` and `Ref`. A `Ref` whose bookmark holds the `Ref` itself, directly or through others, shows its cached text. Values that depend on the page are added by layout (M2).
+- "Update contents" is not tracked, since a `FieldBlock` has no marks (6.4).
+- If only some markers of a group in a saved result go, the rest of that group goes and the outer field stays, with its text.
 - Displayed values are never written into the model by layout, so refreshing creates no undo step and no dirty flag. The exporter writes the current value as the cached result.
 - Updating a contents list is one ordinary transaction that replaces the children of its `FieldBlock`. A section break on the last paragraph moves to the new last paragraph. Headings get hidden `_Toc` bookmarks when missing, as docx does.
 - A `Ref` or `PageRef` with no target shows its last cached text with an error style and a tooltip. It never shows blank.
@@ -366,7 +369,7 @@ A flat vector copied when an anchor moves costs about 240 KB for 5,000 anchors, 
 - One `ReplaceText` with new text that covers the whole range counts as "replaced". An `InlineWrapper` is kept only if exactly its range is replaced; if more is replaced, it is removed. An `OpaqueRange` moves to `from`, before the new text, although 5.2 keeps edges.
 - Meeting ends always mean a lost range, also when a named fallback or a reordering brings them together while blocks from the middle survive elsewhere.
 - `SetAnchor` refuses to remove an anchor that does not exist, and to create an `InlineWrapper` over more than one paragraph.
-- An anchor whose end maps to no block is removed, whatever its kind: its story is gone. If the ends are reversed after a step, whatever the cause, they are swapped.
+- An anchor whose end maps to no block is removed, whatever its kind: its story is gone. If the ends are reversed after a step, whatever the cause, they are swapped. Resolving tracked changes avoids that: a start that would come behind its end goes to the first remaining place after its old one, so the anchor covers what is left of its range and nothing new.
 - An end that a rebuilt paragraph leaves inside a surrogate pair moves to the start of the pair. `validate` reports anchors inside a pair (rule 4).
 - A collapsed anchor uses `Before` for both ends, so that inserting text at it cannot reverse the ends.
 - Two `InlineWrapper` ranges that were apart stay apart: if the later one's start would come before the earlier one's end, it moves to that end. So text inserted between touching ones, or typed over the end of one and the start of the next, belongs to the first.
@@ -378,7 +381,7 @@ A flat vector copied when an anchor moves costs about 240 KB for 5,000 anchors, 
 
 ### 6.2 Comments
 
-`CommentTable` maps a comment ID to `{author, initials, date, parent, resolved, StoryId, preserved docx IDs}`. A thread is a root and its replies; replies have one level, as in docx. The root owns the `CommentRange` anchor. All changes go through `SetPart` and `SetAnchor`.
+`CommentTable` maps a comment ID to `{author, initials, date, parent, resolved, StoryId, preserved docx IDs}`. A thread is a root and its replies; replies have one level, as in docx. The root owns the `CommentRange` anchor. All changes go through `SetPart` and `SetAnchor`. Deleting the root deletes its thread and its anchor; deleting a reply deletes only that. A reply to a reply joins the thread of the root. `resolved` belongs to the root. Comments are not tracked, and they can be added over deleted text too. A comment needs a selection; with only a caret it takes the word at it, and in an empty place it is refused with a message.
 
 ### 6.3 Revision attributes
 

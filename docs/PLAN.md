@@ -287,9 +287,9 @@ editor.undo(); CHECK_FALSE(editor.isModified());
 
 **Produces:** `resolveRevisions(const EditContext&, const RevisionFilter&, Resolution)`.
 
-- [ ] Unit tests for each resolution rule and edge rule in 6.5: text with both marks, a deleted mark before a table, a deletion around a whole table, a removed cell inside a merge, both halves of a move at once, part of a run.
-- [ ] Laws on 2,000 random sequences, ignoring block IDs: `rejectAll(tracked(edit)) == original` and `acceptAll(tracked(edit)) == untracked(edit)`. Undoing the resolution restores the marked document exactly.
-- [ ] Implement. Commit: `Accept and reject tracked changes`.
+- [x] Unit tests for each resolution rule and edge rule in 6.5: text with both marks, a deleted mark before a table, a deletion around a whole table, a removed cell inside a merge, both halves of a move at once, part of a run.
+- [x] Laws on 2,000 random sequences, ignoring block IDs: `rejectAll(tracked(edit)) == original` and `acceptAll(tracked(edit)) == untracked(edit)`. Undoing the resolution restores the marked document exactly.
+- [x] Implement. Commit: `Accept and reject tracked changes`.
 
 ### Task M1.12: Fields and comments
 
