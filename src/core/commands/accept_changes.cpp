@@ -343,6 +343,9 @@ void acceptChanges(Document& content) {
     Draft draft(content, {});
     for (const BlockId table : all.tables)
         deleteRows(draft, table);
+    // shortcut: one join per deleted mark, each of which copies the text so far and walks the document:
+    // 20,000 of them with long paragraphs take about 8 s. Join them in one pass at the latest for accepting
+    // and rejecting changes (M1.11).
     for (const Ref<Paragraph>& paragraph : all.paragraphs | std::views::reverse)
         if (isDeleted(paragraph->mark.marks))
             removeParagraphMark(draft, paragraph->id);

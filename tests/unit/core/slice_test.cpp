@@ -491,7 +491,7 @@ TEST_CASE("unknown formatting that cannot go to another document is counted") {
     CHECK(lastOf(pasted(source, copyAll(source))).runs[0].props->unknown == unknown);
 }
 
-TEST_CASE("unknown data of a list is counted, but not what only tells lists apart") {
+TEST_CASE("unknown data of a list is counted, but not what does not show") {
     const auto element = [](std::string xml) { return OpaqueXml{std::move(xml), {}, {}, {}, {}}; };
     NumberingLevel level;
     level.unknown.elements = {element("<w:lvlPicBulletId w:val=\"0\"/>")};
@@ -508,10 +508,49 @@ TEST_CASE("unknown data of a list is counted, but not what only tells lists apar
     text.props = ref(only(&ParagraphProps::numbering, NumId{1}));
     Document source = doc(text, p(u"b"));
     source.numbering = ref(numbering);
-    // Two of each level, and one each of the definition, the override and the list.
-    const Document result = pasted(doc(p()), copyAll(source), {{Dropped::UnknownFormatting, 7}});
+    // One each of the two levels, the definition, the override and the list.
+    const Document result = pasted(doc(p()), copyAll(source), {{Dropped::UnknownFormatting, 5}});
     CHECK(result.numbering->abstracts.at(0).levels.at(0).unknown == UnknownProps{});
     CHECK(pasted(source, copyAll(source)).numbering == source.numbering);
+}
+
+TEST_CASE("an empty paragraph with unknown direct formatting keeps its properties") {
+    ParagraphProps props;
+    props.unknown.attributes = {{"", "w:x", "1", {}}};
+    Paragraph empty = p();
+    empty.props = ref(props);
+    CHECK(*lastOf(pasted(doc(empty), copied(u"H{[ab]}"))).props == props);
+    props.unknown = {};
+    props.style = "Missing"; // an unknown style is the default one
+    empty.props = ref(props);
+    CHECK(lastOf(pasted(doc(empty), copied(u"c{[ab]}"))).props->alignment == Alignment::Center);
+}
+
+TEST_CASE("an ordinary list of Word is pasted into another document without a report") {
+    const auto element = [](std::string xml) { return OpaqueXml{std::move(xml), {}, {}, {}, {}}; };
+    Numbering numbering;
+    AbstractNumbering& definition = numbering.abstracts.emplace_back();
+    definition.id = {1};
+    definition.unknown.elements = {element("<w:nsid w:val=\"1A2B3C4D\"/>"),
+                                   element("<w:multiLevelType w:val=\"hybridMultilevel\"/>"),
+                                   element("<w:tmpl w:val=\"5E6F7A8B\"/>")};
+    definition.unknown.attributes = {{"", "w15:restartNumberingAfterBreak", "0", {}}};
+    for (std::uint32_t i = 0; i < 9; ++i) {
+        NumberingLevel& level = definition.levels.emplace_back();
+        level.level = i;
+        level.unknown.attributes = {{"", "w:tplc", "04090001", {}}, {"", "w:tentative", "1", {}}};
+    }
+    numbering.instances.push_back({{1}, {1}, {}, {}});
+    numbering.instances[0].unknown.attributes = {{"", "w16cid:durableId", "1", {}}};
+    Paragraph text = p(u"a");
+    text.props = ref(only(&ParagraphProps::numbering, NumId{1}));
+    Document source = doc(text, p(u"b"));
+    source.numbering = ref(numbering);
+    pasted(doc(p()), copyAll(source));
+
+    definition.levels[2].unknown.elements = {element("<w:lvlPicBulletId w:val=\"0\"/>")};
+    source.numbering = ref(numbering);
+    pasted(doc(p()), copyAll(source), {{Dropped::UnknownFormatting, 1}});
 }
 
 TEST_CASE("nothing of a field marker's XML gets into another document") {

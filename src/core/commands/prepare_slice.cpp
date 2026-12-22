@@ -507,7 +507,9 @@ template <class Node> bool isParagraph(const Node& node) {
 
 // Whether nobody has given this paragraph anything yet that a paste should keep.
 bool isPlainAndEmpty(const Document& document, const Paragraph& paragraph) {
-    if (!paragraph.text.empty() || withoutList(document, paragraph))
+    ParagraphProps direct = *paragraph.props;
+    direct.style.reset();
+    if (!paragraph.text.empty() || direct != ParagraphProps{})
         return false;
     const StyleIndex styles(*document.styles);
     const std::optional<StyleId>& id = paragraph.props->style;

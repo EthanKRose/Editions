@@ -64,9 +64,11 @@ bool mayNotCross(const OpaqueXml& element) {
     return !element.relationships.empty() || !element.plainText.empty() || holdsTextOrPerson(element.xml);
 }
 
-// Whether something unknown of a list, an element or attribute, only tells it from others, as an ID does.
-bool isListIdentity(std::string_view name) {
-    constexpr std::array<std::string_view, 4> names{"nsid", "tmpl", "tplc", "durableId"};
+// Whether an unknown element or attribute of a list changes nothing about how it looks: IDs, and hints for
+// Word's own dialogs and importers. Word writes them for nearly every list.
+bool isInvisibleInList(std::string_view name) {
+    constexpr std::array<std::string_view, 7> names{
+        "nsid", "tmpl", "tplc", "durableId", "multiLevelType", "restartNumberingAfterBreak", "tentative"};
     return std::ranges::find(names, localName(name)) != names.end();
 }
 
@@ -104,11 +106,12 @@ bool SliceDefinitions::clean(UnknownProps& unknown) {
 void SliceDefinitions::clear(UnknownProps& unknown) {
     if (isSame_)
         return;
-    const auto count =
-        std::ranges::count_if(unknown.elements,
-                              [](const OpaqueXml& each) { return !isListIdentity(elementName(each.xml)); }) +
-        std::ranges::count_if(unknown.attributes,
-                              [](const UnknownAttribute& each) { return !isListIdentity(each.name); });
+    const auto count = std::ranges::count_if(
+                           unknown.elements,
+                           [](const OpaqueXml& each) { return !isInvisibleInList(elementName(each.xml)); }) +
+                       std::ranges::count_if(unknown.attributes, [](const UnknownAttribute& each) {
+                           return !isInvisibleInList(each.name);
+                       });
     if (count > 0)
         dropped_[Dropped::UnknownFormatting] += static_cast<std::size_t>(count);
     unknown = {};

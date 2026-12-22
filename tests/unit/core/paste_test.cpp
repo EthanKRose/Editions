@@ -31,8 +31,9 @@ TEST_CASE("all text of a paragraph brings its properties into an empty plain par
     checkPaste(u"Hc{[ab]}", u"{^}", u"Hc{ab^}");
     checkPaste(u"Hc{ab]cd[}", u"{^}", u"{cd^}"); // not all of it
     checkPaste(u"Hc{[ab]cd}", u"{^}", u"{ab^}");
-    checkPaste(u"H{[ab]}b", u"c{^}S", u"H{ab^}S"); // the mark is the target's
-    checkPaste(u"H{[ab]}", u"n0{^}", u"H{ab^}");
+    checkPaste(u"H{[ab]}b", u"{^}S", u"H{ab^}S"); // the mark is the target's
+    checkPaste(u"H{[ab]}", u"c{^}", u"c{ab^}");   // a centred line stays centred
+    checkPaste(u"H{[ab]}", u"n0{^}", u"n0{ab^}");
     checkPaste(u"H{[ab]}", u"Q{^}", u"Q{ab^}");   // in another style
     checkPaste(u"H{[ab]}", u"n1{^}", u"n1{ab^}"); // in a list
     checkPaste(u"H{[ab]}", u"L{^}", u"L{ab^}");   // in the list of its style
@@ -42,7 +43,9 @@ TEST_CASE("all text of a paragraph brings its properties into an empty plain par
     checkPaste(u"T(H{[ab]}) {}", u"{^}", u"H{ab^}");
     // Over a selection that leaves an empty paragraph, but not over the text of a content control.
     checkPaste(u"H{[ab]}", u"{[xy]}", u"H{ab^}");
-    checkPaste(u"H{[ab]}", u"{[x} c{y]}", u"H{ab^}");
+    checkPaste(u"H{[ab]}", u"{[x} {y]}", u"H{ab^}");
+    checkPaste(u"H{[ab]}", u"{[x} c{y]}", u"c{ab^}"); // the last one's properties stay
+    checkPaste(u"H{[ab]}", u"c{[xy]}", u"c{ab^}");
     checkPaste(u"H{[ab]}", u"c{([xy])}", u"c{(ab^)}");
 }
 

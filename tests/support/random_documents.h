@@ -391,6 +391,8 @@ private:
         if (pick(3) == 0)
             props.numbering = NumId{pick(3)};
         props.spaceBefore = static_cast<Emu>(result.id.value); // tells which paragraph's properties won
+        if (pick(4) == 0)
+            props = {}; // only such a paragraph takes the properties of pasted text
         result.attributes.props = ref(std::move(props));
         result.attributes.mark.props = ref(test::only(&RunProps::size, static_cast<Emu>(result.id.value)));
         if (pick(4) == 0)

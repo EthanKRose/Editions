@@ -49,7 +49,7 @@ struct Slice {
 Slice copySlice(const Document& document, const Selection& selection);
 
 // What a paste leaves out, for the UI to put in words. An anchor of which all content is left out counts as
-// what it is. Nothing counts IDs, which are always new.
+// what it is. IDs, which are always new, and data of a list that does not show are not counted.
 enum class Dropped : std::uint8_t {
     OpaqueContent,     // content that Editions keeps but does not understand, from another document
     ContentControl,    // only the control around content that is pasted; from another document or into a line
@@ -85,7 +85,8 @@ Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, P
 
 // Puts the slice in the place of the selection, as one undo step, with the caret behind it.
 // - Text of one paragraph goes into the target paragraph. That gets the properties of the copied one if the
-//   slice has all of its text, and the target is empty, in no list and in the default style.
+//   slice has all of its text, and the target is empty, in the default style and without direct paragraph
+//   formatting.
 // - Of a longer slice, a first paragraph goes on after the text before the caret, or keeps its properties if
 //   there is none (joinOf). The text behind the caret goes on after an open end; otherwise it is, even if
 //   empty, a paragraph of its own.

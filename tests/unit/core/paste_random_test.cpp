@@ -240,9 +240,8 @@ void put(Nodes& body, Position at, Piece piece, bool asLine, bool isBody) {
             Units& units = list[i].units;
             const auto middle = units.begin() + at.offset;
             if (piece.isText) {
-                const ParagraphProps& props = *list[i].attributes.props;
-                if (piece.isAllText && units.empty() && !props.style &&
-                    props.numbering.value_or(NumId{}) == NumId{}) {
+                // Here no paragraph names the default style.
+                if (piece.isAllText && units.empty() && *list[i].attributes.props == ParagraphProps{}) {
                     const ParagraphMark mark = list[i].attributes.mark;
                     list[i].attributes = piece.nodes.front().attributes;
                     list[i].attributes.mark = mark;
@@ -316,6 +315,16 @@ Document normalised(const Document& document) {
     return result;
 }
 
+// The end of the last paragraph that has text, or that has none.
+std::optional<Position> endOf(const Nodes& nodes, bool isEmpty) {
+    std::optional<Position> result;
+    each(nodes, [&](const Node& node) {
+        if (node.kind == Kind::Paragraph && node.units.empty() == isEmpty)
+            result = Position{node.id, static_cast<std::uint32_t>(node.units.size())};
+    });
+    return result;
+}
+
 // Puts a content control around all text of the first paragraph where one can be.
 std::optional<Anchor> addControl(Document& document, const BlockList& blocks) {
     std::optional<Anchor> result;
@@ -350,7 +359,7 @@ std::optional<Range> rangeOf(const AnchorRecord& record, const Placed& story) {
 TEST_CASE("copying any range and pasting it anywhere does what a plain model does") {
     constexpr std::uint32_t firstSeed = 20261222;
     std::map<std::string, int> seen;
-    for (std::uint32_t seed = firstSeed; seed < firstSeed + 300; ++seed) {
+    for (std::uint32_t seed = firstSeed; seed < firstSeed + 350; ++seed) {
         Random random(seed);
         const Nodes targetNodes = random.body();
         Document target = random.document(targetNodes, seed);
@@ -368,10 +377,14 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
                 std::pair(order.at(b.block), b.offset) < std::pair(order.at(a.block), a.offset);
             return isReversed ? std::pair(b, a) : std::pair(a, b);
         };
-        const auto [from, to] = ordered(sourceNodes, chooser.place(source), chooser.place(source));
+        // Now and then all text of a paragraph into an empty one, which chance hardly ever chooses.
+        const std::optional<Position> whole = seed % 7 == 0 ? endOf(sourceNodes, false) : std::nullopt;
+        const std::optional<Position> empty = whole ? endOf(targetNodes, true) : std::nullopt;
+        const auto [from, to] = whole ? std::pair(Position{whole->block, 0}, *whole)
+                                      : ordered(sourceNodes, chooser.place(source), chooser.place(source));
         const Position head =
             control ? Position{control->start.block, control->end.offset / 2 + 1} : random.place(target);
-        const Selection selection{random.pick(2) == 0 ? head : random.place(target), head};
+        const Selection selection{empty || random.pick(2) == 0 ? head : random.place(target), head};
         INFO("seed " << seed << ": " << print(source, {from, to}, chooser.kind));
         INFO("into " << print(target, selection, random.kind));
         const Slice slice = copySlice(source, {to, from});
@@ -494,7 +507,9 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
                 REQUIRE(paragraphs.at(id) == paragraph);
         }
 
-        seen["all text"] += piece.isAllText && !asLine ? 1 : 0;
+        const Paragraph& at = *paragraphsOf(cleared.document()).at(cleared.selection().head.block);
+        if (piece.isAllText && !asLine && at.text.empty())
+            ++seen[*at.props == ParagraphProps{} ? "brought" : "kept"];
         ++seen[asLine ? "line" : piece.nodes.size() > 1 ? "blocks" : "text"];
         seen["table"] += std::ranges::count(piece.nodes, Kind::Table, &Node::kind) > 0 ? 1 : 0;
         REQUIRE(editor.undo());
@@ -508,7 +523,8 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
     CHECK(seen["text"] > 25);
     CHECK(seen["table"] > 40);
     CHECK(seen["anchor"] > 25);
-    CHECK(seen["all text"] > 5);
+    CHECK(seen["brought"] > 2);
+    CHECK(seen["kept"] > 5);
 }
 
 TEST_CASE("many pastes one after the other can all be undone") {
