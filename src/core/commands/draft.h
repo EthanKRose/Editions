@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <ranges>
 #include <string_view>
@@ -76,6 +77,14 @@ std::vector<const Paragraph*> paragraphsIn(const Document& document, const Range
 using ChangeParagraph = std::function<std::optional<ParagraphProps>(const Paragraph&)>;
 Transaction changeParagraphs(const EditContext& context, UndoLabel label, const ChangeParagraph& change);
 
+// The paragraph directly before this one under the same parent, or null.
+Ref<Paragraph> previousSibling(const Document& document, BlockId id);
+
+// Whether the text is marked as deleted.
+bool isDeleted(const Run& run);
+// Whether that holds for all text of the paragraph.
+bool isAllDeleted(const Paragraph& paragraph);
+
 // The paragraph's properties without the list it is in, also if that is its style's. Nothing if it is in
 // none.
 std::optional<ParagraphProps> withoutList(const Document& document, const Paragraph& paragraph);
@@ -106,12 +115,15 @@ bool isInControl(const Document& document, BlockId paragraph, std::uint32_t from
 // How text looks that is put in the place of [from, to) (SPEC 5.5): like the character before it, else like
 // the one after it, else like the paragraph's mark. In a link only strictly inside it, and never tracked.
 // Field markers do not count at all. Links and note references before it are passed over; if nothing else is
-// there, it has no formatting of its own. The end of the run is not set.
-Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to);
+// there, it has no formatting of its own. With `overDeleted`, deleted text beside the place does not count
+// either. The end of the run is not set.
+Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, bool overDeleted = false);
 
 // What a paragraph becomes when the next one is joined to it (SPEC 5.5): the properties of the first one that
 // has text, or else of the second, and always the mark of the second.
 JoinParagraphs joinOf(const Paragraph& first, const Paragraph& second);
+// The same if the caller decides whether the first one counts as empty.
+JoinParagraphs joinOf(const Paragraph& first, const Paragraph& second, bool isFirstEmpty);
 
 // What holds the node, as steps name it.
 ParentId parentOf(const BlockPath& path);
@@ -153,8 +165,12 @@ bool mayGoFromStart(const BlockPath& path, const Block& next);
 // Takes away one paragraph's mark, for deletions and for resolving tracked ones. It joins the paragraph with
 // the next block if that is a paragraph. Otherwise the edge rules of SPEC 6.5 apply: an empty paragraph goes,
 // and what was in it moves to the next place, unless it ends its container or starts a FieldBlock that must
-// start with one (4.3, rule 1). One that stays gets an untracked mark.
-void removeParagraphMark(Draft& draft, BlockId paragraph);
+// start with one (4.3, rule 1). One that stays gets an untracked mark. With `overDeleted`, a paragraph with
+// nothing but deleted text counts as empty when it is joined.
+void removeParagraphMark(Draft& draft, BlockId paragraph, bool overDeleted = false);
+
+// Gives a table these rows. Without any it goes, and leaves an empty paragraph if it was alone in its list.
+void replaceRows(Draft& draft, BlockId table, const std::vector<Ref<Row>>& rows);
 
 // Deletes everything in the range, in any nesting, by the rules of SPEC 5.5. The document obeys rule 1 of 4.3
 // after each step.
@@ -164,16 +180,25 @@ void removeParagraphMark(Draft& draft, BlockId paragraph);
 //   rows and cells included. A cell or container in which nothing is left keeps one empty paragraph, which
 //   looks like its last one.
 // - Field markers whose partners were deleted go too, wherever they are (4.6).
-void deleteRange(Draft& draft, const Range& range);
+// `overDeleted` is that of removeParagraphMark().
+void deleteRange(Draft& draft, const Range& range, bool overDeleted = false);
 
 // If the range is all of a story from its first to its last position, leaves one empty paragraph of it, which
 // looks like the last one and has its mark, as if all were joined. Returns false and does nothing if the
 // range is less, or lies in one paragraph, around which everything stays: then deleteRange() is right. For
 // selections; one key press or an input method may reach both ends and still not mean what is around them.
 bool deleteStory(Draft& draft, const Range& range);
+// Whether it would.
+bool coversStory(const Document& document, const Range& range);
 
 // Removes an empty paragraph, if the edge rules of SPEC 6.5 let it go and it does not separate two tables.
 void removeEmptyParagraph(Draft& draft, BlockId paragraph);
+// Whether they would, if this paragraph were empty.
+bool mayGoIfEmpty(const Document& document, BlockId paragraph);
+
+// How many markers each field has, those in saved field results included.
+using PairCounts = std::map<PairId, std::size_t>;
+void countPairs(const std::vector<InlineObject>& objects, PairCounts& counts);
 
 // Deletes the field markers in the caret's story that lost a partner since `before`, a version in which all
 // groups were complete. For edits that take out content by other means than deleteRange(). A field whose

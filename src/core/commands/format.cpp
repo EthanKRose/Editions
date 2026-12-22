@@ -1,6 +1,7 @@
 #include "core/commands/format.h"
 
 #include "core/commands/draft.h"
+#include "core/commands/revisions.h"
 #include "core/edit/block_path.h"
 
 #include <algorithm>
@@ -35,7 +36,7 @@ private:
 };
 
 std::optional<SetRuns> formatText(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to,
-                                  SharedPatch& patched) {
+                                  SharedPatch& patched, Revisions& revisions) {
     SetRuns step{paragraph.id, from, to};
     bool isChanged = false;
     std::uint32_t begin = 0;
@@ -45,21 +46,21 @@ std::optional<SetRuns> formatText(const Paragraph& paragraph, std::uint32_t from
         begin = run.end;
         if (start >= end)
             continue;
-        Run now = run; // with its link and marks
+        Run now = revisions.formatted(run, patched(run.props)); // with its link
         now.end = end - from;
-        now.props = patched(run.props);
         isChanged = isChanged || now.props != run.props;
         step.runs.push_back(std::move(now));
     }
     return isChanged ? std::optional(std::move(step)) : std::nullopt;
 }
 
-std::optional<SetBlockAttrs> formatMark(const Paragraph& paragraph, SharedPatch& patched) {
+std::optional<SetBlockAttrs> formatMark(const Paragraph& paragraph, SharedPatch& patched,
+                                        Revisions& revisions) {
     const Ref<RunProps>& now = patched(paragraph.mark.props);
     if (now == paragraph.mark.props)
         return {};
     ParagraphAttrs attrs = attrsOf(paragraph);
-    attrs.mark.props = now;
+    attrs.mark = revisions.formatted(attrs.mark, now);
     return SetBlockAttrs{paragraph.id, attrs};
 }
 
@@ -85,17 +86,19 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
         return {};
     const auto& [from, to] = *range;
     SharedPatch patched(patch);
+    Revisions revisions(context);
     if (range->isEmpty()) {
         const Ref<Paragraph> paragraph = findParagraph(context.document, from.block);
         Transaction result;
         if (paragraph->text.empty())
-            if (const std::optional<SetBlockAttrs> step = formatMark(*paragraph, patched))
+            if (const std::optional<SetBlockAttrs> step = formatMark(*paragraph, patched, revisions))
                 result = withSelection(context, {*step}, UndoLabel::CharacterFormat);
         // In an empty paragraph the mark is enough, unless something was chosen before it became empty.
         if (context.typingProps)
             result.typingProps = patched(context.typingProps);
         else if (!paragraph->text.empty())
-            result.typingProps = patched(newRunAt(*paragraph, from.offset, from.offset).props);
+            result.typingProps =
+                patched(newRunAt(*paragraph, from.offset, from.offset, context.tracking).props);
         return result;
     }
 
@@ -105,10 +108,10 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
         const bool isLast = paragraph->id == to.block;
         const std::uint32_t start = paragraph->id == from.block ? from.offset : 0;
         const auto end = isLast ? to.offset : static_cast<std::uint32_t>(paragraph->text.size());
-        if (const std::optional<SetRuns> step = formatText(*paragraph, start, end, patched))
+        if (const std::optional<SetRuns> step = formatText(*paragraph, start, end, patched, revisions))
             steps.emplace_back(*step);
         if (!isLast || isEndIncluded)
-            if (const std::optional<SetBlockAttrs> step = formatMark(*paragraph, patched))
+            if (const std::optional<SetBlockAttrs> step = formatMark(*paragraph, patched, revisions))
                 steps.emplace_back(*step);
     }
     return withSelection(context, std::move(steps), UndoLabel::CharacterFormat);
@@ -121,6 +124,7 @@ Transaction changeParagraphs(const EditContext& context, UndoLabel label, const 
         return {};
     const bool isEndLeftOut = range->to.offset == 0 && range->from.block != range->to.block &&
                               !reachesEmptyEnd(context.document, *range);
+    Revisions revisions(context);
     std::vector<Step> steps;
     for (const Paragraph* paragraph : paragraphsIn(context.document, *range)) {
         if (isEndLeftOut && paragraph->id == range->to.block)
@@ -128,9 +132,8 @@ Transaction changeParagraphs(const EditContext& context, UndoLabel label, const 
         std::optional<ParagraphProps> now = change(*paragraph);
         if (!now || *now == *paragraph->props)
             continue;
-        ParagraphAttrs attrs = attrsOf(*paragraph);
-        attrs.props = std::make_shared<const ParagraphProps>(std::move(*now));
-        steps.emplace_back(SetBlockAttrs{paragraph->id, std::move(attrs)});
+        steps.emplace_back(
+            SetBlockAttrs{paragraph->id, revisions.formatted(context.document, *paragraph, std::move(*now))});
     }
     return withSelection(context, std::move(steps), label);
 }

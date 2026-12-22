@@ -1,7 +1,6 @@
 #include "core/commands/list.h"
 
 #include "core/commands/draft.h"
-#include "core/edit/block_path.h"
 #include "core/style/list_level.h"
 #include "core/style/numbering.h"
 #include "core/style/resolver.h"
@@ -12,7 +11,6 @@
 #include <memory>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace de {
@@ -65,15 +63,6 @@ AbstractNumbering defaultDefinition(AbstractNumId id, ListKind kind) {
         result.levels.push_back(std::move(level));
     }
     return result;
-}
-
-// The paragraph directly before this one under the same parent, or null.
-Ref<Paragraph> previousSibling(const Document& document, BlockId id) {
-    const std::optional<BlockPath> path = findNode(document, id);
-    if (!path || path->levels.front().index == 0)
-        return nullptr;
-    const auto* previous = std::get_if<Ref<Paragraph>>(&path->siblings()->at(path->levels.front().index - 1));
-    return previous ? *previous : nullptr;
 }
 
 // The properties without the list, or nothing if the paragraph is in none.

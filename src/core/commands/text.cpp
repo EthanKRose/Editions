@@ -1,6 +1,7 @@
 #include "core/commands/text.h"
 
 #include "core/commands/draft.h"
+#include "core/commands/revisions.h"
 #include "core/edit/block_path.h"
 #include "core/style/style_index.h"
 #include "core/text/graphemes.h"
@@ -39,12 +40,6 @@ void put(Draft& draft, const Paragraph& paragraph, std::uint32_t from, std::uint
     draft.moveCaret({paragraph.id, from + length});
 }
 
-ParagraphAttrs withProps(const Paragraph& paragraph, ParagraphProps props) {
-    ParagraphAttrs result = attrsOf(paragraph);
-    result.props = std::make_shared<const ParagraphProps>(std::move(props));
-    return result;
-}
-
 // The text of a paragraph without field markers, over which the caret steps, and where each unit of it is.
 struct VisibleText {
     std::u16string text;
@@ -68,26 +63,28 @@ VisibleText visibleText(const Paragraph& paragraph) {
 
 // Deletes a word or cluster next to the caret, but no markers in it. Returns false if none is before the
 // edge.
-bool deleteText(Draft& draft, const Paragraph& paragraph, std::uint32_t caret, bool isBackwards,
-                bool isWord) {
+bool deleteText(Draft& draft, Revisions& revisions, const Paragraph& paragraph, std::uint32_t caret,
+                bool isBackwards, bool isWord) {
     const auto& [text, offsets] = visibleText(paragraph);
     const auto at = static_cast<std::size_t>(std::ranges::lower_bound(offsets, caret) - offsets.begin());
     if (at == (isBackwards ? 0 : text.size()))
         return false;
     const std::size_t first = !isBackwards ? at : isWord ? prevWord(text, at) : prevGrapheme(text, at);
     const std::size_t last = isBackwards ? at : isWord ? nextWord(text, at) : nextGrapheme(text, at);
+    if (revisions.isOn()) // the caret passes what stays and is only marked
+        draft.moveCaret({paragraph.id, isBackwards ? offsets[first] : offsets[last - 1] + 1});
     for (std::size_t i = last; i > first;) { // from the last piece between markers on, so that offsets stay
         const std::uint32_t end = offsets[i - 1] + 1;
         std::uint32_t begin = offsets[--i];
         while (i > first && offsets[i - 1] + 1 == begin)
             begin = offsets[--i];
-        deleteRange(draft, {{paragraph.id, begin}, {paragraph.id, end}});
+        revisions.deleteRange(draft, {{paragraph.id, begin}, {paragraph.id, end}}, false);
     }
     return true;
 }
 
 // Deleting from the start or end of a paragraph outwards.
-void deleteAtEdge(Draft& draft, const Paragraph& paragraph, bool isBackwards) {
+void deleteAtEdge(Draft& draft, Revisions& revisions, const Paragraph& paragraph, bool isBackwards) {
     const Document& document = draft.document();
     const std::optional<Position> place =
         isBackwards ? placeBefore(document, paragraph.id) : placeAfter(document, paragraph.id);
@@ -102,18 +99,27 @@ void deleteAtEdge(Draft& draft, const Paragraph& paragraph, bool isBackwards) {
         if (std::holds_alternative<Ref<Paragraph>>(neighbour)) {
             const Position edge{paragraph.id,
                                 isBackwards ? 0 : static_cast<std::uint32_t>(paragraph.text.size())};
-            deleteRange(draft, isBackwards ? Range{*place, edge} : Range{edge, *place});
+            if (revisions.isOn())
+                draft.moveCaret(*place);
+            revisions.deleteRange(draft, isBackwards ? Range{*place, edge} : Range{edge, *place}, false);
             return;
         }
         if (!std::holds_alternative<Ref<OpaqueBlock>>(neighbour))
-            removeEmptyParagraph(draft, paragraph.id);
+            revisions.removeEmptyParagraph(draft, paragraph.id);
     }
     draft.moveCaret(*place);
 }
 
+// Whether the character counts for the user: it is no field marker and, with `overDeleted`, not marked as
+// deleted.
+bool isVisible(const Paragraph& paragraph, std::uint32_t offset, bool overDeleted) {
+    return markerAt(paragraph, offset) == MarkerRole::None &&
+           !(overDeleted && isDeleted(runAt(paragraph, offset)));
+}
+
 // How the first selected character looks that is in no link and neither a note reference nor a field marker,
-// or null if there is none.
-Ref<RunProps> firstLook(const Document& document, const Range& range) {
+// or null if there is none. With `overDeleted`, deleted characters do not count.
+Ref<RunProps> firstLook(const Document& document, const Range& range, bool overDeleted) {
     if (range.isEmpty())
         return nullptr; // without a walk through the story at each keystroke
     for (const Paragraph* paragraph : paragraphsIn(document, range)) {
@@ -121,7 +127,7 @@ Ref<RunProps> firstLook(const Document& document, const Range& range) {
         const auto end = paragraph->id == range.to.block ? range.to.offset
                                                          : static_cast<std::uint32_t>(paragraph->text.size());
         for (std::uint32_t i = start; i < end; ++i)
-            if (markerAt(*paragraph, i) == MarkerRole::None && !hasOwnLook(*paragraph, i, nullptr))
+            if (isVisible(*paragraph, i, overDeleted) && !hasOwnLook(*paragraph, i, nullptr))
                 return runAt(*paragraph, i).props;
     }
     return nullptr;
@@ -140,78 +146,138 @@ std::optional<StyleId> nextStyle(const Document& document, const Paragraph& para
 
 // Where Enter at this place splits the paragraph. If only field markers follow, that is behind those that end
 // something, so that a field stays in one piece and the new paragraph is not in it.
-std::uint32_t splitAt(const Document& document, const Paragraph& paragraph, std::uint32_t caret) {
+std::uint32_t splitAt(const Document& document, const Paragraph& paragraph, std::uint32_t caret,
+                      bool overDeleted) {
     const auto length = static_cast<std::uint32_t>(paragraph.text.size());
     std::uint32_t result = caret;
     for (std::uint32_t i = caret; i < length; ++i) {
-        const MarkerRole role = markerAt(paragraph, i);
-        if (role == MarkerRole::None)
+        if (isVisible(paragraph, i, overDeleted))
             return caret;
-        if (role != MarkerRole::FieldBegin)
+        const MarkerRole role = markerAt(paragraph, i);
+        const bool isGone = overDeleted && isDeleted(runAt(paragraph, i));
+        if (!isGone && role != MarkerRole::None && role != MarkerRole::FieldBegin)
             result = i + 1;
     }
     return isInControl(document, paragraph.id, result, result) ? length : result;
 }
 
-// Splits the paragraph at the caret. The second half keeps the mark. If it has nothing visible, it is in the
-// next style, or else typing in it goes on as it would have in the first; `chosen` is the formatting for that
-// if it is not that of the surroundings, or null.
-void split(Draft& draft, IdSource& ids, const Paragraph& paragraph, const Ref<RunProps>& chosen) {
-    const std::uint32_t caret = draft.caret().offset;
-    const std::uint32_t offset = splitAt(draft.document(), paragraph, caret);
-    ParagraphAttrs first = attrsOf(paragraph);
-    ParagraphAttrs second = first;
-    first.mark = {first.mark.props, nullptr, nullptr};
-    std::uint32_t visible = offset;
-    while (visible < paragraph.text.size() && markerAt(paragraph, visible) != MarkerRole::None)
+// Splits the paragraph at the draft's caret. The second half keeps the mark. If it has nothing visible, it is
+// in the next style, or else typing in it goes on as it would have in the first; `chosen` is the formatting
+// for that if it is not that of the surroundings, or null. `untracked` is the edit so far as it is without
+// tracking, which decides how both halves look: the draft itself, but for deleted text before the caret.
+void split(Draft& draft, const Draft& untracked, IdSource& ids, Revisions& revisions,
+           const Ref<RunProps>& chosen) {
+    const Ref<Paragraph> paragraph = findParagraph(draft.document(), draft.caret().block);
+    const Ref<Paragraph> like = findParagraph(untracked.document(), untracked.caret().block);
+    if (!paragraph || !like)
+        return;
+    const bool isOn = revisions.isOn();
+    const std::uint32_t caret = untracked.caret().offset;
+    const auto length = static_cast<std::uint32_t>(like->text.size());
+    // Behind a deleted end the text of the next paragraph goes on.
+    const bool goesOn = isOn && like->mark.marks && like->mark.marks->deleted;
+    const std::uint32_t place = splitAt(untracked.document(), *like, caret, isOn);
+    // What is behind the caret is the same in both.
+    const std::uint32_t offset = place == caret
+                                     ? draft.caret().offset
+                                     : static_cast<std::uint32_t>(paragraph->text.size()) - (length - place);
+    ParagraphAttrs first = attrsOf(*paragraph);
+    first.mark = {first.mark.props, revisions.insertedMark(), nullptr};
+    ParagraphAttrs second = revisions.formatted(attrsOf(*paragraph), like->props);
+    std::uint32_t visible = place;
+    while (visible < length && !isVisible(*like, visible, isOn))
         ++visible;
-    if (visible == paragraph.text.size()) {
-        if (const std::optional<StyleId> next = nextStyle(draft.document(), paragraph)) {
+    if (visible == length && !goesOn) {
+        if (const std::optional<StyleId> next = nextStyle(untracked.document(), *like)) {
             ParagraphProps plain;
             plain.style = next;
-            second.props = std::make_shared<const ParagraphProps>(std::move(plain));
-            second.propsChange = nullptr;
-            second.mark.props = emptyOf<RunProps>();
+            second = revisions.formatted(attrsOf(*paragraph),
+                                         std::make_shared<const ParagraphProps>(std::move(plain)));
+            if (!isOn)
+                second.propsChange = nullptr;
+            second.mark = revisions.formatted(second.mark, emptyOf<RunProps>());
         } else {
-            second.mark.props = chosen ? chosen : newRunAt(paragraph, caret, caret).props;
+            second.mark =
+                revisions.formatted(second.mark, chosen ? chosen : newRunAt(*like, caret, caret, isOn).props);
         }
     }
     const BlockId newId = ids.next<BlockId>();
-    draft.add(SplitParagraph{paragraph.id, offset, first, second, newId});
+    draft.add(SplitParagraph{paragraph->id, offset, first, second, newId});
     draft.moveCaret({newId, 0});
+}
+
+// Deletes the range with marks, and leaves the caret where new text goes. `untracked` is the edit so far as
+// it is without tracking.
+Draft withMarks(const EditContext& context, Revisions& revisions, const Range& range, bool isSelection,
+                const Draft& untracked) {
+    const Position place = Revisions::placeBehind(context.document, range, isSelection, untracked);
+    Draft result(context.document, place);
+    revisions.deleteRange(result, range, isSelection, place.block);
+    return result;
+}
+
+// Deletes the range for real, as if tracking were off. `overDeleted` is that of removeParagraphMark().
+Draft withoutRange(const Document& document, const Range& range, bool isSelection, bool overDeleted) {
+    Draft result(document, range.from);
+    if (!isSelection || !deleteStory(result, range))
+        deleteRange(result, range, overDeleted);
+    return result;
+}
+
+// Moves the caret out of the inline content controls that it is strictly inside of, to their start.
+void leaveControls(Draft& draft) {
+    Position caret = draft.caret();
+    for (const Anchor& anchor : draft.document().anchors->anchors())
+        if (anchor.kind == AnchorKind::InlineWrapper && anchor.start.block == caret.block &&
+            anchor.start.offset < caret.offset && draft.caret().offset < anchor.end.offset)
+            caret.offset = anchor.start.offset;
+    draft.moveCaret(caret);
 }
 
 } // namespace
 
 Transaction insertText(const EditContext& context, std::u16string_view text,
                        std::optional<TextRange> replace) {
+    const bool isSelection = !replace;
     const std::optional<Range> range =
         replace ? rangeBetween(context.document, replace->from, replace->to, Snap::SurrogatePair)
                 : rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range || (text.empty() && range->isEmpty()))
         return {};
     const auto& [from, to] = *range;
+    const auto finish = [&text](const Draft& draft) {
+        return draft.finish(UndoLabel::Typing, text.empty() ? CoalesceKey::None : CoalesceKey::Typing);
+    };
 
-    Draft draft(context.document, from);
-    const bool isCleared = !replace && deleteStory(draft, *range);
+    Revisions revisions(context);
     // One step inside a paragraph, so that a content control around the old text stays around the new one.
-    const bool isOneStep = !isCleared && !text.empty() && from.block == to.block;
-    if (!isCleared && !isOneStep)
-        deleteRange(draft, *range);
-    if (!text.empty()) {
-        const Position at = draft.caret();
-        const Ref<Paragraph> target = findParagraph(draft.document(), at.block);
-        const std::uint32_t end = isOneStep ? to.offset : at.offset;
-        Run run = newRunAt(*target, at.offset, end);
-        if (context.typingProps)
-            run.props = context.typingProps;
-        else if (const Ref<RunProps> look = firstLook(context.document, *range))
-            run.props = look;
-        put(draft, *target, at.offset, end, typed(text), std::move(run));
-        if (isOneStep)
-            deleteLoneMarkers(draft, context.document);
+    const bool isInside = !text.empty() && from.block == to.block;
+    const bool isOneStep = isInside && revisions.isReplaceable(*findParagraph(context.document, from.block),
+                                                               from.offset, to.offset);
+    Draft draft = isInside ? Draft(context.document, from)
+                           : withoutRange(context.document, *range, isSelection, revisions.isOn());
+    if (text.empty())
+        return finish(revisions.isOn() ? withMarks(context, revisions, *range, isSelection, draft) : draft);
+
+    Position at = draft.caret();
+    std::uint32_t end = isInside ? to.offset : at.offset;
+    // Read before anything is marked, so that new text looks as it does without tracking.
+    Run run = newRunAt(*findParagraph(draft.document(), at.block), at.offset, end, revisions.isOn());
+    if (context.typingProps)
+        run.props = context.typingProps;
+    else if (const Ref<RunProps> look = firstLook(context.document, *range, revisions.isOn()))
+        run.props = look;
+    if (revisions.isOn() && !isOneStep) {
+        draft = withMarks(context, revisions, *range, isSelection, draft);
+        at = draft.caret();
+        end = at.offset;
     }
-    return draft.finish(UndoLabel::Typing, text.empty() ? CoalesceKey::None : CoalesceKey::Typing);
+    const Ref<Paragraph> target = findParagraph(draft.document(), at.block);
+    put(draft, *target, at.offset, end, typed(text),
+        revisions.inserted(*target, at.offset, end, std::move(run)));
+    if (isOneStep)
+        deleteLoneMarkers(draft, context.document);
+    return finish(draft);
 }
 
 Transaction deleteSelection(const EditContext& context, DeleteUnit unit) {
@@ -220,21 +286,23 @@ Transaction deleteSelection(const EditContext& context, DeleteUnit unit) {
         rangeBetween(document, context.selection.anchor, context.selection.head);
     if (!range)
         return {};
+    const bool isBackwards = unit == DeleteUnit::GraphemeBefore || unit == DeleteUnit::WordBefore;
+    const bool isWord = unit == DeleteUnit::WordBefore || unit == DeleteUnit::WordAfter;
+    Revisions revisions(context);
     Draft draft(document, range->from);
     if (!range->isEmpty()) {
-        if (!deleteStory(draft, *range))
-            deleteRange(draft, *range);
+        if (revisions.isOn() && !isBackwards)
+            draft.moveCaret(range->to);
+        revisions.deleteRange(draft, *range, true);
         return draft.finish(UndoLabel::Deletion);
     }
     const Ref<Paragraph> paragraph = findParagraph(document, range->from.block);
-    const bool isBackwards = unit == DeleteUnit::GraphemeBefore || unit == DeleteUnit::WordBefore;
-    const bool isWord = unit == DeleteUnit::WordBefore || unit == DeleteUnit::WordAfter;
-    if (!deleteText(draft, *paragraph, range->from.offset, isBackwards, isWord)) {
+    if (!deleteText(draft, revisions, *paragraph, range->from.offset, isBackwards, isWord)) {
         const auto plain = isBackwards ? withoutList(document, *paragraph) : std::nullopt;
         if (plain)
-            draft.add(SetBlockAttrs{paragraph->id, withProps(*paragraph, *plain)});
+            draft.add(SetBlockAttrs{paragraph->id, revisions.formatted(document, *paragraph, *plain)});
         else
-            deleteAtEdge(draft, *paragraph, isBackwards);
+            deleteAtEdge(draft, revisions, *paragraph, isBackwards);
     }
     return draft.finish(UndoLabel::Deletion);
 }
@@ -244,26 +312,34 @@ Transaction splitParagraph(const EditContext& context) {
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range)
         return {};
-    Draft draft(context.document, range->from);
-    if (!deleteStory(draft, *range))
-        deleteRange(draft, *range);
-    const Position caret = draft.caret();
-    const Ref<Paragraph> paragraph = findParagraph(draft.document(), caret.block);
-    if (range->isEmpty() && paragraph->text.empty()) {
+    Revisions revisions(context);
+    const Draft untracked = withoutRange(context.document, *range, true, revisions.isOn());
+    const Position caret = untracked.caret();
+    const Ref<Paragraph> paragraph = findParagraph(untracked.document(), caret.block);
+    Draft draft = untracked;
+    if (range->isEmpty() && revisions.isEmpty(*paragraph)) {
         if (const std::optional<ParagraphProps> props = outdented(context.document, *paragraph)) {
-            draft.add(SetBlockAttrs{paragraph->id, withProps(*paragraph, *props)});
+            draft.add(
+                SetBlockAttrs{paragraph->id, revisions.formatted(context.document, *paragraph, *props)});
             return draft.finish(UndoLabel::ParagraphSplit);
         }
     }
+    if (revisions.isOn() && !range->isEmpty())
+        draft = withMarks(context, revisions, *range, true, untracked);
     const Ref<RunProps> look =
-        context.typingProps ? context.typingProps : firstLook(context.document, *range);
-    if (isInControl(draft.document(), caret.block, caret.offset, caret.offset)) {
-        Run run = newRunAt(*paragraph, caret.offset, caret.offset);
+        context.typingProps ? context.typingProps : firstLook(context.document, *range, revisions.isOn());
+    if (isInControl(untracked.document(), caret.block, caret.offset, caret.offset)) {
+        Run run = newRunAt(*paragraph, caret.offset, caret.offset, revisions.isOn());
         if (look)
             run.props = look;
-        put(draft, *paragraph, caret.offset, caret.offset, u"\n", std::move(run));
+        const Position at = draft.caret();
+        const Ref<Paragraph> target = findParagraph(draft.document(), at.block);
+        put(draft, *target, at.offset, at.offset, u"\n",
+            revisions.inserted(*target, at.offset, at.offset, std::move(run)));
     } else {
-        split(draft, context.ids, *paragraph, look);
+        if (revisions.isOn()) // all that is before the caret in such a control is marked as deleted
+            leaveControls(draft);
+        split(draft, untracked, context.ids, revisions, look);
     }
     return draft.finish(UndoLabel::ParagraphSplit);
 }

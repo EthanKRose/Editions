@@ -90,6 +90,7 @@ Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, P
 // - Of a longer slice, a first paragraph goes on after the text before the caret, or keeps its properties if
 //   there is none (joinOf). The text behind the caret goes on after an open end; otherwise it is, even if
 //   empty, a paragraph of its own.
+// It edits without tracking, also when it is on, until task M1.10b.
 // `dropped`, if given, receives what was left out. With nothing to paste, the selection stays and there is no
 // step.
 Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, DropReport* dropped = nullptr);

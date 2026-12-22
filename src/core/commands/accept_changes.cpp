@@ -209,18 +209,7 @@ void deleteRows(Draft& draft, BlockId id) {
         isGoing.push_back(!left);
         rows.push_back(left ? left : row);
     }
-    rows = withoutRows(rows, isGoing);
-    if (!rows.empty()) {
-        draft.add(ReplaceChildren{id, 0, table.rows.size(), rows});
-        return;
-    }
-    std::vector<Block> rest;
-    if (path->siblings()->size() == 1) { // no story or container may be empty
-        Paragraph paragraph;
-        paragraph.id = id;
-        rest.emplace_back(std::make_shared<const Paragraph>(std::move(paragraph)));
-    }
-    draft.add(ReplaceChildren{parentOf(*path), path->levels.front().index, 1, rest});
+    replaceRows(draft, id, withoutRows(rows, isGoing));
 }
 
 // --- The records of everything else
@@ -294,6 +283,24 @@ BlockList untracked(const BlockList& blocks) {
 }
 
 } // namespace
+
+void replaceRows(Draft& draft, BlockId id, const std::vector<Ref<Row>>& rows) {
+    const std::optional<BlockPath> path = findNode(draft.document(), id);
+    if (!path)
+        return;
+    if (!rows.empty()) {
+        const std::size_t count = std::get<Ref<Table>>(path->levels.front().node)->rows.size();
+        draft.add(ReplaceChildren{id, 0, count, rows});
+        return;
+    }
+    std::vector<Block> rest;
+    if (path->siblings()->size() == 1) { // no story or container may be empty
+        Paragraph paragraph;
+        paragraph.id = id;
+        rest.emplace_back(std::make_shared<const Paragraph>(std::move(paragraph)));
+    }
+    draft.add(ReplaceChildren{parentOf(*path), path->levels.front().index, 1, rest});
+}
 
 LeftText withoutDeleted(const std::u16string& text, const std::vector<Run>& runs,
                         const std::vector<InlineObject>& objects) {

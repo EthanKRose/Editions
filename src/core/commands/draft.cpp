@@ -164,6 +164,18 @@ std::size_t nestingOf(const BlockPath& path) {
     }));
 }
 
+Ref<Paragraph> previousSibling(const Document& document, BlockId id) {
+    const std::optional<BlockPath> path = findNode(document, id);
+    if (!path || path->levels.front().index == 0)
+        return nullptr;
+    const auto* previous = std::get_if<Ref<Paragraph>>(&path->siblings()->at(path->levels.front().index - 1));
+    return previous ? *previous : nullptr;
+}
+
+bool isDeleted(const Run& run) { return run.marks && run.marks->deleted; }
+
+bool isAllDeleted(const Paragraph& paragraph) { return std::ranges::all_of(paragraph.runs, isDeleted); }
+
 const Run& runAt(const Paragraph& paragraph, std::uint32_t offset) {
     return *std::ranges::upper_bound(paragraph.runs, offset, {}, &Run::end);
 }
@@ -191,11 +203,18 @@ bool isInControl(const Document& document, BlockId paragraph, std::uint32_t from
     });
 }
 
-Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to) {
+Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, bool overDeleted) {
     const auto length = static_cast<std::uint32_t>(paragraph.text.size());
-    const auto isMarker = [&paragraph](std::uint32_t offset) {
-        return markerAt(paragraph, offset) != MarkerRole::None;
+    const auto isPassed = [&paragraph, overDeleted](std::uint32_t offset) {
+        return overDeleted && isDeleted(runAt(paragraph, offset));
     };
+    const auto isMarker = [&paragraph, &isPassed](std::uint32_t offset) {
+        return isPassed(offset) || markerAt(paragraph, offset) != MarkerRole::None;
+    };
+    while (from > 0 && isPassed(from - 1))
+        --from;
+    while (to < length && isPassed(to))
+        ++to;
     Run result;
     if (from > 0 && to < length && runAt(paragraph, from - 1).link == runAt(paragraph, to).link)
         result.link = runAt(paragraph, to).link;

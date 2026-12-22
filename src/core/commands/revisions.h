@@ -1,0 +1,90 @@
+#pragma once
+
+#include "core/commands/draft.h"
+#include "core/edit/editor.h"
+#include "core/edit/step.h"
+#include "core/model/ids.h"
+#include "core/model/inline.h"
+#include "core/model/nodes.h"
+#include "core/model/properties.h"
+#include "core/model/revisions.h"
+
+#include <chrono>
+#include <cstdint>
+#include <string>
+
+namespace de {
+
+// Internal to src/core/commands: the tracking policy (SPEC 6.4). The commands say what to insert, delete or
+// format, and this decides between marking it and doing it for real. With tracking off it does everything for
+// real. All may throw std::bad_alloc.
+
+// The time in UTC as files hold it, such as 2026-12-22T14:05:09Z.
+std::string revisionDate(std::chrono::system_clock::time_point time);
+
+// The policy for one user action, with one RevisionInfo for all that it does. Refers to the context.
+class Revisions {
+public:
+    explicit Revisions(const EditContext& context) : context_(context) {}
+
+    bool isOn() const { return context_.tracking; }
+    // Me, now. Made when it is first asked for.
+    const Ref<RevisionInfo>& info();
+
+    // Whether I inserted what has these marks, so that deleting it is for real.
+    bool isMine(const Ref<RevisionMarks>& marks) const;
+    // Whether the paragraph has no text. With tracking on, deleted text does not count.
+    bool isEmpty(const Paragraph& paragraph) const;
+    // Whether new text can take the place of [from, to) in one step: if nothing there has to be marked.
+    bool isReplaceable(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to) const;
+
+    // Deletes the range: with tracking off as deleteRange(), and as deleteStory() if a selection covers all
+    // of a story. Otherwise it goes run by run, row by row and mark by mark. Of field markers it takes the
+    // partners along, wherever they are. Tables lose rows only if they lie wholly in the range, containers
+    // and opaque blocks stay. The mark of `kept` stays as it is: new text goes into that paragraph.
+    void deleteRange(Draft& draft, const Range& range, bool isSelection, BlockId kept = {});
+    // As removeEmptyParagraph().
+    void removeEmptyParagraph(Draft& draft, BlockId paragraph);
+    // Where new text goes that replaces a range: behind the deleted text, but on the side of an edge that no
+    // join crosses where it would be without tracking. `untracked` has deleted the range for real.
+    static Position placeBehind(const Document& document, const Range& range, bool isSelection,
+                                const Draft& untracked);
+
+    // The run of text that takes the place of [from, to), marked as inserted. If I have inserted the text
+    // there or next to it in this minute, it takes over the RevisionInfo of that.
+    Run inserted(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, Run run);
+    // The marks of a new paragraph end; null with tracking off.
+    Ref<RevisionMarks> insertedMark();
+
+    // The same with new formatting, and a record of the old one if it needs one.
+    Run formatted(Run run, const Ref<RunProps>& now);
+    ParagraphMark formatted(ParagraphMark mark, const Ref<RunProps>& now);
+    ParagraphAttrs formatted(ParagraphAttrs attrs, const Ref<ParagraphProps>& now);
+    // The same for a paragraph of the document. What Enter changed in it stays one change with the paragraph
+    // end that it inserted.
+    ParagraphAttrs formatted(const Document& document, const Paragraph& paragraph, ParagraphProps now);
+
+private:
+    Ref<RevisionMarks> formattedMarks(const Ref<RevisionMarks>& marks, const RunProps& now,
+                                      const Ref<RunProps>& before);
+    Ref<RevisionMarks> deletedMarks(const Ref<RevisionMarks>& marks);
+    void deleteText(Draft& draft, BlockId id, std::uint32_t from, std::uint32_t to);
+    void deleteRows(Draft& draft, BlockId table);
+    void deleteMark(Draft& draft, BlockId paragraph);
+    void deletePartners(Draft& draft, PairCounts pairs);
+    PairCounts sharedPairs(const Story& story) const;
+    // Whether the object goes for real if it is deleted: also its partners are mine, if it is a field marker.
+    bool goesForReal(const InlineObject& object, const Ref<RevisionMarks>& marks) const;
+
+    const EditContext& context_;
+    Ref<RevisionInfo> info_;
+    Ref<RevisionMarks> onlyDeleted_; // shared by all untracked text that is marked
+    PairCounts shared_;              // the fields of which not all markers are mine
+};
+
+// Takes away a paragraph mark that somebody inserted, as rejecting that does (SPEC 6.5): the formatting that
+// Enter gave to the next paragraph in the same action goes back to what it was, and removeParagraphMark()
+// joins the two. A first paragraph with nothing but deleted text counts as empty.
+void rejectParagraphMark(Draft& draft, BlockId paragraph);
+
+} // namespace de

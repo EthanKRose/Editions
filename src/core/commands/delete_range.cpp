@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <functional>
 #include <iterator>
-#include <map>
 #include <memory>
 #include <ranges>
 #include <span>
@@ -222,20 +221,6 @@ std::vector<BlockId> clearBetween(Draft& draft, BlockId from, BlockId to) {
 
 // --- Field markers
 
-using PairCounts = std::map<PairId, std::size_t>;
-
-// Counts the markers of each field among the objects, those in saved field results included.
-void countPairs(const std::vector<InlineObject>& objects, PairCounts& counts) {
-    for (const InlineObject& object : objects) {
-        if (const auto* opaque = std::get_if<Ref<OpaqueInline>>(&object)) {
-            if ((*opaque)->role != MarkerRole::None)
-                ++counts[(*opaque)->pair];
-        } else if (const auto* field = std::get_if<Ref<Field>>(&object)) {
-            countPairs((*field)->cached.objects, counts);
-        }
-    }
-}
-
 PairCounts pairsIn(const Story& story) {
     PairCounts result;
     walk(story.blocks, [&result](BlockId /*id*/, const Paragraph* paragraph) {
@@ -246,6 +231,17 @@ PairCounts pairsIn(const Story& story) {
 }
 
 } // namespace
+
+void countPairs(const std::vector<InlineObject>& objects, PairCounts& counts) {
+    for (const InlineObject& object : objects) {
+        if (const auto* opaque = std::get_if<Ref<OpaqueInline>>(&object)) {
+            if ((*opaque)->role != MarkerRole::None)
+                ++counts[(*opaque)->pair];
+        } else if (const auto* field = std::get_if<Ref<Field>>(&object)) {
+            countPairs((*field)->cached.objects, counts);
+        }
+    }
+}
 
 std::optional<Position> startOf(const Block& block) {
     std::optional<Position> first;
@@ -330,12 +326,16 @@ void deleteLoneMarkers(Draft& draft, const Document& before) {
 }
 
 JoinParagraphs joinOf(const Paragraph& first, const Paragraph& second) {
-    ParagraphAttrs result = attrsOf(first.text.empty() ? second : first);
+    return joinOf(first, second, first.text.empty());
+}
+
+JoinParagraphs joinOf(const Paragraph& first, const Paragraph& second, bool isFirstEmpty) {
+    ParagraphAttrs result = attrsOf(isFirstEmpty ? second : first);
     result.mark = second.mark;
     return {first.id, second.id, result};
 }
 
-void removeParagraphMark(Draft& draft, BlockId id) {
+void removeParagraphMark(Draft& draft, BlockId id, bool overDeleted) {
     const std::optional<BlockPath> path = findNode(draft.document(), id);
     if (!path || !std::holds_alternative<Ref<Paragraph>>(path->levels.front().node))
         return;
@@ -344,7 +344,8 @@ void removeParagraphMark(Draft& draft, BlockId id) {
     const std::size_t index = path->levels.front().index;
     const Block* next = index + 1 < siblings.size() ? &siblings.at(index + 1) : nullptr;
     if (const auto* second = next ? std::get_if<Ref<Paragraph>>(next) : nullptr) {
-        draft.add(joinOf(paragraph, **second));
+        draft.add(
+            joinOf(paragraph, **second, overDeleted ? isAllDeleted(paragraph) : paragraph.text.empty()));
     } else if (next && paragraph.text.empty() && mayGoFromStart(*path, *next)) {
         draft.add(ReplaceChildren{parentOf(*path), index, 1, {}, startOf(*next)});
     } else if (paragraph.mark.marks) {
@@ -354,28 +355,42 @@ void removeParagraphMark(Draft& draft, BlockId id) {
     }
 }
 
-void removeEmptyParagraph(Draft& draft, BlockId id) {
-    const std::optional<BlockPath> path = findNode(draft.document(), id);
-    const Ref<Paragraph> paragraph = findParagraph(draft.document(), id);
-    if (!path || !paragraph || !paragraph->text.empty())
-        return;
+bool mayGoIfEmpty(const Document& document, BlockId id) {
+    const std::optional<BlockPath> path = findNode(document, id);
+    if (!path)
+        return false;
     const BlockList& siblings = *path->siblings();
     const std::size_t index = path->levels.front().index;
     if (index + 1 == siblings.size())
-        return;
+        return false;
     const Block& next = siblings.at(index + 1);
     const auto isTable = [](const Block& block) { return std::holds_alternative<Ref<Table>>(block); };
     const bool isBetweenTables = index > 0 && isTable(siblings.at(index - 1)) && isTable(next);
-    if (!isBetweenTables && (std::holds_alternative<Ref<Paragraph>>(next) || mayGoFromStart(*path, next)))
+    return !isBetweenTables && (std::holds_alternative<Ref<Paragraph>>(next) || mayGoFromStart(*path, next));
+}
+
+void removeEmptyParagraph(Draft& draft, BlockId id) {
+    const Ref<Paragraph> paragraph = findParagraph(draft.document(), id);
+    if (paragraph && paragraph->text.empty() && mayGoIfEmpty(draft.document(), id))
         removeParagraphMark(draft, id);
 }
 
+bool coversStory(const Document& document, const Range& range) {
+    const auto& [from, to] = range;
+    if (from.block == to.block || from.offset > 0)
+        return false;
+    const Ref<Paragraph> last = findParagraph(document, to.block);
+    return last && to.offset >= last->text.size() && !placeBefore(document, from.block) &&
+           !placeAfter(document, to.block);
+}
+
 bool deleteStory(Draft& draft, const Range& range) {
+    if (!coversStory(draft.document(), range))
+        return false;
     const auto& [from, to] = range;
     const std::optional<BlockPath> path = findNode(draft.document(), from.block);
     const Ref<Paragraph> last = findParagraph(draft.document(), to.block);
-    if (from.block == to.block || !path || !last || from.offset > 0 || to.offset < last->text.size() ||
-        placeBefore(draft.document(), from.block) || placeAfter(draft.document(), to.block))
+    if (!path || !last)
         return false;
     const BlockList& all = path->story->blocks;
     Paragraph rest;
@@ -387,7 +402,7 @@ bool deleteStory(Draft& draft, const Range& range) {
     return true;
 }
 
-void deleteRange(Draft& draft, const Range& range) {
+void deleteRange(Draft& draft, const Range& range, bool overDeleted) {
     const auto& [from, to] = range;
     const std::optional<BlockPath> path = findNode(draft.document(), from.block);
     if (!path || range.isEmpty())
@@ -404,8 +419,8 @@ void deleteRange(Draft& draft, const Range& range) {
             draft.add(ReplaceText{from.block, from.offset, length});
         // From the last mark to the first, as SPEC 6.5 says: whether one can go depends on what is behind it.
         for (const BlockId& each : clearBetween(draft, from.block, to.block) | std::views::reverse)
-            removeParagraphMark(draft, each);
-        removeParagraphMark(draft, from.block);
+            removeParagraphMark(draft, each, overDeleted);
+        removeParagraphMark(draft, from.block, overDeleted);
     }
     deleteLoneMarkers(draft, before);
 }
