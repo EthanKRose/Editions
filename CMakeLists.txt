@@ -37,15 +37,19 @@ if(BUILD_TESTING)
     # one token: a list arrives joined by ";". The timeout catches a grapheme walk that turns quadratic.
     catch_discover_tests(de_core_tests EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
 
-    # Reading the wrong side of a Result aborts, so it needs its own program. Assertions exist in Debug only.
-    add_executable(result_wrong_side tests/unit/core/result_wrong_side.cpp)
-    target_link_libraries(result_wrong_side PRIVATE de_core)
-    de_set_warnings(result_wrong_side)
-    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-        add_test(NAME core.result_wrong_side_asserts
-            COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:result_wrong_side> -DEXPECT=Assertion -DEXIT=nonzero
-                -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
-    endif()
+    # Reading the wrong side of a Result aborts, so each way of doing it needs its own program. Assertions
+    # exist in Debug only; result_test.cpp covers the other builds.
+    foreach(side IN ITEMS 1 2 3 4 5)
+        add_executable(result_wrong_side_${side} tests/unit/core/result_wrong_side.cpp)
+        target_link_libraries(result_wrong_side_${side} PRIVATE de_core)
+        target_compile_definitions(result_wrong_side_${side} PRIVATE WRONG_SIDE=${side})
+        de_set_warnings(result_wrong_side_${side})
+        if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+            add_test(NAME core.result_wrong_side_${side}_asserts
+                COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:result_wrong_side_${side}> -DEXPECT=Assertion
+                    -DEXIT=nonzero -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
+        endif()
+    endforeach()
 
     add_executable(main_window_test tests/ui/main_window_test.cpp)
     target_link_libraries(main_window_test PRIVATE de_app Qt6::Widgets Qt6::Test)

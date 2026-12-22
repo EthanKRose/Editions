@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <utility>
+#include <variant>
 
 using de::Error;
 using de::ErrorCode;
@@ -43,3 +44,14 @@ TEST_CASE("a Result<void> is a success by default or holds an error") {
     REQUIRE_FALSE(bad.ok());
     CHECK(bad.error().message == "no");
 }
+
+#ifdef NDEBUG // debug builds assert instead: result_wrong_side.cpp
+TEST_CASE("without assertions, reading the wrong side of a Result throws") {
+    Result<int> failed = Error{ErrorCode::InvalidArgument, "expected", ""};
+    CHECK_THROWS_AS(failed.value(), std::bad_variant_access);
+    CHECK_THROWS_AS(std::as_const(failed).value(), std::bad_variant_access);
+    CHECK_THROWS_AS(std::move(failed).value(), std::bad_variant_access);
+    CHECK_THROWS_AS(Result<int>(7).error(), std::bad_variant_access);
+    CHECK_THROWS_AS(Result<void>().error(), std::bad_variant_access);
+}
+#endif
