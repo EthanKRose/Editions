@@ -306,13 +306,14 @@ Mapping is still used for positions outside the document: other views' selection
 ```cpp
 class Editor {                              // owns one open document; UI thread only
  public:
-  explicit Editor(Document initial);
+  explicit Editor(Document initial, Clock clock = steadyClock);   // the clock measures pauses in typing
   const Document& document() const;         // copy it to take a snapshot
-  const Selection& selection() const;
+  const Selection& selection() const;  Result<void> setSelection(Selection);
   SaveSnapshot takeSaveSnapshot();          // {Document, StateId}; ends coalescing
   void markSaved(StateId);  bool isModified() const;
-  Result<void> run(Transaction);            // on error nothing changed
-  bool undo();  bool redo();
+  Result<void> run(const Transaction&);     // on error nothing changed
+  bool undo();  bool redo();  std::optional<UndoLabel> undoLabel() const, redoLabel() const;
+  EditContext context();                    // what commands read
   Subscription onChange(std::function<void(const Change&)>);
 };
 // core/commands/*.h, for example:
@@ -325,7 +326,7 @@ PreparedSlice prepareSlice(Slice, const Document& target, Position);
 Result<Document> applyToCopy(const Document&, const Transaction&);   // previews; no history, no editor
 ```
 
-`EditContext` is a read-only view: document, selection, tracking on or off, author, clock. The clock is injected so that tests are deterministic.
+`EditContext` is a read-only view: document, selection, tracking on or off, author, clock, and the source of new IDs. A command with nothing to do returns a transaction without steps, which leaves the modified flag and redo alone. An observer must not destroy the `Editor` from inside its callback; a window that closes itself does so afterwards. The clock is injected so that tests are deterministic.
 
 ## 6. Anchors and revisions (M1; UI in M6 and M7)
 
