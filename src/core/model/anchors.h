@@ -60,6 +60,8 @@ public:
     std::span<const Anchor> anchors() const { return anchors_; }
     std::size_t size() const { return anchors_.size(); }
     AnchorRecord at(std::size_t index) const; // the caller ensures index < size()
+    // The payload alone, without a copy. The same condition; valid while this table lives.
+    const Ref<AnchorPayload>& payload(std::size_t index) const { return (*payloads_)[index]; }
     std::optional<AnchorRecord> find(AnchorId id) const;
 
 private:

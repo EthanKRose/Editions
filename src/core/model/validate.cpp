@@ -341,12 +341,24 @@ std::vector<Violation> Validator::checkSince(const Document& before) {
     BlockIds wanted = new_;
     BlockIds controlled; // paragraphs in which an InlineWrapper may cross another one now
     const auto moved = [this](BlockId id) { return new_.contains(id) || changed_.contains(id); };
+    const bool tableChanged = before.anchors != document_.anchors;
+    const std::span<const Anchor> old =
+        before.anchors ? before.anchors->anchors() : std::span<const Anchor>();
+    std::size_t j = 0; // both tables are sorted by ID, so one walk finds the old version of each anchor
     for (std::size_t i = 0; document_.anchors && i < document_.anchors->size(); ++i) {
         const Anchor& anchor = document_.anchors->anchors()[i];
         bool check = moved(anchor.start.block) || moved(anchor.end.block) ||
                      (commentsChanged && anchor.kind == AnchorKind::CommentRange);
-        if (!check && before.anchors != document_.anchors)
-            check = !before.anchors || before.anchors->find(anchor.id) != document_.anchors->at(i);
+        if (!check && tableChanged) {
+            while (j < old.size() && old[j].id < anchor.id)
+                ++j;
+            check = j == old.size() || old[j] != anchor;
+            if (!check) {
+                const Ref<AnchorPayload>& was = before.anchors->payload(j);
+                const Ref<AnchorPayload>& is = document_.anchors->payload(i);
+                check = was != is && !(was && is && *was == *is);
+            }
+        }
         if (check) {
             anchors.push_back(document_.anchors->at(i));
             wanted.insert({anchor.start.block, anchor.end.block});

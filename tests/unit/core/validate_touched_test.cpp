@@ -143,6 +143,31 @@ TEST_CASE("touched validation of new, moved and removed blocks") {
           true); // its ID is deep in a table that did not change
 }
 
+TEST_CASE("touched validation finds the anchors that differ between two tables") {
+    Document d = doc(p(u"text"));
+    const auto mark = [](std::uint64_t id, std::u16string name, std::uint32_t end = 1) {
+        return AnchorRecord{{{id}, AnchorKind::Bookmark, {{1}, 0}, {{1}, end}},
+                            ref(AnchorPayload{std::move(name), {}, {}})};
+    };
+    const std::vector<AnchorRecord> old{mark(2, u"a"), mark(4, u"b"), mark(6, u"c")};
+    d.anchors = ref(AnchorTable(old));
+    REQUIRE(validate(d).empty());
+    const auto check = [&d](std::vector<AnchorRecord> records, bool isBroken) {
+        Document after = d;
+        after.anchors = ref(AnchorTable(std::move(records)));
+        checkAgrees(d, after, isBroken);
+    };
+    const std::u16string bad = u"\x01"; // no document may hold it
+    check({old[0], old[1], old[2]}, false);
+    check({old[1], old[2]}, false);
+    check({old[1], mark(6, bad)}, true); // other payload, after one that went
+    check({mark(1, bad), old[0], old[1], old[2]}, true);
+    check({old[0], mark(3, bad), old[1], old[2]}, true);
+    check({old[0], old[1], old[2], mark(7, bad)}, true);
+    check({old[0], mark(4, u"b", 99), old[2]}, true); // same payload text, another range
+    check({old[0], old[1], mark(6, u"c")}, false);    // equal, but not shared
+}
+
 TEST_CASE("touched validation inside tables and containers") {
     const Document d = everything();
     const BlockList& all = body(d);
