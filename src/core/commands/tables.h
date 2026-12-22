@@ -1,8 +1,14 @@
 #pragma once
 
+#include "core/base/result.h"
+#include "core/edit/editor.h"
+#include "core/model/document.h"
 #include "core/model/ids.h"
 #include "core/model/nodes.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace de {
@@ -18,5 +24,60 @@ Ref<Table> repairTable(const Ref<Table>& table);
 // The rows that stay when those go for which `isGoing` holds, one flag per row. Where a merge started in one
 // of them, its next cell starts it now, with its own content.
 std::vector<Ref<Row>> withoutRows(const std::vector<Ref<Row>>& rows, const std::vector<bool>& isGoing);
+
+// What a selection touches of the innermost table that holds both of its ends: the smallest rectangle around
+// the two cells with the ends, each with all rows and columns that it covers. Of a vertically merged cell
+// these are the rows of the whole merge, also from inside its hidden part. Another cell that reaches out of
+// the rectangle does not make it larger: a deletion only cuts it.
+struct TableArea {
+    Ref<Table> table;
+    std::size_t firstRow = 0, endRow = 0;       // from the first up to, not including, the end
+    std::size_t firstColumn = 0, endColumn = 0; // of the grid
+};
+// Nothing if no table holds both ends. For the commands below, and for a UI that shows what they will do.
+std::optional<TableArea> touchedArea(const Document& document, const Selection& selection);
+
+// The table commands (SPEC 5.5). They edit without tracking, as those in text.h, and may throw
+// std::bad_alloc. Those for rows and columns work on touchedArea(), do nothing without one, and put as many
+// rows or columns in as it has. Positions are those of the grid: gridBefore, gridAfter and spans count.
+
+enum class RowSide : std::uint8_t { Above, Below };
+enum class ColumnSide : std::uint8_t { Left, Right }; // as seen, also in a table from right to left
+
+// The most cells that insertTable() makes. A larger number could only be a mistake, and use up the memory.
+inline constexpr std::size_t maxNewTableCells = 100'000;
+
+// Deletes the selection and puts a table with visible borders at the caret, which goes into the first cell.
+// The table comes before the caret's paragraph, or between its halves if there is text before the caret, or
+// if there would be no paragraph between two tables or at the start of a contents list. Its columns are
+// equally wide, up to one EMU, and fill the column of text or the cell around it.
+//
+// Refuses no rows or columns, more than maxNewTableCells or DocumentLimits::tableColumns, deeper nesting than
+// DocumentLimits::blockNesting, and a place inside an inline content control.
+Result<Transaction> insertTable(const EditContext& context, std::size_t rows, std::size_t columns);
+
+// New rows look like the touched row next to them: its cells, their formatting and that of their last
+// paragraphs, but no content, tracking or header status, and no unknown data with an identity of its own. A
+// cell whose merge goes on across the place is continued in them. The caret goes into the first new row, in
+// the column where it was, or into the merged cell that covers it there.
+Transaction insertRows(const EditContext& context, RowSide side);
+
+// Where a merge started in a row that goes, its next cell starts it, with its own content. The caret goes
+// into the nearest cell left. Without any cell left the table goes, and the caret goes to the next paragraph.
+Transaction deleteRows(const EditContext& context);
+
+// In each row, the cell in the touched column next to the new ones decides: one that reaches across the place
+// gets wider, otherwise new cells come beside it that look like it, and are not merged. Columns that a row
+// leaves empty there (gridBefore, gridAfter) become more. A row that ends before that column stays as it is.
+// The table keeps its width: all columns shrink in proportion, and with them the cells that say how wide they
+// are. The caret goes into the first new column.
+//
+// Refuses more columns than DocumentLimits::tableColumns.
+Result<Transaction> insertColumns(const EditContext& context, ColumnSide side);
+
+// Cells get narrower by the columns they lose, and go with their last one. So does a row with its last cell.
+// The other columns keep their widths, and the table gets narrower. For the caret and a table without cells
+// see deleteRows().
+Transaction deleteColumns(const EditContext& context);
 
 } // namespace de

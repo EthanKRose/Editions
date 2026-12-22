@@ -39,7 +39,12 @@ enum class UndoLabel : std::uint8_t {
     ParagraphFormat,
     ParagraphStyle,
     List,
-    Paste
+    Paste,
+    InsertTable,
+    InsertRows,
+    DeleteRows,
+    InsertColumns,
+    DeleteColumns
 };
 
 // Which transactions may become one undo step (SPEC 5.3). A command marks what is typing; the Editor checks

@@ -1,43 +1,26 @@
 #include "core/commands/tables.h"
 
+#include "core/commands/draft.h"
+#include "core/commands/table_grid.h"
+#include "core/edit/block_path.h"
+
 #include <algorithm>
-#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
+#include <variant>
 
 namespace de {
 
 namespace {
 
-// Where a cell is in the grid. 64 bits, so that no span can overflow a sum.
-struct Place {
-    std::uint64_t column = 0, span = 1;
-
-    auto operator<=>(const Place&) const = default;
-};
-
-// One per cell, from left to right.
-std::vector<Place> placesOf(const Row& row) {
-    std::vector<Place> result;
-    std::uint64_t column = row.props->gridBefore.value_or(0);
-    for (const Ref<Cell>& cell : row.cells) {
-        const Place place{column, std::max(cell->props->gridSpan.value_or(1), 1U)};
-        result.push_back(place);
-        column += place.span;
-    }
-    return result;
-}
-
 std::uint64_t widthOf(const Row& row) {
     const std::vector<Place> places = placesOf(row);
-    const std::uint64_t end =
-        places.empty() ? row.props->gridBefore.value_or(0) : places.back().column + places.back().span;
-    return end + row.props->gridAfter.value_or(0);
+    return (places.empty() ? row.props->gridBefore.value_or(0) : places.back().end()) +
+           row.props->gridAfter.value_or(0);
 }
-
-bool continues(const Cell& cell) { return cell.props->verticalMerge == VerticalMerge::Continue; }
 
 // The row with other properties for some cells: change(index, CellProps&) returns whether it changed them.
 template <class Change> Ref<Row> withCells(const Ref<Row>& row, const Change& change) {
@@ -91,11 +74,11 @@ std::vector<Ref<Row>> withoutRows(const std::vector<Ref<Row>>& rows, const std::
     std::vector<Ref<Row>> result;
     // The cells of the rows just removed that a merge could start in, or go on from one that is lost. Any
     // cell that continues none may: it needs no mark for that (4.3, rule 5).
-    std::vector<Place> lost;
+    std::vector<Place> lost; // from left to right
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const std::vector<Place> places = placesOf(*rows[i]);
         const auto isLost = [&](std::size_t cell) {
-            return continues(*rows[i]->cells[cell]) && std::ranges::find(lost, places[cell]) != lost.end();
+            return continues(*rows[i]->cells[cell]) && std::ranges::binary_search(lost, places[cell]);
         };
         std::vector<Place> stillLost;
         for (std::size_t cell = 0; isGoing[i] && cell < places.size(); ++cell)
@@ -112,6 +95,50 @@ std::vector<Ref<Row>> withoutRows(const std::vector<Ref<Row>>& rows, const std::
         lost = std::move(stillLost);
     }
     return result;
+}
+
+namespace {
+
+// The cell with a paragraph, and the row and table around that.
+struct CellPlace {
+    Ref<Table> table;
+    std::size_t row = 0, cell = 0;
+};
+
+// The innermost first.
+std::vector<CellPlace> cellsAround(const BlockPath& path) {
+    std::vector<CellPlace> result;
+    for (std::size_t i = 2; i < path.levels.size(); ++i)
+        if (const auto* table = std::get_if<Ref<Table>>(&path.levels[i].node))
+            result.push_back({*table, path.levels[i - 1].index, path.levels[i - 2].index});
+    return result;
+}
+
+} // namespace
+
+std::optional<TableArea> touchedArea(const Document& document, const Selection& selection) {
+    const std::optional<BlockPath> anchor = findNode(document, selection.anchor.block);
+    const std::optional<BlockPath> head = findNode(document, selection.head.block);
+    if (!anchor || !head)
+        return {};
+    const std::vector<CellPlace> outer = cellsAround(*head);
+    for (const CellPlace& one : cellsAround(*anchor)) {
+        const auto other = std::ranges::find(outer, one.table, &CellPlace::table);
+        if (other == outer.end())
+            continue;
+        const std::vector<Ref<Row>>& rows = one.table->rows;
+        TableArea result{one.table, rows.size(), 0, one.table->grid.size(), 0};
+        for (const CellPlace* each : {&one, &*other}) {
+            const Place place = placesOf(*rows[each->row]).at(each->cell);
+            const auto [first, end] = mergedRows(rows, each->row, each->cell);
+            result.firstRow = std::min(result.firstRow, first);
+            result.endRow = std::max(result.endRow, end);
+            result.firstColumn = std::min(result.firstColumn, static_cast<std::size_t>(place.column));
+            result.endColumn = std::max(result.endColumn, static_cast<std::size_t>(place.end()));
+        }
+        return result;
+    }
+    return {};
 }
 
 } // namespace de
