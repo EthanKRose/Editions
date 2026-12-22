@@ -132,6 +132,9 @@ TEST_CASE("a cell that two deletions marked keeps its text while one of them is 
     checkTable(both, {accept(bo()), accept(ann())}, "@c / e");
     checkTable(both, {reject(ann())}, "a %b @c / d- e");
     checkTable(both, {accept(ann())}, "%b @c / %d e");
+    checkTable(u"%a ~b @c / %d- e", {reject(ann())}, "%a b @c / d- e"); // whichever side it reaches out of
+    // A column that is open in one row and accepted in another is no reason to keep a cell.
+    checkTable(u"~a x / %b y / %c- / d @e", {accept(bo())}, "~a x / y- / d @e");
     // What is left of it goes with the deletion that is still open, which is Ann's.
     checkTable(both, {accept(bo())}, "~a @c / ~d e");
     checkTable(u"%: ~a %b / @x- / %d-", {accept(bo())}, "@x / ~d");
@@ -161,6 +164,25 @@ TEST_CASE("without an accepted column the table is narrower, and a cell that got
     CHECK(tables::areWidthsOfGrid(wider));
 }
 
+TEST_CASE("a cell gets no width added that is of another kind") {
+    const tables::Case start = tables::withTable(tables::parse(u"@a ~b / c d"), [](Table& table) {
+        tables::changeRow(table, 0, [](Row& row) {
+            Cell first = *row.cells[0];
+            CellProps props = *first.props;
+            props.width = TableWidth{WidthKind::Length, 100};
+            first.props = ref(props);
+            row.cells[0] = ref(first);
+            Cell second = *row.cells[1];
+            props.width = TableWidth{WidthKind::Percent, 1000};
+            second.props = ref(props);
+            row.cells[1] = ref(second);
+        });
+    });
+    const tables::Case result = run(start, {accept()});
+    CHECK(tables::tableOf(result.document).rows[0]->cells[0]->props->width ==
+          TableWidth{WidthKind::Length, 100});
+}
+
 // --- Property changes
 
 TEST_CASE("rejecting a property change of a table keeps its structure and widths") {
@@ -173,7 +195,7 @@ TEST_CASE("rejecting a property change of a table keeps its structure and widths
     };
     // The cells were not merged when their colour changed, and the rows had no empty columns.
     const tables::Case start =
-        tables::withTable(tables::withWidths(tables::parse(u"@_a . / ^b . / c-"), grid), [&](Table& table) {
+        tables::withTable(tables::withWidths(tables::parse(u"@_a . / ^b . / . c"), grid), [&](Table& table) {
             TableProps old;
             old.alignment = Alignment::Center;
             old.width = TableWidth{WidthKind::Length, 1};
@@ -201,7 +223,7 @@ TEST_CASE("rejecting a property change of a table keeps its structure and widths
     for (const Resolution resolution : {Resolution::Accept, Resolution::Reject}) {
         const bool isReject = resolution == Resolution::Reject;
         const tables::Case result = run(start, {isReject ? reject() : accept()});
-        CHECK(tables::print(result.document, result.selection) == "@_a . / ^b . / c-");
+        CHECK(tables::print(result.document, result.selection) == "@_a . / ^b . / . c");
         CHECK(tables::areWidthsOfGrid(result));
         const Table& table = tables::tableOf(result.document);
         CHECK_FALSE(table.propsChange);

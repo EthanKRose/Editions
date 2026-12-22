@@ -461,7 +461,7 @@ void leaveControls(Draft& draft) {
         if (anchor.kind != AnchorKind::InlineWrapper || anchor.start.block != caret.block ||
             caret.offset <= first || last <= caret.offset)
             continue;
-        if (isAnyLeft(first, caret.offset) && !isAnyLeft(caret.offset, last))
+        if (!isAnyLeft(caret.offset, last))
             end = std::max(end, last); // the caret is at its end when the deletions are accepted
         else
             start = std::min(start, first);

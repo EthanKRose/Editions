@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -73,6 +74,7 @@ TEST_CASE("resolving keeps the selection where it was in the text") {
     check(u"{a} T(-{-b^-}-) {c}", accept(), u"{a^} {c}");
     check(u"T(-{-b^-}-) {c}", accept(), u"{^c}");
     check(u"{a}+ {^}- T({b}) {}", accept(), u"{a} T({^b}) {}");
+    check(u"{e^-x-\u0301}", accept(), u"{e\u0301^}"); // not inside a cluster
 }
 
 TEST_CASE("resolving works in every story") {
@@ -218,6 +220,7 @@ TEST_CASE("a paragraph end before anything but a paragraph has nothing to join w
     checkBoth(u"{^a}- W({b}) F({c}-) {}", u"{^a} W({b}) F({c}) {}", u"{^a} W({b}) F({c}) {}");
     checkBoth(u"{x} {^a}-", u"{x} {^a}", u"{x} {^a}");
     checkBoth(u"T({^a}-|{}+) {}", u"T({^a}|{}) {}", u"T({^a}|{}) {}");
+    check(u"{^a}-` T({b}) {}", accept(ann()), u"{^a}` T({b}) {}"); // a change of its look is another change
     // An empty one goes, unless it is the last block.
     checkBoth(u"{x} {^}- T({b}) {}", u"{x} T({^b}) {}", u"{x} {^} T({b}) {}");
     checkBoth(u"{x} {^+a+}+ T({b}) {}", u"{x} {^a} T({b}) {}", u"{x} T({^b}) {}");
@@ -281,6 +284,41 @@ TEST_CASE("the end that Enter inserted and what it changed in the next paragraph
     CHECK(after(u"H{a^}q", accept(ann())) == "H{a}q N{}");
     CHECK(after(u"H{a^}q", reject()) == "{a}");
     CHECK(after(u"H{a^}b`", reject(ann())) == "H{a}b`");
+    CHECK(after(u"H{^}q", reject(ann())) == "H{}q");
+    // It can be the look of the end alone that changed.
+    CHECK(print(enter(u"{a^}b"), {}) == "{a}b+ {}\"");
+    CHECK(after(u"{a^}b", accept(formatting())) == "{a}b {}");
+    CHECK(after(u"{a^}b", reject(formatting())) == "{a}b");
+}
+
+TEST_CASE("only the paragraph directly after an inserted end belongs to it") {
+    const auto info = ref(RevisionInfo{u"Ann", "2026"});
+    const auto withEnd = [](std::u16string text, const Ref<RevisionInfo>& by, std::optional<MoveId> move) {
+        Paragraph result = p(std::move(text));
+        result.mark.marks = ref(RevisionMarks{ChangeMark{by, move}, {}, {}});
+        return result;
+    };
+    const auto withRecord = [](std::u16string text, const Ref<RevisionInfo>& by) {
+        Paragraph result = p(std::move(text));
+        result.propsChange =
+            ref(PropsChange<ParagraphProps>{by, ref(only(&ParagraphProps::style, "Heading"))});
+        return result;
+    };
+    const auto after = [](const Document& document, const RevisionFilter& filter) {
+        Editor editor(document);
+        REQUIRE(editor.run(resolveRevisions(editor.context(), filter, Resolution::Accept)).ok());
+        return print(editor.document(), {});
+    };
+    const Document apart =
+        doc(withEnd(u"a", info, {}), table(row(cell(p(u"t")))), withRecord(u"b", info), p(u"c"));
+    CHECK(after(apart, insertions()) == "{a} T({t}) {b}p {c}");
+    CHECK(after(apart, formatting()) == "{a}+ T({t}) {b} {c}");
+
+    // A record brings its paragraph end, that the other half of its move, and that its own record.
+    const auto other = ref(RevisionInfo{u"Ann", "2027"});
+    const Document chain = doc(withEnd(u"a", info, MoveId{7}), withRecord(u"b", info),
+                               withEnd(u"c", other, MoveId{7}), withRecord(u"d", other));
+    CHECK(after(chain, {TextRange{{{4}, 0}, {{4}, 0}}, {}, RevisionKind::Formatting}) == "{a} {b} {c} {d}");
 }
 
 TEST_CASE("resolving a paragraph end leaves the changes of others to its paragraphs") {
@@ -318,6 +356,8 @@ TEST_CASE("both halves of a move are resolved together") {
         CHECK(after(filter, Resolution::Reject) == "{ab} {cd+z+}");
     }
     CHECK(after(insertions(), Resolution::Accept) == "{a} {cbdz}");
+    const RevisionFilter beside{TextRange{{{1}, 0}, {{1}, 1}}, {}, {}};
+    CHECK(after(beside, Resolution::Accept) == print(document, {}));
     CHECK(after(bo(), Resolution::Accept) == print(document, {}));
 }
 
@@ -375,6 +415,47 @@ TEST_CASE("anchors do what they do when the same text is deleted") {
     CHECK(places(rows, bookmark, at(5, 0), at(8, 1)) == std::pair(at(1, 1), at(8, 1)));
     constexpr std::u16string_view first = u"T(-{-b-}- / {c}) {d}"; // no paragraph before it
     CHECK(places(first, bookmark, at(4, 0), at(7, 1)) == std::pair(at(7, 0), at(7, 1)));
+}
+
+TEST_CASE("an anchor does not move into an inserted table that may go again") {
+    AnchorPayload payload;
+    payload.xml = emptyOf<OpaqueXml>();
+    Document document = parse(u"{x} {-a-}- T(+{+b+}+) {c}").document;
+    const Anchor range{{9}, AnchorKind::OpaqueRange, {{2}, 0}, {{2}, 1}};
+    document.anchors = ref(AnchorTable({AnchorRecord{range, ref(std::move(payload))}}));
+    Editor editor(document);
+    REQUIRE(editor.run(resolveRevisions(editor.context(), deletions(), Resolution::Accept)).ok());
+    CHECK(print(editor.document(), {}) == "{x} T(+{+b+}+) {c}");
+    CHECK(editor.document().anchors->anchors()[0].start == Position{{7}, 0});
+}
+
+TEST_CASE("an anchor in text that is deleted goes to the same place with and without tracking") {
+    for (const std::u16string_view text :
+         {u"{a[b} {c} W({d]e}) {}", u"W({a[b}) {c} T({d]e}) {}", u"T({a[b}|{x}) {c} {d]e}",
+          u"T({a[b}) T({c}) {d]e}", u"{a[b} T({x}) {c} W({d]e}) {}", u"{a[b} W({c} T({x}) {d]e}) {}",
+          u"{a[b} W({c} T({d]e}) {}) {}", u"{a[b} W(T({x}) {c} {d]e}) {}", u"W(T({a[b}) T({x}) {c}) {d]e}",
+          u"{[a} F({b} {c} T({d]e}) {}) {}", u"{x} {[a} W({b]c}) {}", u"T({x}) {[a} {b} W({c]d}) {}"}) {
+        const Marked start = parse(text);
+        for (const auto& [id, paragraph] : paragraphsOf(start.document))
+            for (const std::size_t offset : {std::size_t{0}, paragraph->text.size()}) {
+                Document document = start.document;
+                const Position at{id, static_cast<std::uint32_t>(offset)};
+                AnchorPayload payload;
+                payload.xml = emptyOf<OpaqueXml>();
+                document.anchors = ref(AnchorTable(
+                    {AnchorRecord{{{9}, AnchorKind::OpaqueRange, at, at}, ref(std::move(payload))}}));
+                const auto deleted = [&](bool isTracking) {
+                    Editor editor(document);
+                    REQUIRE(editor.setSelection(start.selection).ok());
+                    editor.setTracking(isTracking);
+                    REQUIRE(editor.run(deleteSelection(editor.context(), DeleteUnit::GraphemeAfter)).ok());
+                    REQUIRE(editor.run(resolveRevisions(editor.context(), {}, Resolution::Accept)).ok());
+                    return editor.document();
+                };
+                INFO(print(document, start.selection) << ", block " << id.value << " offset " << offset);
+                CHECK(equalIgnoringBlockIds(deleted(true), deleted(false)));
+            }
+    }
 }
 
 } // namespace de::test::resolving

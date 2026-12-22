@@ -1,3 +1,4 @@
+#include "core/commands/accept_changes.h"
 #include "core/commands/slice.h"
 
 #include "core/base/document_limits.h"
@@ -233,6 +234,21 @@ TEST_CASE("tracked deletions are left out of a slice, and all records of changes
     const Slice saved = copyAll(doc(p({obj(field)})));
     const auto& copy = std::get<Ref<Field>>(get<Paragraph>(body(saved.content), 0).objects[0]);
     CHECK(copy->cached == test::slice({r(u"1b")}));
+}
+
+TEST_CASE("a table in a slice may have marks on cells that reach out of its grid") {
+    Table odd = table(row(cell(p(u"a")), cell(p(u"b"))), row(cell(p(u"c"))));
+    Row first = *odd.rows[0];
+    Cell wide = *first.cells[1];
+    wide.props = ref(only(&CellProps::gridSpan, 9U));
+    wide.marks = ref(RevisionMarks{{}, ChangeMark{ref(RevisionInfo{u"Ann", {}}), {}}, {}});
+    first.cells[1] = ref(wide);
+    odd.rows[0] = ref(first);
+    odd.grid.resize(1);
+    Document content = doc(odd, p());
+    acceptChanges(content);
+    CHECK(print(content, {}) == "T({a} / {c}) {}");
+    CHECK(validate(content).empty());
 }
 
 TEST_CASE("deleted text goes at once as it would go piece by piece") {

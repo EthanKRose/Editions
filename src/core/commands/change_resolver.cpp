@@ -270,7 +270,7 @@ private:
             push(resolver_.finished(*last));
     }
     void push(Block block) {
-        if (result_.empty() || !isInsertedTable(result_.back()) || !isInsertedTable(block))
+        if (!isInsertedTable(block))
             start_ = startOf(block);
         result_.push_back(std::move(block));
     }
@@ -278,7 +278,7 @@ private:
     ChangeResolver& resolver_;
     std::vector<Block> result_;     // the last one first
     std::optional<Joined> last_;    // goes in front of these, and may still get more text
-    std::optional<Position> start_; // of the nearest of these that is no inserted table, or of the last one
+    std::optional<Position> start_; // of the nearest of these that is no inserted table
 };
 
 Block ChangeResolver::finished(const Joined& joined) {
