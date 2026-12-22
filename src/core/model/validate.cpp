@@ -2,6 +2,7 @@
 
 #include "core/model/node_checker.h"
 #include "core/model/walk.h"
+#include "core/text/legal_text.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -214,6 +215,8 @@ void Validator::checkIdsAndAnchors(const BlockIds* only, const std::vector<Ancho
             checker_.report(4, position.block, "an anchor points to a paragraph that does not exist");
         else if (position.offset > found->second.paragraph->text.size())
             checker_.report(4, position.block, "an anchor points past the end of the text");
+        else if (insideSurrogatePair(found->second.paragraph->text, position.offset))
+            checker_.report(4, position.block, "an anchor points into a surrogate pair");
         else
             return &found->second;
         return nullptr;

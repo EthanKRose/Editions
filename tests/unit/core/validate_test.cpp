@@ -381,6 +381,24 @@ TEST_CASE("rule 4: anchor positions exist and are in order") {
     CHECK(broken(withAnchors(d, {empty})) == Rules{0});
 }
 
+TEST_CASE("rule 4: no anchor lies inside a surrogate pair") {
+    const Document before = doc(p(u"a\U0001F469b"), p(u"c"));
+    const auto check = [&before](std::uint32_t start, std::uint32_t end) {
+        const Document d = withAnchors(before, {anchor(AnchorKind::Bookmark, {{1}, start}, {{1}, end})});
+        CHECK(validateTouched(before, d).size() == validate(d).size());
+        return broken(d);
+    };
+    CHECK(check(1, 3).empty());
+    CHECK(check(2, 3) == Rules{4});
+    CHECK(check(1, 2) == Rules{4});
+
+    // The text changes under an anchor that stays.
+    const Document plain = withAnchors(doc(p(u"abcd")), {anchor(AnchorKind::Bookmark, {{1}, 2}, {{1}, 3})});
+    const Document changed = withBody(plain, body(before));
+    CHECK(broken(changed) == Rules{4});
+    CHECK(validateTouched(plain, changed).size() == 1);
+}
+
 TEST_CASE("rule 4: inline wrappers are nested or apart") {
     using Range = std::pair<std::uint32_t, std::uint32_t>;
     const auto check = [](const std::vector<Range>& ranges, AnchorKind kind = AnchorKind::InlineWrapper) {
