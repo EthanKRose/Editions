@@ -160,12 +160,16 @@ struct Edited {
     Selection at; // where the first change was
 };
 
-// Whether the caret is in an inline content control when the selection is gone: a paste is one line there.
+// Whether a paste is one line, by the rule of pasteSlice(): a selection inside one paragraph is in an inline
+// content control also if it is all that is in it; of a longer one, the caret decides when it is gone.
 bool pastesInLine(const Editor& editor) {
+    const auto& [anchor, head] = editor.selection();
+    if (anchor.block == head.block) {
+        const std::optional<Range> range = rangeBetween(editor.document(), anchor, head);
+        return range && isInControl(editor.document(), head.block, range->from.offset, range->to.offset);
+    }
     Editor copy(editor.document());
-    if (!copy.setSelection(editor.selection()))
-        return false;
-    if (editor.selection().anchor != editor.selection().head &&
+    if (!copy.setSelection(editor.selection()) ||
         !copy.run(deleteSelection(copy.context(), DeleteUnit::GraphemeAfter)))
         return false;
     const Position caret = copy.selection().head;
