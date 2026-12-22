@@ -65,6 +65,9 @@ void checkTable(std::u16string_view before, const Command& command, const std::s
     CHECK(tables::print(result.document, result.selection) == after);
 }
 
+using tables::changeRow;
+using tables::withTable;
+
 // "first row to end, first column to end"
 std::string areaOf(std::u16string_view text) {
     const tables::Case start = tables::parse(text);
@@ -76,18 +79,6 @@ std::string areaOf(std::u16string_view text) {
            std::to_string(area->firstColumn) + "-" + std::to_string(area->endColumn);
 }
 
-// The case with another version of its table.
-template <class Change> tables::Case withTable(tables::Case start, const Change& change) {
-    Table table = tables::tableOf(start.document);
-    change(table);
-    start.document = withBody(start.document, body(start.document).replace(1, ref(std::move(table))));
-    return start;
-}
-template <class Change> void changeRow(Table& table, std::size_t index, const Change& change) {
-    Row row = *table.rows.at(index);
-    change(row);
-    table.rows.at(index) = ref(std::move(row));
-}
 template <class Change>
 void changeCell(Table& table, std::size_t row, std::size_t index, const Change& change) {
     changeRow(table, row, [&](Row& line) {
@@ -162,14 +153,60 @@ TEST_CASE("as many rows are inserted as are touched, with the cells of the row b
     checkTable(u"() / @a", above, "() / @* / a");
 }
 
+TEST_CASE("one row or column is inserted beside the cell that holds both ends, also if it is merged") {
+    checkTable(u"@_a b / ^c d / e f", above, "@* * / _a b / ^c d / e f");
+    checkTable(u"@_a b / ^c d / e f", below, "_a b / ^c d / @* * / e f");
+    checkTable(u"_a b / @^c d / e f", above, "@* * / _a b / ^c d / e f");  // also from a hidden part
+    checkTable(u"[_a b / ]^c d / e f", below, "_a b / ^c d / @* * / e f"); // the same cell to a reader
+    checkTable(u"a @b- c / d e f g", left, "a @* b- c / d * e f g");
+    checkTable(u"a @b- c / d e f g", right, "a b- @* c / d e f * g");
+    checkTable(u"@_a- b / ^c- d", right, "_a- @* b / ^c- * d");
+    check(u"T({[a} {b]}|{c}) {}", right, u"T({a} {b}|{^}|{c}) {}");
+    check(u"T({[a} T({b]}) {c}|{d}) {}", left, u"T({^}|{a} T({b}) {c}|{d}) {}");
+    // Two merges are two cells, and a deletion takes all that the one cell covers.
+    checkTable(u"[_a b / ^c ]d", above, "@* * / * * / _a b / ^c d");
+    checkTable(u"@_a b / ^c d / e f", deleteRows, "@e f");
+    checkTable(u"a @b- c / d e f g", deleteColumns, "a @c / d g");
+
+    const auto newOnes = [](std::u16string_view text) {
+        const tables::Case start = tables::parse(text);
+        const TableArea area = touchedArea(start.document, start.selection).value_or(TableArea());
+        return std::pair(area.newRows(), area.newColumns());
+    };
+    CHECK(newOnes(u"@_a- b / ^c- d") == std::pair(std::size_t{1}, std::size_t{1}));
+    CHECK(newOnes(u"[_a- b / ^c- ]d") == std::pair(std::size_t{2}, std::size_t{3}));
+}
+
+TEST_CASE("a row inserted above a header row is one too, and any other new row is not") {
+    // Which rows are header rows, with the first `count` rows being so before.
+    const auto headers = [](std::u16string_view text, std::size_t count, const Command& command) {
+        const tables::Case start = withTable(tables::parse(text), [count](Table& table) {
+            for (std::size_t i = 0; i < count; ++i)
+                changeRow(table, i, [](Row& row) { row.props = ref(only(&RowProps::repeatAsHeader, true)); });
+        });
+        std::string result;
+        const Table changed = tables::tableOf(run(start, command).document);
+        for (const Ref<Row>& row : changed.rows)
+            result += row->props->repeatAsHeader == true ? 'H' : '-';
+        return result;
+    };
+    CHECK(headers(u"@a / b", 1, above) == "HH-");
+    CHECK(headers(u"@a / b", 1, below) == "H--");
+    CHECK(headers(u"a / @b", 1, above) == "H--");
+    CHECK(headers(u"@a / b / c", 2, below) == "HHH-");
+    CHECK(headers(u"a / @b / c", 2, above) == "HHH-");
+    CHECK(headers(u"a / @b / c", 2, below) == "HH--");
+    CHECK(headers(u"[a / ]b / c", 1, above) == "HHH--");
+    CHECK(headers(u"@a / b", 0, above) == "---");
+    CHECK(headers(u"@a", 1, below) == "H-");
+}
+
 TEST_CASE("a row inserted inside a merge continues it, and beside it does not") {
     checkTable(u"_a @b / ^c d", below, "_a b / ^* @* / ^c d");
     checkTable(u"_a b / ^c @d", above, "_a b / ^* @* / ^c d");
     checkTable(u"a b / ^c @d", above, "a b / ^* @* / ^c d");
     checkTable(u"_a b / ^c @d", below, "_a b / ^c d / * @*");
     checkTable(u"_a @b / ^c d", above, "* @* / _a b / ^c d");
-    checkTable(u"@_a b / ^c d / e f", above, "@* * / * * / _a b / ^c d / e f");
-    checkTable(u"@_a b / ^c d / e f", below, "_a b / ^c d / @* * / * * / e f");
     checkTable(u"_a @b / _c d / ^e f", below, "_a b / * @* / _c d / ^e f");
     checkTable(u". _a- @b / . ^c- d", below, ". _a- b / . ^*- @* / . ^c- d");
     checkTable(u"_a [b / ^c ]d / ^e f", below, "_a b / ^c d / ^* @* / ^* * / ^e f");
@@ -178,6 +215,23 @@ TEST_CASE("a row inserted inside a merge continues it, and beside it does not") 
 TEST_CASE("the caret does not go into a hidden cell") {
     checkTable(u"_a b / ^c [d / ]e f", above, "@_a b / ^* * / ^* * / ^c d / e f");
     checkTable(u"a b / _c- / ^d- / @e f", deleteRows, "a b / @_c- / ^d-");
+}
+
+TEST_CASE("the caret stays in the table when a cell starts with another one") {
+    check(u"T(T({x}|{y}) {k}|{a^}) {}", deleteColumns, u"T(T({x}|{y}) {^k}) {}");
+    check(u"T(T({x}) W({k})|{a^}) {}", deleteColumns, u"T(T({x}) W({^k})) {}");
+    check(u"T(F({k} T({x}) {})|{a^}) {}", deleteColumns, u"T(F({^k} T({x}) {})) {}");
+    check(u"T(W(T({x}) {k})|{a^}) {}", deleteColumns, u"T(W(T({x}) {^k})) {}");
+    check(u"T(T({x}|{y}) {k} / {a^}) {}", deleteRows, u"T(T({x}|{y}) {^k}) {}");
+    const auto thrice = [](std::u16string_view text) {
+        const Marked start = parse(text);
+        Editor editor(start.document);
+        REQUIRE(editor.setSelection(start.selection).ok());
+        for (int i = 0; i < 3; ++i)
+            REQUIRE(editor.run(deleteColumns(editor.context())).ok());
+        return print(editor.document(), editor.selection());
+    };
+    CHECK(thrice(u"T(T({x}|{y}) {k}|{a^}|{b}) {}") == "{^}");
 }
 
 TEST_CASE("deleting rows gives a merge that started there to its next cell") {
@@ -221,8 +275,6 @@ TEST_CASE("as many columns are inserted as are touched") {
     checkTable(u"a @b / c d", left, "a @* b / c * d");
     checkTable(u"a @b / c d", right, "a b @* / c d *");
     checkTable(u"@a b / c d", left, "@* a b / * c d");
-    checkTable(u"a @b- c / d e f g", left, "a @* * b- c / d * * e f g");
-    checkTable(u"a @b- c / d e f g", right, "a b- @* * c / d e f * * g");
     checkTable(u"[a b / c ]d", right, "a b @* * / c d * *");
 }
 
@@ -411,46 +463,13 @@ TEST_CASE("everything that does not change stays the same node") {
 
 namespace {
 
+using tables::areWidthsOfGrid;
+using tables::withWidths;
+
 TableWidth length(Emu value) { return {WidthKind::Length, value}; }
 TableWidth percent(std::int64_t value) { return {WidthKind::Percent, value}; }
 
 Emu sum(const std::vector<Emu>& widths) { return std::accumulate(widths.begin(), widths.end(), Emu{0}); }
-
-// The case with this grid, and the width that it gives on every cell and beside the cells.
-tables::Case withWidths(tables::Case start, const std::vector<Emu>& grid) {
-    return withTable(std::move(start), [&grid](Table& table) {
-        table.grid = grid;
-        table.props = ref(only(&TableProps::width, length(sum(grid))));
-        for (std::size_t i = 0; i < table.rows.size(); ++i) {
-            auto at = grid.begin();
-            const auto next = [&at](std::uint32_t span) {
-                const auto from = std::exchange(at, at + static_cast<std::ptrdiff_t>(span));
-                return length(std::accumulate(from, at, Emu{0}));
-            };
-            changeRow(table, i, [&](Row& row) {
-                RowProps props = *row.props;
-                if (props.gridBefore)
-                    props.widthBefore = next(*props.gridBefore);
-                for (Ref<Cell>& each : row.cells) {
-                    Cell cell = *each;
-                    CellProps look = *cell.props;
-                    look.width = next(look.gridSpan.value_or(1));
-                    cell.props = ref(look);
-                    each = ref(std::move(cell));
-                }
-                if (props.gridAfter)
-                    props.widthAfter = next(*props.gridAfter);
-                row.props = ref(props);
-            });
-        }
-    });
-}
-
-// Whether every width is the one that withWidths() would give.
-bool areWidthsOfGrid(const tables::Case& each) {
-    const Table& table = tables::tableOf(each.document);
-    return tables::tableOf(withWidths(each, table.grid).document) == table;
-}
 
 } // namespace
 
@@ -662,6 +681,15 @@ TEST_CASE("a paragraph stays between two tables and at the start of a contents l
     check(u"F(W({^}) {}) {}", insert(1, 1), u"F(W({} T({^}) {}) {}) {}");
 }
 
+TEST_CASE("the paragraph that only keeps two tables apart is plain") {
+    check(u"T({a}) H{^b}", insert(1, 1), u"T({a}) {} T({^}) H{b}");
+    check(u"T({a}) H{^}", insert(1, 1), u"T({a}) {} T({^}) H{}");
+    check(u"T({a}) Hc{^b}S {}", insert(1, 1), u"T({a}) {} T({^}) Hc{b}S {}");
+    check(u"F(H{^a}) {}", insert(1, 1), u"F({} T({^}) H{a}) {}");
+    check(u"T({a}) H{b^c}", insert(1, 1), u"T({a}) H{b} T({^}) H{c}"); // a half, not a separator
+    check(u"T({a}) cin1l2{^b}b", insert(1, 1), u"T({a}) {} T({^}) cin1l2{b}b");
+}
+
 TEST_CASE("a new table takes the place of the selection") {
     check(u"{a[bc]d}", insert(1, 1), u"{a} T({^}) {d}");
     check(u"{a[b} c{c]d}", insert(1, 1), u"{a} T({^}) {d}");
@@ -797,17 +825,16 @@ TEST_CASE("a table cannot be inside an inline content control") {
 }
 
 TEST_CASE("columns beyond the limit are refused by the name of the limit") {
-    std::u16string text = u"@a";
-    text.append(DocumentLimits().tableColumns / 2, u'-');
-    const tables::Case start = tables::parse(text);
+    // As many as are touched: twice 513 are too many, and twice 512 are not.
+    const std::u16string wide(DocumentLimits().tableColumns / 2 - 1, u'-');
+    const tables::Case start = tables::parse(u"[a" + wide + u" ]b");
     Editor editor(start.document);
     REQUIRE(editor.setSelection(start.selection).ok());
     const Result<Transaction> refused = insertColumns(editor.context(), ColumnSide::Left);
     REQUIRE_FALSE(refused.ok());
     CHECK(refused.error().code == ErrorCode::LimitExceeded);
     CHECK(refused.error().message == "table columns: at most 1024");
-    text.pop_back();
-    run(tables::parse(text), left);
+    run(tables::parse(u"[a" + wide.substr(1) + u" ]b"), left);
 }
 
 TEST_CASE("each command says what undoing it means") {

@@ -128,14 +128,17 @@ std::optional<TableArea> touchedArea(const Document& document, const Selection& 
             continue;
         const std::vector<Ref<Row>>& rows = one.table->rows;
         TableArea result{one.table, rows.size(), 0, one.table->grid.size(), 0};
+        std::vector<std::pair<std::size_t, Place>> shown; // where the cells start that a reader sees
         for (const CellPlace* each : {&one, &*other}) {
             const Place place = placesOf(*rows[each->row]).at(each->cell);
             const auto [first, end] = mergedRows(rows, each->row, each->cell);
+            shown.emplace_back(first, place);
             result.firstRow = std::min(result.firstRow, first);
             result.endRow = std::max(result.endRow, end);
             result.firstColumn = std::min(result.firstColumn, static_cast<std::size_t>(place.column));
             result.endColumn = std::max(result.endColumn, static_cast<std::size_t>(place.end()));
         }
+        result.isOneCell = shown.front() == shown.back();
         return result;
     }
     return {};

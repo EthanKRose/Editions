@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -137,6 +138,14 @@ inline std::string printText(const Paragraph& paragraph) {
     return result.empty() ? "*" : result;
 }
 
+// The paragraph with the letter of the cell: the first one that is not in a table inside the cell.
+inline const Paragraph& contentOf(const Cell& cell) {
+    std::size_t at = 0;
+    while (std::holds_alternative<Ref<Table>>(cell.children.at(at)))
+        ++at;
+    return get<Paragraph>(cell.children, at);
+}
+
 inline std::string print(const Table& table, const Selection& selection) {
     std::string result;
     for (const Ref<Row>& row : table.rows) {
@@ -144,7 +153,7 @@ inline std::string print(const Table& table, const Selection& selection) {
             result += " / ";
         std::vector<std::string> signs(row->props->gridBefore.value_or(0), ".");
         for (const Ref<Cell>& each : row->cells) {
-            const Paragraph& content = get<Paragraph>(each->children, 0);
+            const Paragraph& content = contentOf(*each);
             std::string sign = marksAt(content, selection);
             if (each->props->verticalMerge)
                 sign += each->props->verticalMerge == VerticalMerge::Start ? "_" : "^";
@@ -174,5 +183,56 @@ inline std::string print(const Document& document, const Selection& selection) {
 }
 
 inline const Table& tableOf(const Document& document) { return get<Table>(body(document), 1); }
+
+// The case with another version of its table.
+template <class Change> Case withTable(Case start, const Change& change) {
+    Table table = tableOf(start.document);
+    change(table);
+    start.document = withBody(start.document, body(start.document).replace(1, ref(std::move(table))));
+    return start;
+}
+template <class Change> void changeRow(Table& table, std::size_t index, const Change& change) {
+    Row row = *table.rows.at(index);
+    change(row);
+    table.rows.at(index) = ref(std::move(row));
+}
+// The case with this grid, and the width that it gives on every cell and beside the cells.
+inline Case withWidths(Case start, const std::vector<Emu>& grid) {
+    const auto lengthOf = [](Emu value) { return TableWidth{WidthKind::Length, value}; };
+    return withTable(std::move(start), [&](Table& table) {
+        table.grid = grid;
+        TableProps whole = *table.props;
+        whole.width = lengthOf(std::accumulate(grid.begin(), grid.end(), Emu{0}));
+        table.props = ref(whole);
+        for (std::size_t i = 0; i < table.rows.size(); ++i) {
+            auto at = grid.begin();
+            const auto next = [&](std::uint32_t span) {
+                const auto from = std::exchange(at, at + static_cast<std::ptrdiff_t>(span));
+                return lengthOf(std::accumulate(from, at, Emu{0}));
+            };
+            changeRow(table, i, [&](Row& row) {
+                RowProps props = *row.props;
+                if (props.gridBefore)
+                    props.widthBefore = next(*props.gridBefore);
+                for (Ref<Cell>& each : row.cells) {
+                    Cell cell = *each;
+                    CellProps look = *cell.props;
+                    look.width = next(look.gridSpan.value_or(1));
+                    cell.props = ref(look);
+                    each = ref(std::move(cell));
+                }
+                if (props.gridAfter)
+                    props.widthAfter = next(*props.gridAfter);
+                row.props = ref(props);
+            });
+        }
+    });
+}
+
+// Whether every width is the one that withWidths() would give.
+inline bool areWidthsOfGrid(const Case& each) {
+    const Table& table = tableOf(each.document);
+    return tableOf(withWidths(each, table.grid).document) == table;
+}
 
 } // namespace de::test::tables

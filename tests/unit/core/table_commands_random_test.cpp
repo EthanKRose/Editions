@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <set>
@@ -89,10 +90,12 @@ struct Span {
 };
 struct Touched {
     Span rows, columns;
+    bool isOneArea = false;
 };
 
 Touched touchedIn(const Rectangle& rectangle, std::uint64_t anchor, std::uint64_t head) {
     Touched result;
+    std::set<std::uint64_t> areas;
     for (const std::uint64_t cell : {anchor, head}) {
         std::uint64_t area = 0;
         for (const Line& line : rectangle)
@@ -104,7 +107,9 @@ Touched touchedIn(const Rectangle& rectangle, std::uint64_t anchor, std::uint64_
                     result.rows.add(row);
                     result.columns.add(column);
                 }
+        areas.insert(area);
     }
+    result.isOneArea = areas.size() == 1;
     return result;
 }
 
@@ -118,21 +123,53 @@ public:
     explicit Model(Rectangle start) : rectangle(std::move(start)) {}
 
     Rectangle rectangle;
+    std::size_t caretRow = 0, caretColumn = 0; // where the caret goes, or as near to it as there is a cell
+
+    // The number of the cell that shows there, if any is left.
+    std::uint64_t cellWithCaret() const {
+        std::size_t best = rectangle.size();
+        for (std::size_t row = 0; row < rectangle.size(); ++row) {
+            const auto distance = [this](std::size_t each) {
+                return each < caretRow ? 2 * (caretRow - each)
+                                       : 2 * (each - caretRow) - (each > caretRow ? 1 : 0);
+            }; // of two rows as near the lower one
+            if (std::ranges::any_of(rectangle[row], isCell) &&
+                (best == rectangle.size() || distance(row) < distance(best)))
+                best = row;
+        }
+        if (best == rectangle.size())
+            return 0;
+        const Line& line = rectangle[best];
+        std::size_t column = std::min(caretColumn, line.size() - 1);
+        while (column > 0 && !isCell(line[column]))
+            --column;
+        while (!isCell(line[column]))
+            ++column;
+        for (const Line& each : rectangle)
+            if (isCell(each[column]) && each[column].area == line[column].area)
+                return each[column].cell;
+        return 0;
+    }
 
     void apply(Edit edit, const Touched& touched) {
-        const auto& [rows, columns] = touched;
+        const Span& rows = touched.rows;
+        const Span& columns = touched.columns;
+        const std::size_t newRows = touched.isOneArea ? 1 : rows.end - rows.first;
+        const std::size_t newColumns = touched.isOneArea ? 1 : columns.end - columns.first;
+        caretRow = edit == Edit::Below ? rows.end : rows.first;
+        caretColumn = edit == Edit::Right ? columns.end : columns.first;
         switch (edit) {
         case Edit::Above:
-            insertRows(rows.first, rows.first, rows.end - rows.first);
+            insertRows(rows.first, rows.first, newRows);
             break;
         case Edit::Below:
-            insertRows(rows.end, rows.end - 1, rows.end - rows.first);
+            insertRows(rows.end, rows.end - 1, newRows);
             break;
         case Edit::Left:
-            insertColumns(columns.first, columns.first, columns.end - columns.first);
+            insertColumns(columns.first, columns.first, newColumns);
             break;
         case Edit::Right:
-            insertColumns(columns.end, columns.end - 1, columns.end - columns.first);
+            insertColumns(columns.end, columns.end - 1, newColumns);
             break;
         case Edit::DeleteRows:
             rectangle.erase(rectangle.begin() + static_cast<std::ptrdiff_t>(rows.first),
@@ -146,6 +183,8 @@ public:
                 if (hadCells && std::ranges::none_of(line, isCell))
                     line.clear();
             }
+            caretRow -= static_cast<std::size_t>(std::count(
+                rectangle.begin(), rectangle.begin() + static_cast<std::ptrdiff_t>(rows.first), Line()));
             std::erase_if(rectangle, [](const Line& line) { return line.empty(); });
             break;
         }
@@ -251,6 +290,19 @@ std::vector<BlockId> cellsOf(const Table& table) {
     return result;
 }
 
+// The row and the column of the first square of a cell.
+std::pair<std::size_t, std::size_t> placeOf(const Rectangle& rectangle, std::uint64_t cell) {
+    for (std::size_t row = 0; row < rectangle.size(); ++row)
+        for (std::size_t column = 0; column < rectangle[row].size(); ++column)
+            if (isCell(rectangle[row][column]) && rectangle[row][column].cell == cell)
+                return {row, column};
+    return {};
+}
+
+Edit mirrored(Edit edit) {
+    return edit == Edit::Left ? Edit::Right : edit == Edit::Right ? Edit::Left : edit;
+}
+
 Ref<Cell> findCell(const Table& table, BlockId id) {
     for (const Ref<Row>& row : table.rows)
         for (const Ref<Cell>& each : row->cells)
@@ -277,13 +329,60 @@ Result<Transaction> commandFor(Edit edit, const EditContext& context) {
     return Error{ErrorCode::InvalidArgument, "no such edit", {}};
 }
 
+// With one empty cell.
+Table smallTable(std::uint64_t& nextId) {
+    Paragraph content;
+    content.id = {nextId++};
+    Cell cell;
+    cell.id = {nextId++};
+    cell.children = blocks(content);
+    Row row;
+    row.id = {nextId++};
+    row.cells.push_back(ref(std::move(cell)));
+    Table result;
+    result.id = {nextId++};
+    result.grid = {100};
+    result.rows.push_back(ref(std::move(row)));
+    return result;
+}
+
+// The case with columns of any width, with cells as wide as those, sometimes from right to left, and with a
+// table at the start of some cells.
+tables::Case varied(tables::Case start, Random& random) {
+    std::vector<Emu> grid(tables::tableOf(start.document).grid.size());
+    for (Emu& width : grid)
+        width = 1 + static_cast<Emu>(random.pick(5000));
+    std::uint64_t nextId = 10'000;
+    return tables::withWidths(tables::withTable(std::move(start),
+                                                [&](Table& table) {
+                                                    if (random.pick(3) == 0)
+                                                        table.props =
+                                                            ref(only(&TableProps::rightToLeft, true));
+                                                    for (std::size_t i = 0; i < table.rows.size(); ++i)
+                                                        tables::changeRow(table, i, [&](Row& row) {
+                                                            for (Ref<Cell>& each : row.cells) {
+                                                                if (random.pick(4) > 0)
+                                                                    continue;
+                                                                const Table inner = smallTable(nextId);
+                                                                Cell cell = *each;
+                                                                cell.children = cell.children.insert(
+                                                                    0, std::vector<Block>{ref(inner)});
+                                                                each = ref(std::move(cell));
+                                                            }
+                                                        });
+                                                }),
+                              grid);
+}
+
+Emu sum(const std::vector<Emu>& widths) { return std::accumulate(widths.begin(), widths.end(), Emu{0}); }
+
 } // namespace
 
 TEST_CASE("rows and columns cover the squares of the grid that a plain rectangle says") {
     std::map<std::string, int> seen; // so that the interesting cases are not rare
-    for (std::uint32_t seed = 1; seed <= 3000; ++seed) {
+    for (std::uint32_t seed = 1; seed <= 3500; ++seed) {
         Random random(seed);
-        const tables::Case start = tables::parse(random.table());
+        const tables::Case start = varied(tables::parse(random.table()), random);
         INFO("seed " << seed << ": " << tables::print(start.document, start.selection));
         const std::vector<Violation> violations = validate(start.document);
         REQUIRE(violations.empty());
@@ -294,13 +393,14 @@ TEST_CASE("rows and columns cover the squares of the grid that a plain rectangle
         const BlockId anchor = cells[random.pick(cells.size())];
         const BlockId head = random.pick(2) == 0 ? anchor : cells[random.pick(cells.size())];
         const auto placeIn = [&before](BlockId cell) {
-            return Position{blockId(findCell(before, cell)->children.front()), 0};
+            return Position{tables::contentOf(*findCell(before, cell)).id, 0};
         };
         const Edit edit = edits.at(random.pick(edits.size()));
 
         Model model(rectangleOf(before));
         const Touched touched = touchedIn(model.rectangle, anchor.value, head.value);
-        model.apply(edit, touched);
+        const bool isMirrored = before.props->rightToLeft == true;
+        model.apply(isMirrored ? mirrored(edit) : edit, touched);
 
         Editor editor(start.document);
         REQUIRE(editor.setSelection({placeIn(anchor), placeIn(head)}).ok());
@@ -337,7 +437,27 @@ TEST_CASE("rows and columns cover the squares of the grid that a plain rectangle
                 CHECK(actual[row] == expected[row]);
             }
             CHECK(actualCells == expectedCells);
-            // What was there has its content, hidden or not, and the caret is in a cell that shows.
+            // What was there has its content, hidden or not.
+            const bool isInsertion = edit != Edit::DeleteRows && edit != Edit::DeleteColumns;
+            CHECK(tables::areWidthsOfGrid({editor.document(), {}}));
+            if (isInsertion)
+                CHECK(sum(after.grid) == sum(before.grid));
+            // A new cell has another number in the model, but the same place.
+            const std::uint64_t caretCell = model.cellWithCaret();
+            REQUIRE(caretCell != 0);
+            const auto [caretRow, caretColumn] = placeOf(model.rectangle, caretCell);
+            const Rectangle squares = rectangleOf(after);
+            const Ref<Cell> withCaret = findCell(after, {squares.at(caretRow).at(caretColumn).cell});
+            REQUIRE(withCaret);
+            CHECK(editor.selection().head == Position{tables::contentOf(*withCaret).id, 0});
+            CHECK(editor.selection().anchor == editor.selection().head);
+            ++seen[withCaret->children.size() > 1 ? "caret behind a nested table" : "caret"];
+            if (isMirrored && (edit == Edit::Left || edit == Edit::Right))
+                ++seen["columns from right to left"];
+            if (isInsertion && touched.isOneArea &&
+                std::max(touched.rows.end - touched.rows.first, touched.columns.end - touched.columns.first) >
+                    1)
+                ++seen["insertions beside a merged cell"];
             for (const BlockId id : cellsOf(after)) {
                 const Ref<Cell> was = findCell(before, id);
                 const Ref<Cell> now = findCell(after, id);
@@ -345,8 +465,6 @@ TEST_CASE("rows and columns cover the squares of the grid that a plain rectangle
                     CHECK(sharesNodes(was->children, now->children));
                 else
                     CHECK(get<Paragraph>(now->children, 0).text.empty());
-                if (blockId(now->children.front()) == editor.selection().head.block)
-                    ++seen[now->props->verticalMerge == VerticalMerge::Continue ? "hidden caret" : "caret"];
                 seen["merges that start in another cell"] +=
                     was && was->props->verticalMerge == VerticalMerge::Continue &&
                             now->props->verticalMerge == VerticalMerge::Start
@@ -357,7 +475,6 @@ TEST_CASE("rows and columns cover the squares of the grid that a plain rectangle
                 seen["new cells inside a merge"] +=
                     !was && now->props->verticalMerge == VerticalMerge::Continue ? 1 : 0;
             }
-            ++seen["table left"];
         }
         const Document changed = editor.document();
         REQUIRE(editor.undo());
@@ -365,10 +482,9 @@ TEST_CASE("rows and columns cover the squares of the grid that a plain rectangle
         REQUIRE(editor.redo());
         CHECK(editor.document() == changed);
     }
-    CHECK(seen["hidden caret"] == 0);
-    CHECK(seen["caret"] == seen["table left"]);
     for (const char* each : {"no table left", "merges that start in another cell", "wider or narrower cells",
-                             "new cells inside a merge"}) {
+                             "new cells inside a merge", "caret behind a nested table",
+                             "columns from right to left", "insertions beside a merged cell"}) {
         INFO(each);
         CHECK(seen[each] >= 100);
     }

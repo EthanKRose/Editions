@@ -170,11 +170,11 @@ Result<Transaction> insertTable(const EditContext& context, std::size_t rows, st
     const Emu width =
         std::max(availableWidth(draft.document(), *path, caret.block), static_cast<Emu>(columns));
     const Ref<Table> table = makeTable(rows, equalParts(width, columns), context.ids);
-    // Tables that touch would become one in a file.
+    // Tables that touch would become one in a file, and a contents list starts with a paragraph.
     const std::size_t index = path->levels.front().index;
     const bool isBehindTable =
         index > 0 && std::holds_alternative<Ref<Table>>(path->siblings()->at(index - 1));
-    insertBlocks(draft, {table}, context.ids, isBehindTable);
+    insertBlocks(draft, {table}, context.ids, isBehindTable || !mayGoFromStart(*path, table));
     draft.moveCaret(startOf(table).value_or(caret));
     return draft.finish(UndoLabel::InsertTable);
 }

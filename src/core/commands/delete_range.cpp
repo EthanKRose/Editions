@@ -286,6 +286,8 @@ std::optional<bool> insertBlocks(Draft& draft, const std::vector<Block>& blocks,
         const ParagraphAttrs second = attrsOf(*paragraph);
         ParagraphAttrs first = second;
         first.mark = {first.mark.props, nullptr, nullptr};
+        if (mustSplit && caret.offset == 0)
+            first = {}; // it only keeps the blocks apart from what is before them
         rest = ids.next<BlockId>();
         draft.add(SplitParagraph{caret.block, caret.offset, first, second, rest});
     }

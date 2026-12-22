@@ -33,13 +33,18 @@ struct TableArea {
     Ref<Table> table;
     std::size_t firstRow = 0, endRow = 0;       // from the first up to, not including, the end
     std::size_t firstColumn = 0, endColumn = 0; // of the grid
+    bool isOneCell = false; // both ends are in the same cell, or in cells that a merge shows as one
+
+    // How many insertRows() and insertColumns() put in.
+    std::size_t newRows() const { return isOneCell ? 1 : endRow - firstRow; }
+    std::size_t newColumns() const { return isOneCell ? 1 : endColumn - firstColumn; }
 };
 // Nothing if no table holds both ends. For the commands below, and for a UI that shows what they will do.
 std::optional<TableArea> touchedArea(const Document& document, const Selection& selection);
 
 // The table commands (SPEC 5.5). They edit without tracking, as those in text.h, and may throw
-// std::bad_alloc. Those for rows and columns work on touchedArea(), do nothing without one, and put as many
-// rows or columns in as it has. Positions are those of the grid: gridBefore, gridAfter and spans count.
+// std::bad_alloc. Those for rows and columns work on touchedArea(), do nothing without one, and put
+// newRows() or newColumns() in. Positions are those of the grid: gridBefore, gridAfter and spans count.
 
 enum class RowSide : std::uint8_t { Above, Below };
 enum class ColumnSide : std::uint8_t { Left, Right }; // as seen, also in a table from right to left
@@ -57,9 +62,10 @@ inline constexpr std::size_t maxNewTableCells = 100'000;
 Result<Transaction> insertTable(const EditContext& context, std::size_t rows, std::size_t columns);
 
 // New rows look like the touched row next to them: its cells, their formatting and that of their last
-// paragraphs, but no content, tracking or header status, and no unknown data with an identity of its own. A
-// cell whose merge goes on across the place is continued in them. The caret goes into the first new row, in
-// the column where it was, or into the merged cell that covers it there.
+// paragraphs, but no content or tracking, and no unknown data with an identity of its own. They are header
+// rows if the row below them is one. A cell whose merge goes on across the place is continued in them. The
+// caret goes into the first new row, in the column where it was, or into the merged cell that covers it
+// there.
 Transaction insertRows(const EditContext& context, RowSide side);
 
 // Where a merge started in a row that goes, its next cell starts it, with its own content. The caret goes

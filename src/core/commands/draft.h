@@ -141,8 +141,8 @@ void replaceChanged(Draft& draft, const ParentId& parent, std::size_t first, con
 // Puts blocks at the caret. What is before it in its paragraph stays there, and what is behind it comes after
 // the blocks, also if that is nothing: so there is always a paragraph at the end. The caret goes to the start
 // of that. The paragraph is split if there is text before the caret, if the blocks cannot come first in a
-// contents list (4.3, rule 1), or if `mustSplit`. Returns whether it was, or nothing if there is no such
-// paragraph.
+// contents list (4.3, rule 1), or if `mustSplit`. For that, a first half without text is plain. Returns
+// whether it was, or nothing if there is no such paragraph.
 std::optional<bool> insertBlocks(Draft& draft, const std::vector<Block>& blocks, IdSource& ids,
                                  bool mustSplit = false);
 

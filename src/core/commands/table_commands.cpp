@@ -27,7 +27,24 @@ template <class T> Ref<T> shared(T value) { return std::make_shared<const T>(std
 
 // --- The caret
 
-// The start of the first paragraph in the cell nearest to this place, in the nearest row with cells, of two
+// The start of the first paragraph that is not in a table inside these blocks: the same command again, from
+// there, is about the same table. Every list ends with one (4.3, rule 1).
+std::optional<Position> startOutsideTables(const BlockList& blocks) {
+    std::optional<Position> result;
+    for (const Block& block : blocks) {
+        if (std::holds_alternative<Ref<Paragraph>>(block))
+            result = Position{blockId(block), 0};
+        else if (const auto* wrapper = std::get_if<Ref<Wrapper>>(&block))
+            result = startOutsideTables((*wrapper)->children);
+        else if (const auto* field = std::get_if<Ref<FieldBlock>>(&block))
+            result = startOutsideTables((*field)->children);
+        if (result)
+            break;
+    }
+    return result;
+}
+
+// startOutsideTables() of the cell nearest to this place, in the nearest row with cells, of two
 // the lower one. A cell that is hidden by a merge stands for the one that shows. Nothing if the table has no
 // cells.
 std::optional<Position> placeNear(const std::vector<Ref<Row>>& rows, std::size_t row, std::uint64_t column) {
@@ -48,11 +65,7 @@ std::optional<Position> placeNear(const std::vector<Ref<Row>>& rows, std::size_t
         continues(*rows[*found]->cells[cell]) ? mergedRows(rows, *found, cell).first : *found;
     const std::vector<Place> above = placesOf(*rows[top]);
     const auto shown = std::ranges::lower_bound(above, places[cell]) - above.begin();
-    std::optional<Position> result;
-    for (const Block& block : rows[top]->cells[static_cast<std::size_t>(shown)]->children)
-        if (result = startOf(block); result)
-            break;
-    return result;
+    return startOutsideTables(rows[top]->cells[static_cast<std::size_t>(shown)]->children);
 }
 
 // --- New rows and cells
@@ -344,12 +357,14 @@ Transaction insertRows(const EditContext& context, RowSide side) {
     Row row;
     RowProps props = *withoutIdentity(like.props);
     props.repeatAsHeader.reset();
+    if (at < changed.rows.size() && changed.rows[at]->props->repeatAsHeader == true)
+        props.repeatAsHeader = true; // or the header would no longer start at the top
     row.props = shared(std::move(props));
     if (isBetween)
         row.shells = commonShells(*changed.rows[at - 1], *changed.rows[at]);
 
     std::vector<Ref<Row>> added;
-    for (std::size_t count = area->endRow - area->firstRow; count > 0; --count) {
+    for (std::size_t count = area->newRows(); count > 0; --count) {
         row.id = context.ids.next<BlockId>();
         row.cells.clear();
         for (CellsLike& each : cells)
@@ -379,7 +394,7 @@ Result<Transaction> insertColumns(const EditContext& context, ColumnSide side) {
     if (!area)
         return Transaction{};
     const Table& table = *area->table;
-    const std::size_t count = area->endColumn - area->firstColumn;
+    const std::size_t count = area->newColumns();
     constexpr std::size_t most = DocumentLimits().tableColumns;
     if (table.grid.size() + count > most)
         return Error{ErrorCode::LimitExceeded, "table columns: at most " + std::to_string(most), "insert"};
