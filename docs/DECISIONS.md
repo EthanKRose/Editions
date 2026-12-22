@@ -41,3 +41,4 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-21 | No compression-ratio limit for opened files; nesting, column and image limits are also enforced while editing | Large real tables exceed any useful ratio, and a document must never become unsaveable unnoticed |
 | 2026-12-21 | Relationships in opaque content are stored resolved and rewritten for the part being written | Relationship IDs are valid in one part only |
 | 2026-12-21 | Rejected review claims and their reasons are in `docs/reviews/design-review.md` | One place for them |
+| 2026-12-21 | The app is named Editions; the executable is `editions` | Ethan's choice |

@@ -1,4 +1,4 @@
-# DocEditor: design specification
+# Editions: design specification
 
 Status: draft, for approval by the owner. The authority above this file is the owner's build brief.
 
@@ -785,7 +785,7 @@ de_io_rtf, de_io_text de_io_base
 de_platform --------- de_core, de_layout, Qt6::Gui, Hunspell   (QtTextShaper, PagePainter, images, files)
 de_io_pdf ----------- de_io_base, de_layout, de_platform, Qt6::Gui
 de_app -------------- all of the above, Qt6::Widgets, Qt6::PrintSupport, Qt6::Svg (icons only)
-doceditor ----------- de_app                        (main only)
+editions ----------- de_app                        (main only)
 ```
 
 All third-party links are `PRIVATE`. Three checks make a violation fail the build:

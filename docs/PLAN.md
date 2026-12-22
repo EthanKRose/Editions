@@ -1,4 +1,4 @@
-# DocEditor 1.0 Implementation Plan
+# Editions 1.0 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -129,9 +129,9 @@ TEST_CASE("docx lengths convert exactly") {
 
 **Files:** create `src/app/{main_window.h,main_window.cpp,main.cpp}`, `tests/ui/main_window_test.cpp`.
 
-**Produces:** target `de_app`, executable `doceditor`, `class MainWindow : public QMainWindow` with a File menu holding only Quit.
+**Produces:** target `de_app`, executable `editions`, `class MainWindow : public QMainWindow` with a File menu holding only Quit.
 
-- [ ] Write the test, run offscreen with Qt Test: the window becomes visible, its title contains `DocEditor`, the Quit action has the platform's quit shortcut, and triggering it closes the window.
+- [ ] Write the test, run offscreen with Qt Test: the window becomes visible, its title contains `Editions`, the Quit action has the platform's quit shortcut, and triggering it closes the window.
 - [ ] Run `ctest --preset debug -R ui`. Expected: fails to compile. Implement. Expected: passes.
 - [ ] Launch the real app, take a screenshot, and look at it. Commit: `Add the application window`.
 

@@ -1,4 +1,4 @@
-# DocEditor (working title)
+# Editions
 
 A cross-platform desktop word processor in C++20 and Qt 6 Widgets, with its own document engine. `.docx` is the primary format. Owner and only commit author: Ethan Rose.
 
