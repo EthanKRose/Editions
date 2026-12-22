@@ -274,6 +274,9 @@ void Revisions::deleteRange(Draft& draft, const Range& range, bool isSelection, 
             deleteText(draft, paragraph->id, start, end);
     for (const BlockId table : covered.tables)
         deleteRows(draft, table);
+    // Before the marks, since a paragraph with nothing else is empty for the join.
+    deletePartners(draft, std::move(pairs));
+    deleteLoneMarkers(draft, before); // of those of others that were in a row of mine
     // If the one with the end of the range goes as well, one before it may have to stay.
     const std::optional<BlockPath> last = findNode(draft.document(), to.block);
     const Ref<Paragraph> end = findParagraph(draft.document(), to.block);
@@ -286,8 +289,6 @@ void Revisions::deleteRange(Draft& draft, const Range& range, bool isSelection, 
         if (paragraph->id != to.block && paragraph->id != kept && !gone.contains(paragraph->id) &&
             !mustStay(paragraph->id))
             deleteMark(draft, paragraph->id);
-    deletePartners(draft, std::move(pairs));
-    deleteLoneMarkers(draft, before); // of those of others that were in a row of mine
 }
 
 void rejectParagraphMark(Draft& draft, BlockId id) {

@@ -247,6 +247,12 @@ TEST_CASE("tracked: the last paragraph that is left between two tables is not ma
     checkAnn(u"{a}- {^} T({b}) {}", forward, u"{a}- {}- T({^b}) {}");
 }
 
+TEST_CASE("tracked: field markers that go do not keep the look of a paragraph") {
+    checkAnn(u"H{+<1[a=1b+}+ {c]d+>1+}", forward, u"{-c-^d}");
+    // The last marker is somebody else's, so all are marked, and the first paragraph counts as empty.
+    checkAnn(u"H{+<1[a=1b+}+ {c]d>1}", forward, u"{+-<1=1+c-^d->1-}");
+}
+
 TEST_CASE("tracked: containers and opaque blocks stay, and the text inside is marked") {
     checkAnn(u"{[a} W({b}) O {c]}", forward, u"{-a-}- W({-b-}-) O {-c-^}");
     checkAnn(u"{[a} F({b} {c}) {d]}", forward, u"{-a-}- F({-b-}- {-c-}-) {-d-^}");
