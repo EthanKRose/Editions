@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QMenu>
 #include <QMenuBar>
+#include <QRegularExpression>
 #include <QTest>
 
 namespace {
@@ -55,6 +56,9 @@ private slots:
         QApplication::setFont(QFont(QStringLiteral("Helvetica")));
 #endif
     }
+
+    // Qt reports broken connections and shortcuts only as warnings, which otherwise pass unnoticed.
+    void init() { QTest::failOnWarning(QRegularExpression(QStringLiteral(".*"))); }
 
     void cleanupTestCase() { qInstallMessageHandler(qtestHandler); }
 

@@ -19,7 +19,8 @@ qt_add_executable(editions WIN32 MACOSX_BUNDLE src/app/main.cpp)
 target_link_libraries(editions PRIVATE de_app Qt6::Widgets)
 de_set_warnings(editions)
 if(APPLE)
-    set_target_properties(editions PROPERTIES OUTPUT_NAME Editions MACOSX_BUNDLE_BUNDLE_NAME Editions)
+    set_target_properties(editions PROPERTIES OUTPUT_NAME Editions MACOSX_BUNDLE_BUNDLE_NAME Editions
+        MACOSX_BUNDLE_GUI_IDENTIFIER io.github.ethankrose.editions)  # never change: macOS keys user data on it
 endif()
 
 if(BUILD_TESTING)
