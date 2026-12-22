@@ -95,7 +95,7 @@ void Revisions::removeEmptyParagraph(Draft& draft, BlockId id) {
     if (!isOn())
         return de::removeEmptyParagraph(draft, id);
     const Ref<Paragraph> paragraph = findParagraph(draft.document(), id);
-    if (paragraph && isEmpty(*paragraph) && mayGoIfEmpty(draft.document(), id))
+    if (paragraph && isEmpty(*paragraph) && mayGoIfEmpty(draft.document(), id, true))
         deleteMark(draft, id);
 }
 

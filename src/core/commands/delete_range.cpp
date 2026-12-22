@@ -230,6 +230,18 @@ PairCounts pairsIn(const Story& story) {
     return result;
 }
 
+bool isTable(const Block& block) { return std::holds_alternative<Ref<Table>>(block); }
+
+// Whether nothing is left of the block when all deletions are accepted and it is joined with what follows.
+bool willGo(const Block& block) {
+    if (const auto* paragraph = std::get_if<Ref<Paragraph>>(&block))
+        return (*paragraph)->mark.marks && (*paragraph)->mark.marks->deleted && isAllDeleted(**paragraph);
+    const auto* table = std::get_if<Ref<Table>>(&block);
+    return table && !(*table)->rows.empty() && std::ranges::all_of((*table)->rows, [](const Ref<Row>& row) {
+               return row->marks && row->marks->deleted;
+           });
+}
+
 } // namespace
 
 void countPairs(const std::vector<InlineObject>& objects, PairCounts& counts) {
@@ -355,7 +367,24 @@ void removeParagraphMark(Draft& draft, BlockId id, bool overDeleted) {
     }
 }
 
-bool mayGoIfEmpty(const Document& document, BlockId id) {
+bool isLastBetweenTables(const Document& document, BlockId id) {
+    const std::optional<BlockPath> path = findNode(document, id);
+    const Ref<Paragraph> paragraph = findParagraph(document, id);
+    if (!path || !paragraph || !isAllDeleted(*paragraph))
+        return false;
+    const BlockList& siblings = *path->siblings();
+    std::size_t before = path->levels.front().index;
+    while (before > 0 && willGo(siblings.at(before - 1)))
+        --before;
+    if (before == 0 || !isTable(siblings.at(before - 1)))
+        return false;
+    std::size_t after = path->levels.front().index + 1;
+    while (after < siblings.size() && willGo(siblings.at(after)))
+        ++after;
+    return after < siblings.size() && isTable(siblings.at(after));
+}
+
+bool mayGoIfEmpty(const Document& document, BlockId id, bool overDeleted) {
     const std::optional<BlockPath> path = findNode(document, id);
     if (!path)
         return false;
@@ -364,8 +393,8 @@ bool mayGoIfEmpty(const Document& document, BlockId id) {
     if (index + 1 == siblings.size())
         return false;
     const Block& next = siblings.at(index + 1);
-    const auto isTable = [](const Block& block) { return std::holds_alternative<Ref<Table>>(block); };
-    const bool isBetweenTables = index > 0 && isTable(siblings.at(index - 1)) && isTable(next);
+    const bool isBetweenTables = overDeleted ? isLastBetweenTables(document, id)
+                                             : index > 0 && isTable(siblings.at(index - 1)) && isTable(next);
     return !isBetweenTables && (std::holds_alternative<Ref<Paragraph>>(next) || mayGoFromStart(*path, next));
 }
 

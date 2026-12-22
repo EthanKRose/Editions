@@ -274,8 +274,17 @@ void Revisions::deleteRange(Draft& draft, const Range& range, bool isSelection, 
             deleteText(draft, paragraph->id, start, end);
     for (const BlockId table : covered.tables)
         deleteRows(draft, table);
+    // If the one with the end of the range goes as well, one before it may have to stay.
+    const std::optional<BlockPath> last = findNode(draft.document(), to.block);
+    const Ref<Paragraph> end = findParagraph(draft.document(), to.block);
+    const bool isLastGoing = last && end && isDeleted(end->mark.marks);
+    const auto mustStay = [&draft, &last, isLastGoing](BlockId id) {
+        const std::optional<BlockPath> own = isLastGoing ? findNode(draft.document(), id) : std::nullopt;
+        return own && parentOf(*own) == parentOf(*last) && isLastBetweenTables(draft.document(), id);
+    };
     for (const Paragraph* paragraph : paragraphs | std::views::reverse)
-        if (paragraph->id != to.block && paragraph->id != kept && !gone.contains(paragraph->id))
+        if (paragraph->id != to.block && paragraph->id != kept && !gone.contains(paragraph->id) &&
+            !mustStay(paragraph->id))
             deleteMark(draft, paragraph->id);
     deletePartners(draft, std::move(pairs));
     deleteLoneMarkers(draft, before); // of those of others that were in a row of mine

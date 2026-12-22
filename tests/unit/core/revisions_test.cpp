@@ -1,5 +1,6 @@
 #include "core/commands/revisions.h"
 
+#include "core/commands/accept_changes.h"
 #include "core/commands/format.h"
 #include "core/commands/list.h"
 #include "core/commands/text.h"
@@ -14,6 +15,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 // Editing with tracking on: the table in SPEC 6.4, row by row. support/notation.h explains how the documents
 // are written: +inserted by Ann+ &by Bo&, -deleted by Ann- @by Bo@.
@@ -63,6 +65,24 @@ Command align(std::optional<Alignment> value) {
 
 // In the form that a printed document has.
 std::string written(std::u16string_view text) { return print(parse(text)); }
+
+// SPEC 6.5: what the keys do with tracking on, accepted, is what they do without it.
+void checkAccepted(std::u16string_view before, const std::vector<Command>& keys) {
+    const auto after = [&](bool isTracking) {
+        const Marked start = parse(before);
+        Editor editor(start.document);
+        editor.setTracking(isTracking);
+        editor.setAuthor(u"Ann");
+        REQUIRE(editor.setSelection(start.selection).ok());
+        for (const Command& key : keys)
+            REQUIRE(editor.run(key(editor.context())).ok());
+        Document document = editor.document();
+        UNSCOPED_INFO((isTracking ? "tracked: " : "wanted:  ") << print(document, editor.selection()));
+        acceptChanges(document);
+        return document;
+    };
+    CHECK(equalIgnoringBlockIds(after(true), after(false)));
+}
 
 // An editor in which Ann tracks, with clocks that the test sets.
 struct Session {
@@ -204,6 +224,27 @@ TEST_CASE("tracked: a table with an end of the selection inside keeps its rows")
     checkAnn(u"T({a[b}/{c}) {d]e}", forward, u"T({a-b-}- / {-c-}-) {-d-^e}");
     checkAnn(u"T({[a}) {b]}", forward, u"T(-{-a-}-) {-b-^}"); // but this is the whole story
     checkAnn(u"T(+{[a}/{b}) {c]}", backspace, u"T(-{^-b-}-) {-c-}");
+}
+
+TEST_CASE("tracked: the last paragraph that is left between two tables is not marked") {
+    checkAccepted(u"T({a}) {^} {} T({b}) {}", {forward, forward});
+    checkAccepted(u"T({a}) {} {^} T({b}) {}", {backspace, backspace, backspace});
+    checkAccepted(u"T({a}) {^} {} T({b}) {}", {forward, backspace});
+    checkAnn(u"T({a}) {}- {^} T({b}) {}", forward, u"T({a}) {}- {} T({^b}) {}");
+    checkAnn(u"T({a}) {^} {}- T({b}) {}", backspace, u"T({a^}) {} {}- T({b}) {}");
+    // Whoever deleted the other one, and however the last one would be joined with it.
+    checkAnn(u"T({a}) {}@ {^} T({b}) {}", forward, u"T({a}) {}@ {} T({^b}) {}");
+    checkAnn(u"T({a}) {^} {}@ T({b}) {}", forward, u"T({a}) {} {^}@ T({b}) {}");
+    checkAnn(u"T({a}) {} {^}@ T({b}) {}", backspace, u"T({a}) {^} {}@ T({b}) {}");
+    checkAnn(u"T({a}) {^}+ {}- T({b}) {}", forward, u"T({a}) {}+ {^}- T({b}) {}");
+    checkAnn(u"T({a}) {[x} {y} {z]}@ T({b}) {}", forward, u"T({a}) {-x-} {-y-}- {-z-^}@ T({b}) {}");
+    // A table with all rows deleted is not there.
+    checkAnn(u"T({a}) {[x} T({c}) {]}- T({b}) {}", forward, u"T({a}) {-x-} T(-{-c-}-) {^}- T({b}) {}");
+    checkAnn(u"T({a}) {^} T(-{-c-}-) T({b}) {}", forward, u"T({a}) {} T(-{-^c-}-) T({b}) {}");
+    checkAnn(u"T({a}) {^} T(-{-c-}-) {}", forward, u"T({a}) {}- T(-{-^c-}-) {}");
+    // With something else beside it, it goes.
+    checkAnn(u"T({a}) {}- {^} W({b}) {}", forward, u"T({a}) {}- {}- W({^b}) {}");
+    checkAnn(u"{a}- {^} T({b}) {}", forward, u"{a}- {}- T({^b}) {}");
 }
 
 TEST_CASE("tracked: containers and opaque blocks stay, and the text inside is marked") {

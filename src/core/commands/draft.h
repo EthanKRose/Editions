@@ -193,8 +193,12 @@ bool coversStory(const Document& document, const Range& range);
 
 // Removes an empty paragraph, if the edge rules of SPEC 6.5 let it go and it does not separate two tables.
 void removeEmptyParagraph(Draft& draft, BlockId paragraph);
-// Whether they would, if this paragraph were empty.
-bool mayGoIfEmpty(const Document& document, BlockId paragraph);
+// Whether they would, if this paragraph were empty. With `overDeleted`, what is marked as deleted beside it
+// does not count.
+bool mayGoIfEmpty(const Document& document, BlockId paragraph, bool overDeleted = false);
+// Whether the paragraph has no text but deleted text, and is all that keeps two tables apart once the
+// deletions around it are accepted.
+bool isLastBetweenTables(const Document& document, BlockId paragraph);
 
 // How many markers each field has, those in saved field results included.
 using PairCounts = std::map<PairId, std::size_t>;
