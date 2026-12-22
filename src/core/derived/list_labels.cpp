@@ -1,6 +1,7 @@
 #include "core/derived/list_labels.h"
 
 #include "core/derived/number_text.h"
+#include "core/derived/placed_walk.h"
 #include "core/style/list_level.h"
 #include "core/style/resolver.h"
 #include "core/style/style_index.h"
@@ -12,9 +13,7 @@
 #include <optional>
 #include <set>
 #include <string_view>
-#include <type_traits>
 #include <utility>
-#include <variant>
 
 namespace de {
 
@@ -29,41 +28,14 @@ public:
             std::vector<ListLabel>& labels)
         : document_(document), resolver_(resolver), lists_(lists), labels_(labels) {}
 
-    // Recurses with the nesting of blocks, which importers and commands cap (SPEC 5.5, 8.6).
-    void walk(const BlockList& blocks, const TablePlace& place) {
-        for (const Block& block : blocks)
-            std::visit([&](const auto& node) { visit(node, place); }, block);
+    void walk(const BlockList& blocks) {
+        walkPlaced(
+            blocks, {},
+            [this](const Paragraph& paragraph, const TablePlace& place) { count(paragraph, place); },
+            [](const auto& /*node*/) { return true; });
     }
 
 private:
-    template <class Node>
-    void visit([[maybe_unused]] const Ref<Node>& node, [[maybe_unused]] const TablePlace& place) {
-        if (!node)
-            return;
-        if constexpr (std::is_same_v<Node, Paragraph>)
-            count(*node, place);
-        else if constexpr (std::is_same_v<Node, Table>)
-            walkTable(*node);
-        else if constexpr (requires { node->children; })
-            walk(node->children, place);
-    }
-
-    void walkTable(const Table& table) {
-        TablePlace place{table.props, 0, static_cast<std::uint32_t>(table.rows.size()), 0, 1};
-        for (const Ref<Row>& row : table.rows) {
-            if (row) {
-                place.column = 0;
-                place.columns = static_cast<std::uint32_t>(row->cells.size());
-                for (const Ref<Cell>& cell : row->cells) {
-                    if (cell)
-                        walk(cell->children, place);
-                    ++place.column;
-                }
-            }
-            ++place.row;
-        }
-    }
-
     static std::uint32_t startOf(const ListLevel& level) {
         return level.startOverride.value_or(level.level ? level.level->start : 1);
     }
@@ -157,7 +129,7 @@ std::vector<ListLabel> computeListLabels(const Document& document) {
     ListLevels lists(document.numbering ? *document.numbering : *emptyOf<Numbering>(), styles);
     const auto walk = [&](const Ref<Story>& story) {
         if (story)
-            Counter(document, resolver, lists, labels).walk(story->blocks, {});
+            Counter(document, resolver, lists, labels).walk(story->blocks);
     };
     if (!document.stories)
         return labels;

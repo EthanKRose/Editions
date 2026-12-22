@@ -1,0 +1,50 @@
+#pragma once
+
+#include "core/model/document.h"
+#include "core/model/ids.h"
+
+#include <cstdint>
+#include <string>
+
+namespace de {
+
+// What a field shows now.
+struct FieldValue {
+    std::u16string text;        // of several paragraphs with line breaks between them
+    bool missingTarget = false; // the bookmark is gone; the text is that of the saved result
+
+    friend bool operator==(const FieldValue&, const FieldValue&) = default;
+};
+
+// The values of the caption numbers and cross-references of one version of a document (SPEC 4.6). Derived:
+// computing them never changes the document. Immutable; a copy is cheap and shares everything. It keeps the
+// version alive that it was computed from.
+class FieldValues {
+public:
+    // The value of the field at this place, valid as long as this object and its copies. Null if there is no
+    // field or core has no value for it, so that it shows its saved result:
+    // - page numbers, which layout knows, contents lists and unknown fields,
+    // - locked fields, and fields with a switch or number format that Editions does not support,
+    // - a Ref in the text of its own bookmark, directly or through other Refs,
+    // - deleted text, and Refs after more text than maxReferredText.
+    const FieldValue* find(BlockId block, std::uint32_t offset) const;
+
+private:
+    friend FieldValues computeFieldValues(const Document& document, const FieldValues& previous);
+    struct State;
+    Ref<State> state_;
+};
+
+// How much text all Refs of a document may show together, and how much may be read for that: a small file can
+// ask for any amount.
+inline constexpr std::uint64_t maxReferredText = std::uint64_t{1} << 20U;
+
+// A Seq counts within its story, by its name without regard to case. It takes the switches \n, \c, \r, \h and
+// the formats of number_text.h. A Ref shows the visible text of its bookmark, or with \n, \r or \w the number
+// of the paragraph in which that starts, `0` if it has none, always without periods at the end. Of what is in
+// that text, a Seq and a Ref count with their values. Tracked deleted text never counts.
+//
+// `previous`, from an earlier version of the same document, makes this faster and never changes the result.
+FieldValues computeFieldValues(const Document& document, const FieldValues& previous = {});
+
+} // namespace de

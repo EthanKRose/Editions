@@ -1,0 +1,342 @@
+#include "core/derived/field_values.h"
+
+#include "core/commands/text.h"
+#include "core/derived/field_instruction.h"
+#include "core/derived/number_text.h"
+#include "support/fields.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cstdint>
+#include <initializer_list>
+#include <limits>
+#include <optional>
+#include <ostream>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace de::test::field_values {
+
+namespace {
+
+// What each field of the document shows, story by story: its value, `?` and the saved text without a target,
+// `-` without a value.
+struct Shown {
+    std::vector<std::u16string> all;
+
+    Shown(std::initializer_list<std::u16string> texts) : all(texts) {}
+    friend bool operator==(const Shown&, const Shown&) = default;
+    friend std::ostream& operator<<(std::ostream& out, const Shown& shown) {
+        for (const std::u16string& each : shown.all) {
+            out << '|';
+            for (const char16_t unit : each)
+                out << (unit < 0x7F ? static_cast<char>(unit) : '#');
+        }
+        return out;
+    }
+};
+Shown shownIn(const Document& document, const FieldValues& values) {
+    Shown result{};
+    for (const Ref<Story>& each : document.stories->all())
+        eachNode(each->blocks, [&]([[maybe_unused]] const auto& node) {
+            if constexpr (std::is_same_v<decltype(node), const Ref<Paragraph>&>) {
+                std::size_t object = 0;
+                for (std::uint32_t i = 0; i < node->text.size(); ++i) {
+                    const FieldValue* value = values.find(node->id, i);
+                    if (node->text[i] != objectCharacter ||
+                        !std::holds_alternative<Ref<Field>>(node->objects[object++])) {
+                        CHECK(!value);
+                        continue;
+                    }
+                    result.all.push_back(!value ? u"-" : (value->missingTarget ? u"?" : u"") + value->text);
+                }
+            }
+        });
+    return result;
+}
+Shown shown(const Document& document) { return shownIn(document, computeFieldValues(document)); }
+
+Paragraph item(std::uint32_t level, Paragraph paragraph, std::uint64_t list = 1) {
+    ParagraphProps props = *paragraph.props;
+    props.numbering = NumId{list};
+    props.numberingLevel = level;
+    paragraph.props = ref(std::move(props));
+    return paragraph;
+}
+
+// Lists "1." "(a)" "i." in 1, "1." "1.1" "1.1.1." in 2, and bullets in 3.
+Document withLists(Document document) {
+    Numbering result;
+    const std::vector<std::vector<std::u16string>> texts{
+        {u"%1.", u"(%2)", u"%3."}, {u"%1.", u"%1.%2", u"%1.%2.%3."}, {u"*", u"*", u"*"}};
+    for (std::uint64_t id = 1; id <= texts.size(); ++id) {
+        AbstractNumbering list;
+        list.id = {id};
+        for (std::uint32_t level = 0; level < 3; ++level) {
+            NumberingLevel each;
+            each.level = level;
+            each.text = texts[id - 1][level];
+            using enum NumberFormat;
+            each.format = id == 3                 ? Bullet
+                          : id == 2 || level == 0 ? Decimal
+                          : level == 1            ? LowerLetter
+                                                  : LowerRoman;
+            list.levels.push_back(std::move(each));
+        }
+        result.abstracts.push_back(std::move(list));
+        result.instances.push_back({{id}, {id}, {}});
+    }
+    document.numbering = ref(std::move(result));
+    return document;
+}
+
+} // namespace
+
+TEST_CASE("captions count in document order, wherever they are", "[fields]") {
+    Row gone = row(cell(p({seq()})));
+    gone.marks = deleted(r(u"x")).run.marks;
+    const Document document =
+        doc(p({seq(), r(u" and "), seq({}, u"Table")}), table(row(cell(p({seq()})), cell(p({seq()}))), gone),
+            wrapper(p({deleted(seq()), seq({}, u"fIGURE")})), contents(p({seq()})),
+            story(StoryKind::Footnote, p({seq(), seq()})));
+    CHECK(shown(document) == Shown{u"1", u"1", u"2", u"3", u"-", u"-", u"4", u"5", u"1", u"2"});
+}
+
+TEST_CASE("the switches of a caption number", "[fields]") {
+    const std::uint32_t most = std::numeric_limits<std::uint32_t>::max();
+    const auto check = [](const std::vector<std::u16string>& switches, const Shown& expected) {
+        std::vector<Piece> pieces(switches.size());
+        std::ranges::transform(switches, pieces.begin(), [](const auto& each) { return seq(each); });
+        CHECK(shown(doc(p(pieces))) == expected);
+    };
+    check({u"", u"\\c", u"\\n", u"\\N", u"\\C"}, {u"1", u"1", u"2", u"3", u"3"});
+    check({u"\\c", u""}, {u"0", u"1"});
+    check({u"\\r 7", u"", u"\\r7", u"\\r \"12\"", u"\\r 0", u""}, {u"7", u"8", u"7", u"12", u"0", u"1"});
+    check({u"\\r 99999999999", u"", u"\\r"},
+          {numberText(most, NumberFormat::Decimal), numberText(most, NumberFormat::Decimal),
+           numberText(most, NumberFormat::Decimal)});
+    check({u"\\r -3", u"\\r x", u"\\r 5 \\c"}, {u"1", u"2", u"5"});
+    check({u"\\h", u"", u"\\h \\* roman"}, {u"", u"2", u"iii"});
+    check({u"\\* ARABIC", u"\\* alphabetic", u"\\* ALPHABETIC", u"\\*roman", u"\\* \"Roman\"", u"\\* Ordinal",
+           u"\\* CardText", u"\\* OrdText", u"\\* MERGEFORMAT", u"\\* CHARFORMAT \\* roman"},
+          {u"1", u"b", u"C", u"iv", u"V", u"6th", u"seven", u"eighth", u"9", u"x"});
+    // They count, but what they show is not supported.
+    check({u"\\* Upper", u"\\# 00", u"\\s 1", u"\\* roman \\* Lower", u"\\*", u""},
+          {u"-", u"-", u"-", u"-", u"5", u"6"});
+    check({u"bookmark", u""}, {u"-", u"1"}); // the number at another place
+}
+
+TEST_CASE("a locked caption number counts and keeps its saved text", "[fields]") {
+    Field locked = *std::get<Ref<Field>>(seq().objects.front());
+    locked.spec.locked = true;
+    CHECK(shown(doc(p({seq(), obj(locked), seq()}))) == Shown{u"1", u"-", u"3"});
+}
+
+TEST_CASE("a caption number without a target takes the name from the instruction", "[fields]") {
+    CHECK(shown(doc(p({field(FieldKind::Seq, u"SEQ \"My \\\"list\" \\* roman", {}, u"9"),
+                       field(FieldKind::Seq, u"SEQ name", u"My \"list", u"9"),
+                       field(FieldKind::Seq, u"SEQ", {}, u"9"), field(FieldKind::Seq, {}, {}, u"9")}))) ==
+          Shown{u"i", u"2", u"-", u"-"});
+}
+
+TEST_CASE("only layout knows page numbers", "[fields]") {
+    CHECK(shown(doc(p({field(FieldKind::Page, u"PAGE", {}, u"1"), field(FieldKind::NumPages, u"", {}, u"1"),
+                       field(FieldKind::PageRef, u"PAGEREF x", u"x", u"1"),
+                       field(FieldKind::Unknown, u"DATE", {}, u"1")}))) == Shown{u"-", u"-", u"-", u"-"});
+}
+
+TEST_CASE("a Ref shows the visible text of its bookmark", "[fields]") {
+    Document document = doc(p({r(u"before "), r(u"old"), deleted(r(u"er")), r(u" text"), obj(Break{})}),
+                            p(u"middle"), table(row(cell(p(u"cell")))), p(u"end"), // 2, 6 and 7
+                            p({refTo(u"one"), refTo(u"more"), refTo(u"line"), refTo(u"ONE", u"\\h"),
+                               refTo(u"one", u"\\* MERGEFORMAT"), refTo(u"one", u"\\* Upper"),
+                               refTo(u"one", u"\\p"), refTo(u"none", u"\\p"), refTo(u"")}));
+    document = withBookmark(document, u"one", {{1}, 7}, {{1}, 17});
+    document = withBookmark(document, u"more", {{1}, 13}, {{7}, 2});
+    document = withBookmark(document, u"line", {{2}, 0}, {{6}, 0});
+    CHECK(shown(document) == Shown{u"old text", u"text\nmiddle\ncell\nen", u"middle", u"old text",
+                                   u"old text", u"-", u"-", u"?saved", u"?saved"});
+}
+
+TEST_CASE("the exact name of a bookmark goes before one in another case", "[fields]") {
+    Document document = doc(p(u"ab"), p({refTo(u"X"), refTo(u"x"), refTo(u"y")}));
+    document = withBookmark(document, u"X", {{1}, 0}, {{1}, 1});
+    document = withBookmark(document, u"x", {{1}, 1}, {{1}, 2});
+    document = withBookmark(document, u"Y", {{1}, 1}, {{1}, 2});
+    CHECK(shown(document) == Shown{u"a", u"b", u"b"});
+}
+
+TEST_CASE("a Ref to nothing visible has no target, but one to a picture keeps its saved text", "[fields]") {
+    Document document = doc(p({deleted(r(u"gone")), r(u"x"), obj(Image{})}),
+                            p({refTo(u"deleted"), refTo(u"empty"), refTo(u"picture"),
+                               refTo(u"deleted", u"\\r"), refTo(u"empty", u"\\r")}));
+    document = withBookmark(document, u"deleted", {{1}, 0}, {{1}, 4});
+    document = withBookmark(document, u"empty", {{1}, 5}, {{1}, 5});
+    document = withBookmark(document, u"picture", {{1}, 5}, {{1}, 6});
+    CHECK(shown(document) == Shown{u"?saved", u"?saved", u"-", u"?saved", u"0"});
+}
+
+TEST_CASE("a Ref over a caption shows its number, not its saved text", "[fields]") {
+    Document document = doc(
+        p({refTo(u"b")}), p({seq()}), wrapper(table(row(cell(p({r(u"Figure "), seq({}, u"Figure")}))))),
+        p({refTo(u"b")}), p({r(u"see "), refTo(u"b"), field(FieldKind::PageRef, u"PAGEREF b", u"b", u"5")}),
+        p({refTo(u"through"), deleted(refTo(u"b"))}));
+    document = withBookmark(document, u"b", 7);
+    document = withBookmark(document, u"through", 9);
+    CHECK(shown(document) ==
+          Shown{u"Figure 2", u"1", u"2", u"Figure 2", u"Figure 2", u"-", u"see Figure 25", u"-"});
+}
+
+TEST_CASE("Refs in a circle show their saved text, and those that lead into it the text there", "[fields]") {
+    Document document = doc(p({r(u"self "), refTo(u"self")}), p({r(u"a "), refTo(u"b")}),
+                            p({r(u"b "), refTo(u"c")}), p({r(u"c "), refTo(u"a"), refTo(u"out")}),
+                            p({r(u"out "), refTo(u"a", u"\\r")}), p({refTo(u"self"), refTo(u"b")}));
+    document = withBookmark(document, u"self", 1);
+    document = withBookmark(document, u"a", 2);
+    document = withBookmark(document, u"b", 3);
+    document = withBookmark(document, u"c", 4);
+    document = withBookmark(document, u"out", 5);
+    CHECK(shown(document) == Shown{u"-", u"-", u"-", u"-", u"out 0", u"0", u"self saved", u"b saved"});
+}
+
+TEST_CASE("a long chain of Refs ends", "[fields]") {
+    constexpr std::uint64_t count = 20'000;
+    std::vector<Block> chain;
+    std::vector<AnchorRecord> bookmarks;
+    for (std::uint64_t i = 1; i <= count; ++i) {
+        Paragraph link =
+            i == count
+                ? p(u"end")
+                : p({refTo(u"b" + numberText(static_cast<std::uint32_t>(i + 1), NumberFormat::Decimal))});
+        link.id = {i};
+        const auto length = static_cast<std::uint32_t>(link.text.size());
+        chain.push_back(ref(std::move(link)));
+        bookmarks.push_back(
+            {{{i}, AnchorKind::Bookmark, {{i}, 0}, {{i}, length}},
+             ref(AnchorPayload{
+                 u"b" + numberText(static_cast<std::uint32_t>(i), NumberFormat::Decimal), {}, {}})});
+    }
+    Document document = withBody(doc(p()), BlockList(chain));
+    document.anchors = ref(AnchorTable(bookmarks));
+    CHECK(shown(document).all == std::vector<std::u16string>(count - 1, u"end"));
+}
+
+TEST_CASE("Refs that would double their text again and again get no value", "[fields]") {
+    std::vector<Block> levels;
+    std::vector<AnchorRecord> bookmarks;
+    const auto name = [](std::uint64_t i) { return u"b" + std::u16string(i, u'x'); };
+    for (std::uint64_t i = 1; i <= 64; ++i) {
+        Paragraph twice = i == 1 ? p(u"0123456789") : p({refTo(name(i - 1)), refTo(name(i - 1))});
+        twice.id = {i};
+        bookmarks.push_back(
+            {{{i}, AnchorKind::Bookmark, {{i}, 0}, {{i}, static_cast<std::uint32_t>(twice.text.size())}},
+             ref(AnchorPayload{name(i), {}, {}})});
+        levels.push_back(ref(std::move(twice)));
+    }
+    Document document = withBody(doc(p()), BlockList(levels));
+    document.anchors = ref(AnchorTable(bookmarks));
+    const Shown result = shown(document);
+    CHECK(result.all.front() == u"0123456789");
+    CHECK(std::ranges::count(result.all, u"-") > 40);
+    std::uint64_t total = 0;
+    for (const std::u16string& each : result.all)
+        total += each.size();
+    CHECK(total <= maxReferredText + result.all.size());
+}
+
+TEST_CASE("a Ref to the number of a paragraph", "[fields]") {
+    const std::vector<Piece> to1{refTo(u"b", u"\\n"), refTo(u"b", u"\\r"), refTo(u"b", u"\\w \\h")};
+    std::vector<Piece> to2, others;
+    for (const char16_t kind : {u'n', u'r', u'w'})
+        to2.push_back(refTo(u"legal", std::u16string(u"\\") + kind));
+    for (const char16_t kind : {u'n', u'w'})
+        for (const std::u16string& name : {u"plain", u"bullet", u"top"})
+            others.push_back(refTo(name, std::u16string(u"\\") + kind));
+    Document document = withLists(
+        doc(item(0, p(to1)), item(1, p(to1)), item(2, p(u"one")), item(2, p(u"target")), item(2, p(to1)),
+            item(1, p(to1)), item(0, p(to1)), p(to1),                                              // to 8
+            item(0, p(u"x"), 2), item(1, p(u"x"), 2), item(2, p(u"legal"), 2), item(1, p(to2), 2), // to 12
+            p(u"plain"), item(0, p(u"bullet"), 3), p(others)));
+    document = withBookmark(document, u"b", {{4}, 2}, {{5}, 1});
+    document = withBookmark(document, u"legal", 11);
+    document = withBookmark(document, u"plain", 13);
+    document = withBookmark(document, u"bullet", 14);
+    document = withBookmark(document, u"top", 7);
+    CHECK(shown(document) == Shown{u"ii",    u"(a)ii",   u"1.(a)ii", // from 1
+                                   u"ii",    u"ii",      u"1.(a)ii", // from (a)
+                                   u"ii",    u"ii",      u"1.(a)ii", // beside it
+                                   u"ii",    u"(a)ii",   u"1.(a)ii", // from (b)
+                                   u"ii",    u"1.(a)ii", u"1.(a)ii", // from 2
+                                   u"ii",    u"1.(a)ii", u"1.(a)ii", // from no list
+                                   u"1.1.1", u"1.1.1",   u"1.1.1",   // which has all in it
+                                   u"0",     u"*",       u"2",       u"0", u"*", u"2"});
+}
+
+TEST_CASE("caption numbers follow the document after an edit and its undo", "[fields]") {
+    Document document = doc(p({r(u"first "), seq()}), p({r(u"second "), seq()}), p({refTo(u"b")}));
+    document = withBookmark(document, u"b", 2);
+    const Block second = body(document).at(1);
+    // Moved to the front: taken out and put back before the first.
+    Editor editor(document);
+    const StateId saved = editor.takeSaveSnapshot().state;
+    editor.markSaved(saved);
+    FieldValues values = computeFieldValues(editor.document());
+    CHECK(shownIn(editor.document(), values) == Shown{u"1", u"2", u"second 2"});
+    CHECK(!editor.isModified());
+    CHECK(editor.document() == document);
+
+    REQUIRE(
+        editor
+            .run({{ReplaceChildren{StoryId{1}, 0, 2, std::vector<Block>{second, body(document).at(0)}}}, {}})
+            .ok());
+    values = computeFieldValues(editor.document(), values);
+    CHECK(shownIn(editor.document(), values) == Shown{u"1", u"2", u"second 1"});
+    REQUIRE(editor.undo());
+    values = computeFieldValues(editor.document(), values);
+    CHECK(shownIn(editor.document(), values) == Shown{u"1", u"2", u"second 2"});
+    CHECK(!editor.isModified());
+
+    // Without the bookmark's text there is no target, and undo brings it back.
+    REQUIRE(editor.setSelection({{{2}, 0}, {{2}, 8}}).ok());
+    REQUIRE(editor.run(deleteSelection(editor.context(), DeleteUnit::GraphemeBefore)).ok());
+    values = computeFieldValues(editor.document(), values);
+    CHECK(shownIn(editor.document(), values) == Shown{u"1", u"?saved"});
+    REQUIRE(editor.undo());
+    values = computeFieldValues(editor.document(), values);
+    CHECK(shownIn(editor.document(), values) == Shown{u"1", u"2", u"second 2"});
+    CHECK(!editor.isModified());
+}
+
+TEST_CASE("an instruction is read without failing, whatever it says", "[fields]") {
+    const FieldInstruction read = parseInstruction(uR"( TOC \O"1-3"\h \n \t "A \"b\",2" two "x)", u"ont");
+    CHECK(read.words == std::vector<std::u16string>{u"TOC", u"two", u"x"});
+    REQUIRE(read.switches.size() == 4);
+    CHECK(read.find(u'o')->value == u"1-3");
+    CHECK(!read.find(u'h')->value);
+    CHECK(!read.find(u'n')->value);
+    CHECK(read.find(u't')->value == uR"(A "b",2)");
+    CHECK(!read.find(u'x'));
+    CHECK(parseInstruction(u"\\", u"").switches.empty());
+    CHECK(parseInstruction(u"\"", u"").words == std::vector<std::u16string>{u""});
+    CHECK(parseInstruction(u"\"\\", u"").words == std::vector<std::u16string>{u"\\"});
+
+    CHECK(parseNumber(u"007") == 7U);
+    CHECK(parseNumber(std::u16string(100, u'9')) == std::numeric_limits<std::uint32_t>::max());
+    CHECK(!parseNumber(u""));
+    CHECK(!parseNumber(u"1a"));
+
+    const auto levels = [](std::u16string_view text) {
+        const LevelRange range = parseLevels(text);
+        return std::pair{range.first, range.last};
+    };
+    CHECK(levels(u"2-4") == std::pair{2U, 4U});
+    CHECK(levels(u"3") == std::pair{3U, 3U});
+    CHECK(levels(u"2-99999999999") == std::pair{2U, 9U});
+    for (const char16_t* text : {u"", u"-", u"3-", u"0-3", u"4-2", u"a-b", u"1-2-3", u"12"})
+        CHECK(levels(text) == std::pair{1U, 9U});
+}
+
+} // namespace de::test::field_values

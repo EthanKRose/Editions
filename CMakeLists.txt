@@ -34,11 +34,13 @@ if(BUILD_TESTING)
         tests/unit/core/editor_random_test.cpp
         tests/unit/core/editor_test.cpp
         tests/unit/core/equality_test.cpp
+        tests/unit/core/field_values_test.cpp
         tests/unit/core/format_commands_test.cpp
         tests/unit/core/graphemes_test.cpp
         tests/unit/core/legal_text_test.cpp
         tests/unit/core/list_labels_test.cpp
         tests/unit/core/mapping_test.cpp
+        tests/unit/core/outline_test.cpp
         tests/unit/core/paste_random_test.cpp
         tests/unit/core/paste_test.cpp
         tests/unit/core/resolve_ranges_test.cpp
