@@ -2,10 +2,11 @@
 
 #include "core/style/list_level.h"
 #include "core/style/overlay.h"
+#include "core/style/style_index.h"
 
 #include <algorithm>
+#include <map>
 #include <optional>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -111,23 +112,14 @@ template <class P> const P& valueOf(const Ref<P>& props) { return props ? *props
 
 // The styles that apply for this ID, the base first. An unknown ID, or one of another kind, stands for the
 // default style of the kind. The chain ends before a style that is missing, of another kind or already in it.
-std::vector<const Style*> chain(const StyleSheet& sheet, const std::optional<StyleId>& id, StyleKind kind) {
-    const auto find = [&](std::string_view wanted) -> const Style* {
-        const Ref<Style> found = sheet.find(wanted); // the sheet keeps it alive
-        return found && found->kind == kind ? found.get() : nullptr;
-    };
-    const Style* at = id ? find(*id) : nullptr;
-    if (!at) {
-        const auto fallback = std::ranges::find_if(sheet.styles, [kind](const Ref<Style>& style) {
-            return style && style->kind == kind && style->isDefault;
-        });
-        if (fallback != sheet.styles.end())
-            at = fallback->get();
-    }
+std::vector<const Style*> chain(const StyleIndex& styles, const std::optional<StyleId>& id, StyleKind kind) {
+    const Style* at = id ? styles.find(*id, kind) : nullptr;
+    if (!at)
+        at = styles.fallback(kind);
     std::vector<const Style*> result;
     while (at && result.size() < maxChain && std::ranges::find(result, at) == result.end()) {
         result.push_back(at);
-        at = at->basedOn ? find(*at->basedOn) : nullptr;
+        at = at->basedOn ? styles.find(*at->basedOn, kind) : nullptr;
     }
     std::ranges::reverse(result);
     return result;
@@ -197,48 +189,39 @@ std::uint32_t partsAt(const TableProps& table, const TablePlace& place) {
 
 // What the table style says at one place: each style's own properties, then the parts that apply.
 struct TableLayer {
-    std::vector<const Style*> styles;
+    const std::vector<const Style*>* styles = nullptr; // null: not in a table
     std::uint32_t parts = 0;
 
     // Calls visit(style or part) from the weakest to the strongest.
     template <class Visit> void forEach(const Visit& visit) const {
-        for (const Style* style : styles)
+        if (!styles)
+            return;
+        for (const Style* style : *styles)
             visit(*style);
         for (const TablePart wanted : precedence)
             if ((parts & bit(wanted)) != 0)
-                for (const Style* style : styles)
+                for (const Style* style : *styles)
                     for (const TablePartStyle& part : style->parts)
                         if (part.part == wanted)
                             visit(part);
     }
 };
 
-TableLayer tableLayer(const StyleSheet& sheet, const TablePlace& place) {
-    TableLayer layer;
-    if (!place.table)
-        return layer;
-    layer.styles = chain(sheet, place.table->style, StyleKind::Table);
-    layer.parts = partsAt(effectiveTable(layer.styles, *place.table), place);
-    return layer;
-}
-
 // ---- Paragraphs and runs ---------------------------------------------------------------------------------
 
 // The level of this list that is tied to the style, or 0.
-std::uint32_t levelOfStyle(const Numbering& numbering, const StyleSheet& sheet, NumId list,
-                           const StyleId& style) {
+std::uint32_t levelOfStyle(ListLevels& lists, NumId list, const StyleId& style) {
     for (std::uint32_t level = 0; level <= maxListLevel; ++level) {
-        const std::optional<ListLevel> found = findListLevel(numbering, sheet, list, level);
+        const ListLevel* found = lists.find(list, level);
         if (found && found->level && found->level->paragraphStyle == style)
             return level;
     }
     return 0;
 }
 
-ParagraphProps effectiveParagraph(const Document& document, const ParagraphProps& direct,
-                                  const TablePlace& place) {
-    const StyleSheet& sheet = sheetOf(document);
-    const std::vector<const Style*> styles = chain(sheet, direct.style, StyleKind::Paragraph);
+ParagraphProps effectiveParagraph(const StyleSheet& sheet, const StyleIndex& index, ListLevels& lists,
+                                  const ParagraphProps& direct, const TableLayer& inTable) {
+    const std::vector<const Style*> styles = chain(index, direct.style, StyleKind::Paragraph);
 
     // Every layer below the numbering level, from the weakest. `owner` is set for a paragraph style.
     struct Layer {
@@ -246,9 +229,7 @@ ParagraphProps effectiveParagraph(const Document& document, const ParagraphProps
         const Style* owner;
     };
     std::vector<Layer> layers{{&valueOf(sheet.defaultParagraph), nullptr}};
-    tableLayer(sheet, place).forEach([&](const auto& each) {
-        layers.push_back({&valueOf(each.paragraph), nullptr});
-    });
+    inTable.forEach([&](const auto& each) { layers.push_back({&valueOf(each.paragraph), nullptr}); });
     for (const Style* style : styles)
         layers.push_back({&valueOf(style->paragraph), style});
     layers.push_back({&direct, nullptr});
@@ -256,22 +237,19 @@ ParagraphProps effectiveParagraph(const Document& document, const ParagraphProps
     // The strongest layer that names a list, and the strongest level given. If a style names the list, a
     // level from below it is one for some other list: only that style and the layers above it count.
     std::size_t naming = layers.size();
-    std::optional<std::uint32_t> level;
-    for (std::size_t i = 0; i < layers.size(); ++i) {
-        if (layers[i].props->numbering) {
+    for (std::size_t i = 0; i < layers.size(); ++i)
+        if (layers[i].props->numbering)
             naming = i;
-            if (layers[i].owner)
-                level.reset();
-        }
+    std::optional<std::uint32_t> level;
+    for (std::size_t i = naming < layers.size() && layers[naming].owner ? naming : 0; i < layers.size(); ++i)
         if (layers[i].props->numberingLevel)
             level = layers[i].props->numberingLevel;
-    }
 
     NumId list = naming < layers.size() ? layers[naming].props->numbering.value_or(NumId{}) : NumId{};
     if (!level && naming < layers.size() && layers[naming].owner)
-        level = levelOfStyle(numberingOf(document), sheet, list, layers[naming].owner->id);
+        level = levelOfStyle(lists, list, layers[naming].owner->id);
     const std::uint32_t at = std::min(level.value_or(0), maxListLevel);
-    const std::optional<ListLevel> found = findListLevel(numberingOf(document), sheet, list, at);
+    const ListLevel* found = lists.find(list, at);
     if (!found)
         list = {};
 
@@ -294,15 +272,14 @@ constexpr std::optional<bool> RunProps::* toggles[] = {
 
 // `level` is what the character style of a list level says, when the run is a label: its toggles count like
 // those of any character style, its other values beat the direct formatting of the paragraph mark.
-RunProps effectiveRun(const Document& document, const ParagraphProps& paragraph, const RunProps& direct,
-                      const TablePlace& place, RunProps level = {}) {
-    const StyleSheet& sheet = sheetOf(document);
+RunProps effectiveRun(const StyleSheet& sheet, const StyleIndex& index, const ParagraphProps& paragraph,
+                      const RunProps& direct, const TableLayer& inTable, RunProps level = {}) {
     const RunProps& defaults = valueOf(sheet.defaultRun);
-    const std::vector<const Style*> characters = chain(sheet, direct.style, StyleKind::Character);
+    const std::vector<const Style*> characters = chain(index, direct.style, StyleKind::Character);
 
     RunProps table, paragraphStyles, characterStyles;
-    tableLayer(sheet, place).forEach([&](const auto& each) { overlay(table, valueOf(each.run)); });
-    for (const Style* style : chain(sheet, paragraph.style, StyleKind::Paragraph))
+    inTable.forEach([&](const auto& each) { overlay(table, valueOf(each.run)); });
+    for (const Style* style : chain(index, paragraph.style, StyleKind::Paragraph))
         overlay(paragraphStyles, valueOf(style->run));
     for (const Style* style : characters)
         overlay(characterStyles, valueOf(style->run));
@@ -330,24 +307,71 @@ std::uintptr_t address(const void* object) { return reinterpret_cast<std::uintpt
 
 // ---- StyleResolver ---------------------------------------------------------------------------------------
 
+// Never copied or moved: `lists` points at `styles`.
+struct StyleResolver::Remembered {
+    Remembered(const StyleSheet& sheet, const Numbering& numbering)
+        : styles(sheet), lists(numbering, styles) {}
+
+    struct Table {
+        Ref<TableProps> held;
+        std::vector<const Style*> styles;
+        TableProps effective; // with the look and band sizes
+    };
+
+    // What a table's direct properties say, worked out once for each property object.
+    const Table& table(const Ref<TableProps>& direct) {
+        const auto [entry, added] = tables.try_emplace(address(direct.get()));
+        if (added) {
+            entry->second.held = direct;
+            entry->second.styles = chain(styles, valueOf(direct).style, StyleKind::Table);
+            entry->second.effective = effectiveTable(entry->second.styles, valueOf(direct));
+        }
+        return entry->second;
+    }
+
+    TableLayer layer(const TablePlace& place) {
+        if (!place.table)
+            return {};
+        const Table& found = table(place.table);
+        return {&found.styles, partsAt(found.effective, place)};
+    }
+
+    StyleIndex styles;
+    ListLevels lists;
+    std::map<std::uintptr_t, Table> tables; // by address
+};
+
+StyleResolver::StyleResolver() = default;
+StyleResolver::~StyleResolver() = default;
+StyleResolver::StyleResolver(StyleResolver&&) noexcept = default;
+StyleResolver& StyleResolver::operator=(StyleResolver&&) noexcept = default;
+
+std::size_t StyleResolver::cached() const {
+    return cache_.size() + (remembered_ ? remembered_->tables.size() : 0);
+}
+
 void StyleResolver::use(const Document& document) {
-    if (styles_ != document.styles || numbering_ != document.numbering || cache_.size() >= maxCached) {
+    if (!remembered_ || styles_ != document.styles || numbering_ != document.numbering) {
         cache_.clear();
+        remembered_ = std::make_unique<Remembered>(sheetOf(document), numberingOf(document));
         styles_ = document.styles;
         numbering_ = document.numbering;
+    } else if (cached() + 2 > maxCached) { // one call adds at most a table and a result
+        cache_.clear();
+        remembered_->tables.clear();
     }
 }
 
 Ref<ParagraphProps> StyleResolver::paragraph(const Document& document, const Ref<ParagraphProps>& direct,
                                              const TablePlace& place) {
     use(document);
-    const std::uint32_t parts = tableLayer(sheetOf(document), place).parts;
+    const TableLayer inTable = remembered_->layer(place);
     // A run has a run object as its first key and a paragraph has none, so the two never meet.
-    const Key key{{0, address(direct.get()), address(place.table.get())}, parts};
+    const Key key{{0, address(direct.get()), address(place.table.get())}, inTable.parts};
     if (const auto found = cache_.find(key); found != cache_.end())
         return std::static_pointer_cast<const ParagraphProps>(found->second.result);
-    auto result =
-        std::make_shared<const ParagraphProps>(effectiveParagraph(document, valueOf(direct), place));
+    auto result = std::make_shared<const ParagraphProps>(effectiveParagraph(
+        sheetOf(document), remembered_->styles, remembered_->lists, valueOf(direct), inTable));
     cache_.emplace(key, Entry{{nullptr, direct, place.table}, result});
     return result;
 }
@@ -356,11 +380,12 @@ Ref<RunProps> StyleResolver::run(const Document& document, const Ref<ParagraphPr
                                  const Ref<RunProps>& direct, const TablePlace& place) {
     use(document);
     const Ref<RunProps>& own = direct ? direct : emptyOf<RunProps>();
-    const std::uint32_t parts = tableLayer(sheetOf(document), place).parts;
-    const Key key{{address(own.get()), address(paragraph.get()), address(place.table.get())}, parts};
+    const TableLayer inTable = remembered_->layer(place);
+    const Key key{{address(own.get()), address(paragraph.get()), address(place.table.get())}, inTable.parts};
     if (const auto found = cache_.find(key); found != cache_.end())
         return std::static_pointer_cast<const RunProps>(found->second.result);
-    auto result = std::make_shared<const RunProps>(effectiveRun(document, valueOf(paragraph), *own, place));
+    auto result = std::make_shared<const RunProps>(
+        effectiveRun(sheetOf(document), remembered_->styles, valueOf(paragraph), *own, inTable));
     cache_.emplace(key, Entry{{own, paragraph, place.table}, result});
     return result;
 }
@@ -368,22 +393,21 @@ Ref<RunProps> StyleResolver::run(const Document& document, const Ref<ParagraphPr
 Ref<RunProps> StyleResolver::label(const Document& document, const Ref<ParagraphProps>& paragraph,
                                    const Ref<RunProps>& mark, const TablePlace& place) {
     const Ref<ParagraphProps> props = this->paragraph(document, paragraph, place);
-    const std::optional<ListLevel> found =
-        findListLevel(numberingOf(document), sheetOf(document), props->numbering.value_or(NumId{}),
-                      props->numberingLevel.value_or(0));
     Ref<RunProps> plain = run(document, paragraph, mark, place);
+    const ListLevel* found =
+        remembered_->lists.find(props->numbering.value_or(NumId{}), props->numberingLevel.value_or(0));
     if (!found || !found->level)
         return plain;
 
     const RunProps& own = valueOf(found->level->run);
     RunProps result = *plain;
-    const Ref<Style> named = own.style ? sheetOf(document).find(*own.style) : nullptr;
     // An unknown style stands for the default one, which the mark has already: it is not applied twice.
-    if (named && named->kind == StyleKind::Character) {
+    if (own.style && remembered_->styles.find(*own.style, StyleKind::Character)) {
         RunProps styled;
-        for (const Style* style : chain(sheetOf(document), own.style, StyleKind::Character))
+        for (const Style* style : chain(remembered_->styles, own.style, StyleKind::Character))
             overlay(styled, valueOf(style->run));
-        result = effectiveRun(document, valueOf(paragraph), valueOf(mark), place, std::move(styled));
+        result = effectiveRun(sheetOf(document), remembered_->styles, valueOf(paragraph), valueOf(mark),
+                              remembered_->layer(place), std::move(styled));
     }
     const std::optional<StyleId> character = result.style;
     overlay(result, own);
@@ -391,28 +415,26 @@ Ref<RunProps> StyleResolver::label(const Document& document, const Ref<Paragraph
     return std::make_shared<const RunProps>(std::move(result));
 }
 
-TableProps StyleResolver::table(const Document& document, const Ref<TableProps>& direct) const {
-    const TableProps& own = valueOf(direct);
-    return effectiveTable(chain(sheetOf(document), own.style, StyleKind::Table), own);
+TableProps StyleResolver::table(const Document& document, const Ref<TableProps>& direct) {
+    use(document);
+    return remembered_->table(direct).effective;
 }
 
-RowProps StyleResolver::row(const Document& document, const Ref<RowProps>& direct,
-                            const TablePlace& place) const {
+RowProps StyleResolver::row(const Document& document, const Ref<RowProps>& direct, const TablePlace& place) {
+    use(document);
     RowProps result = builtInRow();
-    tableLayer(sheetOf(document), place).forEach([&](const auto& each) {
-        overlay(result, valueOf(each.row));
-    });
+    remembered_->layer(place).forEach([&](const auto& each) { overlay(result, valueOf(each.row)); });
     overlay(result, valueOf(direct));
     return result;
 }
 
 CellProps StyleResolver::cell(const Document& document, const Ref<CellProps>& direct,
-                              const TablePlace& place) const {
+                              const TablePlace& place) {
+    use(document);
     CellProps styled;
-    tableLayer(sheetOf(document), place).forEach([&](const auto& each) {
-        overlay(styled, valueOf(each.cell));
-    });
-    CellProps result = builtInCell(table(document, place.table));
+    remembered_->layer(place).forEach([&](const auto& each) { overlay(styled, valueOf(each.cell)); });
+    // Without a table this is the default table style's.
+    CellProps result = builtInCell(remembered_->table(place.table).effective);
     // The table's own margins are direct formatting, so they beat the margins of the style's cells.
     const TableProps& own = valueOf(place.table);
     for (const auto& [cellMargin, tableMargin] :

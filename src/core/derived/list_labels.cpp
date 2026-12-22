@@ -3,6 +3,7 @@
 #include "core/derived/number_text.h"
 #include "core/style/list_level.h"
 #include "core/style/resolver.h"
+#include "core/style/style_index.h"
 
 #include <algorithm>
 #include <array>
@@ -24,8 +25,9 @@ constexpr std::size_t levels = maxListLevel + 1;
 // The counts of one story.
 class Counter {
 public:
-    Counter(const Document& document, StyleResolver& resolver, std::vector<ListLabel>& labels)
-        : document_(document), resolver_(resolver), labels_(labels) {}
+    Counter(const Document& document, StyleResolver& resolver, ListLevels& lists,
+            std::vector<ListLabel>& labels)
+        : document_(document), resolver_(resolver), lists_(lists), labels_(labels) {}
 
     // Recurses with the nesting of blocks, which importers and commands cap (SPEC 5.5, 8.6).
     void walk(const BlockList& blocks, const TablePlace& place) {
@@ -62,13 +64,6 @@ private:
         }
     }
 
-    std::optional<ListLevel> find(NumId list, std::uint32_t level) const {
-        if (!document_.numbering)
-            return std::nullopt;
-        return findListLevel(*document_.numbering,
-                             document_.styles ? *document_.styles : *emptyOf<StyleSheet>(), list, level);
-    }
-
     static std::uint32_t startOf(const ListLevel& level) {
         return level.startOverride.value_or(level.level ? level.level->start : 1);
     }
@@ -77,7 +72,7 @@ private:
         const Ref<ParagraphProps> props = resolver_.paragraph(document_, paragraph.props, place);
         const NumId list = props->numbering.value_or(NumId{});
         const std::uint32_t at = props->numberingLevel.value_or(0);
-        const std::optional<ListLevel> own = find(list, at);
+        const ListLevel* own = lists_.find(list, at);
         if (!own)
             return;
         if (!own->level) { // the list does not define this level: nothing to count or show
@@ -88,7 +83,7 @@ private:
         auto& counts = counts_[own->definition];
         for (std::uint32_t above = 0; above < at; ++above) // a skipped level counts as begun
             if (!counts[above]) {
-                const std::optional<ListLevel> level = find(list, above);
+                const ListLevel* level = lists_.find(list, above);
                 counts[above] = level ? startOf(*level) : 1;
             }
         const bool restart = own->startOverride && restarted_.insert({list, at}).second;
@@ -99,7 +94,7 @@ private:
         count = begins ? startOf(*own) : last + (last < largest ? 1U : 0U);
 
         for (std::uint32_t below = at + 1; below < levels; ++below) {
-            const std::optional<ListLevel> level = find(list, below);
+            const ListLevel* level = lists_.find(list, below);
             // restartAfter is a level number from 1: only a paragraph of that level or above restarts.
             const std::optional<std::uint32_t> after =
                 level && level->level ? level->level->restartAfter : std::nullopt;
@@ -128,7 +123,7 @@ private:
                 }
                 ++i;
                 const auto referred = static_cast<std::uint32_t>(next - u'1');
-                const std::optional<ListLevel> level = find(list, referred);
+                const ListLevel* level = lists_.find(list, referred);
                 const std::optional<std::uint32_t> count = referred <= at ? counts[referred] : std::nullopt;
                 if (!count || !level)
                     continue; // a deeper level has no number here
@@ -147,6 +142,7 @@ private:
 
     const Document& document_;
     StyleResolver& resolver_;
+    ListLevels& lists_; // each list resolved once
     std::vector<ListLabel>& labels_;
     std::map<const AbstractNumbering*, std::array<std::optional<std::uint32_t>, levels>> counts_;
     std::set<std::pair<NumId, std::uint32_t>> restarted_; // start overrides already applied
@@ -157,9 +153,11 @@ private:
 std::vector<ListLabel> computeListLabels(const Document& document) {
     std::vector<ListLabel> labels;
     StyleResolver resolver;
+    const StyleIndex styles(document.styles ? *document.styles : *emptyOf<StyleSheet>());
+    ListLevels lists(document.numbering ? *document.numbering : *emptyOf<Numbering>(), styles);
     const auto walk = [&](const Ref<Story>& story) {
         if (story)
-            Counter(document, resolver, labels).walk(story->blocks, {});
+            Counter(document, resolver, lists, labels).walk(story->blocks, {});
     };
     if (!document.stories)
         return labels;

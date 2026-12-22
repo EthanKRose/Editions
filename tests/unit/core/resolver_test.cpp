@@ -297,7 +297,8 @@ TEST_CASE("a list label has the mark's formatting under that of the level") {
 
 TEST_CASE("results are cached by identity, follow a changed sheet, and the cache is bounded") {
     const Document small = with({}, sized(1));
-    const Document large = with({}, sized(2));
+    Document large = small; // only the style sheet differs
+    large.styles = with({}, sized(2)).styles;
     StyleResolver resolver;
     const auto paragraph = ref(ParagraphProps{});
     const auto run = ref(RunProps{});
@@ -436,7 +437,8 @@ TEST_CASE("what is remembered about a table follows a changed style sheet") {
         return with({t});
     };
     const Document low = sheetWith(1);
-    const Document high = sheetWith(2);
+    Document high = low; // only the style sheet differs
+    high.styles = sheetWith(2).styles;
     const TablePlace place{ref(only(&TableProps::style, "T")), 0, 1, 0, 1};
     StyleResolver resolver;
     CHECK(resolver.row(low, ref(RowProps{}), place).height == 1);

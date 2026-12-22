@@ -266,3 +266,37 @@ TEST_CASE("a list named by a table style numbers the paragraphs of its part only
     REQUIRE(got.size() == 1);
     CHECK(got[0].paragraph == blockId(get<Table>(body(d), 0).rows[0]->cells[0]->children.at(0)));
 }
+
+TEST_CASE("a numStyleLink chain is followed for eight links") {
+    const auto chained = [](unsigned links) {
+        Numbering n;
+        for (unsigned i = 0; i <= links; ++i) {
+            AbstractNumbering a;
+            a.id = {i};
+            a.styleLink = "S" + std::to_string(i);
+            if (i < links)
+                a.numStyleLink = "S" + std::to_string(i + 1);
+            else
+                a.levels = outline();
+            n.abstracts.push_back(std::move(a));
+        }
+        n.instances = {{{1}, {0}, {}}};
+        // Each numbering style names a list over the definition that carries its styleLink.
+        StyleSheet sheet;
+        for (unsigned i = 1; i <= links; ++i) {
+            Style s;
+            s.id = "S" + std::to_string(i);
+            s.kind = StyleKind::Numbering;
+            s.paragraph = ref(only(&ParagraphProps::numbering, NumId{i + 1}));
+            sheet.styles.push_back(ref(std::move(s)));
+            n.instances.push_back({{i + 1}, {i}, {}});
+        }
+        Document d = doc(item(0));
+        d.numbering = ref(std::move(n));
+        d.styles = ref(std::move(sheet));
+        return texts(d);
+    };
+    CHECK(chained(8) == Labels{u"1."});
+    CHECK(chained(9) == Labels{u""}); // too long: it leads nowhere
+    CHECK(chained(800) == Labels{u""});
+}
