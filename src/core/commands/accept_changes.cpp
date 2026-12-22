@@ -7,10 +7,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -82,14 +85,86 @@ private:
     void add(const Ref<OpaqueBlock>& /*block*/) {}
 };
 
-// --- Deletions, by steps, so that the anchors follow
+// --- Deleted text
 
-void deleteText(Draft& draft, const Paragraph& paragraph) {
-    for (std::size_t i = paragraph.runs.size(); i-- > 0;)
-        if (isDeleted(paragraph.runs[i].marks))
-            draft.add(
-                ReplaceText{paragraph.id, i > 0 ? paragraph.runs[i - 1].end : 0, paragraph.runs[i].end});
+using Replacements = std::unordered_map<BlockId, Ref<Paragraph>>;
+
+// The blocks with these paragraphs in the place of the ones with their IDs.
+BlockList with(const Replacements& changed, const BlockList& blocks) {
+    std::vector<Block> result(blocks.begin(), blocks.end());
+    for (Block& block : result) {
+        std::visit(
+            [&]<class Node>(const Ref<Node>& node) {
+                if constexpr (std::is_same_v<Node, Paragraph>) {
+                    if (const auto found = changed.find(node->id); found != changed.end())
+                        block = found->second;
+                } else if constexpr (std::is_same_v<Node, Table>) {
+                    Table table = *node;
+                    for (Ref<Row>& held : table.rows) {
+                        Row row = *held;
+                        for (Ref<Cell>& each : row.cells) {
+                            Cell cell = *each;
+                            cell.children = with(changed, cell.children);
+                            each = std::make_shared<const Cell>(std::move(cell));
+                        }
+                        held = std::make_shared<const Row>(std::move(row));
+                    }
+                    block = std::make_shared<const Table>(std::move(table));
+                } else if constexpr (holdsBlocks<Node>) {
+                    Node holder = *node;
+                    holder.children = with(changed, holder.children);
+                    block = std::make_shared<const Node>(std::move(holder));
+                }
+            },
+            Block(block));
+    }
+    return BlockList(result);
 }
+
+// Takes the deleted text out of all paragraphs at once. The anchors do what they do when a ReplaceText
+// deletes each piece (SPEC 6.1).
+void deleteText(Document& content, const std::vector<Ref<Paragraph>>& paragraphs) {
+    Replacements changed;
+    std::unordered_map<BlockId, std::vector<DeletedText>> deleted;
+    for (const Ref<Paragraph>& paragraph : paragraphs) {
+        LeftText left = withoutDeleted(paragraph->text, paragraph->runs, paragraph->objects);
+        if (left.deleted.empty())
+            continue;
+        Paragraph result;
+        result.id = paragraph->id;
+        setAttrs(result, attrsOf(*paragraph));
+        result.text = std::move(left.content.text);
+        result.runs = std::move(left.content.runs);
+        result.objects = std::move(left.content.objects);
+        changed.emplace(paragraph->id, std::make_shared<const Paragraph>(std::move(result)));
+        deleted.emplace(paragraph->id, std::move(left.deleted));
+    }
+    if (changed.empty())
+        return;
+
+    std::vector<Ref<Story>> stories;
+    for (const Ref<Story>& old : content.stories->all()) {
+        Story story = *old;
+        story.blocks = with(changed, story.blocks);
+        stories.push_back(std::make_shared<const Story>(std::move(story)));
+    }
+    content.stories = std::make_shared<const StoryMap>(std::move(stories));
+
+    std::vector<AnchorRecord> anchors;
+    for (std::size_t i = 0; i < content.anchors->size(); ++i) {
+        AnchorRecord record = content.anchors->at(i);
+        const bool wasEmpty = record.anchor.start == record.anchor.end;
+        for (Position* place : {&record.anchor.start, &record.anchor.end})
+            if (const auto found = deleted.find(place->block); found != deleted.end())
+                place->offset = offsetWithout(found->second, place->offset);
+        const bool isLost = !wasEmpty && record.anchor.start == record.anchor.end;
+        if (!isLost || record.anchor.kind == AnchorKind::OpaqueRange)
+            anchors.push_back(std::move(record));
+    }
+    content.anchors = std::make_shared<const AnchorTable>(std::move(anchors));
+}
+
+// --- Deleted rows and cells, by steps
 
 // The row without its deleted cells, each of which gives its width to the left neighbour, or else to the
 // right one. Null if no cell is left.
@@ -165,23 +240,9 @@ InlineSlice untracked(const std::u16string& text, const std::vector<Run>& runs,
         if (!field || !isTracked((*field)->cached))
             continue;
         Field changed = **field;
-        // Nothing may point into a saved result, so its deleted text can simply go.
-        InlineSlice left;
-        std::uint32_t start = 0;
-        std::size_t next = 0;
-        for (Run run : changed.cached.runs) {
-            const std::u16string piece = changed.cached.text.substr(start, run.end - start);
-            const auto count = static_cast<std::size_t>(std::ranges::count(piece, objectCharacter));
-            start = run.end;
-            if (!isDeleted(run.marks)) {
-                const auto first = changed.cached.objects.begin() + static_cast<std::ptrdiff_t>(next);
-                left.text += piece;
-                left.objects.insert(left.objects.end(), first, first + static_cast<std::ptrdiff_t>(count));
-                run.end = static_cast<std::uint32_t>(left.text.size());
-                left.runs.push_back(std::move(run));
-            }
-            next += count;
-        }
+        // Nothing points into a saved result, so its deleted text can simply go.
+        const InlineSlice left =
+            withoutDeleted(changed.cached.text, changed.cached.runs, changed.cached.objects).content;
         changed.cached = untracked(left.text, left.runs, left.objects);
         object = std::make_shared<const Field>(std::move(changed));
     }
@@ -234,8 +295,43 @@ BlockList untracked(const BlockList& blocks) {
 
 } // namespace
 
-// shortcut: one step per deleted piece of text, each of which looks at all anchors of the slice. Delete all
-// pieces of a paragraph at once if copying text with very many tracked deletions ever shows in a measurement.
+LeftText withoutDeleted(const std::u16string& text, const std::vector<Run>& runs,
+                        const std::vector<InlineObject>& objects) {
+    LeftText result;
+    std::uint32_t start = 0;
+    std::uint32_t removed = 0;
+    auto object = objects.begin();
+    for (const Run& run : runs) {
+        const std::u16string_view piece = std::u16string_view(text).substr(start, run.end - start);
+        const auto next = object + std::ranges::count(piece, objectCharacter);
+        if (isDeleted(run.marks)) {
+            if (result.deleted.empty() || result.deleted.back().to != start)
+                result.deleted.push_back({start, run.end, removed});
+            else
+                result.deleted.back().to = run.end;
+            removed += run.end - start;
+        } else {
+            result.content.text += piece;
+            result.content.objects.insert(result.content.objects.end(), object, next);
+            Run left = run;
+            left.end = run.end - start;
+            appendRuns(result.content.runs, {left});
+        }
+        object = next;
+        start = run.end;
+    }
+    return result;
+}
+
+std::uint32_t offsetWithout(const std::vector<DeletedText>& deleted, std::uint32_t offset) {
+    const auto after = std::ranges::upper_bound(deleted, offset, {}, &DeletedText::from);
+    if (after == deleted.begin())
+        return offset;
+    const DeletedText& last = *std::prev(after);
+    const std::uint32_t inside = std::min(offset, last.to) - last.from; // of the last deleted piece
+    return offset - last.before - inside;
+}
+
 void acceptChanges(Document& content) {
     Tracked all;
     for (const Ref<Story>& story : content.stories->all())
@@ -243,9 +339,8 @@ void acceptChanges(Document& content) {
     if (!all.isAny)
         return;
 
+    deleteText(content, all.paragraphs);
     Draft draft(content, {});
-    for (const Ref<Paragraph>& paragraph : all.paragraphs)
-        deleteText(draft, *paragraph);
     for (const BlockId table : all.tables)
         deleteRows(draft, table);
     for (const Ref<Paragraph>& paragraph : all.paragraphs | std::views::reverse)

@@ -1,6 +1,7 @@
 #include "core/commands/slice.h"
 
 #include "core/base/document_limits.h"
+#include "core/edit/block_path.h"
 #include "core/style/resolver.h"
 #include "support/everything.h"
 #include "support/slices.h"
@@ -8,10 +9,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -221,6 +224,66 @@ TEST_CASE("tracked deletions are left out of a slice, and all records of changes
     const Slice saved = copyAll(doc(p({obj(field)})));
     const auto& copy = std::get<Ref<Field>>(get<Paragraph>(body(saved.content), 0).objects[0]);
     CHECK(copy->cached == test::slice({r(u"1b")}));
+}
+
+TEST_CASE("deleted text goes at once as it would go piece by piece") {
+    const auto gone = ref(RevisionMarks{{}, ChangeMark{ref(RevisionInfo{u"Ann", {}}), {}}, {}});
+    std::mt19937 random(20261222);
+    const auto pick = [&random](std::uint32_t count) { return static_cast<std::uint32_t>(random() % count); };
+    std::size_t removed = 0;
+    for (int round = 0; round < 200; ++round) {
+        INFO("round " << round);
+        std::vector<Paragraph> paragraphs;
+        for (int i = 0; i < 2; ++i) {
+            Paragraph text = p();
+            for (std::uint32_t left = pick(12); left > 0; --left) {
+                Run run;
+                if (pick(2) == 0)
+                    run.marks = gone;
+                if (pick(3) == 0)
+                    run.props = ref(bold());
+                const bool isObject = pick(4) == 0;
+                const std::u16string letters(1 + pick(3), static_cast<char16_t>(u'a' + left));
+                run.end = static_cast<std::uint32_t>(isObject ? 1 : letters.size());
+                text.text += isObject ? std::u16string(1, objectCharacter) : letters;
+                if (isObject)
+                    text.objects.emplace_back(ref(Break{}));
+                appendRuns(text.runs, {run});
+            }
+            paragraphs.push_back(text);
+        }
+        Document document = doc(paragraphs[0], paragraphs[1], p(u"end"));
+        const Document& now = document;
+        for (std::uint64_t id = 1; id <= 8; ++id) {
+            const auto kind = std::array{AnchorKind::Bookmark, AnchorKind::OpaqueRange}[pick(2)];
+            const std::uint32_t first = pick(2);
+            const std::uint32_t last = first + pick(2 - first);
+            const auto length = [&](std::uint32_t index) {
+                return static_cast<std::uint32_t>(get<Paragraph>(body(now), index).text.size());
+            };
+            Position start{{first + 1}, pick(length(first) + 1)};
+            Position end{{last + 1}, pick(length(last) + 1)};
+            if (first == last && start.offset > end.offset)
+                std::swap(start, end);
+            AnchorPayload payload;
+            payload.name = u"b" + std::u16string(1, static_cast<char16_t>(u'0' + id));
+            payload.xml = emptyOf<OpaqueXml>();
+            document = withAnchor(document, kind, id, start, end, payload);
+        }
+        Document piecewise = document;
+        for (std::uint64_t id = 1; id <= 2; ++id) {
+            const Paragraph old = get<Paragraph>(body(document), static_cast<std::size_t>(id - 1));
+            for (std::size_t i = old.runs.size(); i-- > 0;)
+                if (old.runs[i].marks)
+                    REQUIRE(applyStep(piecewise,
+                                      ReplaceText{{id}, i > 0 ? old.runs[i - 1].end : 0, old.runs[i].end})
+                                .ok());
+        }
+        const Slice slice = copyAll(document);
+        REQUIRE(slice.content == copyAll(piecewise).content);
+        removed += document.anchors->size() - slice.content.anchors->size();
+    }
+    CHECK(removed > 20);
 }
 
 TEST_CASE("a merge of which the first row is not copied starts in the slice") {
