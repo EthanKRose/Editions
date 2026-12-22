@@ -36,12 +36,17 @@ int conjunctBreak(utf8proc_int32_t codePoint) {
     return utf8proc_get_property(codePoint)->indic_conjunct_break;
 }
 
+// SPEC 4.1: an inline object is one cluster, so there is a break on both sides whatever Unicode says.
+bool isObject(utf8proc_int32_t codePoint) { return codePoint == 0xFFFC; }
+
 // Whether there is a break at offset (a code point start inside the text) whatever came before, so that a
 // walk may start there. The exceptions are the rules that look further back than one code point.
 bool isSafeStart(std::u16string_view text, std::size_t offset) {
     std::size_t before = codePointStart(text, offset - 1);
     utf8proc_int32_t left = codePointAt(text, before).value;
     const utf8proc_int32_t right = codePointAt(text, offset).value;
+    if (isObject(left) || isObject(right))
+        return true;
     // Without state this also refuses two regional indicators: flags need the count from their start.
     if (!utf8proc_grapheme_break(left, right) || left == 0x200D) // ZWJ: emoji sequences
         return false;
@@ -71,7 +76,13 @@ std::size_t boundaryAfter(std::u16string_view text, std::size_t start, utf8proc_
     std::size_t offset = start + left.length;
     while (offset < text.size()) {
         const CodePoint right = codePointAt(text, offset);
-        if (utf8proc_grapheme_break_stateful(left.value, right.value, &state))
+        // The call comes first: it has to see every pair to keep its state.
+        const bool breaks = utf8proc_grapheme_break_stateful(left.value, right.value, &state);
+        if (isObject(left.value) || isObject(right.value)) {
+            state = 0; // nothing on this side of an object affects the other
+            break;
+        }
+        if (breaks)
             break;
         left = right;
         offset += right.length;

@@ -39,14 +39,22 @@ void checkAgainst(const std::u16string& text, const std::vector<std::size_t>& bo
 }
 
 // The reference: one pass of utf8proc from the start of the text, so no restart point is involved.
+// One rule is SPEC 4.1's and not Unicode's: an inline object (U+FFFC) is always a cluster of its own, and
+// nothing before it counts for what follows.
 std::vector<std::size_t> boundariesFromStart(const std::vector<char32_t>& codePoints) {
     std::vector<std::size_t> result{0};
     std::size_t offset = 0;
     utf8proc_int32_t state = 0;
     for (std::size_t i = 0; i < codePoints.size(); ++i) {
-        if (i > 0 && utf8proc_grapheme_break_stateful(static_cast<utf8proc_int32_t>(codePoints[i - 1]),
-                                                      static_cast<utf8proc_int32_t>(codePoints[i]), &state))
-            result.push_back(offset);
+        if (i > 0) {
+            const bool object = codePoints[i - 1] == 0xFFFC || codePoints[i] == 0xFFFC;
+            if (utf8proc_grapheme_break_stateful(static_cast<utf8proc_int32_t>(codePoints[i - 1]),
+                                                 static_cast<utf8proc_int32_t>(codePoints[i]), &state) ||
+                object)
+                result.push_back(offset);
+            if (object)
+                state = 0;
+        }
         offset += codePoints[i] < 0x10000 ? 1 : 2;
     }
     if (offset > 0)
@@ -134,6 +142,20 @@ TEST_CASE("an object character is a cluster of its own") {
     CHECK(nextGrapheme(text, 1) == 2);
     CHECK(nextGrapheme(text, 2) == 3);
     CHECK(prevGrapheme(text, 3) == 2);
+}
+
+TEST_CASE("nothing joins an object character") {
+    CHECK(nextGrapheme(u"\uFFFC\u0301", 0) == 1); // an accent typed after an image
+    CHECK(nextGrapheme(u"\uFFFC\u200D", 0) == 1);
+    CHECK(nextGrapheme(u"\u0600\uFFFC", 0) == 1); // a prepended mark before it
+    CHECK(prevGrapheme(u"a\uFFFC\u0301", 3) == 2);
+}
+
+TEST_CASE("an object character stays a range of its own next to a joining mark") {
+    CHECK(wordAt(u"ab\uFFFC\u0301", 2).begin == 2);
+    CHECK(wordAt(u"ab\uFFFC\u0301", 2).end == 3);
+    CHECK(wordAt(u"\u0600\uFFFCab", 1).begin == 1);
+    CHECK(wordAt(u"\u0600\uFFFCab", 1).end == 2);
 }
 
 TEST_CASE("the ends return themselves and an offset past the end counts as the end") {
