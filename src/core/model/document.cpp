@@ -48,6 +48,11 @@ AnchorTable::AnchorTable(std::vector<AnchorRecord> records) {
     payloads_ = std::make_shared<const Payloads>(std::move(payloads));
 }
 
+AnchorTable::AnchorTable(const AnchorTable& old, std::vector<Anchor> moved)
+    : anchors_(std::move(moved)), payloads_(old.payloads_) {
+    assert(std::ranges::equal(anchors_, old.anchors_, {}, &Anchor::id, &Anchor::id));
+}
+
 AnchorRecord AnchorTable::at(std::size_t index) const {
     assert(index < size());
     return {anchors_[index], (*payloads_)[index]};

@@ -54,6 +54,8 @@ class AnchorTable {
 public:
     AnchorTable() = default;
     explicit AnchorTable(std::vector<AnchorRecord> records);
+    // Other positions for the same anchors, given in the same order. Shares all payloads with `old`.
+    AnchorTable(const AnchorTable& old, std::vector<Anchor> moved);
 
     std::span<const Anchor> anchors() const { return anchors_; }
     std::size_t size() const { return anchors_.size(); }

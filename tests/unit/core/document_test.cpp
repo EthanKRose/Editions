@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <vector>
 
@@ -85,6 +86,18 @@ TEST_CASE("stories, comments and anchors are found by ID in any order of constru
     CHECK(anchors.at(0) == early);
     CHECK(anchors.find({5}) == late);
     CHECK_FALSE(anchors.find({4}).has_value());
+}
+
+TEST_CASE("an anchor table with other positions shares the payloads of the old one") {
+    const AnchorTable old(
+        {{{{5}, AnchorKind::Bookmark, {{1}, 0}, {{1}, 2}}, ref(AnchorPayload{u"a", {}, {}})},
+         {{{3}, AnchorKind::Bookmark, {{1}, 0}, {{1}, 0}}, ref(AnchorPayload{u"b", {}, {}})}});
+    std::vector<Anchor> anchors(old.anchors().begin(), old.anchors().end());
+    anchors[1].end = {{2}, 7};
+    const AnchorTable moved(old, anchors);
+    CHECK(std::ranges::equal(moved.anchors(), anchors));
+    CHECK(moved.at(0).payload == old.at(0).payload);
+    CHECK(moved.at(1).payload == old.at(1).payload);
 }
 
 TEST_CASE("styles and list definitions are found by ID") {
