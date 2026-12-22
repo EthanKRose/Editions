@@ -57,8 +57,9 @@ struct SplitParagraph {
     std::uint32_t offset = 0;
     ParagraphAttrs firstHalf = {}, secondHalf = {};
     BlockId newId = {}; // not used anywhere in the document
-    // Set by inverses: the nodes there were before. Each is put back itself if it equals the result, so that
-    // whatever is remembered about it stays valid. They never change what the step means.
+    // Set by inverses: the nodes there were before. Each is put back itself if it equals the result and
+    // shares its pointers, so that whatever is remembered about it stays valid. They never change what the
+    // step means.
     Ref<Paragraph> oldFirst = {}, oldSecond = {};
 };
 

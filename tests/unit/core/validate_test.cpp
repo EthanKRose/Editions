@@ -174,6 +174,24 @@ TEST_CASE("rule 1: contents also start with a paragraph") {
     CHECK(broken(doc(contents(wrapper(p(), opaque(), p()), p()))).empty());
 }
 
+TEST_CASE("rule 2: no run ends inside a surrogate pair") {
+    const auto split = [](std::uint32_t end) {
+        Paragraph result = p({r(u"a\U0001F469b", bold())});
+        Run first;
+        first.end = end;
+        result.runs.insert(result.runs.begin(), first);
+        return result;
+    };
+    CHECK(broken(doc(split(1))).empty());
+    CHECK(broken(doc(split(2))) == Rules{2});
+    CHECK(broken(doc(split(3))).empty());
+
+    Field field;
+    const Paragraph inside = split(2);
+    field.cached = {inside.text, inside.runs, {}};
+    CHECK(broken(withObject(field)) == Rules{2});
+}
+
 TEST_CASE("rule 2: runs cover the text") {
     const auto withRuns = [](std::u16string text, const std::vector<std::uint32_t>& ends) {
         Paragraph paragraph;

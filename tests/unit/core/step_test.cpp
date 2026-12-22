@@ -401,6 +401,55 @@ TEST_CASE("old nodes that do not match are not put in place") {
     CHECK(paragraph(d, 2).text == u"cd");
 }
 
+TEST_CASE("an old node that shares less with its neighbours than the result is not put in place") {
+    const auto separate = [](Paragraph paragraph) { // equal, but with pointers of its own
+        paragraph.props = ref(ParagraphProps(*paragraph.props));
+        if (paragraph.propsChange)
+            paragraph.propsChange = ref(PropsChange<ParagraphProps>{
+                ref(RevisionInfo(*paragraph.propsChange->info)), paragraph.propsChange->old});
+        paragraph.mark.props = ref(RunProps(*paragraph.mark.props));
+        if (paragraph.mark.marks)
+            paragraph.mark.marks = ref(RevisionMarks{
+                ChangeMark{ref(RevisionInfo(*paragraph.mark.marks->inserted->info)), {}}, {}, {}});
+        for (Run& run : paragraph.runs)
+            run.link = run.link ? ref(Link(*run.link)) : nullptr;
+        return ref(std::move(paragraph));
+    };
+    const auto info = ref(RevisionInfo{u"Ann", "2026"});
+    ParagraphAttrs first;
+    first.mark.marks = ref(RevisionMarks{ChangeMark{info, {}}, {}, {}});
+    ParagraphAttrs second;
+    second.propsChange = ref(PropsChange<ParagraphProps>{info, ref(ParagraphProps{})});
+    Piece linked = r(u"link");
+    linked.run.link = ref(Link{u"https://example.org", {}, {}});
+
+    const Document original = doc(p({linked}));
+    Document expected = original;
+    apply(expected, SplitParagraph{{1}, 2, first, second, {2}});
+    const Paragraph& one = paragraph(expected, 1);
+    const Paragraph& two = paragraph(expected, 2);
+    REQUIRE(*separate(one) == one);
+    REQUIRE(*separate(two) == two);
+
+    // Each half alone, so that the other one keeps what they share.
+    Document d = original;
+    apply(d, SplitParagraph{{1}, 2, first, second, {2}, separate(one), {}});
+    CHECK(d == expected);
+    CHECK(paragraph(d, 1).runs[0].link == paragraph(d, 2).runs[0].link);
+    d = original;
+    apply(d, SplitParagraph{{1}, 2, first, second, {2}, {}, separate(two)});
+    CHECK(d == expected);
+    CHECK(paragraph(d, 2).propsChange == second.propsChange); // the very same pointer
+    CHECK(paragraph(d, 1).runs[0].link == paragraph(d, 2).runs[0].link);
+
+    // Only the link differs, which no comparison of blocks sees.
+    Paragraph otherLink = two;
+    otherLink.runs[0].link = ref(Link(*linked.run.link));
+    d = original;
+    apply(d, SplitParagraph{{1}, 2, first, second, {2}, {}, ref(otherLink)});
+    CHECK(paragraph(d, 1).runs[0].link == paragraph(d, 2).runs[0].link);
+}
+
 TEST_CASE("steps reach nested paragraphs and share everything they do not touch") {
     // 1 table(2 row(3 cell(4)), 5 row(6 cell(7), 8 cell(9 wrapper(10, 11)))), 12; story 2: 13
     Table grid = table(row(cell(p(u"a"))), row(cell(p(u"b")), cell(wrapper(p(u"cd"), p(u"e")))));

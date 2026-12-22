@@ -13,7 +13,10 @@ enum class Gravity : std::uint8_t { Before, After };
 
 struct Mapped {
     Position pos;
-    bool deleted = false; // the content on both sides of the position was removed
+    // The position was strictly inside a range that one step replaced. A range that several steps remove
+    // piece by piece leaves its positions unmarked where the pieces met, so a caller that holds a range must
+    // also check whether it collapsed.
+    bool deleted = false;
 
     friend bool operator==(const Mapped&, const Mapped&) = default;
 };

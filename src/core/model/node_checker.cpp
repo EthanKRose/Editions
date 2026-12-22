@@ -165,10 +165,12 @@ void NodeChecker::checkContent(const std::u16string& text, const std::vector<Run
                                const std::vector<InlineObject>& objects, BlockId block) {
     std::size_t end = 0;
     bool ordered = true;
+    bool splitsPair = false;
     for (std::size_t i = 0; i < runs.size(); ++i) {
         const Run& run = runs[i];
         ordered = ordered && run.end > end;
         end = run.end;
+        splitsPair = splitsPair || insideSurrogatePair(text, end);
         if (i > 0 && sameAttributes(runs[i - 1], run))
             report(2, block, "neighbouring runs are equal but not merged");
         checkRunProps(run.props, block, "a run's properties");
@@ -181,6 +183,8 @@ void NodeChecker::checkContent(const std::u16string& text, const std::vector<Run
     }
     if (!ordered)
         report(2, block, "a run is empty or out of order");
+    if (splitsPair)
+        report(2, block, "a run ends inside a surrogate pair");
     if (end != text.size())
         report(2, block, "the runs do not end where the text ends");
 

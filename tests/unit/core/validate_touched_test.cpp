@@ -56,6 +56,12 @@ TEST_CASE("a change in one paragraph: touched validation finds what full validat
     check(0, false, [](Paragraph& v) { v.mark.props = ref(bold()); });
     check(0, true, [](Paragraph& v) { v.runs.clear(); });
     check(0, true, [](Paragraph& v) { v.text[0] = 1; });
+    check(0, true, [](Paragraph& v) { // u"tab\tline\n", then a character of two units
+        Run first;
+        first.end = 10;
+        first.props = ref(only(&RunProps::italic, true));
+        v.runs.insert(v.runs.begin(), first);
+    });
     check(0, true, [](Paragraph& v) { v.props = nullptr; });
     check(0, true, [](Paragraph& v) { v.props = ref(only(&ParagraphProps::numbering, NumId{9})); });
     check(0, true, [](Paragraph& v) { v.id = {3}; });  // another block's ID; its anchors lose their place

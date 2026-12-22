@@ -22,15 +22,10 @@ std::uint32_t lengthOf(std::u16string_view text) { return static_cast<std::uint3
 
 // --- Checks
 
-bool insidePair(std::u16string_view text, std::size_t offset) {
-    return offset > 0 && offset < text.size() && text[offset - 1] >= 0xD800 && text[offset - 1] <= 0xDBFF &&
-           text[offset] >= 0xDC00 && text[offset] <= 0xDFFF;
-}
-
 Result<void> checkRange(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to) {
     if (from > to || to > paragraph.text.size())
         return invalid(paragraph.id, "the range is not in the paragraph");
-    if (insidePair(paragraph.text, from) || insidePair(paragraph.text, to))
+    if (insideSurrogatePair(paragraph.text, from) || insideSurrogatePair(paragraph.text, to))
         return invalid(paragraph.id, "the range splits a surrogate pair");
     return {};
 }
@@ -40,7 +35,7 @@ Result<void> checkRuns(const std::vector<Run>& runs, std::u16string_view text, B
     for (const Run& run : runs) {
         if (run.end <= end || run.end > text.size())
             return invalid(block, "a run is empty, out of order or too long");
-        if (insidePair(text, run.end))
+        if (insideSurrogatePair(text, run.end))
             return invalid(block, "a run splits a surrogate pair");
         if (!run.props)
             return invalid(block, "a run has no properties");
@@ -150,9 +145,19 @@ Paragraph emptyParagraph(BlockId id, const ParagraphAttrs& attrs) {
     return result;
 }
 
-// The result as a node: the old one if it is equal.
+// Whether both share with their neighbours whatever the other one does. Equality of a single paragraph does
+// not see that: the action that made a mark and the next paragraph's formatting, a link that continues.
+bool samePointers(const Paragraph& a, const Paragraph& b) {
+    return a.props == b.props && a.propsChange == b.propsChange && a.mark.props == b.mark.props &&
+           a.mark.marks == b.mark.marks && a.mark.sectionBreak == b.mark.sectionBreak &&
+           std::ranges::equal(a.runs, b.runs, {}, &Run::link, &Run::link);
+}
+
+// The result as a node: the old one if nothing can tell them apart.
 Ref<Paragraph> nodeFor(Paragraph result, const Ref<Paragraph>& old) {
-    return old && *old == result ? old : std::make_shared<const Paragraph>(std::move(result));
+    return old && samePointers(*old, result) && *old == result
+               ? old
+               : std::make_shared<const Paragraph>(std::move(result));
 }
 
 void replaceTarget(Document& working, const Target& target, Paragraph changed) {

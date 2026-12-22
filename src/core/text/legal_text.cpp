@@ -1,7 +1,5 @@
 #include "core/text/legal_text.h"
 
-#include <cstddef>
-
 namespace de {
 
 std::u16string legalText(std::u16string_view text) {
@@ -19,6 +17,11 @@ std::u16string legalText(std::u16string_view text) {
             result[i] = 0xFFFD;
     }
     return result;
+}
+
+bool insideSurrogatePair(std::u16string_view text, std::size_t offset) {
+    return offset > 0 && offset < text.size() && text[offset - 1] >= 0xD800 && text[offset - 1] <= 0xDBFF &&
+           text[offset] >= 0xDC00 && text[offset] <= 0xDFFF;
 }
 
 } // namespace de

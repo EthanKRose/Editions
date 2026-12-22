@@ -137,12 +137,12 @@ private:
         return units;
     }
 
-    // New pointers each time for equal properties and marks, but only two links.
+    // New pointers each time for equal properties and marks, but only two links and few actions.
     Run attributes() {
         Run run;
         run.props = ref(pick(2) == 0 ? bold() : RunProps{});
         if (pick(4) == 0)
-            run.marks = ref(RevisionMarks{ChangeMark{ref(RevisionInfo{u"Ann", "2026"}), {}}, {}, {}});
+            run.marks = ref(RevisionMarks{ChangeMark{info(), {}}, {}, {}});
         if (pick(3) == 0)
             run.link = links_.at(pick(links_.size()));
         return run;
@@ -156,12 +156,21 @@ private:
         return ref(image);
     }
 
+    const Ref<RevisionInfo>& info() { return infos_.at(pick(infos_.size())); }
+
+    // The mark of a new paragraph end, often one that shares its action with what follows.
+    ParagraphMark newMark() {
+        ParagraphMark mark;
+        if (pick(3) > 0)
+            mark.marks = ref(RevisionMarks{ChangeMark{info(), {}}, {}, {}});
+        return mark;
+    }
+
     ParagraphAttrs attrs(const ParagraphMark& mark) {
         ParagraphAttrs result;
         result.props = ref(only(&ParagraphProps::numbering, NumId{0}));
         if (pick(2) == 0)
-            result.propsChange =
-                ref(PropsChange<ParagraphProps>{ref(RevisionInfo{u"Bob", "2026"}), ref(ParagraphProps{})});
+            result.propsChange = ref(PropsChange<ParagraphProps>{info(), ref(ParagraphProps{})});
         result.mark = mark;
         return result;
     }
@@ -243,7 +252,7 @@ private:
         Units& first = shadow[target.id];
         shadow[newId] = Units(first.begin() + signedOf(offset), first.end());
         first.resize(offset);
-        return SplitParagraph{target.id, offset, attrs({}), attrs(target.mark), newId};
+        return SplitParagraph{target.id, offset, attrs(newMark()), attrs(target.mark), newId};
     }
 
     Step join(const Document& document) {
@@ -276,6 +285,10 @@ private:
     std::uint64_t nextTag_ = 1;
     std::array<Ref<Link>, 2> links_{ref(Link{u"https://example.org", {}, {}}),
                                     ref(Link{u"https://example.org", {}, {}})};
+    // Two are equal, so that a node with the wrong one looks right on its own.
+    std::array<Ref<RevisionInfo>, 3> infos_{ref(RevisionInfo{u"Ann", "2026"}),
+                                            ref(RevisionInfo{u"Ann", "2026"}),
+                                            ref(RevisionInfo{u"Bob", "2026"})};
 };
 
 Document start() {
@@ -303,6 +316,7 @@ TEST_CASE("random steps do what a plain model does, map every unit and undo exac
         const Shadow original = steps.shadow;
         std::vector<Document> versions{document};
         std::vector<Applied> history;
+        std::vector<std::set<BlockId>> touchedBy;
         Mapping whole;
 
         for (int i = 0; i < 60; ++i) {
@@ -335,6 +349,7 @@ TEST_CASE("random steps do what a plain model does, map every unit and undo exac
 
             whole.append(mapping);
             history.push_back(applied.value());
+            touchedBy.push_back(steps.touched);
             versions.push_back(document);
         }
         INFO("seed " << seed);
@@ -345,6 +360,13 @@ TEST_CASE("random steps do what a plain model does, map every unit and undo exac
             INFO("undo of step " << i << " of kind " << history[i].step.index());
             REQUIRE(applyStep(document, history[i].inverse).ok());
             REQUIRE(document == versions[i]);
+            if (std::holds_alternative<SplitParagraph>(history[i].step) ||
+                std::holds_alternative<JoinParagraphs>(history[i].step)) {
+                const Paragraphs restored = paragraphsOf(document);
+                for (const auto& [id, node] : paragraphsOf(versions[i]))
+                    if (touchedBy[i].contains(id))
+                        REQUIRE(restored.at(id) == node);
+            }
         }
         for (std::size_t i = 0; i < history.size(); ++i) {
             INFO("redo of step " << i << " of kind " << history[i].step.index());
