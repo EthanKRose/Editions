@@ -47,7 +47,7 @@ Each ends with: every exit criterion run and recorded in `docs/PROGRESS.md`, the
 | **M2** Editing on a page | `QtTextShaper`, breaking, pagination, checkpoints, worker, canvas, caret, selection, IME, clipboard, zoom (SPEC 7.1 to 7.3, 7.8 to 7.10, 10) | A multi-page document can be typed and edited in the real app. Keystroke p95 < 16 ms. Golden layout tests pass. Incremental layout equals full layout on random edits, including an edit before the worker finishes. Shaping checks from the experiment pass on all three systems | M1 | Shaping differs on Windows or Linux. Shaper tests are the first task, HarfBuzz behind the same interface is the fallback |
 | **M3** Everyday formatting | Toolbar, dialogs, styles, lists, find and replace, inline images, simple tables, headers, footers, page numbers, page setup | Every basic feature works by mouse and by keyboard, with undo, shown by UI tests over the action table | M2 | Table layout across pages. Row splitting and its progress rule are tested with generated bad cases |
 | **M4** Files, 0.1 | `.docx` read and write for the whole model, PDF, Markdown, RTF, text, printing, atomic save, verification, autosave, recovery, installers (SPEC 8) | All M3 features survive a `.docx` round trip. Killing the app mid-edit loses under a minute of work. Fuzzing (1 h per target) finds no crash. Installers build on three systems | M3 | The largest milestone, and data loss. Preservation and safe saving come before breadth; real Word checks go to Ethan |
-| **M5** Advanced layout | Merged cells, wrapped images, columns, sections, footnotes (SPEC 7.4 to 7.7) | Golden tests cover combinations, including a footnote inside a column next to a wrapped image. Generated bad cases terminate. Round trips pass | M4 | Rules that end alone may not end together. Hard limits plus termination tests |
+| **M5** Advanced layout | Merged cells, wrapped images, columns, sections, footnotes (SPEC 7.4 to 7.7) | Golden tests cover combinations, including a footnote inside a column next to a wrapped image. Generated bad cases terminate. Round trips pass | M4 | Rules that end alone may not end together. Hard limits plus termination tests. Also decide note order after a continuous section break: the current rule prints the later section's notes above the earlier ones (SPEC 7.5) |
 | **M6** Review tools | Tracked changes, comments with replies, spell check | Accept and reject work across paragraph and table boundaries, with undo. Round trips keep authors and dates | M5 | Layered changes by several authors. The laws are extended to documents that already hold revisions |
 | **M7** References | Contents, navigation pane, bookmarks, captions, cross-references, hyperlinks | Contents page numbers are right after edits that move pages. Round trips pass | M6 | Page numbers that never settle. The pass limit in SPEC 7.8 and tests at page boundaries |
 | **M8** Hardening, 1.0 | Performance, accessibility, dark mode, packaging, documentation | All performance targets met. No known data-loss bug. Installers for three systems. README complete | M7 | Unsigned installers cause warnings. Signing needs Ethan's certificates, so the README explains the steps |
@@ -62,7 +62,7 @@ Order inside M4: safe ZIP and XML layer, `.docx` reader, writer, round trip, saf
 CMakeLists.txt  CMakePresets.json  .clang-format  .clang-tidy  LICENSE  README.md  THIRD_PARTY.md
 cmake/          AddLibrary.cmake  CheckIncludes.cmake  Dependencies.cmake  Warnings.cmake
 src/core/base/  result.h  units.h
-src/core/text/  sanitize.{h,cpp}  graphemes.{h,cpp}
+src/core/text/  legal_text.{h,cpp}  graphemes.{h,cpp}
 src/core/model/ properties.h  nodes.h  block_list.{h,cpp}  document.{h,cpp}  equality.cpp  validate.{h,cpp}
 src/core/style/ stylesheet.{h,cpp}  resolver.{h,cpp}  numbering.{h,cpp}  defaults.{h,cpp}
 src/core/edit/  mapping.{h,cpp}  step.h  apply_text.cpp  apply_blocks.cpp  anchors.{h,cpp}  editor.{h,cpp}
@@ -163,17 +163,17 @@ All tasks: **owner** core-engineer unless stated. All code is in `src/core`, tes
 
 ### Task M1.1: Results, legal text and graphemes
 
-**Spec:** 4.1, 11. **Files:** `base/result.h`, `text/sanitize.{h,cpp}`, `text/graphemes.{h,cpp}`, tests.
+**Spec:** 4.1, 11. **Files:** `base/result.h`, `text/legal_text.{h,cpp}`, `text/graphemes.{h,cpp}`, tests.
 
-**Produces:** `Result<T>` with `Error{code, message, context}`; `std::u16string sanitizeText(std::u16string_view)`; `nextGrapheme`, `prevGrapheme`, `wordAt` as in 4.1.
+**Produces:** `Result<T>` with `Error{code, message, context}`; `std::u16string legalText(std::u16string_view)`; `nextGrapheme`, `prevGrapheme`, `wordAt` as in 4.1.
 
 - [ ] Tests:
 
 ```cpp
-CHECK(sanitizeText(u"a\u000Bb\u000Cc") == u"a\uFFFDb\uFFFDc");         // control characters
-CHECK(sanitizeText(u"tab\tline\n") == u"tab\tline\n");
-CHECK(sanitizeText(std::u16string{u'x', char16_t(0xD83D)}) == u"x\uFFFD"); // lone surrogate
-CHECK(sanitizeText(u"\uFFFC\uFFFE") == u"\uFFFD\uFFFD");
+CHECK(legalText(u"a\u000Bb\u000Cc") == u"a\uFFFDb\uFFFDc");         // control characters
+CHECK(legalText(u"tab\tline\n") == u"tab\tline\n");
+CHECK(legalText(std::u16string{u'x', char16_t(0xD83D)}) == u"x\uFFFD"); // lone surrogate
+CHECK(legalText(u"\uFFFC\uFFFE") == u"\uFFFD\uFFFD");
 const std::u16string family = u"\U0001F469\u200D\U0001F469\u200D\U0001F467";   // 8 units
 CHECK(nextGrapheme(family, 0) == 8);
 CHECK(prevGrapheme(u"e\u0301", 2) == 0);
@@ -187,7 +187,7 @@ CHECK(nextGrapheme(u"\r\n", 0) == 2);
 
 **Spec:** 4.2, 4.3, 4.5. **Files:** `model/*`, `tests/unit/core/{block_list,equality,validate}_test.cpp`, `tests/support/build.h`.
 
-**Produces:** the node types of 4.2, `BlockList` (chunks of at most 128, `replace`, `insert`, `erase`, `find`), deep `operator==`, `std::vector<Violation> validate(const Document&)`, and test builders `doc(p(u"text"), table(...))`.
+**Produces:** the node types of 4.2, `BlockList` (chunks of at most 128, `replace`, `insert`, `erase`, `find`), deep `operator==`, `std::vector<Violation> validate(const Document&)`, `validateTouched` for release builds, and test builders `doc(p(u"text"), table(...))`.
 
 - [ ] `BlockList` tests: replacing one of 10,000 blocks leaves every other chunk pointer unchanged; inserting and erasing at chunk edges keeps order and the size limit.
 - [ ] `validate` tests: one valid document that uses every node type, and for each invariant in 4.3 at least one broken document that reports exactly that invariant. The valid set includes a section break inside a `Wrapper` and a cell that ends in a `Wrapper`.
@@ -233,22 +233,22 @@ CHECK(nextGrapheme(u"\r\n", 0) == 2);
 
 **Spec:** 5.1, 5.3, 5.6. **Files:** `edit/editor.*`, tests.
 
-**Produces:** `class Editor` as in 5.6, with state IDs, `StateId markSnapshot()`, `void markSaved(StateId)`, `bool isModified() const`.
+**Produces:** `class Editor` as in 5.6, with `StateId`, `SaveSnapshot takeSaveSnapshot()`, `void markSaved(StateId)`, `bool isModified() const`, and the free function `applyToCopy`.
 
 - [ ] Tests:
 
 ```cpp
 // save, undo twice, make two other edits: the history has the same length, but the document differs
-edit(5); editor.markSaved(editor.markSnapshot());
+edit(5); editor.markSaved(editor.takeSaveSnapshot().state);
 editor.undo(); editor.undo(); edit(2);
 CHECK(editor.isModified());
 // typing right after a save must not merge into the saved step
-type(u"abc"); editor.markSaved(editor.markSnapshot()); type(u"def");
+type(u"abc"); editor.markSaved(editor.takeSaveSnapshot().state); type(u"def");
 CHECK(editor.isModified());
 editor.undo(); CHECK_FALSE(editor.isModified());
 ```
 
-- [ ] Also: a transaction whose second step fails leaves `document()` pointing at the same nodes; coalescing stops at each condition in 5.3, using the injected clock; the selection returns on undo and redo; an observer sees `before`, `after` and the mapping once per transaction.
+- [ ] Also: edits made between `takeSaveSnapshot` and `markSaved` leave the document modified; a transaction whose second step fails leaves `document()` pointing at the same nodes; coalescing stops at each condition in 5.3, using the injected clock; the selection returns on undo and redo; an observer sees `before`, `after` and the mapping once per transaction.
 - [ ] Implement. Commit: `Add the editor with unlimited undo`.
 
 ### Task M1.8: Text, formatting and paste commands, with the property generator
@@ -257,9 +257,9 @@ editor.undo(); CHECK_FALSE(editor.isModified());
 
 **Files:** `commands/{text,format,slice}.*`, `tests/property/{generator.h,generator.cpp,undo_test.cpp}`, unit tests.
 
-**Produces:** `insertText`, `deleteSelection`, `splitParagraph`, `applyRunProps`, `applyParagraphProps`, `applyStyle`, `setList`, `copySlice`, `pasteSlice`; `RandomEdits(seed).run(editor, count)` with shrinking.
+**Produces:** `insertText` (with an optional replacement range, for IME), `deleteSelection`, `splitParagraph`, `applyRunProps`, `applyParagraphProps`, `applyStyle`, `setList`, `copySlice`, `prepareSlice`, `pasteSlice`; `DocumentLimits`; `RandomEdits(seed).run(editor, count)` with shrinking.
 
-- [ ] Unit tests for every rule in 5.5: properties after a join, a section break kept or removed, container and table edges, new IDs and renewed references on paste. Positions inside a grapheme cluster snap to its start.
+- [ ] Unit tests for every rule in 5.5: properties after a join, a section break kept or removed, every row of the paste table, container and table edges, new IDs and renewed references on paste. Positions inside a grapheme cluster snap to its start.
 - [ ] Property test, 2,000 sequences of 20 to 200 commands in `release`, 200 in `debug` and `asan`: `validate` is empty after each transaction, undoing all equals the original, redoing all equals the final state.
 - [ ] Prove the generator can fail: with a deliberately wrong inverse in a local build it reports a seed and a shrunk sequence. Commit: `Add editing commands and random-edit tests`.
 

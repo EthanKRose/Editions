@@ -28,3 +28,16 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-21 | Keep Qt shaping behind `TextShaper`, with the usage rules in SPEC 7.2; no HarfBuzz stack | The shaping experiment passed: exact breaks, correct carets, 0 pixels different from Qt's own drawing |
 | 2026-12-21 | `.docx` known parts are regenerated from the model with opaque nodes; other parts are copied without recompressing | The preservation experiment passed: one word was the only difference in canonical XML |
 | 2026-12-21 | Never use LibreOffice's plain-text export in tests; use ODT or PDF, with time and file-size caps | On the experiment's fixture it wrote a 4 GB temporary file and did not finish, for the unedited input too |
+| 2026-12-21 | Modified means the current state ID differs from the saved one; IDs are never reused | An index into the history can match a different document after undo |
+| 2026-12-21 | No join crosses the edge of a cell, content control or contents list | A heading pulled into a contents list would vanish at the next update |
+| 2026-12-21 | Fields are atomic only with a plain instruction and no form data; otherwise paired markers around an editable result | Nested instructions and form data survive a save |
+| 2026-12-21 | Common rule-breaking `.docx` files are repaired on import and reported, not refused | Valid Word files must open |
+| 2026-12-21 | Anchor changes carry the whole record, payload included; comment threads without an anchor stay in the table but are not shown or exported | Undo restores names and threads exactly |
+| 2026-12-21 | Accept and reject resolve rows and tables before paragraph marks; one shared function repairs merged cells | Paragraphs around a removed table must join again |
+| 2026-12-21 | Release builds validate the touched nodes after every transaction, not the whole document | Full validation on every keystroke is too slow for long documents |
+| 2026-12-21 | Incremental layout compares against, and reuses pages of, the last complete layout only | Partial results would mix pages of two documents |
+| 2026-12-21 | Footnotes never wrap; a later section's notes stand above an earlier section's on the same page | Keeps page filling to one pass |
+| 2026-12-21 | Saves are exported to our own temporary file, verified, then streamed into `QSaveFile` | `QSaveFile` cannot be read back before it replaces the target |
+| 2026-12-21 | No compression-ratio limit for opened files; nesting, column and image limits are also enforced while editing | Large real tables exceed any useful ratio, and a document must never become unsaveable unnoticed |
+| 2026-12-21 | Relationships in opaque content are stored resolved and rewritten for the part being written | Relationship IDs are valid in one part only |
+| 2026-12-21 | Rejected review claims and their reasons are in `docs/reviews/design-review.md` | One place for them |
