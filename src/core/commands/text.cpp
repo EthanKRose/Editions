@@ -177,10 +177,8 @@ void split(Draft& draft, const Draft& untracked, IdSource& ids, Revisions& revis
     // Behind a deleted end the text of the next paragraph goes on.
     const bool goesOn = isOn && like->mark.marks && like->mark.marks->deleted;
     const std::uint32_t place = splitAt(untracked.document(), *like, caret, isOn);
-    // What is behind the caret is the same in both.
-    const std::uint32_t offset = place == caret
-                                     ? draft.caret().offset
-                                     : static_cast<std::uint32_t>(paragraph->text.size()) - (length - place);
+    // Behind the caret there may be field markers that are only marked as deleted here.
+    const std::uint32_t offset = splitAt(draft.document(), *paragraph, draft.caret().offset, isOn);
     ParagraphAttrs first = attrsOf(*paragraph);
     first.mark = {first.mark.props, revisions.insertedMark(), nullptr};
     ParagraphAttrs second = revisions.formatted(attrsOf(*paragraph), like->props);

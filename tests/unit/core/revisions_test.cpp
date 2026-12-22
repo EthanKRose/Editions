@@ -403,6 +403,11 @@ TEST_CASE("tracked: Backspace takes Enter back with the older records of the par
     }
 }
 
+TEST_CASE("tracked: Enter over a field marker splits behind the fields that end there") {
+    checkAnn(u"{[<2]<3=3<1=2>2} {a=1>1>3}", enter, u"{-<2-<3=3}+ {^<1-=2>2-} {a=1>1>3}");
+    checkAccepted(u"{[<2]<3=3<1=2>2} {a=1>1>3}", {enter});
+}
+
 TEST_CASE("tracked: Enter keeps an older record of the paragraph end where it changes that") {
     checkAnn(u"{a^b}b`", enter, u"{a}b+ {^b}b`");
     checkAnn(u"H{a^}b`", enter, u"H{a}b+` N{^}p");
