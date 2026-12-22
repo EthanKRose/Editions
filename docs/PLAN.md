@@ -259,9 +259,9 @@ editor.undo(); CHECK_FALSE(editor.isModified());
 
 **Produces:** `insertText` (with an optional replacement range, for IME), `deleteSelection`, `splitParagraph`, `applyRunProps`, `applyParagraphProps`, `applyStyle`, `setList`, `copySlice`, `prepareSlice`, `pasteSlice`; `DocumentLimits`; `RandomEdits(seed).run(editor, count)` with shrinking.
 
-- [ ] Unit tests for every rule in 5.5: properties after a join, a section break kept or removed, every row of the paste table, container and table edges, new IDs and renewed references on paste. Positions inside a grapheme cluster snap to its start.
-- [ ] Property test, 2,000 sequences of 20 to 200 commands in `release`, 200 in `debug` and `asan`: `validate` is empty after each transaction, undoing all equals the original, redoing all equals the final state.
-- [ ] Prove the generator can fail: with a deliberately wrong inverse in a local build it reports a seed and a shrunk sequence. Commit: `Add editing commands and random-edit tests`.
+- [x] Unit tests for every rule in 5.5: properties after a join, a section break kept or removed, every row of the paste table, container and table edges, new IDs and renewed references on paste. Positions inside a grapheme cluster snap to its start.
+- [x] Property test, 2,000 sequences of 20 to 200 commands in `release`, 200 in `debug` and `asan`: `validate` is empty after each transaction, undoing all equals the original, redoing all equals the final state.
+- [x] Prove the generator can fail: with a deliberately wrong inverse in a local build it reports a seed and a shrunk sequence. Commit: `Add editing commands and random-edit tests`.
 
 ### Task M1.9: Table commands and repair
 
