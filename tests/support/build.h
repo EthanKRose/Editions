@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -270,6 +271,22 @@ template <class Change> BlockList withParagraph(const BlockList& list, BlockId i
         change(copy);
         return each.replace(each.indexOf(id), block(std::move(copy)));
     });
+}
+
+using Paragraphs = std::map<BlockId, Ref<Paragraph>>;
+
+// All paragraphs of all stories, wherever they are nested.
+inline Paragraphs paragraphsOf(const Document& document) {
+    Paragraphs result;
+    for (const Ref<Story>& each : document.stories->all()) {
+        withLists(each->blocks, {}, [&](BlockList list, BlockId /*parent*/) {
+            for (const Block& child : list)
+                if (const auto* paragraph = std::get_if<Ref<Paragraph>>(&child))
+                    result.emplace((*paragraph)->id, *paragraph);
+            return list;
+        });
+    }
+    return result;
 }
 
 } // namespace de::test

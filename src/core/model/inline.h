@@ -18,6 +18,9 @@ namespace de {
 
 // What stands inside a paragraph (SPEC 4.2, 4.5, 4.6). Immutable once shared; equality is deep.
 
+// Stands in the text for each inline object.
+inline constexpr char16_t objectCharacter = 0xFFFC;
+
 // Its pointer is its identity: runs that share it are one link, runs with equal but separate ones are two.
 // Unknown content belongs to the link, not to a run, so it never keeps runs of one link from being merged.
 struct Link {

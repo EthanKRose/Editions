@@ -22,21 +22,6 @@ using namespace de::test;
 
 namespace {
 
-using Paragraphs = std::map<BlockId, Ref<Paragraph>>;
-
-Paragraphs paragraphsOf(const Document& document) {
-    Paragraphs result;
-    for (const Ref<Story>& each : document.stories->all()) {
-        withLists(each->blocks, {}, [&](BlockList list, BlockId /*parent*/) {
-            for (const Block& child : list)
-                if (const auto* paragraph = std::get_if<Ref<Paragraph>>(&child))
-                    result.emplace((*paragraph)->id, *paragraph);
-            return list;
-        });
-    }
-    return result;
-}
-
 // Inserts one UTF-16 unit, an object character if `object` is given, into the run at the offset.
 void insertUnit(Paragraph& paragraph, std::size_t offset, char16_t unit,
                 std::optional<InlineObject> object = {}) {

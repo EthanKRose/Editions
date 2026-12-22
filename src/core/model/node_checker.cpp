@@ -13,8 +13,6 @@ namespace de {
 
 namespace {
 
-constexpr char16_t objectCharacter = 0xFFFC;
-
 // Whether the outermost block on one side is a paragraph, looking into containers. A null pointer counts as
 // one, because it is reported as such. Recurses with the nesting of blocks, which importers and commands cap
 // (SPEC 5.5, 8.6).
