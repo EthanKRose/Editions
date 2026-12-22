@@ -228,7 +228,7 @@ class FieldValues {                       // derived, immutable, replaced as a w
 | `SetAnchor{id, record or none}` | Adds, changes, renames or removes an anchor explicitly, payload included | identity |
 | `SetPart{part, value}` | Replaces styles, numbering, settings, final section, comments table, or one story | identity; for a story, as for removed blocks |
 
-`SplitParagraph` and `JoinParagraphs` take the attributes as `ParagraphAttrs` (properties, property change, mark). Their inverses also carry the old nodes, which are put back themselves when they equal the result, so that the layout cache still knows them. `ReplaceChildren` names its parent as a story or a block, because a story has no `BlockId`; its children are blocks, rows or cells. `SetBlockAttrs` has one attribute struct per node type.
+`SplitParagraph` and `JoinParagraphs` take the attributes as `ParagraphAttrs` (properties, property change, mark). Their inverses also carry the old nodes, which are put back themselves when they equal the result, so that the layout cache still knows them. `ReplaceChildren` names its parent as a story or a block, because a story has no `BlockId`; its children are blocks, rows or cells. `SetBlockAttrs` has one attribute struct per node type. `SetPart` is a variant whose type names the part, with `SetStory` and `RemoveStory` for stories. When no paragraph is left to fall back to, a position maps to no block, with `deleted` set.
 
 Nine steps are enough for the 1.0 commands. Typing uses only the first. A new step type needs an entry in `DECISIONS.md` and in the property-test generator.
 
