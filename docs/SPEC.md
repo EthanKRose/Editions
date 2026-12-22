@@ -141,7 +141,7 @@ Neighbouring rows (or cells) that hold the same shell pointer are inside one con
 1. A story, a cell, a `Wrapper` and a `FieldBlock` contain at least one paragraph. Their last block is a paragraph, or a `Wrapper` or `FieldBlock` whose last descendant is one. The first block of a `FieldBlock` obeys the same rule.
 2. Runs cover the text exactly, none is empty, equal neighbours are merged, and none ends inside a surrogate pair. Objects match U+FFFC characters in number and order.
 3. Block IDs are unique. A section break appears only on a paragraph whose ancestors up to the body are all `Wrapper` or `FieldBlock`; in a `FieldBlock`, only on its last paragraph.
-4. Anchor positions exist, and start is not after end. Two `InlineWrapper` ranges are nested or apart, never crossing: XML cannot express that.
+4. Anchor positions exist, are not inside a surrogate pair, and start is not after end. Two `InlineWrapper` ranges are nested or apart, never crossing: XML cannot express that.
 5. Row spans fit the grid: `gridBefore` + sum of `gridSpan` + `gridAfter` ≤ number of grid columns. A `vMerge` continuation has a cell of the same span above it.
 6. Every numbering, comment and note ID that is used exists. A style ID may be unknown: it resolves as the default style and is kept.
 
@@ -228,7 +228,7 @@ class FieldValues {                       // derived, immutable, replaced as a w
 | `SetAnchor{id, record or none}` | Adds, changes, renames or removes an anchor explicitly, payload included | identity |
 | `SetPart{part, value}` | Replaces styles, numbering, settings, final section, comments table, or one story | identity; for a story, as for removed blocks |
 
-`SplitParagraph` and `JoinParagraphs` take the attributes as `ParagraphAttrs` (properties, property change, mark). Their inverses also carry the old nodes, which are put back themselves when they equal the result, so that the layout cache still knows them. `ReplaceChildren` names its parent as a story or a block, because a story has no `BlockId`; its children are blocks, rows or cells. `SetBlockAttrs` has one attribute struct per node type. `SetPart` is a variant whose type names the part, with `SetStory` and `RemoveStory` for stories. When no paragraph is left to fall back to, a position maps to no block, with `deleted` set.
+`SplitParagraph` and `JoinParagraphs` take the attributes as `ParagraphAttrs` (properties, property change, mark). Their inverses also carry the old nodes, which are put back themselves when they equal the result, so that the layout cache still knows them. `ReplaceChildren` names its parent as a story or a block, because a story has no `BlockId`; its children are blocks, rows or cells. `SetBlockAttrs` has one attribute struct per node type. `SetPart` is a variant whose type names the part, with `SetStory` and `RemoveStory` for stories. Without a fallback named by its creator, a step sends the positions of each removed paragraph to the end of the nearest surviving paragraph before it in the old reading order, else to the start of the nearest one after it, in the same story. So positions keep their order as long as the surviving blocks do. When no paragraph is left, a position maps to no block, with `deleted` set.
 
 Nine steps are enough for the 1.0 commands. Typing uses only the first. A new step type needs an entry in `DECISIONS.md` and in the property-test generator.
 
@@ -348,6 +348,8 @@ A flat vector copied when an anchor moves costs about 240 KB for 5,000 anchors, 
 
 - **Whole range.** An anchor that covered something before a step and nothing after it has lost its whole range. This is decided per step by comparing its range before and after, not from `deleted`: a paragraph break counts as content, so the join that ends a deletion across paragraphs can be the step that removes a bookmark.
 - One `ReplaceText` with new text that covers the whole range counts as "replaced". An `InlineWrapper` is kept only if exactly its range is replaced; if more is replaced, it is removed. An `OpaqueRange` moves to `from`, before the new text, although 5.2 keeps edges.
+- An anchor whose end maps to no block is removed, whatever its kind: its story is gone. If surviving blocks changed order and the ends are reversed, they are swapped.
+- An end that a rebuilt paragraph leaves inside a surrogate pair moves to the start of the pair. `validate` reports anchors inside a pair (rule 4).
 - A collapsed anchor uses `Before` for both ends, so that inserting text at it cannot reverse the ends.
 - Where one `InlineWrapper` ends exactly where another starts, text inserted between them belongs to the first: the second one's start maps with `After`. Otherwise both would grow and cross.
 - An `InlineWrapper` lies in one paragraph. A split at its start moves it to the second half; a split at its end leaves it on the first. A split strictly inside is refused by the step, and commands insert a line break instead (5.5).
