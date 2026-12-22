@@ -420,6 +420,18 @@ TEST_CASE("tracked: Enter over a field marker splits behind the fields that end 
 TEST_CASE("tracked: Enter keeps an older record of the paragraph end where it changes that") {
     checkAnn(u"{a^b}b`", enter, u"{a}b+ {^b}b`");
     checkAnn(u"H{a^}b`", enter, u"H{a}b+` N{^}\"p"); // with one of Enter, although it looks as it once did
+    checkAnn(u"{a^}b`", enter, u"{a}b+` {^}\"");
+    Session s(u"H{a^}b`");
+    s.run(enter);
+    const auto oldLook = [&s](std::size_t index) { return s.paragraph(index).mark.marks->formatted->old; };
+    CHECK(*oldLook(1) == *oldLook(0));
+
+    // Over a selection the second half gets the properties of the first paragraph, here its own old ones.
+    checkAnn(u"{a[b} H{c]d}p", enter, u"{a-b-}- H{-c-}+p {^d}p");
+    Session over(u"{a[b} H{c]d}p");
+    over.run(enter);
+    over.run(backspace);
+    CHECK(over.text() == written(u"{a-b-}- H{-c-^d}p"));
 }
 
 TEST_CASE("tracked: Backspace takes Enter back, but not what changed after it") {
