@@ -16,7 +16,12 @@ constexpr std::size_t maxChain = 64;
 
 // The name by which a style is the same in two documents.
 std::u16string nameOf(const Style& style) {
-    return style.name.empty() ? std::u16string(style.id.begin(), style.id.end()) : style.name;
+    if (!style.name.empty())
+        return style.name;
+    std::u16string result; // only to compare, so each byte of the ID may stand for itself
+    for (const char byte : style.id)
+        result += static_cast<unsigned char>(byte);
+    return result;
 }
 
 bool mayNotCross(const OpaqueXml& element) {

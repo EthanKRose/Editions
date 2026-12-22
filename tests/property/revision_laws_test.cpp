@@ -444,13 +444,21 @@ bool hasBrokenField(const Document& before, const Document& after) {
                                [&whole](const auto& pair) { return whole[pair.first] != pair.second; });
 }
 
+// An author's name for a report. The names here are ASCII.
+std::string printable(std::u16string_view name) {
+    std::string result;
+    for (const char16_t unit : name)
+        result += unit < 0x80 ? static_cast<char>(unit) : '?';
+    return result;
+}
+
 // Resolves what the filter means and checks what became of the rest.
 void resolve(Session& session, const RevisionFilter& filter, Resolution resolution) {
     if (session.problem())
         return;
     const bool isAccept = resolution == Resolution::Accept;
     session.note(std::string(isAccept ? "accept" : "reject") + (filter.range ? " the selected" : " all") +
-                 (filter.author ? " by " + std::string(filter.author->begin(), filter.author->end()) : "") +
+                 (filter.author ? " by " + printable(*filter.author) : "") +
                  (filter.kind ? " of kind " + std::to_string(static_cast<int>(*filter.kind)) : ""));
     const Document before = session.editor.document();
     session.run(resolveRevisions(session.editor.context(), filter, resolution));
