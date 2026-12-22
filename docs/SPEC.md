@@ -139,7 +139,7 @@ Neighbouring rows (or cells) that hold the same shell pointer are inside one con
 `validate(const Document&)` checks these for the whole document. It runs after every import in all builds, and after every transaction in debug and test builds. In release builds a transaction runs `validateTouched`, which checks the same rules for the nodes the transaction created, the tables that contain them, and the anchors and references in them.
 
 1. A story, a cell, a `Wrapper` and a `FieldBlock` contain at least one paragraph. Their last block is a paragraph, or a `Wrapper` or `FieldBlock` whose last descendant is one. The first block of a `FieldBlock` obeys the same rule.
-2. Runs cover the text exactly, none is empty, equal neighbours are merged. Objects match U+FFFC characters in number and order.
+2. Runs cover the text exactly, none is empty, equal neighbours are merged, and none ends inside a surrogate pair. Objects match U+FFFC characters in number and order.
 3. Block IDs are unique. A section break appears only on a paragraph whose ancestors up to the body are all `Wrapper` or `FieldBlock`; in a `FieldBlock`, only on its last paragraph.
 4. Anchor positions exist, and start is not after end. Two `InlineWrapper` ranges are nested or apart, never crossing: XML cannot express that.
 5. Row spans fit the grid: `gridBefore` + sum of `gridSpan` + `gridAfter` ≤ number of grid columns. A `vMerge` continuation has a cell of the same span above it.
