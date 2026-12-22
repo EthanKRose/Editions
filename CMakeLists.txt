@@ -62,6 +62,22 @@ if(BUILD_TESTING)
     # one token: a list arrives joined by ";". The timeout catches a grapheme walk that turns quadratic.
     catch_discover_tests(de_core_tests EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
 
+    # Random edits. The sequences are shared out among several test cases, so that CTest runs them in parallel.
+    add_executable(de_property_tests
+        tests/property/edit_commands.cpp
+        tests/property/generator.cpp
+        tests/property/start_document.cpp
+        tests/property/undo_test.cpp)
+    target_include_directories(de_property_tests PRIVATE tests)
+    target_link_libraries(de_property_tests PRIVATE de_core Catch2::Catch2WithMain)
+    target_compile_definitions(de_property_tests PRIVATE
+        DE_PROPERTY_SEQUENCES=$<IF:$<CONFIG:Debug>,200,2000>
+        $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)  # std::getenv
+    de_set_warnings(de_property_tests)
+    # With abort_on_error, Catch2 still prints the seed after a sanitizer report.
+    catch_discover_tests(de_property_tests TEST_PREFIX "property: " EXTRA_ARGS --rng-seed=1
+        PROPERTIES TIMEOUT 600 ENVIRONMENT "ASAN_OPTIONS=abort_on_error=1")
+
     # Reading the wrong side of a Result aborts, so each way of doing it needs its own program. Assertions
     # exist in Debug only; result_test.cpp covers the other builds.
     foreach(side IN ITEMS 1 2 3 4 5)

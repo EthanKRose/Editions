@@ -1,0 +1,378 @@
+#include "property/generator.h"
+
+#include "core/commands/format.h"
+#include "core/commands/list.h"
+#include "core/commands/slice.h"
+#include "core/commands/text.h"
+#include "core/text/graphemes.h"
+#include "core/text/legal_text.h"
+
+#include <algorithm>
+#include <limits>
+
+namespace de::test::property {
+
+namespace {
+
+// --- Places
+
+std::uint32_t lengthOf(const Paragraph& paragraph) {
+    return static_cast<std::uint32_t>(paragraph.text.size());
+}
+
+// The start, the end, or anywhere but inside a surrogate pair.
+Position placeIn(const Paragraph& paragraph, const Choices& choices, std::size_t argument) {
+    const std::size_t edge = choices.pick(argument, 4);
+    if (edge == 0)
+        return {paragraph.id, 0};
+    if (edge == 1)
+        return {paragraph.id, lengthOf(paragraph)};
+    const std::size_t offset = choices.pick(argument, paragraph.text.size() + 1);
+    return {paragraph.id,
+            static_cast<std::uint32_t>(offset - (insideSurrogatePair(paragraph.text, offset) ? 1 : 0))};
+}
+
+// A paragraph as its story and its number there.
+struct Chosen {
+    StoryText text;
+    std::size_t index = 0;
+
+    const Paragraph& paragraph() const { return *text.paragraphs.at(index); }
+};
+
+// First the story, half of the time the body, so that each kind of story has its share.
+Chosen chooseParagraph(const Document& document, const Choices& choices, std::size_t argument) {
+    std::vector<StoryText> texts = storyTexts(document);
+    const std::size_t story = choices.pick(argument, 2) == 0 ? 0 : choices.pick(argument, texts.size());
+    Chosen result{std::move(texts.at(story)), 0};
+    result.index = choices.pick(argument, result.text.paragraphs.size());
+    return result;
+}
+
+Chosen find(const Document& document, BlockId block) {
+    for (StoryText& text : storyTexts(document))
+        for (std::size_t i = 0; i < text.paragraphs.size(); ++i)
+            if (text.paragraphs[i]->id == block)
+                return {std::move(text), i};
+    return {};
+}
+
+// At most this many paragraphs before or after, in the same story.
+Chosen nearby(Chosen from, std::size_t most, const Choices& choices, std::size_t argument) {
+    const std::size_t first = from.index - std::min(from.index, most);
+    const std::size_t last = std::min(from.index + most, from.text.paragraphs.size() - 1);
+    from.index = first + choices.pick(argument, last - first + 1);
+    return from;
+}
+
+// --- Caret and selection
+
+void moveCaret(Session& session, const Choices& choices) {
+    const Position to =
+        placeIn(chooseParagraph(session.editor.document(), choices, 0).paragraph(), choices, 1);
+    session.select({to, to});
+}
+
+void moveByCluster(Session& session, const Choices& choices) {
+    const Position head = session.editor.selection().head;
+    const Chosen at = find(session.editor.document(), head.block);
+    const std::u16string& text = at.paragraph().text;
+    const std::size_t offset =
+        choices.pick(0, 2) == 0 ? prevGrapheme(text, head.offset) : nextGrapheme(text, head.offset);
+    const Position to{head.block, static_cast<std::uint32_t>(offset)};
+    session.select({to, to});
+}
+
+void selectInParagraph(Session& session, const Choices& choices) {
+    const Chosen chosen = chooseParagraph(session.editor.document(), choices, 0);
+    session.select({placeIn(chosen.paragraph(), choices, 1), placeIn(chosen.paragraph(), choices, 2)});
+}
+
+// Both ends anywhere near each other, so often in different containers, and backwards as often as forwards.
+void selectNearby(Session& session, const Choices& choices) {
+    const Chosen anchor = chooseParagraph(session.editor.document(), choices, 0);
+    const Chosen head = nearby(anchor, 4, choices, 2);
+    session.select({placeIn(anchor.paragraph(), choices, 1), placeIn(head.paragraph(), choices, 2)});
+}
+
+void selectFar(Session& session, const Choices& choices) {
+    const Chosen anchor = chooseParagraph(session.editor.document(), choices, 0);
+    const Chosen head = nearby(anchor, anchor.text.paragraphs.size(), choices, 2);
+    session.select({placeIn(anchor.paragraph(), choices, 1), placeIn(head.paragraph(), choices, 2)});
+}
+
+// Strictly inside a content control in a line, where some rules differ.
+void moveIntoControl(Session& session, const Choices& choices) {
+    const Document& document = session.editor.document();
+    std::vector<Anchor> controls;
+    for (const Anchor& anchor : document.anchors->anchors())
+        if (anchor.kind == AnchorKind::InlineWrapper && anchor.end.offset > anchor.start.offset + 2)
+            controls.push_back(anchor);
+    if (controls.empty())
+        return;
+    const Anchor& chosen = controls.at(choices.pick(0, controls.size()));
+    const Chosen at = find(document, chosen.start.block);
+    const auto placeInside = [&](std::size_t argument) {
+        const std::size_t length = chosen.end.offset - chosen.start.offset;
+        const std::size_t offset = chosen.start.offset + 1 + choices.pick(argument, length - 1);
+        return Position{
+            chosen.start.block,
+            static_cast<std::uint32_t>(offset - (insideSurrogatePair(at.paragraph().text, offset) ? 1 : 0))};
+    };
+    const Position head = placeInside(1);
+    session.select({choices.pick(0, 2) == 0 ? head : placeInside(2), head});
+}
+
+void selectEverything(Session& session, const Choices& choices) {
+    const Chosen chosen = chooseParagraph(session.editor.document(), choices, 0);
+    const Paragraph& last = *chosen.text.paragraphs.back();
+    const Position start{chosen.text.paragraphs.front()->id, 0};
+    const Position end{last.id, lengthOf(last)};
+    session.select(choices.pick(1, 2) == 0 ? Selection{start, end} : Selection{end, start});
+}
+
+// --- Text
+
+// Whole words, clusters of several units, right-to-left text, line ends, and what no document may hold.
+std::u16string chooseText(const Choices& choices, std::size_t argument) {
+    static const std::vector<std::u16string> texts{u"x",
+                                                   u" ",
+                                                   u"word ",
+                                                   u"e\u0301",
+                                                   u"\u0301",
+                                                   u"\U0001F469\u200D\U0001F467",
+                                                   u"\u05E9\u05DC",
+                                                   u"\r\ny\n",
+                                                   u"\t",
+                                                   std::u16string(1, u'\0'),
+                                                   std::u16string(1, char16_t{0xD83D}),
+                                                   std::u16string(1, char16_t{0xDC69}),
+                                                   u"\uFFFC",
+                                                   u""};
+    return texts.at(choices.pick(argument, texts.size()));
+}
+
+std::string unitsOf(std::u16string_view text) {
+    std::string result = "units";
+    for (const char16_t unit : text)
+        result += " " + std::to_string(static_cast<unsigned>(unit));
+    return result;
+}
+
+void type(Session& session, const Choices& choices) {
+    const std::u16string text = chooseText(choices, 0);
+    session.note(unitsOf(text));
+    session.run(insertText(session.editor.context(), text));
+}
+
+// Several keys, mostly quick enough to be one undo step.
+void typeKeys(Session& session, const Choices& choices) {
+    for (std::size_t keys = 2 + choices.pick(0, 5); keys > 0; --keys) {
+        const std::u16string text = choices.pick(1, 5) == 4 ? u" " : u"k";
+        session.note(unitsOf(text));
+        session.run(insertText(session.editor.context(), text));
+        session.wait(std::chrono::milliseconds(choices.pick(2, 6) == 5 ? 1000 : 100));
+    }
+}
+
+// What an input method does: the range may lie inside a cluster or surrogate pair, and have any direction.
+void replaceByInputMethod(Session& session, const Choices& choices) {
+    const Position head = session.editor.selection().head;
+    const Chosen here = find(session.editor.document(), head.block);
+    const Chosen there = choices.pick(1, 4) == 3 ? nearby(here, 2, choices, 1) : here;
+    const auto anywhere = [&choices](const Paragraph& paragraph, std::size_t argument) {
+        return Position{paragraph.id,
+                        static_cast<std::uint32_t>(choices.pick(argument, paragraph.text.size() + 1))};
+    };
+    const TextRange range{anywhere(here.paragraph(), 1), anywhere(there.paragraph(), 2)};
+    const std::u16string text = chooseText(choices, 0);
+    session.note(unitsOf(text) + " for block " + std::to_string(range.from.block.value) + " offset " +
+                 std::to_string(range.from.offset) + " to block " + std::to_string(range.to.block.value) +
+                 " offset " + std::to_string(range.to.offset));
+    session.run(insertText(session.editor.context(), text, range));
+}
+
+template <DeleteUnit unit> void erase(Session& session, const Choices& /*choices*/) {
+    session.run(deleteSelection(session.editor.context(), unit));
+}
+
+void enter(Session& session, const Choices& /*choices*/) {
+    session.run(splitParagraph(session.editor.context()));
+}
+
+// --- Formatting
+
+// As a user would, who selects first.
+void selectIfNothingIs(Session& session, const Choices& choices) {
+    if (session.editor.selection().anchor == session.editor.selection().head)
+        selectNearby(session, choices);
+}
+
+void formatText(Session& session, const Choices& choices) {
+    static const std::vector<std::pair<std::string, RunPropsPatch>> patches{
+        {"bold", RunPropsPatch().set(&RunProps::bold, true)},
+        {"no bold", RunPropsPatch().clear(&RunProps::bold)},
+        {"not bold, 18 pt", RunPropsPatch().set(&RunProps::bold, false).set(&RunProps::size, fromPoints(18))},
+        {"no size", RunPropsPatch().clear(&RunProps::size)},
+        {"yellow", RunPropsPatch().set(&RunProps::highlight, Highlight::Yellow)}};
+    const auto& [name, patch] = patches.at(choices.pick(0, patches.size()));
+    if (choices.pick(0, 3) != 0) // else it is for the next typed text
+        selectIfNothingIs(session, choices);
+    session.note(name);
+    session.run(applyRunProps(session.editor.context(), patch));
+}
+
+void formatParagraphs(Session& session, const Choices& choices) {
+    static const std::vector<std::pair<std::string, ParagraphPropsPatch>> patches{
+        {"centre", ParagraphPropsPatch().set(&ParagraphProps::alignment, Alignment::Center)},
+        {"no alignment", ParagraphPropsPatch().clear(&ParagraphProps::alignment)},
+        {"indent", ParagraphPropsPatch()
+                       .set(&ParagraphProps::indentStart, fromPoints(36))
+                       .set(&ParagraphProps::indentFirstLine, -fromPoints(18))},
+        {"no spacing", ParagraphPropsPatch().clear(&ParagraphProps::spaceBefore)}};
+    const auto& [name, patch] = patches.at(choices.pick(0, patches.size()));
+    session.note(name);
+    session.run(applyParagraphProps(session.editor.context(), patch));
+}
+
+void style(Session& session, const Choices& choices) {
+    const std::vector<Ref<Style>>& styles = session.editor.document().styles->styles;
+    const std::size_t chosen = choices.pick(0, styles.size() + 1);
+    const StyleId id = chosen == styles.size() ? "NoSuchStyle" : styles[chosen]->id;
+    session.note(id);
+    if (chosen == styles.size())
+        session.run(applyStyle(session.editor.context(), id),
+                    {"there is no such paragraph or character style"});
+    else
+        session.run(applyStyle(session.editor.context(), id));
+}
+
+// --- Lists
+
+void list(Session& session, const Choices& choices) {
+    const std::vector<NumberingInstance>& lists = session.editor.document().numbering->instances;
+    const std::size_t chosen = choices.pick(0, lists.size() + 2); // the last two: none, and one not there
+    if (chosen == lists.size() + 1) {
+        session.run(setList(session.editor.context(), {std::numeric_limits<std::uint64_t>::max()}),
+                    {"there is no such list"});
+        return;
+    }
+    const NumId id = chosen == lists.size() ? NumId{} : lists[chosen].id;
+    session.note("list " + std::to_string(id.value));
+    session.run(setList(session.editor.context(), id));
+}
+
+void startNewList(Session& session, const Choices& choices) {
+    const bool isNumbered = choices.pick(0, 2) == 1;
+    session.note(isNumbered ? "numbers" : "bullets");
+    session.run(startList(session.editor.context(), isNumbered ? ListKind::Numbered : ListKind::Bulleted));
+}
+
+void changeLevel(Session& session, const Choices& choices) {
+    constexpr std::array changes{1, -1, 2, 100, -100};
+    const int by = changes.at(choices.pick(0, changes.size()));
+    session.note("by " + std::to_string(by));
+    session.run(changeListLevel(session.editor.context(), by));
+}
+
+// --- Copy and paste
+
+void copy(Session& session, const Choices& choices) {
+    selectIfNothingIs(session, choices);
+    const Selection& selection = session.editor.selection();
+    session.copied = copySlice(session.editor.document(), selection);
+    if (!session.copied.isEmpty())
+        session.noteEffect();
+}
+
+void copyElsewhere(Session& session, const Choices& choices) {
+    const Chosen from = chooseParagraph(session.other, choices, 0);
+    const Chosen to = nearby(from, choices.pick(0, 8) == 7 ? 100 : 3, choices, 2);
+    const Selection selection{placeIn(from.paragraph(), choices, 1), placeIn(to.paragraph(), choices, 2)};
+    session.copiedElsewhere = copySlice(session.other, selection);
+    session.note(Session::describe(session.other, selection));
+    if (!session.copiedElsewhere.isEmpty())
+        session.noteEffect();
+}
+
+std::size_t sizeOf(const Document& document) {
+    std::size_t result = 0;
+    for (const StoryText& text : storyTexts(document))
+        for (const Paragraph* paragraph : text.paragraphs)
+            result += 1 + paragraph->text.size() / 16;
+    return result;
+}
+
+void paste(Session& session, const Slice& slice) {
+    // Pasting copies of everything into itself would double the document each time.
+    constexpr std::size_t largest = 400;
+    if (sizeOf(session.editor.document()) + sizeOf(slice.content) > largest) {
+        session.note("too large");
+        return;
+    }
+    session.run(pasteSlice(session.editor.context(), slice),
+                {"nesting of tables, content controls and contents lists: at most 32"});
+}
+
+void pasteHere(Session& session, const Choices& /*choices*/) { paste(session, session.copied); }
+void pasteFromElsewhere(Session& session, const Choices& /*choices*/) {
+    paste(session, session.copiedElsewhere);
+}
+
+// --- History
+
+void undoSome(Session& session, const Choices& choices) {
+    for (std::size_t count = 1 + choices.pick(0, 4); count > 0; --count)
+        session.undo();
+}
+void redoSome(Session& session, const Choices& choices) {
+    if (!session.editor.redoLabel()) // rare otherwise: every edit drops what could be redone
+        undoSome(session, choices);
+    for (std::size_t count = 1 + choices.pick(0, 3); count > 0; --count)
+        session.redo();
+}
+
+void pause(Session& session, const Choices& choices) {
+    constexpr std::array pauses{1000, 999, 10, 3'600'000};
+    session.wait(std::chrono::milliseconds(pauses.at(choices.pick(0, pauses.size()))));
+}
+
+} // namespace
+
+const std::vector<EditCommand>& editCommands() {
+    static const std::vector<EditCommand> commands{
+        {"move the caret", 12, moveCaret},
+        {"move by a cluster", 4, moveByCluster},
+        {"select in a paragraph", 8, selectInParagraph},
+        {"select nearby", 10, selectNearby},
+        {"select far", 1, selectFar},
+        {"select everything", 1, selectEverything},
+        {"move into an inline control", 5, moveIntoControl},
+        {"type", 8, type},
+        {"type keys", 5, typeKeys},
+        {"input method", 4, replaceByInputMethod},
+        {"backspace", 5, erase<DeleteUnit::GraphemeBefore>},
+        {"delete", 3, erase<DeleteUnit::GraphemeAfter>},
+        {"delete the word before", 2, erase<DeleteUnit::WordBefore>},
+        {"delete the word after", 2, erase<DeleteUnit::WordAfter>},
+        {"enter", 7, enter},
+        {"format text", 5, formatText},
+        {"format paragraphs", 4, formatParagraphs},
+        {"style", 4, style},
+        {"set list", 3, list},
+        {"start list", 3, startNewList},
+        {"list level", 4, changeLevel},
+        {"copy", 5, copy},
+        {"paste", 6, pasteHere},
+        {"copy from another document", 5, copyElsewhere},
+        {"paste from another document", 6, pasteFromElsewhere},
+        {"undo", 5, undoSome},
+        {"redo", 5, redoSome},
+        {"save snapshot", 2, [](Session& session, const Choices& /*choices*/) { session.takeSnapshot(); }},
+        {"mark saved", 3, [](Session& session, const Choices& /*choices*/) { session.markSaved(); }},
+        {"wait", 2, pause},
+    };
+    return commands;
+}
+
+} // namespace de::test::property
