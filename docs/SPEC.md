@@ -297,7 +297,7 @@ Mapping is still used for positions outside the document: other views' selection
 - **Inside an inline content control,** Enter and the paragraph ends of a paste become line breaks, and pasted tables become text, because such a control cannot span paragraphs.
 - **Size limits.** Commands that nest tables, add columns or insert images enforce `DocumentLimits` (block nesting, table columns, image size; same values as in 8.6) and refuse with a message at that moment, not at the next save.
 
-**Paste.** Text of one paragraph goes into the target paragraph and leaves its properties alone. Of a longer slice the first and last paragraph are joined with the text around them when that end is open, that is, when the paragraph was not selected with its mark or beginning; the paragraphs between keep their own properties. If the target paragraph is empty, the first pasted paragraph of a longer slice brings its own. Copying takes the text as if its tracked changes were accepted, without revision marks. A partly selected table is copied with all cells of the touched rows, unselected cells empty; a partly selected content control or contents list only gives its content. A paste that exceeds `DocumentLimits` is refused as a whole. A slice knows its document by `Document::id`, a number unique in the process that is neither saved nor compared; a new document made from a copy gets a new one. **(P)**
+**Paste.** Text of one paragraph goes into the target paragraph and leaves its properties alone. If a slice holds all the text of one paragraph and the target paragraph is empty, not in a list and in the default style, it brings the paragraph's properties too. Of a longer slice the first paragraph always continues the text before the caret, whose paragraph keeps its properties; if there is no text before the caret, the pasted paragraph brings its own. The text after the caret continues the last pasted paragraph if that was selected without its mark, and otherwise starts a paragraph of its own. The paragraphs between keep their properties. Copying takes the text as if its tracked changes were accepted, without revision marks. A partly selected table is copied with all cells of the touched rows, unselected cells empty; a partly selected content control or contents list only gives its content. A paste that exceeds `DocumentLimits` is refused as a whole. A slice knows its document by `Document::id`, a number unique in the process that is neither saved nor compared; a new document made from a copy gets a new one. **(P)**
 
 A `Slice` holds blocks, open ends, its own anchors, and the styles, numbering definitions, note stories and comment threads it refers to. `prepareSlice(slice, target, position)` runs before every paste and drop, and returns the slice plus the steps for the definitions it needs:
 
@@ -306,9 +306,9 @@ A `Slice` holds blocks, open ends, its own anchors, and the styles, numbering de
 | Block IDs | Always new |
 | Note references | The note story is copied under a new ID. Where notes are not allowed (headers, notes, comments), the reference is removed |
 | Styles, numbering | From another document: an existing one with the same name is used, otherwise the definition is added with what it is based on |
-| Field markers | Complete groups get a new `PairId`; incomplete groups lose their markers and keep their text |
+| Field markers | Within one document, complete groups get a new `PairId`; incomplete groups lose their markers and keep their text. In another document all markers go and the text stays, because their XML can hold deleted text and names; this is reported |
 | Section breaks | Removed where rule 3 of 4.3 forbids them |
-| Bookmarks; comments | Kept only if the name is not in the document; copied as new threads |
+| Bookmarks; comments | Kept only if the name is not in the document, and a dropped one is reported unless its name is hidden (starts with `_`); copied as new threads |
 | Opaque content | Pasted within the same document, in any story (8.4). Elsewhere dropped with a status message, because it depends on parts of its package |
 
 ### 5.6 Editor interface

@@ -46,6 +46,9 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 - **M4:** `w14:paraId` and `w14:textId` on ordinary paragraphs have no place in the model. Decide whether the importer drops them, as it does `w:rsid*`, and say so in SPEC 8.2.
 - **M4:** SPEC 6.3 lets the importer merge equal author and date into one pointer. Two separate actions can then become one after a save, and `==` sees the difference.
+- **M4:** The importer checks `DocumentLimits::tableColumns` before it calls `repairTable`, which allocates the width a row claims.
+- **M4:** The rich clipboard must not write out a `Slice` as it is: it shares the whole style sheet and numbering of its document.
+- **M4:** The exporter separates adjacent tables with an empty paragraph, because Word merges them.
 - **M4:** Return CI to a released aqtinstall when one supports Qt 6.12.
 - **M5:** Decide the order of footnotes after a continuous section break.
 - **M3:** Table style column bands count cells, not grid columns, so a merged cell shifts the bands in its row. Compare with Word before drawing them.
