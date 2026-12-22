@@ -52,3 +52,4 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-21 | Text typed between two touching inline content controls goes into the first one; crossing controls are invalid | Both would otherwise grow over the same text, which XML cannot express |
 | 2026-12-21 | Every struct that is written back from the model has `UnknownProps`, and `Story` keeps its docx note ID or part name | The exporter needs both to return a file with unknown content intact (SPEC 8.2, 8.4) |
 | 2026-12-21 | Indents of a list level lose to the style that names the list, but win over styles when the paragraph names it | This is how Word is known to behave; the order in the docx standard's text gives other indents. Check with real files in M4 |
+| 2026-12-22 | A position at the edge of a replaced range stays at that edge | Replacing the first word of a bookmark or a content control then keeps the new word inside it |

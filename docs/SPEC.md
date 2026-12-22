@@ -230,6 +230,8 @@ class FieldValues {                       // derived, immutable, replaced as a w
 
 Nine steps are enough for the 1.0 commands. Typing uses only the first. A new step type needs an entry in `DECISIONS.md` and in the property-test generator.
 
+A replaced range keeps its edges: a position at `from` stays there and one at `to` moves to the end of the new text, whatever the gravity. Gravity decides only for a pure insertion and for positions strictly inside the range, which are reported as deleted.
+
 ```cpp
 enum class Gravity { Before, After };          // which side to stay on when text is inserted at the position
 struct Position { BlockId block; std::uint32_t offset; };

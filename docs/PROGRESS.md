@@ -1,15 +1,16 @@
 # Progress
 
 **Milestone:** M1, document core, on the branch `m1-document-core`. M0 is finished and tagged `m0`.
-**Current task:** M1.3 in `docs/PLAN.md`: styles, list labels and the default document
-**Last verified commit:** b21e594 (M1.2; debug, asan and release locally)
-**Next action:** finish and review M1.3, then M1.4. Ethan asked on 2026-12-21 for all of M1 to run without check-ins.
+**Current task:** M1.4 in `docs/PLAN.md`: text steps and mapping
+**Last verified commit:** c9a5088 (M1.3; debug, asan and release locally)
+**Next action:** finish and review M1.4, then M1.5. Ethan asked on 2026-12-21 for all of M1 to run without check-ins.
 
 ## M1: document core
 
 - [x] M1.1 Results, legal text, grapheme and word boundaries
 - [x] M1.2 Document tree, block lists, equality, validation
-- [ ] M1.3 to M1.13
+- [x] M1.3 Styles, list labels, default document
+- [ ] M1.4 to M1.13
 
 ## M0: foundation
 
