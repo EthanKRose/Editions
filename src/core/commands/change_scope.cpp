@@ -2,6 +2,7 @@
 
 #include "core/commands/draft.h"
 #include "core/edit/block_path.h"
+#include "core/model/walk.h"
 
 #include <cstddef>
 #include <type_traits>
@@ -51,9 +52,17 @@ template <class Node> ChangeScope::Reach ChangeScope::reachOf(const Node& node) 
         touched_.insert(node.id);
     if (result.isAny && result.isAll) {
         covered_.insert(node.id);
-        // No selection reaches over the last end in a row or cell without going on behind it.
-        if (std::is_same_v<Node, Row> || std::is_same_v<Node, Cell>)
+        if constexpr (std::is_same_v<Node, Cell>) {
+            // No selection reaches over the last end in a cell without going on behind it, and none touches a
+            // nested table without text.
             result.last->isEnd = true;
+            walk(node.children, [this](BlockId id, const Paragraph* paragraph) {
+                if (!paragraph) {
+                    touched_.insert(id);
+                    covered_.insert(id);
+                }
+            });
+        }
     }
     return result;
 }

@@ -69,6 +69,31 @@ TEST_CASE("a row or cell that is covered has nothing marked afterwards") {
     check(u"T(-{-a[b]-}-) {}", rejectIt(), u"T(-{-a-[b]}-) {}");
 }
 
+TEST_CASE("a covered cell has nothing marked in nested rows without cells either") {
+    const auto props = ref(PropsChange<TableProps>{notation::infoOf(false), emptyOf<TableProps>()});
+    Row empty = row();
+    empty.marks = notation::insertedByAnn();
+    Table nested = table(empty);
+    nested.propsChange = props;
+    const Document document = doc(table(row(cell(p(u"a"), nested, p(u"b")), cell(nested, p(u"c")))), p());
+    const std::vector<BlockId> ids = [&] {
+        std::vector<BlockId> result;
+        for (const auto& [id, paragraph] : paragraphsOf(document))
+            result.push_back(id);
+        return result;
+    }();
+    Editor editor(document);
+    const RevisionFilter first{TextRange{{ids[0], 0}, {ids[1], 1}}, {}, {}};
+    REQUIRE(editor.run(resolveRevisions(editor.context(), first, Resolution::Accept)).ok());
+    const auto nestedIn = [&](std::size_t cell, std::size_t index) {
+        return get<Table>(get<Table>(body(editor.document()), 0).rows[0]->cells[cell]->children, index);
+    };
+    CHECK(nestedIn(0, 1).propsChange == nullptr);
+    CHECK(nestedIn(0, 1).rows[0]->marks == nullptr);
+    CHECK(nestedIn(1, 0).propsChange == props);
+    CHECK(nestedIn(1, 0).rows[0]->marks == notation::insertedByAnn());
+}
+
 TEST_CASE("a range, an author and a kind together mean what all of them mean") {
     check(u"{+a+[+b+&c&@d@]&e&}", selected(Resolution::Accept, by(u"Bo")), u"{+a+[+b+c]&e&}");
     check(u"{[+b+&c&-d-]}", selected(Resolution::Reject, only(RevisionKind::Insertion)), u"{[-d-]}");
