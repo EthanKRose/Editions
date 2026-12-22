@@ -69,7 +69,6 @@ private:
 
 struct Revisions::Tables {
     std::set<BlockId> held;      // paragraphs with a place in them, of which no text may go here
-    BlockId last, kept;          // paragraphs to leave alone: with the end of the range, and for new text
     std::set<BlockId> done;      // paragraphs that need no other step, or only one for their end; tables
     std::vector<BlockId> losing; // tables with rows that go for real
 };
@@ -221,8 +220,6 @@ void Revisions::deleteText(Draft& draft, BlockId id, std::uint32_t from, std::ui
 
 // The nodes are the very same if nothing in them changes.
 Ref<Paragraph> Revisions::marked(const Ref<Paragraph>& paragraph, Tables& tables) {
-    if (paragraph->id == tables.last || paragraph->id == tables.kept)
-        return paragraph;
     const std::vector<Segment> segments =
         segmentsOf(*paragraph, 0, static_cast<std::uint32_t>(paragraph->text.size()));
     const bool isLosing = std::ranges::any_of(segments, &Segment::isReal);
@@ -422,7 +419,7 @@ void Revisions::deleteRange(Draft& draft, const Range& range, bool isSelection, 
         }
     }
     shared_ = pairs.empty() ? PairCounts() : sharedPairs(*path->story);
-    Tables tables{{}, to.block, kept, gone, {}};
+    Tables tables{{}, gone, {}};
     if (!covered.tables.empty())
         deleteTables(draft, covered.tables, tables);
     for (const Paragraph* paragraph : paragraphs)

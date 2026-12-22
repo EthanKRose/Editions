@@ -638,6 +638,14 @@ TEST_CASE("tracked: the steps of a deletion do not grow with the rows or runs") 
     CHECK(stepsToDelete(runs(40)) == stepsToDelete(runs(1)));
 }
 
+TEST_CASE("tracked: deleting what is deleted already changes nothing") {
+    Session s(u"{a[}- T(-{-b-}-|{-c-}- T(-{}-) {}-) {]d}");
+    const Transaction transaction = forward(s.editor.context());
+    CHECK(transaction.steps.empty());
+    const Position behind{s.paragraph(2).id, 0};
+    CHECK(transaction.selectionAfter == Selection{behind, behind});
+}
+
 TEST_CASE("tracked: rows that I inserted go with the tables in them") {
     checkAnn(u"{[a} T(+T(+{x} / {y}) {} / {c}) {b]}", forward, u"{-a-}- T(-{-c-}-) {-b-^}");
     checkAnn(u"{[a} T(T(+{x} / {y}) {}) {b]}", forward, u"{-a-}- T(-T(-{-y-}-) {}-) {-b-^}");
