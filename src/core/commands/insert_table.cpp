@@ -1,5 +1,6 @@
 #include "core/base/document_limits.h"
 #include "core/commands/draft.h"
+#include "core/commands/revisions.h"
 #include "core/commands/table_grid.h"
 #include "core/commands/tables.h"
 #include "core/edit/block_path.h"
@@ -152,9 +153,7 @@ Result<Transaction> insertTable(const EditContext& context, std::size_t rows, st
         return Transaction{};
     const auto& [from, to] = *range;
 
-    Draft draft(context.document, from);
-    if (!deleteStory(draft, *range))
-        deleteRange(draft, *range);
+    Draft draft = withoutRange(context.document, *range, true, context.tracking);
     const Position caret = draft.caret();
     // As for a paste: a control of which all text is selected is to be filled in, not replaced.
     if (from.block == to.block ? isInControl(context.document, from.block, from.offset, to.offset)
@@ -164,7 +163,14 @@ Result<Transaction> insertTable(const EditContext& context, std::size_t rows, st
     const std::optional<BlockPath> path = findNode(draft.document(), caret.block);
     if (!path)
         return Transaction{};
-    if (nestingOf(*path) >= limits.blockNesting)
+    Revisions revisions(context);
+    std::optional<Draft> marked;
+    std::optional<BlockPath> place; // where the table goes with tracking on
+    if (revisions.isOn()) {
+        marked = revisions.withMarks(*range, true, draft);
+        place = findNode(marked->document(), marked->caret().block);
+    }
+    if (nestingOf(place ? *place : *path) >= limits.blockNesting)
         return exceeds("nesting of tables, content controls and contents lists", limits.blockNesting);
 
     const Emu width =
@@ -174,7 +180,13 @@ Result<Transaction> insertTable(const EditContext& context, std::size_t rows, st
     const std::size_t index = path->levels.front().index;
     const bool isBehindTable =
         index > 0 && std::holds_alternative<Ref<Table>>(path->siblings()->at(index - 1));
-    insertBlocks(draft, {table}, context.ids, isBehindTable || !mayGoFromStart(*path, table));
+    if (marked) {
+        const Ref<Paragraph> like = findParagraph(draft.document(), caret.block);
+        draft = *std::move(marked);
+        revisions.insertBlocks(draft, *like, {revisions.inserted(table)}, false, true, context.ids);
+    } else {
+        insertBlocks(draft, {table}, context.ids, isBehindTable || !mayGoFromStart(*path, table));
+    }
     draft.moveCaret(startOf(table).value_or(caret));
     return draft.finish(UndoLabel::InsertTable);
 }

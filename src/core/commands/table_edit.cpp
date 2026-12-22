@@ -1,12 +1,10 @@
 #include "core/commands/table_edit.h"
 
-#include "core/commands/draft.h"
 #include "core/edit/block_path.h"
 #include "core/model/walk.h"
 
 #include <functional>
 #include <iterator>
-#include <optional>
 #include <variant>
 
 namespace de {
@@ -34,36 +32,12 @@ std::optional<Position> startOutsideTables(const BlockList& blocks) {
     return result;
 }
 
-// startOutsideTables() of the cell nearest to this place, in the nearest row with cells, of two
-// the lower one. A cell that is hidden by a merge stands for the one that shows. Nothing if the table has no
-// cells.
-std::optional<Position> placeNear(const std::vector<Ref<Row>>& rows, std::size_t row, std::uint64_t column) {
-    std::optional<std::size_t> found;
-    for (std::size_t distance = 0; !found && distance <= rows.size(); ++distance) {
-        if (row + distance < rows.size() && !rows[row + distance]->cells.empty())
-            found = row + distance;
-        else if (distance > 0 && distance <= row && row - distance < rows.size() &&
-                 !rows[row - distance]->cells.empty())
-            found = row - distance;
-    }
-    if (!found)
-        return {};
-    const std::vector<Place> places = placesOf(*rows[*found]);
-    const auto after = std::ranges::upper_bound(places, column, {}, &Place::column);
-    const auto cell = static_cast<std::size_t>(std::max<std::ptrdiff_t>(after - places.begin() - 1, 0));
-    const std::size_t top =
-        continues(*rows[*found]->cells[cell]) ? mergedRows(rows, *found, cell).first : *found;
-    const std::vector<Place> above = placesOf(*rows[top]);
-    const auto shown = std::ranges::lower_bound(above, places[cell]) - above.begin();
-    return startOutsideTables(rows[top]->cells[static_cast<std::size_t>(shown)]->children);
-}
-
 // Builds the rows of a table with other columns.
 class RowBuilder {
 public:
     RowBuilder(const ColumnChange& change, const ColumnWidths& oldWidths, const ColumnWidths& newWidths,
-               IdSource& ids)
-        : change_(change), old_(oldWidths), new_(newWidths), ids_(ids) {}
+               IdSource& ids, const Ref<RevisionMarks>& marks)
+        : change_(change), old_(oldWidths), new_(newWidths), ids_(ids), marks_(marks) {}
 
     // The same row if nothing in it changes, null if it loses its last cell.
     Ref<Row> rebuilt(const Ref<Row>& row) {
@@ -166,6 +140,7 @@ private:
         if (madeLike_ != row.cells[like]) { // looking for its last paragraph once is enough
             madeLike_ = row.cells[like];
             made_ = std::make_unique<CellsLike>(*madeLike_, ids_);
+            made_->setMarks(marks_);
             const std::size_t next = change_.kind == ColumnChange::Kind::InsertBefore ? like : like + 1;
             if (next > 0 && next < row.cells.size())
                 made_->setShells(commonShells(*row.cells[next - 1], *row.cells[next]));
@@ -181,6 +156,7 @@ private:
     const ColumnWidths& old_;
     const ColumnWidths& new_;
     IdSource& ids_;
+    const Ref<RevisionMarks>& marks_; // of new cells
     // Of the current row, one for each other.
     std::vector<Piece> pieces_;
     std::vector<WidthOver> widthsOver_;
@@ -214,44 +190,105 @@ Ref<Cell> CellsLike::make() {
     return shared(std::move(result));
 }
 
+// --- The caret
+
+std::optional<Position> placeNear(const std::vector<Ref<Row>>& rows, std::size_t row, std::uint64_t column) {
+    std::optional<std::size_t> found;
+    for (std::size_t distance = 0; !found && distance <= rows.size(); ++distance) {
+        if (row + distance < rows.size() && !rows[row + distance]->cells.empty())
+            found = row + distance;
+        else if (distance > 0 && distance <= row && row - distance < rows.size() &&
+                 !rows[row - distance]->cells.empty())
+            found = row - distance;
+    }
+    if (!found)
+        return {};
+    const std::vector<Place> places = placesOf(*rows[*found]);
+    const auto after = std::ranges::upper_bound(places, column, {}, &Place::column);
+    const auto cell = static_cast<std::size_t>(std::max<std::ptrdiff_t>(after - places.begin() - 1, 0));
+    const std::size_t top =
+        continues(*rows[*found]->cells[cell]) ? mergedRows(rows, *found, cell).first : *found;
+    const std::vector<Place> above = placesOf(*rows[top]);
+    const auto shown = std::ranges::lower_bound(above, places[cell]) - above.begin();
+    return startOutsideTables(rows[top]->cells[static_cast<std::size_t>(shown)]->children);
+}
+
+std::optional<Position> placeBehindTable(const Document& document, BlockId table) {
+    const std::optional<BlockPath> path = findNode(document, table);
+    if (!path)
+        return {};
+    const BlockList& siblings = *path->siblings();
+    std::optional<Position> next;
+    // A paragraph ends every list of blocks, so there is one behind the table.
+    for (auto block =
+             std::next(siblings.begin(), static_cast<std::ptrdiff_t>(path->levels.front().index + 1));
+         !next && block != siblings.end(); ++block)
+        next = startOf(*block);
+    return next;
+}
+
 // --- The new table
 
 Table withColumns(const Table& old, const ColumnChange& change, std::vector<Emu> grid,
-                  const ColumnWidths& oldWidths, const ColumnWidths& newWidths, IdSource& ids) {
+                  const ColumnWidths& oldWidths, const ColumnWidths& newWidths, IdSource& ids,
+                  const Ref<RevisionMarks>& marks) {
     Table result = old;
     result.grid = std::move(grid);
     result.rows.clear();
     result.rows.reserve(old.rows.size());
-    RowBuilder builder(change, oldWidths, newWidths, ids);
+    RowBuilder builder(change, oldWidths, newWidths, ids, marks);
     for (const Ref<Row>& row : old.rows)
         if (Ref<Row> now = builder.rebuilt(row))
             result.rows.push_back(std::move(now));
     return result;
 }
 
-Transaction replaceTable(const EditContext& context, const TableArea& area, Table changed, UndoLabel label,
-                         std::size_t row, std::size_t column) {
+Table withoutColumns(const Table& old, std::size_t first, std::size_t end, bool keepsWidth, IdSource& ids) {
+    const auto without = [&](std::vector<Emu> widths) {
+        widths.erase(widths.begin() + static_cast<std::ptrdiff_t>(first),
+                     widths.begin() + static_cast<std::ptrdiff_t>(end));
+        return widths;
+    };
+    const ColumnWidths oldWidths(old.grid);
+    std::vector<Emu> grid = without(old.grid);
+    std::vector<Emu> widths = without(oldWidths.all());
+    if (keepsWidth && std::ranges::any_of(widths, [](Emu width) { return width > 0; })) {
+        widths = scaledTo(widths, oldWidths.total());
+        if (oldWidths.isUsable())
+            grid = widths;
+    }
+    const ColumnWidths newWidths = ColumnWidths::exactly(widths);
+    Table result = withColumns(old, {ColumnChange::Kind::Delete, first, end - first}, std::move(grid),
+                               oldWidths, newWidths, ids);
+    TableProps props = *old.props;
+    // As wide as its columns, or a share of what is around it: neither is a share of the table itself.
+    props.width = inProportion(props.width, oldWidths.total(), newWidths.total());
+    if (props != *old.props)
+        result.props = shared(std::move(props));
+    return result;
+}
+
+std::size_t rowsLeftBefore(const Table& old, const Table& now, std::size_t row) {
+    std::size_t result = 0;
+    for (std::size_t i = 0; i < row; ++i)
+        if (result < now.rows.size() && now.rows[result]->id == old.rows[i]->id)
+            ++result;
+    return result;
+}
+
+void replaceTable(Draft& draft, const TableArea& area, Table changed, std::size_t row, std::size_t column) {
     const Table& old = *area.table;
-    Draft draft(context.document, context.selection.head);
     const Ref<Table> now = repairTable(shared(std::move(changed)));
     if (const std::optional<Position> caret = placeNear(now->rows, row, column)) {
         if (now->grid != old.grid || now->props != old.props)
             draft.add(SetBlockAttrs{old.id, TableAttrs{now->props, now->propsChange, now->grid}});
         replaceChanged(draft, old.id, 0, old.rows, now->rows, std::equal_to<>());
         draft.moveCaret(*caret);
-    } else if (const std::optional<BlockPath> path = findNode(context.document, old.id)) {
-        // A paragraph ends every list of blocks, so there is one behind the table.
-        const BlockList& siblings = *path->siblings();
-        const std::size_t index = path->levels.front().index;
-        std::optional<Position> next;
-        for (auto block = std::next(siblings.begin(), static_cast<std::ptrdiff_t>(index + 1));
-             !next && block != siblings.end(); ++block)
-            next = startOf(*block);
-        draft.add(ReplaceChildren{parentOf(*path), index, 1});
+    } else if (const std::optional<BlockPath> path = findNode(draft.document(), old.id)) {
+        const std::optional<Position> next = placeBehindTable(draft.document(), old.id);
+        draft.add(ReplaceChildren{parentOf(*path), path->levels.front().index, 1});
         draft.moveCaret(next.value_or(draft.caret()));
     }
-    deleteLoneMarkers(draft, context.document);
-    return draft.finish(label);
 }
 
 } // namespace de

@@ -183,6 +183,9 @@ void replaceRows(Draft& draft, BlockId table, const std::vector<Ref<Row>>& rows)
 // `overDeleted` is that of removeParagraphMark().
 void deleteRange(Draft& draft, const Range& range, bool overDeleted = false);
 
+// Moves the caret out of the inline content controls that it is strictly inside of, to their start.
+void leaveControls(Draft& draft);
+
 // If the range is all of a story from its first to its last position, leaves one empty paragraph of it, which
 // looks like the last one and has its mark, as if all were joined. Returns false and does nothing if the
 // range is less, or lies in one paragraph, around which everything stays: then deleteRange() is right. For
@@ -191,11 +194,18 @@ bool deleteStory(Draft& draft, const Range& range);
 // Whether it would.
 bool coversStory(const Document& document, const Range& range);
 
+// The document without the range, by deleteRange(), or deleteStory() if that is right for a selection. The
+// caret is where it was.
+Draft withoutRange(const Document& document, const Range& range, bool isSelection, bool overDeleted);
+
 // Removes an empty paragraph, if the edge rules of SPEC 6.5 let it go and it does not separate two tables.
 void removeEmptyParagraph(Draft& draft, BlockId paragraph);
 // Whether they would, if this paragraph were empty. With `overDeleted`, what is marked as deleted beside it
 // does not count.
 bool mayGoIfEmpty(const Document& document, BlockId paragraph, bool overDeleted = false);
+// Whether nothing is left of this paragraph or table once all deletions are accepted and it is joined with
+// what follows.
+bool willGo(const Block& block);
 // Whether the paragraph has no text but deleted text, and is all that keeps two tables apart once the
 // deletions around it are accepted.
 bool isLastBetweenTables(const Document& document, BlockId paragraph);

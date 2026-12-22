@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/commands/draft.h"
+#include "core/commands/tables.h"
 #include "core/edit/editor.h"
 #include "core/edit/step.h"
 #include "core/model/ids.h"
@@ -11,6 +12,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -20,7 +22,8 @@ namespace de {
 
 // Internal to src/core/commands: the tracking policy (SPEC 6.4). The commands say what to insert, delete or
 // format, and this decides between marking it and doing it for real. With tracking off it does everything for
-// real. All may throw std::bad_alloc.
+// real. All may throw std::bad_alloc. track_deletion.cpp, track_insertion.cpp and track_columns.cpp have the
+// larger parts.
 
 // The time in UTC as files hold it, such as 2026-12-22T14:05:09Z.
 std::string revisionDate(std::chrono::system_clock::time_point time);
@@ -48,6 +51,27 @@ public:
     void deleteRange(Draft& draft, const Range& range, bool isSelection, BlockId kept = {});
     // As removeEmptyParagraph().
     void removeEmptyParagraph(Draft& draft, BlockId paragraph);
+    // The touched rows and all in them; the caret goes where the steps take it. Only with tracking on, as the
+    // next three.
+    void deleteRows(Draft& draft, const TableArea& area);
+    // The touched columns: marks the cells that lie wholly in them. Cells of mine, or in rows of mine, go for
+    // real if no other cell lies in their columns, but not with text that somebody else inserted. The others
+    // then get their widths back, unless the whole table is mine.
+    void deleteColumns(Draft& draft, const TableArea& area, IdSource& ids);
+    // The document without the range, but with marks on what stays, and the caret where new text goes.
+    // `untracked` has deleted the range for real.
+    Draft withMarks(const Range& range, bool isSelection, const Draft& untracked);
+    // Puts blocks, which inserted() has marked and of which none is a container, at the caret, behind text
+    // that is deleted there. Accepted, this does what de::insertBlocks() does and then, with `openEnd`, a
+    // join of the last block with what is behind it, and of a first paragraph with text before it; rejected,
+    // it leaves nothing. `like` is the paragraph with the caret without tracking. With `keepsApart`, a
+    // paragraph stays between a table before the caret and the blocks. The caret goes behind the blocks.
+    // Returns where the text of the first block went, if that is another paragraph now.
+    std::optional<Position> insertBlocks(Draft& draft, const Paragraph& like, std::vector<Block> blocks,
+                                         bool openEnd, bool keepsApart, IdSource& ids);
+    // Whether there is text before the place that stays when all deletions are accepted, in all paragraphs
+    // that will be one then.
+    static bool isBehindText(const Document& document, Position place);
     // Where new text goes that replaces a range: behind the deleted text, but on the side of an edge that no
     // join crosses where it would be without tracking. `untracked` has deleted the range for real.
     static Position placeBehind(const Document& document, const Range& range, bool isSelection,
@@ -56,6 +80,10 @@ public:
     // The run of text that takes the place of [from, to), marked as inserted. If I have inserted the text
     // there or next to it in this minute, it takes over the RevisionInfo of that.
     Run inserted(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, Run run);
+    // A block or row with all in it, marked as inserted. It must not be tracked, but for cells. The same one
+    // with tracking off.
+    Block inserted(const Block& block);
+    Ref<Row> inserted(const Ref<Row>& row);
     // The marks of a new paragraph end; null with tracking off. It keeps the record of a change of formatting
     // that `old`, the end before which it is inserted, has, for taking the insertion back.
     Ref<RevisionMarks> insertedMark(const ParagraphMark& old = {});
@@ -85,24 +113,34 @@ private:
     std::vector<Segment> segmentsOf(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to);
     static InlineSlice leftOf(const Paragraph& paragraph, std::span<const Segment> segments);
     void deleteText(Draft& draft, BlockId id, std::uint32_t from, std::uint32_t to);
-    // Marks all in these tables and takes my rows out. All of a table is marked in one step, since each step
-    // copies its row list. What needs a step of its own stays as it is: paragraph ends that go for real, and
-    // paragraphs with a place in them and text that goes.
+    // Marks these rows with all in them and takes mine out. All of a table is marked in one step, since each
+    // step copies its row list. What needs a step of its own stays as it is: paragraph ends that go for real,
+    // and paragraphs with a place in them and text that goes.
+    struct Rows;
     struct Tables;
-    void deleteTables(Draft& draft, const std::vector<BlockId>& ids, Tables& tables);
+    void markRows(Draft& draft, const std::vector<Rows>& all, Tables& tables);
     template <class Node> Ref<Node> marked(const Ref<Node>& node, Tables& tables);
+    Ref<Table> marked(const Ref<Table>& table, Tables& tables);
+    Ref<Table> marked(const Ref<Table>& table, std::size_t first, std::size_t end, Tables& tables);
     Ref<Paragraph> marked(const Ref<Paragraph>& paragraph, Tables& tables);
     static Ref<OpaqueBlock> marked(const Ref<OpaqueBlock>& block, Tables& tables);
+    // What one deletion takes, and how.
+    struct Deletion;
+    void addGone(Deletion& deletion, const Table& table) const;
+    void carryOut(Draft& draft, const Document& before, const Story& story, const Deletion& deletion);
     void deleteMark(Draft& draft, BlockId paragraph);
     void deletePartners(Draft& draft, PairCounts pairs);
     PairCounts sharedPairs(const Story& story) const;
     // Whether the object goes for real if it is deleted: also its partners are mine, if it is a field marker.
     bool goesForReal(const InlineObject& object, const Ref<RevisionMarks>& marks) const;
+    bool holdsOthers(const Cell& cell) const;
+    template <class Node> Ref<Node> insertedNode(const Ref<Node>& node);
 
     const EditContext& context_;
     Ref<RevisionInfo> info_;
-    Ref<RevisionMarks> onlyDeleted_; // shared by all untracked text that is marked
-    PairCounts shared_;              // the fields of which not all markers are mine
+    Ref<RevisionMarks> onlyDeleted_;  // shared by all untracked text that is marked
+    Ref<RevisionMarks> onlyInserted_; // the same for new blocks
+    PairCounts shared_;               // the fields of which not all markers are mine
 };
 
 // Takes away a paragraph mark that somebody inserted, as rejecting that does (SPEC 6.5): the next paragraph

@@ -205,34 +205,6 @@ void split(Draft& draft, const Draft& untracked, IdSource& ids, Revisions& revis
     draft.moveCaret({newId, 0});
 }
 
-// Deletes the range with marks, and leaves the caret where new text goes. `untracked` is the edit so far as
-// it is without tracking.
-Draft withMarks(const EditContext& context, Revisions& revisions, const Range& range, bool isSelection,
-                const Draft& untracked) {
-    const Position place = Revisions::placeBehind(context.document, range, isSelection, untracked);
-    Draft result(context.document, place);
-    revisions.deleteRange(result, range, isSelection, place.block);
-    return result;
-}
-
-// Deletes the range for real, as if tracking were off. `overDeleted` is that of removeParagraphMark().
-Draft withoutRange(const Document& document, const Range& range, bool isSelection, bool overDeleted) {
-    Draft result(document, range.from);
-    if (!isSelection || !deleteStory(result, range))
-        deleteRange(result, range, overDeleted);
-    return result;
-}
-
-// Moves the caret out of the inline content controls that it is strictly inside of, to their start.
-void leaveControls(Draft& draft) {
-    Position caret = draft.caret();
-    for (const Anchor& anchor : draft.document().anchors->anchors())
-        if (anchor.kind == AnchorKind::InlineWrapper && anchor.start.block == caret.block &&
-            anchor.start.offset < caret.offset && draft.caret().offset < anchor.end.offset)
-            caret.offset = anchor.start.offset;
-    draft.moveCaret(caret);
-}
-
 } // namespace
 
 Transaction insertText(const EditContext& context, std::u16string_view text,
@@ -256,7 +228,7 @@ Transaction insertText(const EditContext& context, std::u16string_view text,
     Draft draft = isInside ? Draft(context.document, from)
                            : withoutRange(context.document, *range, isSelection, revisions.isOn());
     if (text.empty())
-        return finish(revisions.isOn() ? withMarks(context, revisions, *range, isSelection, draft) : draft);
+        return finish(revisions.isOn() ? revisions.withMarks(*range, isSelection, draft) : draft);
 
     Position at = draft.caret();
     std::uint32_t end = isInside ? to.offset : at.offset;
@@ -267,7 +239,7 @@ Transaction insertText(const EditContext& context, std::u16string_view text,
     else if (const Ref<RunProps> look = firstLook(context.document, *range, revisions.isOn()))
         run.props = look;
     if (revisions.isOn() && !isOneStep) {
-        draft = withMarks(context, revisions, *range, isSelection, draft);
+        draft = revisions.withMarks(*range, isSelection, draft);
         at = draft.caret();
         end = at.offset;
     }
@@ -324,7 +296,7 @@ Transaction splitParagraph(const EditContext& context) {
         }
     }
     if (revisions.isOn() && !range->isEmpty())
-        draft = withMarks(context, revisions, *range, true, untracked);
+        draft = revisions.withMarks(*range, true, untracked);
     const Ref<RunProps> look =
         context.typingProps ? context.typingProps : firstLook(context.document, *range, revisions.isOn());
     if (isInControl(untracked.document(), caret.block, caret.offset, caret.offset)) {

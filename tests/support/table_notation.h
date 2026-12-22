@@ -27,7 +27,8 @@
 // ()     a row without cells and columns
 // /      the next row
 // @      caret; [ and ] anchor and head of a selection. All are at the start of the cell they stand before.
-// + & ~ %  before the letter: a cell that is inserted by Ann or Bo, or deleted by Ann or Bo; the same before a
+// + & ~ %  before the letter: a cell that is inserted by Ann or Bo, or deleted by Ann or Bo; the same before
+// a
 //          colon at the start of a row: that row
 //
 // Without the table, the text is that of the paragraphs around it: before / @after.

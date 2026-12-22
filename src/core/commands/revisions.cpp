@@ -146,6 +146,13 @@ Position Revisions::placeBehind(const Document& document, const Range& range, bo
     return paragraph ? Position{paragraph->id, static_cast<std::uint32_t>(paragraph->text.size())} : to;
 }
 
+Draft Revisions::withMarks(const Range& range, bool isSelection, const Draft& untracked) {
+    const Position place = placeBehind(context_.document, range, isSelection, untracked);
+    Draft result(context_.document, place);
+    deleteRange(result, range, isSelection, place.block);
+    return result;
+}
+
 Run Revisions::inserted(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, Run run) {
     if (!isOn())
         return run;

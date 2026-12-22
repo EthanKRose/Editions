@@ -232,17 +232,19 @@ PairCounts pairsIn(const Story& story) {
 
 bool isTable(const Block& block) { return std::holds_alternative<Ref<Table>>(block); }
 
-// Whether nothing is left of the block when all deletions are accepted and it is joined with what follows.
+} // namespace
+
 bool willGo(const Block& block) {
+    const auto isDeleted = [](const Ref<RevisionMarks>& marks) { return marks && marks->deleted; };
     if (const auto* paragraph = std::get_if<Ref<Paragraph>>(&block))
-        return (*paragraph)->mark.marks && (*paragraph)->mark.marks->deleted && isAllDeleted(**paragraph);
+        return isDeleted((*paragraph)->mark.marks) && isAllDeleted(**paragraph);
     const auto* table = std::get_if<Ref<Table>>(&block);
-    return table && !(*table)->rows.empty() && std::ranges::all_of((*table)->rows, [](const Ref<Row>& row) {
-               return row->marks && row->marks->deleted;
+    return table && !(*table)->rows.empty() &&
+           std::ranges::all_of((*table)->rows, [&isDeleted](const Ref<Row>& row) {
+               return isDeleted(row->marks) ||
+                      (!row->cells.empty() && std::ranges::all_of(row->cells, isDeleted, &Cell::marks));
            });
 }
-
-} // namespace
 
 void countPairs(const std::vector<InlineObject>& objects, PairCounts& counts) {
     for (const InlineObject& object : objects) {
@@ -455,6 +457,22 @@ void deleteRange(Draft& draft, const Range& range, bool overDeleted) {
             removeParagraphMark(draft, each, overDeleted);
         removeParagraphMark(draft, from.block, overDeleted);
     }
+}
+
+Draft withoutRange(const Document& document, const Range& range, bool isSelection, bool overDeleted) {
+    Draft result(document, range.from);
+    if (!isSelection || !deleteStory(result, range))
+        deleteRange(result, range, overDeleted);
+    return result;
+}
+
+void leaveControls(Draft& draft) {
+    Position caret = draft.caret();
+    for (const Anchor& anchor : draft.document().anchors->anchors())
+        if (anchor.kind == AnchorKind::InlineWrapper && anchor.start.block == caret.block &&
+            anchor.start.offset < caret.offset && draft.caret().offset < anchor.end.offset)
+            caret.offset = anchor.start.offset;
+    draft.moveCaret(caret);
 }
 
 } // namespace de

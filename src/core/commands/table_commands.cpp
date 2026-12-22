@@ -1,7 +1,10 @@
 #include "core/base/document_limits.h"
+#include "core/commands/draft.h"
+#include "core/commands/revisions.h"
 #include "core/commands/table_edit.h"
 #include "core/commands/table_grid.h"
 #include "core/commands/tables.h"
+#include "core/edit/block_path.h"
 #include "core/style/resolver.h"
 
 #include <algorithm>
@@ -9,6 +12,8 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
+#include <vector>
 
 // Inserting and deleting rows and columns.
 
@@ -19,6 +24,15 @@ namespace {
 template <class T> Ref<T> shared(T value) { return std::make_shared<const T>(std::move(value)); }
 
 std::ptrdiff_t signedOf(std::uint64_t index) { return static_cast<std::ptrdiff_t>(index); }
+
+// What the table becomes without tracking, or with marks on new rows or cells.
+Transaction replaced(const EditContext& context, const TableArea& area, Table changed, UndoLabel label,
+                     std::size_t row, std::size_t column) {
+    Draft draft(context.document, context.selection.head);
+    replaceTable(draft, area, std::move(changed), row, column);
+    deleteLoneMarkers(draft, context.document);
+    return draft.finish(label);
+}
 
 } // namespace
 
@@ -43,6 +57,7 @@ Transaction insertRows(const EditContext& context, RowSide side) {
             if (continues(*next.cells[i]))
                 merged.push_back(places[i]);
     }
+    Revisions revisions(context);
     std::vector<CellsLike> cells;
     cells.reserve(like.cells.size());
     const std::vector<Place> places = placesOf(like);
@@ -50,6 +65,8 @@ Transaction insertRows(const EditContext& context, RowSide side) {
         cells.emplace_back(*like.cells[i], context.ids);
         if (std::ranges::binary_search(merged, places[i]))
             cells.back().change([](CellProps& props) { props.verticalMerge = VerticalMerge::Continue; });
+        if (revisions.isOn()) // the new cell is in the same inserted or deleted column
+            cells.back().setMarks(like.cells[i]->marks);
     }
     Row row;
     RowProps props = *withoutIdentity(like.props);
@@ -66,22 +83,34 @@ Transaction insertRows(const EditContext& context, RowSide side) {
         row.cells.clear();
         for (CellsLike& each : cells)
             row.cells.push_back(each.make());
-        added.push_back(shared(row));
+        added.push_back(revisions.inserted(shared(row)));
     }
     changed.rows.insert(changed.rows.begin() + signedOf(at), added.begin(), added.end());
-    return replaceTable(context, *area, std::move(changed), UndoLabel::InsertRows, at, area->firstColumn);
+    return replaced(context, *area, std::move(changed), UndoLabel::InsertRows, at, area->firstColumn);
 }
 
 Transaction deleteRows(const EditContext& context) {
     const std::optional<TableArea> area = touchedArea(context.document, context.selection);
     if (!area)
         return {};
+    Revisions revisions(context);
+    if (revisions.isOn()) {
+        const std::optional<Position> next = placeBehindTable(context.document, area->table->id);
+        Draft draft(context.document, context.selection.head);
+        revisions.deleteRows(draft, *area);
+        const std::optional<BlockPath> path = findNode(draft.document(), area->table->id);
+        const auto* left = path ? std::get_if<Ref<Table>>(&path->levels.front().node) : nullptr;
+        const std::optional<Position> caret =
+            left ? placeNear((*left)->rows, area->firstRow, area->firstColumn) : next;
+        draft.moveCaret(caret.value_or(draft.caret()));
+        return draft.finish(UndoLabel::DeleteRows);
+    }
     Table changed = *area->table;
     std::vector<bool> isGoing(changed.rows.size(), false);
     std::fill(isGoing.begin() + signedOf(area->firstRow), isGoing.begin() + signedOf(area->endRow), true);
     changed.rows = withoutRows(changed.rows, isGoing);
-    return replaceTable(context, *area, std::move(changed), UndoLabel::DeleteRows, area->firstRow,
-                        area->firstColumn);
+    return replaced(context, *area, std::move(changed), UndoLabel::DeleteRows, area->firstRow,
+                    area->firstColumn);
 }
 
 // --- Columns
@@ -113,36 +142,26 @@ Result<Transaction> insertColumns(const EditContext& context, ColumnSide side) {
         widths = table.grid;
         widths.insert(widths.begin() + signedOf(change.at), count, 0);
     }
-    return replaceTable(context, *area,
-                        withColumns(table, change, std::move(widths), oldWidths, newWidths, context.ids),
-                        UndoLabel::InsertColumns, area->firstRow, static_cast<std::size_t>(change.at));
+    return replaced(context, *area,
+                    withColumns(table, change, std::move(widths), oldWidths, newWidths, context.ids,
+                                Revisions(context).insertedMark()),
+                    UndoLabel::InsertColumns, area->firstRow, static_cast<std::size_t>(change.at));
 }
 
 Transaction deleteColumns(const EditContext& context) {
     const std::optional<TableArea> area = touchedArea(context.document, context.selection);
     if (!area)
         return {};
+    Revisions revisions(context);
+    if (revisions.isOn()) {
+        Draft draft(context.document, context.selection.head);
+        revisions.deleteColumns(draft, *area, context.ids);
+        return draft.finish(UndoLabel::DeleteColumns);
+    }
     const Table& table = *area->table;
-    const ColumnChange change{ColumnChange::Kind::Delete, area->firstColumn,
-                              area->endColumn - area->firstColumn};
-    const auto without = [&area](std::vector<Emu> widths) {
-        widths.erase(widths.begin() + signedOf(area->firstColumn),
-                     widths.begin() + signedOf(area->endColumn));
-        return widths;
-    };
-    const ColumnWidths oldWidths(table.grid);
-    const ColumnWidths newWidths = ColumnWidths::exactly(without(oldWidths.all()));
-    Table changed = withColumns(table, change, without(table.grid), oldWidths, newWidths, context.ids);
-    std::size_t row = 0; // the first touched one, or the next if that goes, among those that stay
-    for (std::size_t i = 0; i < area->firstRow; ++i)
-        if (row < changed.rows.size() && changed.rows[row]->id == table.rows[i]->id)
-            ++row;
-    TableProps props = *table.props;
-    // As wide as its columns, or a share of what is around it: neither is a share of the table itself.
-    props.width = inProportion(props.width, oldWidths.total(), newWidths.total());
-    if (props != *table.props)
-        changed.props = shared(std::move(props));
-    return replaceTable(context, *area, std::move(changed), UndoLabel::DeleteColumns, row, area->firstColumn);
+    Table changed = withoutColumns(table, area->firstColumn, area->endColumn, false, context.ids);
+    const std::size_t row = rowsLeftBefore(table, changed, area->firstRow);
+    return replaced(context, *area, std::move(changed), UndoLabel::DeleteColumns, row, area->firstColumn);
 }
 
 } // namespace de

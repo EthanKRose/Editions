@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/commands/draft.h"
 #include "core/commands/table_grid.h"
 #include "core/commands/tables.h"
 #include "core/commands/unknown_xml.h"
@@ -12,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -29,7 +31,7 @@ template <class Props> Ref<Props> withoutIdentity(const Ref<Props>& old) {
     return std::make_shared<const Props>(std::move(result));
 }
 
-// Makes cells that look like others, but are empty, not merged, and untracked.
+// Makes cells that look like others, but are empty, not merged, and untracked unless setMarks() is called.
 class CellsLike {
 public:
     CellsLike(const Cell& cell, IdSource& ids);
@@ -41,6 +43,7 @@ public:
         cell_.props = std::make_shared<const CellProps>(std::move(props));
     }
     void setShells(std::vector<Ref<OpaqueXml>> shells) { cell_.shells = std::move(shells); }
+    void setMarks(Ref<RevisionMarks> marks) { cell_.marks = std::move(marks); }
 
     Ref<Cell> make();
 
@@ -79,13 +82,25 @@ struct ColumnChange {
     }
 };
 
-// The table with a new grid and rows that fit it.
+// The table with a new grid and rows that fit it. New cells get these marks.
 Table withColumns(const Table& old, const ColumnChange& change, std::vector<Emu> grid,
-                  const ColumnWidths& oldWidths, const ColumnWidths& newWidths, IdSource& ids);
+                  const ColumnWidths& oldWidths, const ColumnWidths& newWidths, IdSource& ids,
+                  const Ref<RevisionMarks>& marks = nullptr);
+// The table without these columns. It gets narrower, or with `keepsWidth` the others get wider.
+Table withoutColumns(const Table& old, std::size_t first, std::size_t end, bool keepsWidth, IdSource& ids);
 
-// What the rows and the table become. Without any cell left the table goes. The caret goes to the cell
+// How many of the first rows of the old version of a table are left in the new one.
+std::size_t rowsLeftBefore(const Table& old, const Table& now, std::size_t row);
+
+// The start of the cell nearest to this place, in the nearest row with cells, of two the lower one, but
+// behind tables in it. A cell that is hidden by a merge stands for the one that shows. Nothing if the table
+// has no cells.
+std::optional<Position> placeNear(const std::vector<Ref<Row>>& rows, std::size_t row, std::uint64_t column);
+// The start of the first paragraph behind the table.
+std::optional<Position> placeBehindTable(const Document& document, BlockId table);
+
+// Makes the table of the area this one, or takes it away if no cell is left. The caret goes to the cell
 // nearest to the place.
-Transaction replaceTable(const EditContext& context, const TableArea& area, Table changed, UndoLabel label,
-                         std::size_t row, std::size_t column);
+void replaceTable(Draft& draft, const TableArea& area, Table changed, std::size_t row, std::size_t column);
 
 } // namespace de
