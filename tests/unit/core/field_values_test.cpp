@@ -261,7 +261,7 @@ TEST_CASE("a Ref to the number of a paragraph", "[fields]") {
     for (const char16_t kind : {u'n', u'r', u'w'})
         to2.push_back(refTo(u"legal", std::u16string(u"\\") + kind));
     for (const char16_t kind : {u'n', u'w'})
-        for (const std::u16string& name : {u"plain", u"bullet", u"top"})
+        for (const char16_t* name : {u"plain", u"bullet", u"top"})
             others.push_back(refTo(name, std::u16string(u"\\") + kind));
     Document document = withLists(
         doc(item(0, p(to1)), item(1, p(to1)), item(2, p(u"one")), item(2, p(u"target")), item(2, p(to1)),

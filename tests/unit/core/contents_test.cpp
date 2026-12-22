@@ -46,8 +46,9 @@ std::vector<std::u16string> entriesOf(const Document& document) {
     std::vector<std::u16string> result;
     for (const Block& block : listIn(document).children) {
         const Paragraph& entry = *std::get<Ref<Paragraph>>(block);
-        const StyleId style = entry.props->style.value_or("-");
-        std::u16string line(style.begin(), style.end());
+        std::u16string line;
+        for (const char each : entry.props->style.value_or("-"))
+            line += static_cast<char16_t>(static_cast<unsigned char>(each));
         line += u':';
         if (std::ranges::any_of(entry.runs, [](const Run& run) { return run.link != nullptr; }))
             line += u'!';
