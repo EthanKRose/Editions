@@ -72,7 +72,7 @@ foreach(file IN LISTS files)
     endif()
 
     set(thirdParty ${extern_${dir}})
-    if(file MATCHES "^src/core/text/graphemes\\.")  # SPEC 4.1: the only user of utf8proc
+    if(file MATCHES "^src/core/text/graphemes\\.cpp$")  # SPEC 4.1: the only user of utf8proc
         list(APPEND thirdParty utf8proc.h)
     endif()
 

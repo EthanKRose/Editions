@@ -66,7 +66,7 @@ Parts of the **layout** design that must exist from M2 although their features c
 - **Legal text.** `legalText()` replaces, one for one, with U+FFFD: unpaired surrogates, a literal U+FFFC, U+FFFE, U+FFFF, and every C0 control except tab and newline. XML 1.0 cannot hold most of these, not even escaped. Steps apply it to text and importers to everything they read, including authors, alternative text, bookmark names, field instructions and the text and attribute values of opaque XML. Importers first turn CR and CRLF into line or paragraph ends; the text importer turns a form feed into a page break.
 - A position is `(BlockId, offset)`. `BlockId` is a 64-bit counter value, unique in the open document, never reused, never saved to a file. Only undo brings an old ID back.
 
-**Graphemes without Qt.** Core uses **utf8proc (P)**: small, MIT, provides `utf8proc_grapheme_break_stateful` on code points, plus case folding and categories for find and word selection. Core decodes UTF-16 as it walks. ICU was rejected for size; a hand-generated table for upkeep. `core/text/graphemes.h` is the only file that includes it:
+**Graphemes without Qt.** Core uses **utf8proc (P)**: small, MIT, provides `utf8proc_grapheme_break_stateful` on code points, plus case folding and categories for find and word selection. Core decodes UTF-16 as it walks. ICU was rejected for size; a hand-generated table for upkeep. `core/text/graphemes.cpp` is the only file that includes it:
 
 ```cpp
 std::size_t nextGrapheme(std::u16string_view text, std::size_t offset);  // offset may be mid-cluster
