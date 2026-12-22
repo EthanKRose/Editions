@@ -222,7 +222,7 @@ TEST_CASE("tracked deletions are left out of a slice, and all records of changes
     const Slice slice = copySlice(marked, {{{1}, 0}, all(document).head});
     CHECK(print(slice.content, {}) == "{abc} T({d}) {ef}");
     const Table& left = get<Table>(body(slice.content), 1);
-    CHECK(left.rows[0]->cells[0]->props->gridSpan == 2U);
+    CHECK_FALSE(left.rows[0]->cells[0]->props->gridSpan); // the second column goes with all of its cells
     CHECK_FALSE(get<Paragraph>(body(slice.content), 0).propsChange);
     REQUIRE(slice.content.anchors->size() == 1);
     CHECK(slice.content.anchors->anchors()[0].start == Position{{1}, 1});

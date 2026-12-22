@@ -1,0 +1,81 @@
+#include "support/resolve.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+
+// Accepting and rejecting what is selected (SPEC 6.5), and how many steps resolving takes.
+
+// A namespace of its own, so that no name in a header hides one from here.
+namespace de::test::resolving_ranges {
+
+namespace {
+
+Command acceptIt() { return selected(Resolution::Accept); }
+Command rejectIt() { return selected(Resolution::Reject); }
+
+} // namespace
+
+TEST_CASE("resolving part of a run splits it") {
+    check(u"{a+b[cd]e+f}", acceptIt(), u"{a+b+[cd]+e+f}");
+    check(u"{a+b[cd]e+f}", rejectIt(), u"{a+b^e+f}");
+    check(u"{a-b]cd[e-f}", acceptIt(), u"{a-b^e-f}");
+    check(u"{a-b]cd[e-f}", rejectIt(), u"{a-b-]cd[-e-f}");
+    check(u"{\"*b[c]d*\"}", rejectIt(), u"{\"*b*\"[c]\"*d*\"}");
+    check(u"{+@a[b]c@+}", rejectIt(), u"{+@a^c@+}");
+    check(u"{+@a[b]c@+}", acceptIt(), u"{+@a^c@+}");
+}
+
+TEST_CASE("resolving a deletion over paragraphs takes only what is selected") {
+    check(u"{a-b[c-}- {-d]e-}- {-f-g}", acceptIt(), u"{a-b^e-}- {-f-g}");
+    check(u"{a-b[c-}- {-d]e-}- {-f-g}", rejectIt(), u"{a-b-[c} {d]-e-}- {-f-g}");
+    check(u"{a[}- {]b}", acceptIt(), u"{a^b}");
+    check(u"{[a]}- {b}", acceptIt(), u"{[a]}- {b}"); // the end is not selected
+    check(u"{[a}- {]}- {b}", acceptIt(), u"{[a]}- {b}");
+}
+
+TEST_CASE("the last paragraph end of a story belongs to a range that ends there") {
+    check(u"{[a+b+]}+", acceptIt(), u"{[ab]}");
+    check(u"{[a}- {b]}-", rejectIt(), u"{[a} {b]}");
+    check(u"{[a]+b+}+", acceptIt(), u"{[a]+b+}+");
+}
+
+TEST_CASE("a range means the formatting of all that it touches") {
+    check(u"c{a[b} c{c]d}p c{e}p", acceptIt(), u"c{a[b} c{c]d} c{e}p");
+    check(u"c{a^b}p", rejectIt(), u"{a^b}");
+}
+
+TEST_CASE("a row or cell is meant if all of its text is selected") {
+    check(u"{x} T(-{[-a-}-|{-b]-}- / {c}) {}", acceptIt(), u"{x^} T({c}) {}");
+    check(u"{x} T(-{-a[b]c-}- / {d}) {}", acceptIt(), u"{x} T(-{-a^c-}- / {d}) {}");
+    check(u"{x} T(+{a[b}|{c]}) {}", rejectIt(), u"{x} T(+{a[b}|{c]}) {}");
+    check(u"{[x} T(+{+a+}+ / +{+b+}+) {]}", rejectIt(), u"{[x} {]}");
+    check(u"{x} T({a}|:-{[b]}) {}", acceptIt(), u"{x} T({a^}) {}");
+}
+
+TEST_CASE("a range, an author and a kind together mean what all of them mean") {
+    check(u"{+a+[+b+&c&@d@]&e&}", selected(Resolution::Accept, by(u"Bo")), u"{+a+[+b+c]&e&}");
+    check(u"{[+b+&c&-d-]}", selected(Resolution::Reject, only(RevisionKind::Insertion)), u"{[-d-]}");
+}
+
+TEST_CASE("the steps of resolving do not grow with the changes") {
+    const auto stepsFor = [](std::size_t count, const Command& command) {
+        std::u16string text;
+        std::u16string rows;
+        for (std::size_t i = 0; i < count; ++i) {
+            text += u"{a+b+c-d-}- H{\"*e*\"}+ c{-f-}p ";
+            rows += std::u16string(i > 0 ? u"/" : u"") + u"+{+a+}+|{-b-}- / -{}-|{} / {-c-}-{}|{+d+e} ";
+        }
+        text += u"T(" + rows + u") {}";
+        Editor editor(parse(text).document);
+        return command(editor.context()).steps.size();
+    };
+    for (const Command& command : {accept(), reject()}) {
+        CHECK(stepsFor(2, command) == 1);
+        CHECK(stepsFor(40, command) == 1);
+    }
+}
+
+} // namespace de::test::resolving_ranges

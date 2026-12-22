@@ -146,5 +146,8 @@ private:
 // gets back the formatting, with older records, that Enter changed in the same action, and
 // removeParagraphMark() joins the two. A first paragraph with nothing but deleted text counts as empty.
 void rejectParagraphMark(Draft& draft, BlockId paragraph);
+// What the two become then, if `next` is that paragraph and the first one's end was inserted by `info`.
+ParagraphAttrs attrsWithoutEnd(const Paragraph& paragraph, const Ref<RevisionInfo>& info,
+                               ParagraphAttrs next);
 
 } // namespace de

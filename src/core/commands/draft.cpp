@@ -232,4 +232,26 @@ Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, b
     return result;
 }
 
+Ref<Paragraph> emptyWith(BlockId id) {
+    Paragraph result;
+    result.id = id;
+    return std::make_shared<const Paragraph>(std::move(result));
+}
+
+void replaceRows(Draft& draft, BlockId id, const std::vector<Ref<Row>>& rows) {
+    const std::optional<BlockPath> path = findNode(draft.document(), id);
+    if (!path)
+        return;
+    if (!rows.empty()) {
+        const std::size_t count = std::get<Ref<Table>>(path->levels.front().node)->rows.size();
+        draft.add(ReplaceChildren{id, 0, count, rows});
+        return;
+    }
+    std::vector<Block> rest;
+    if (path->siblings()->size() == 1) { // no story or container may be empty
+        rest.emplace_back(emptyWith(id));
+    }
+    draft.add(ReplaceChildren{parentOf(*path), path->levels.front().index, 1, rest});
+}
+
 } // namespace de

@@ -41,6 +41,9 @@ if(BUILD_TESTING)
         tests/unit/core/mapping_test.cpp
         tests/unit/core/paste_random_test.cpp
         tests/unit/core/paste_test.cpp
+        tests/unit/core/resolve_ranges_test.cpp
+        tests/unit/core/resolve_tables_test.cpp
+        tests/unit/core/resolve_test.cpp
         tests/unit/core/resolver_test.cpp
         tests/unit/core/result_test.cpp
         tests/unit/core/revisions_paste_test.cpp

@@ -44,7 +44,9 @@ enum class UndoLabel : std::uint8_t {
     InsertRows,
     DeleteRows,
     InsertColumns,
-    DeleteColumns
+    DeleteColumns,
+    AcceptChanges,
+    RejectChanges
 };
 
 // Which transactions may become one undo step (SPEC 5.3). A command marks what is typing; the Editor checks
