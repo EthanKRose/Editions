@@ -49,6 +49,9 @@ void checkSurvivors(const Places& before, const Places& after, const Mapping& ma
             continue;
         const Position right{old.block, old.offset + 1};
         const Position newRight{now->second.block, now->second.offset + 1};
+        if (mapping.map(old, Gravity::After) == Mapped{now->second, false} &&
+            mapping.map(right, Gravity::Before) == Mapped{newRight, false})
+            continue; // messages for every unit would take most of the time of this test
         INFO("unit at block " << old.block.value << ", offset " << old.offset);
         REQUIRE(mapping.map(old, Gravity::After) == Mapped{now->second, false});
         REQUIRE(mapping.map(right, Gravity::Before) == Mapped{newRight, false});
@@ -120,8 +123,11 @@ void checkDeleted(const Shadow& before, const Places& after, const Mapping& mapp
         for (std::size_t i = 0; i <= units.size(); ++i) {
             const bool inside = i > 0 && i < units.size() && !after.contains(units[i - 1].tag) &&
                                 !after.contains(units[i].tag);
-            INFO("block " << block.value << ", offset " << i);
             const Position position{block, static_cast<std::uint32_t>(i)};
+            if (mapping.map(position, Gravity::Before).deleted == inside &&
+                mapping.map(position, Gravity::After).deleted == inside)
+                continue;
+            INFO("block " << block.value << ", offset " << i);
             REQUIRE(mapping.map(position, Gravity::Before).deleted == inside);
             REQUIRE(mapping.map(position, Gravity::After).deleted == inside);
         }
@@ -178,6 +184,76 @@ int checkOrder(const Flat& before, const Flat& after, const Mapping& mapping, st
     return reordered;
 }
 
+// What became of the anchors that a step other than SetAnchor met.
+struct AnchorCounts {
+    std::array<int, 4> lost{}, moved{}; // by kind
+};
+
+// Compares each anchor with the units it covered. A unit that is still there must still be inside, or still
+// be outside. An anchor may go only if none of its units is left, or its story is not.
+void checkAnchors(const Document& before, const Document& after, const Places& oldPlaces,
+                  const Places& newPlaces, const Flat& flatBefore, const Flat& flatAfter, bool isInOrder,
+                  const Ids& movedAnywhere, AnchorCounts& counts) {
+    // One number for each place in a document, in reading order.
+    using Numbers = std::map<BlockId, std::uint64_t>;
+    const auto number = [](const Flat& stories) {
+        Numbers result;
+        for (const auto& [story, paragraphs] : stories)
+            for (const Ref<Paragraph>& node : paragraphs)
+                result.emplace(node->id, std::uint64_t{result.size() + 1} << 32U);
+        return result;
+    };
+    const Numbers oldNumbers = number(flatBefore);
+    const Numbers newNumbers = number(flatAfter);
+    const auto place = [](const Numbers& numbers, Position position) {
+        return numbers.at(position.block) + position.offset;
+    };
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> survivors; // the place before and after
+    for (const auto& [tag, position] : oldPlaces)
+        if (const auto now = newPlaces.find(tag); now != newPlaces.end())
+            survivors.emplace_back(place(oldNumbers, position), place(newNumbers, now->second));
+
+    const auto isInside = [](std::uint64_t unit, std::pair<std::uint64_t, std::uint64_t> range) {
+        return range.first <= unit && unit < range.second;
+    };
+    for (std::size_t i = 0; i < before.anchors->size(); ++i) {
+        const AnchorRecord old = before.anchors->at(i);
+        const auto& [id, kind, start, end] = old.anchor;
+        INFO("anchor " << id.value << " of kind " << static_cast<int>(kind));
+        const std::pair oldRange{place(oldNumbers, start), place(oldNumbers, end)};
+        const std::optional<AnchorRecord> now = after.anchors->find(id);
+        // A named fallback or another order of the blocks may well take ends away from their units.
+        const bool isKnown =
+            isInOrder && !movedAnywhere.contains(start.block) && !movedAnywhere.contains(end.block);
+        if (!now) {
+            ++counts.lost.at(static_cast<std::size_t>(kind));
+            const bool isStoryGone = std::ranges::none_of(flatBefore, [&](const auto& story) {
+                return flatAfter.contains(story.first) &&
+                       indexIn(story.second, old.anchor.start.block) < story.second.size();
+            });
+            REQUIRE((isStoryGone || (kind != AnchorKind::OpaqueRange && start != end)));
+            for (const auto& [oldPlace, newPlace] : survivors)
+                REQUIRE_FALSE((isKnown && isInside(oldPlace, oldRange)));
+            continue;
+        }
+        REQUIRE(now->payload == old.payload);
+        REQUIRE(now->anchor.kind == kind);
+        if (now->anchor != old.anchor)
+            ++counts.moved.at(static_cast<std::size_t>(kind));
+        if (start == end)
+            REQUIRE(now->anchor.start == now->anchor.end);
+        else if (kind != AnchorKind::OpaqueRange)
+            REQUIRE(now->anchor.start != now->anchor.end);
+        if (!isKnown)
+            continue;
+        const std::pair newRange{place(newNumbers, now->anchor.start), place(newNumbers, now->anchor.end)};
+        const bool isKept = std::ranges::all_of(survivors, [&](const auto& unit) {
+            return isInside(unit.first, oldRange) == isInside(unit.second, newRange);
+        });
+        REQUIRE(isKept);
+    }
+}
+
 // Every node of the document, by ID.
 std::map<BlockId, const void*> nodesOf(const Document& document) {
     std::map<BlockId, const void*> result;
@@ -191,12 +267,18 @@ Document start() {
     linked.run.link = ref(Link{u"https://example.org", {}, {}});
     Paragraph sectionEnd = p(u"end of a section");
     sectionEnd.mark.sectionBreak = ref(SectionProps{});
-    return doc(
+    Document result = doc(
         p({r(u"one \U0001F469 "), linked, r(u"two", bold()), obj(Break{})}), p(),
         table(row(cell(p(u"a"), p(u"b")), cell(p(u"before"), table(row(cell(p(u"deep"), p()))), p(u"after"))),
               row(cell(wrapper(p(u"c"), p(u"d"))), cell(p()))),
         contents(p(u"entry"), p(u"entry 2")), wrapper(p({obj(Image{}), r(u"\U0001F469")}), sectionEnd),
-        opaque(), p(u"last"), story(StoryKind::Header, p(u"header"), p(u"more")));
+        opaque(), p(u"last"), story(StoryKind::Header, p(u"header"), p(u"more")),
+        story(StoryKind::Comment, p(u"a comment")));
+    Comment comment;
+    comment.id = {1};
+    comment.story = {3};
+    result.comments = ref(CommentTable({comment}));
+    return result;
 }
 
 } // namespace
@@ -205,10 +287,13 @@ TEST_CASE("random steps do what a plain model does, map every unit and undo exac
     constexpr std::uint32_t firstSeed = 20261222;
     std::array<int, std::variant_size_v<Step>> made{};
     int reordered = 0;
+    AnchorCounts anchorCounts;
     for (std::uint32_t seed = firstSeed; seed < firstSeed + 25; ++seed) {
         Document document = start();
         REQUIRE(validate(document).empty());
         RandomSteps steps(seed, document);
+        for (int i = 0; i < 20; ++i)
+            REQUIRE(applyStep(document, steps.anchors.next(document)).ok());
         std::mt19937 random(seed);
         const Shadow original = steps.shadow;
         std::vector<Document> versions{document};
@@ -216,7 +301,7 @@ TEST_CASE("random steps do what a plain model does, map every unit and undo exac
         std::vector<Ids> restoredBy; // the nodes that undo of each step must put back themselves
         Mapping whole;
 
-        for (int i = 0; i < 60; ++i) {
+        for (int i = 0; i < 85; ++i) {
             const Shadow oldShadow = steps.shadow;
             const Document oldDocument = document;
             const Paragraphs old = paragraphsOf(document);
@@ -244,8 +329,19 @@ TEST_CASE("random steps do what a plain model does, map every unit and undo exac
             checkSurvivors(after, before, mapping.inverted());
             const Flat flatBefore = flat(oldDocument);
             const Flat flatAfter = flat(document);
+            int moves = 0;
+            for (const auto& [story, paragraphs] : flatBefore)
+                if (const auto found = flatAfter.find(story); found != flatAfter.end())
+                    moves += keepsOrder(paragraphs, found->second) ? 0 : 1;
             if (!steps.fallback) // a named one may be anywhere
                 reordered += checkOrder(flatBefore, flatAfter, mapping, random);
+            if (!std::holds_alternative<SetAnchor>(step)) {
+                Ids movedAnywhere = steps.fallback ? steps.replaced : Ids();
+                for (const BlockId id : steps.added)
+                    movedAnywhere.erase(id);
+                checkAnchors(oldDocument, document, before, after, flatBefore, flatAfter, moves == 0,
+                             movedAnywhere, anchorCounts);
+            }
             checkOrder(flatAfter, flatBefore, mapping.inverted(), random);
             checkDeleted(oldShadow, after, mapping, steps.replaced, steps.added, flatBefore, flatAfter,
                          steps.fallback);
@@ -265,7 +361,7 @@ TEST_CASE("random steps do what a plain model does, map every unit and undo exac
 
         for (std::size_t i = history.size(); i-- > 0;) {
             INFO("undo of step " << i << " of kind " << history[i].step.index());
-            REQUIRE(applyStep(document, history[i].inverse).ok());
+            REQUIRE(undoStep(document, history[i]).ok());
             REQUIRE(document == versions[i]);
             const auto restored = nodesOf(document);
             for (const auto& [id, node] : nodesOf(versions[i]))
@@ -274,11 +370,15 @@ TEST_CASE("random steps do what a plain model does, map every unit and undo exac
         }
         for (std::size_t i = 0; i < history.size(); ++i) {
             INFO("redo of step " << i << " of kind " << history[i].step.index());
-            REQUIRE(applyStep(document, history[i].step).ok());
+            REQUIRE(redoStep(document, history[i]).ok());
             REQUIRE(document == versions[i + 1]);
         }
     }
     CHECK(reordered >= 20); // the generator does move blocks
     for (const int count : made)
         CHECK(count >= 100);
+    for (const int count : anchorCounts.moved)
+        CHECK(count >= 50);                   // each kind really is moved
+    for (const int count : anchorCounts.lost) // OpaqueRange: only with its story
+        CHECK(count >= 1);
 }

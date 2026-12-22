@@ -133,6 +133,13 @@ struct RemoveStory {
     StoryId id;
 };
 
+// Adds the anchor, gives it another range or payload, or removes it if there is no record. The ends must
+// exist in one story, in order and not inside a surrogate pair; those of an InlineWrapper in one paragraph.
+struct SetAnchor {
+    AnchorId id; // set, and the same as the record's
+    std::optional<AnchorRecord> record = {};
+};
+
 // Replaces one part of the document. Of stories, positions behave as in ReplaceChildren without a fallback;
 // in a removed one they map to Position{}.
 struct SetPart {
@@ -141,9 +148,8 @@ struct SetPart {
         value; // never null
 };
 
-// SPEC 5.2 lists SetAnchor too, which comes with its implementation.
 using Step = std::variant<ReplaceText, SetRuns, ReplaceObject, SplitParagraph, JoinParagraphs, SetBlockAttrs,
-                          ReplaceChildren, SetPart>;
+                          ReplaceChildren, SetAnchor, SetPart>;
 
 // What a step did to one anchor. Empty: the anchor did not exist.
 struct AnchorPatch {
@@ -151,14 +157,14 @@ struct AnchorPatch {
     std::optional<AnchorRecord> before, after;
 };
 
-// A step that was applied, with what it takes to undo it. Shares the old content. Positions follow undo
-// and redo through `mapping`, inverted for undo, never through the mapping of the applied inverse: that one
-// does not know a fallback that the step named.
+// A step that was applied, with what undoStep() and redoStep() need. Shares the old content. Positions
+// outside the document follow undo and redo through `mapping`, inverted for undo, never through the mapping
+// of the applied inverse: that one does not know a fallback that the step named.
 struct Applied {
     Step step;
-    Step inverse;    // applied to the result, gives a document deeply equal to the original
+    Step inverse;    // applied to the result by undoStep(), gives a document deeply equal to the original
     Mapping mapping; // from the original to the result
-    std::vector<AnchorPatch> anchors = {}; // always empty for now, see applyStep
+    std::vector<AnchorPatch> anchors = {}; // of every anchor that changed, sorted by ID
 };
 
 // Whether a paragraph can hold this many units together: its offsets have 32 bits.
@@ -177,10 +183,19 @@ constexpr bool fitsParagraph(std::size_t length, std::size_t added) {
 // - 2: that runs and objects fit the text of a paragraph and the text is legal, but not that equal runs of a
 //      new node are merged, nor anything inside objects, marks and links,
 // - 3: that block IDs are set and unique, but not where section breaks are.
-// The rest is for validateTouched() after the last step: also anchors (4), table grids (5), which may be
-// irregular between two steps, and references to numbering, comments and stories (6).
+// The rest is for validateTouched() after the last step: also content controls that cross because a SetAnchor
+// put them there (4), table grids (5), which may be irregular between two steps, and references to numbering,
+// comments and stories (6).
 //
-// Anchors are NOT moved yet: after a step that changes text, blocks or stories, anchors in them may be wrong.
+// Anchors with an end in what the step changes move or go with it, as SPEC 6.1 says for each kind. A split
+// strictly inside an InlineWrapper fails.
 Result<Applied> applyStep(Document& working, const Step& step);
+
+// Undo and redo of a step: `working` is a private copy of the very document that applying it produced or
+// started from. They change the tree and then put back each recorded anchor. applyStep(inverse) is not the
+// same: it would map the anchors, which cannot restore them (SPEC 5.4). On an error, or if memory runs out,
+// `working` is unchanged.
+Result<void> undoStep(Document& working, const Applied& applied);
+Result<void> redoStep(Document& working, const Applied& applied);
 
 } // namespace de

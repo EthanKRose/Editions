@@ -26,6 +26,7 @@ endif()
 
 if(BUILD_TESTING)
     add_executable(de_core_tests
+        tests/unit/core/anchor_test.cpp
         tests/unit/core/block_list_test.cpp
         tests/unit/core/default_document_test.cpp
         tests/unit/core/document_test.cpp

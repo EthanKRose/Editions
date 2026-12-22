@@ -7,6 +7,7 @@
 #include "core/model/ids.h"
 #include "core/model/inline.h"
 #include "core/model/nodes.h"
+#include "core/model/walk.h"
 
 #include <cstddef>
 #include <optional>
@@ -90,9 +91,27 @@ std::u16string legalContent(std::u16string_view text);
 ParagraphAttrs attrsOf(const Paragraph& paragraph);
 void setAttrs(Paragraph& paragraph, const ParagraphAttrs& attrs);
 
-// The steps in apply_blocks.cpp, for applyStep().
+// Calls visit(id, paragraph or nullptr) for the children and all in them, like walk().
+template <class Visit> void walkChildren(const Children& children, const Visit& visit) {
+    std::visit(
+        [&visit](const auto& nodes) {
+            for (const auto& node : nodes) {
+                if constexpr (std::is_same_v<std::remove_cvref_t<decltype(node)>, Block>)
+                    walk(BlockList::Entry{blockId(node), node}, visit);
+                else
+                    walk(node, visit);
+            }
+        },
+        children);
+}
+
+// Applies any step without moving anchors. On an error, or if memory runs out, `working` is unchanged.
+Result<Applied> applyToTree(Document& working, const Step& step);
+
+// The steps in apply_blocks.cpp and anchors.cpp, for applyToTree().
 Result<Applied> apply(Document& working, const SetBlockAttrs& step);
 Result<Applied> apply(Document& working, const ReplaceChildren& step);
 Result<Applied> apply(Document& working, const SetPart& step);
+Result<Applied> apply(Document& working, const SetAnchor& step);
 
 } // namespace de

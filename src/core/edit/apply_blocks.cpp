@@ -123,11 +123,11 @@ std::uint32_t lengthOf(const Paragraph& paragraph) {
     return static_cast<std::uint32_t>(paragraph.text.size());
 }
 
-// Adds nodes that are in the document.
-template <class Nodes> void trace(const Nodes& nodes, Traces& traces) {
-    walk(nodes, [&traces](BlockId id, const Paragraph* paragraph) {
+// Adds nodes that are in the document; for walk().
+auto traceInto(Traces& traces) {
+    return [&traces](BlockId id, const Paragraph* paragraph) {
         traces.push_back({id, paragraph != nullptr, paragraph ? lengthOf(*paragraph) : 0});
-    });
+    };
 }
 
 // Adds a new node and all in it, or says what is wrong with it. Recurses with the nesting of blocks, which
@@ -389,7 +389,7 @@ Result<Applied> applyPart(Document& working, const SetPart& step, const SetStory
     Traces oldNodes;
     Traces newNodes;
     if (old)
-        trace(old->blocks, oldNodes);
+        walk(old->blocks, traceInto(oldNodes));
     if (const auto checked = checkAllNew(story.blocks, newNodes); !checked)
         return checked.error();
     const Change before(std::move(oldNodes));
@@ -410,7 +410,7 @@ Result<Applied> applyPart(Document& working, const SetPart& step, const RemoveSt
     if (old->kind == StoryKind::Body)
         return invalid(removed.id, "the body cannot be removed");
     Traces nodes;
-    trace(old->blocks, nodes);
+    walk(old->blocks, traceInto(nodes));
     Applied applied{step, SetPart{SetStory{old}}, mappingOf(Change(std::move(nodes)), Change({}), {}, {})};
     replaceStory(working, removed.id, nullptr);
     return applied;
@@ -461,16 +461,7 @@ Result<Applied> apply(Document& working, const ReplaceChildren& step) {
 
     Traces oldNodes;
     Traces newNodes;
-    std::visit(
-        [&oldNodes](const auto& nodes) {
-            for (const auto& node : nodes) {
-                if constexpr (std::is_same_v<std::remove_cvref_t<decltype(node)>, Block>)
-                    trace(BlockList::Entry{blockId(node), node}, oldNodes);
-                else
-                    trace(node, oldNodes);
-            }
-        },
-        old);
+    walkChildren(old, traceInto(oldNodes));
     const auto checkedNodes =
         std::visit([&newNodes](const auto& nodes) { return checkAllNew(nodes, newNodes); }, step.newChildren);
     if (!checkedNodes)

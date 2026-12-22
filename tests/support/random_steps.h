@@ -2,6 +2,7 @@
 
 #include "core/edit/step.h"
 #include "support/build.h"
+#include "support/random_anchors.h"
 
 #include <algorithm>
 #include <array>
@@ -93,7 +94,7 @@ inline Children fromList(const BlockList& list, const Children& like) {
 // Makes random valid steps, and does the same to a plain model of the text, unit by unit.
 class RandomSteps {
 public:
-    RandomSteps(std::uint32_t seed, const Document& document) : random_(seed) {
+    RandomSteps(std::uint32_t seed, const Document& document) : anchors(seed), random_(seed) {
         for (const auto& [id, node] : paragraphsOf(document)) {
             shadow[id] = tagged(unitsOf(node->text, node->runs, node->objects));
             nextId_ = std::max(nextId_, id.value + 1000);
@@ -102,31 +103,38 @@ public:
 
     Step next(const Document& document) {
         const Paragraphs all = paragraphsOf(document);
-        const Ref<Paragraph> target = std::next(all.begin(), signedOf(pick(all.size())))->second;
+        Ref<Paragraph> target = std::next(all.begin(), signedOf(pick(all.size())))->second;
+        if (const auto ranges = document.anchors->anchors(); !ranges.empty() && pick(3) > 0)
+            target = all.at(ranges[pick(ranges.size())].start.block); // where there is more to go wrong
         touched = {target->id};
         replaced.clear();
         added.clear();
         fallback.reset();
-        switch (pick(11)) {
+        switch (pick(14)) {
         case 0:
             return setRuns(*target);
         case 1:
-            return replaceObject(all);
+            return replaceObject(all, document);
         case 2:
-            return split(*target);
+            return split(*target, document);
         case 3:
             return join(document);
         case 4:
             return setAttrs(document);
         case 5:
         case 6:
-            return replaceChildren(document);
         case 7:
-            return setPart(document);
+            return replaceChildren(document);
         case 8:
+            return setPart(document);
+        case 9:
             return setStory(document);
+        case 10:
+        case 11:
+            touched.clear();
+            return anchors.next(document);
         default:
-            return replaceText(*target);
+            return replaceText(*target, document);
         }
     }
 
@@ -136,6 +144,7 @@ public:
     // fallback if it named one.
     std::set<BlockId> replaced, added;
     std::optional<Position> fallback;
+    RandomAnchors anchors;
 
 private:
     std::size_t pick(std::size_t count) { return static_cast<std::size_t>(random_() % count); }
@@ -218,9 +227,21 @@ private:
         return tagged(unitsOf(slice.text, slice.runs, slice.objects));
     }
 
-    Step replaceText(const Paragraph& target) {
+    // Often exactly where anchors start and end.
+    Step replaceText(const Paragraph& target, const Document& document) {
         touched = {target.id};
-        const auto [from, to] = rangeIn(target.text);
+        auto [from, to] = rangeIn(target.text);
+        std::vector<std::uint32_t> ends;
+        for (const Anchor& each : document.anchors->anchors())
+            for (const Position& end : {each.start, each.end})
+                if (end.block == target.id)
+                    ends.push_back(end.offset);
+        if (!ends.empty() && pick(3) > 0) {
+            const std::uint32_t a = ends[pick(ends.size())];
+            const std::uint32_t b = pick(2) == 0 ? a : ends[pick(ends.size())];
+            from = std::min(a, b);
+            to = std::max(a, b);
+        }
         const InlineSlice slice = content();
         Units& units = shadow[target.id];
         const Units fresh = newUnits(slice);
@@ -247,14 +268,14 @@ private:
         return step;
     }
 
-    Step replaceObject(const Paragraphs& all) {
+    Step replaceObject(const Paragraphs& all, const Document& document) {
         std::vector<Position> places;
         for (const auto& [id, node] : all)
             for (std::size_t i = 0; i < node->text.size(); ++i)
                 if (node->text[i] == objectCharacter)
                     places.push_back({id, static_cast<std::uint32_t>(i)});
         if (places.empty())
-            return replaceText(*all.begin()->second);
+            return replaceText(*all.begin()->second, document);
         const Position place = places[pick(places.size())];
         touched = {place.block};
         const InlineObject changed = object();
@@ -262,8 +283,18 @@ private:
         return ReplaceObject{place.block, place.offset, changed};
     }
 
-    Step split(const Paragraph& target) {
-        const std::uint32_t offset = offsetIn(target.text);
+    Step split(const Paragraph& target, const Document& document) {
+        std::uint32_t offset = offsetIn(target.text);
+        for (bool isInside = true; isInside;) { // of an InlineWrapper, which steps refuse: try its start
+            isInside = false;
+            for (const Anchor& each : document.anchors->anchors()) {
+                if (each.kind == AnchorKind::InlineWrapper && each.start.block == target.id &&
+                    each.start.offset < offset && offset < each.end.offset) {
+                    offset = each.start.offset;
+                    isInside = true;
+                }
+            }
+        }
         const BlockId half = newId();
         touched = {target.id, half};
         Units& first = shadow[target.id];
@@ -287,7 +318,7 @@ private:
             });
         }
         if (pairs.empty())
-            return split(*paragraphsOf(document).begin()->second);
+            return split(*paragraphsOf(document).begin()->second, document);
         const auto [first, second] = pairs[pick(pairs.size())];
         touched = {first->id, second->id};
         Units& units = shadow[first->id];
@@ -585,7 +616,9 @@ private:
     Step setStory(const Document& document) {
         const auto all = document.stories->all();
         const std::size_t which = pick(all.size() + 1);
-        if (which < all.size() && all[which]->kind != StoryKind::Body && pick(2) == 0) {
+        const bool isNeeded = which < all.size() &&
+                              (all[which]->kind == StoryKind::Body || all[which]->kind == StoryKind::Comment);
+        if (which < all.size() && !isNeeded && pick(2) == 0) {
             forget(all[which]->blocks);
             return SetPart{RemoveStory{all[which]->id}};
         }
@@ -628,8 +661,12 @@ private:
         }
         case 3:
             return SetPart{ref(only(&SectionProps::pageWidth, static_cast<Emu>(pick(1000))))};
-        default:
-            return SetPart{ref(CommentTable())};
+        default: {
+            std::vector<Comment> comments(document.comments->all().begin(), document.comments->all().end());
+            for (Comment& comment : comments)
+                comment.dateText = std::to_string(pick(1000));
+            return SetPart{ref(CommentTable(std::move(comments)))};
+        }
         }
     }
 

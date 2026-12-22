@@ -242,7 +242,7 @@ Result<Applied> apply(Document& working, const JoinParagraphs& step) {
 
 } // namespace
 
-Result<Applied> applyStep(Document& working, const Step& step) {
+Result<Applied> applyToTree(Document& working, const Step& step) {
     return std::visit([&working](const auto& each) { return apply(working, each); }, step);
 }
 
