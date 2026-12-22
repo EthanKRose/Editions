@@ -273,6 +273,23 @@ template <class Change> BlockList withParagraph(const BlockList& list, BlockId i
     });
 }
 
+// Calls visit(Ref<Node>) for every node in the list, at any depth and in reading order, a parent first.
+template <class Visit> void eachNode(const BlockList& list, const Visit& visit) {
+    const auto down = [&visit]([[maybe_unused]] const auto& self, const auto& node) -> void {
+        visit(node);
+        if constexpr (requires { node->children; })
+            eachNode(node->children, visit);
+        if constexpr (requires { node->rows; })
+            for (const auto& child : node->rows)
+                self(self, child);
+        if constexpr (requires { node->cells; })
+            for (const auto& child : node->cells)
+                self(self, child);
+    };
+    for (const Block& child : list)
+        std::visit([&down](const auto& node) { down(down, node); }, child);
+}
+
 using Paragraphs = std::map<BlockId, Ref<Paragraph>>;
 
 // All paragraphs of all stories, wherever they are nested.

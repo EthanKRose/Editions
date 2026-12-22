@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <memory>
+#include <utility>
 
 namespace de {
 
@@ -38,6 +40,26 @@ void Mapping::Joined::apply(Mapped& mapped, Gravity /*a join separates nothing*/
 
 Mapping::Split Mapping::Joined::inverted() const { return {first, length, second}; }
 
+void Mapping::Rebuilt::apply(Mapped& mapped, Gravity /*nothing was inserted at a position*/) const {
+    Position& pos = mapped.pos;
+    if (std::ranges::binary_search(removed->blocks, pos.block)) {
+        mapped = {removed->fallback.value_or(Position{}), true};
+        return;
+    }
+    const auto found = std::ranges::lower_bound(resized, pos.block, {}, &Resized::block);
+    if (found == resized.end() || found->block != pos.block || pos.offset <= found->newLength)
+        return;
+    mapped.deleted = mapped.deleted || pos.offset < found->oldLength;
+    pos.offset = found->newLength;
+}
+
+Mapping::Rebuilt Mapping::Rebuilt::inverted() const {
+    Rebuilt result{added, removed, resized};
+    for (Resized& each : result.resized)
+        std::swap(each.oldLength, each.newLength);
+    return result;
+}
+
 Mapping Mapping::replaced(BlockId block, std::uint32_t from, std::uint32_t oldLength,
                           std::uint32_t newLength) {
     return Mapping(Replaced{block, from, oldLength, newLength});
@@ -49,6 +71,11 @@ Mapping Mapping::split(BlockId block, std::uint32_t offset, BlockId newId) {
 
 Mapping Mapping::joined(BlockId first, std::uint32_t length, BlockId second) {
     return Mapping(Joined{first, length, second});
+}
+
+Mapping Mapping::rebuilt(OneSided removed, OneSided added, std::vector<Resized> resized) {
+    return Mapping(Rebuilt{std::make_shared<const OneSided>(std::move(removed)),
+                           std::make_shared<const OneSided>(std::move(added)), std::move(resized)});
 }
 
 Mapped Mapping::map(Position position, Gravity gravity) const {

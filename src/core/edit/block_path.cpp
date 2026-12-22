@@ -1,7 +1,12 @@
 #include "core/edit/block_path.h"
 
+#include "core/text/legal_text.h"
+
 #include <algorithm>
+#include <cstdint>
+#include <iterator>
 #include <memory>
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -10,10 +15,6 @@ namespace de {
 namespace {
 
 using Levels = std::vector<BlockPath::Level>;
-
-template <class Node>
-constexpr bool hasChildren =
-    std::is_same_v<Node, Cell> || std::is_same_v<Node, Wrapper> || std::is_same_v<Node, FieldBlock>;
 
 // Each search fills `levels` from the node found outwards. They recurse with the nesting of blocks, which
 // importers and commands cap (SPEC 5.5, 8.6).
@@ -25,14 +26,12 @@ template <class Node> bool findAt(const std::vector<Ref<Node>>& nodes, BlockId i
 template <class Node>
 bool findInside([[maybe_unused]] const Ref<Node>& node, [[maybe_unused]] BlockId id,
                 [[maybe_unused]] Levels& levels) {
-    if constexpr (hasChildren<Node>)
-        return findIn(node->children, id, levels);
-    else if constexpr (std::is_same_v<Node, Table>)
-        return findAt(node->rows, id, levels);
-    else if constexpr (std::is_same_v<Node, Row>)
-        return findAt(node->cells, id, levels);
-    else
+    if constexpr (isLeaf<Node>)
         return false;
+    else if constexpr (holdsBlocks<Node>)
+        return findIn(node->children, id, levels);
+    else
+        return findAt(childrenOf(*node), id, levels);
 }
 
 template <class Node> bool findAt(const std::vector<Ref<Node>>& nodes, BlockId id, Levels& levels) {
@@ -80,14 +79,31 @@ Block blockOf(const TreeNode& node) {
         node);
 }
 
+// The list with other children in the place of `count`; those of another kind count as none.
+BlockList spliced(const BlockList& list, std::size_t index, std::size_t count, const Children& children) {
+    const auto* added = std::get_if<std::vector<Block>>(&children);
+    return list.splice(index, count, added ? std::span<const Block>(*added) : std::span<const Block>());
+}
+template <class Node>
+std::vector<Ref<Node>> spliced(std::vector<Ref<Node>> list, std::size_t index, std::size_t count,
+                               const Children& children) {
+    const auto from = list.begin() + static_cast<std::ptrdiff_t>(index);
+    const auto to = list.erase(from, from + static_cast<std::ptrdiff_t>(count));
+    if (const auto* added = std::get_if<std::vector<Ref<Node>>>(&children))
+        list.insert(to, added->begin(), added->end());
+    return list;
+}
+
 } // namespace
 
 const BlockList* BlockPath::siblings() const {
+    if (levels.empty())
+        return nullptr;
     if (levels.size() == 1)
         return &story->blocks;
     return std::visit(
         []([[maybe_unused]] const auto& parent) -> const BlockList* {
-            if constexpr (hasChildren<std::remove_cvref_t<decltype(*parent)>>)
+            if constexpr (holdsBlocks<std::remove_cvref_t<decltype(*parent)>>)
                 return &parent->children;
             else
                 return nullptr;
@@ -106,18 +122,24 @@ std::optional<BlockPath> findNode(const Document& document, BlockId id) {
     return std::nullopt;
 }
 
-void replaceBlocks(Document& document, const BlockPath& path, std::size_t count,
-                   std::span<const Block> blocks) {
-    const BlockList list = path.siblings()->splice(path.levels.front().index, count, blocks);
-    TreeNode changed; // the new version of the level below
+void replaceStory(Document& document, StoryId id, const Ref<Story>& story) {
+    std::vector<Ref<Story>> stories;
+    std::ranges::copy_if(document.stories->all(), std::back_inserter(stories),
+                         [id](const Ref<Story>& each) { return each->id != id; });
+    if (story)
+        stories.push_back(story);
+    document.stories = std::make_shared<const StoryMap>(std::move(stories));
+}
+
+void replaceNode(Document& document, const BlockPath& path, TreeNode changed) {
     for (std::size_t i = 1; i < path.levels.size(); ++i) {
         const std::size_t index = path.levels[i - 1].index;
         changed = std::visit(
             [&](const auto& old) {
                 auto copy = *old;
                 using Node = decltype(copy);
-                if constexpr (hasChildren<Node>)
-                    copy.children = i == 1 ? list : copy.children.replace(index, blockOf(changed));
+                if constexpr (holdsBlocks<Node>)
+                    copy.children = copy.children.replace(index, blockOf(changed));
                 else if constexpr (std::is_same_v<Node, Table>)
                     copy.rows[index] = std::get<Ref<Row>>(changed);
                 else if constexpr (std::is_same_v<Node, Row>)
@@ -126,14 +148,95 @@ void replaceBlocks(Document& document, const BlockPath& path, std::size_t count,
             },
             path.levels[i].node);
     }
-
     Story copy = *path.story;
-    copy.blocks =
-        path.levels.size() == 1 ? list : copy.blocks.replace(path.levels.back().index, blockOf(changed));
-    const Ref<Story> story = std::make_shared<const Story>(std::move(copy));
-    std::vector<Ref<Story>> stories(document.stories->all().begin(), document.stories->all().end());
-    std::ranges::replace(stories, path.story, story);
-    document.stories = std::make_shared<const StoryMap>(std::move(stories));
+    copy.blocks = copy.blocks.replace(path.levels.back().index, blockOf(changed));
+    replaceStory(document, path.story->id, std::make_shared<const Story>(std::move(copy)));
+}
+
+void replaceChildren(Document& document, const BlockPath& parent, std::size_t index, std::size_t count,
+                     const Children& children) {
+    if (parent.levels.empty()) {
+        Story copy = *parent.story;
+        copy.blocks = spliced(copy.blocks, index, count, children);
+        replaceStory(document, parent.story->id, std::make_shared<const Story>(std::move(copy)));
+        return;
+    }
+    TreeNode changed = std::visit(
+        [&](const auto& old) {
+            auto copy = *old;
+            using Node = decltype(copy);
+            if constexpr (holdsBlocks<Node>)
+                copy.children = spliced(copy.children, index, count, children);
+            else if constexpr (std::is_same_v<Node, Table>)
+                copy.rows = spliced(copy.rows, index, count, children);
+            else if constexpr (std::is_same_v<Node, Row>)
+                copy.cells = spliced(copy.cells, index, count, children);
+            return TreeNode(std::make_shared<const Node>(std::move(copy)));
+        },
+        parent.levels.front().node);
+    replaceNode(document, parent, std::move(changed));
+}
+
+// --- Checks
+
+Error invalid(BlockId block, std::string message) {
+    return {ErrorCode::InvalidArgument, std::move(message), "block " + std::to_string(block.value)};
+}
+
+bool isNull(const InlineObject& object) {
+    return std::visit([](const auto& held) { return !held; }, object);
+}
+
+Result<void> checkRuns(const std::vector<Run>& runs, std::u16string_view text, BlockId block) {
+    std::uint32_t end = 0;
+    for (const Run& run : runs) {
+        if (run.end <= end || run.end > text.size())
+            return invalid(block, "a run is empty, out of order or too long");
+        if (insideSurrogatePair(text, run.end))
+            return invalid(block, "a run splits a surrogate pair");
+        if (!run.props)
+            return invalid(block, "a run has no properties");
+        end = run.end;
+    }
+    if (end != text.size())
+        return invalid(block, "the runs do not cover the text");
+    return {};
+}
+
+Result<void> checkContent(std::u16string_view text, const std::vector<Run>& runs,
+                          const std::vector<InlineObject>& objects, BlockId block) {
+    if (static_cast<std::size_t>(std::ranges::count(text, objectCharacter)) != objects.size())
+        return invalid(block, "the number of objects differs from the number of object characters");
+    if (std::ranges::any_of(objects, isNull))
+        return invalid(block, "an object is missing");
+    return checkRuns(runs, text, block);
+}
+
+Result<void> checkAttrs(const ParagraphAttrs& attrs, BlockId block) {
+    if (!attrs.props || !attrs.mark.props)
+        return invalid(block, "the paragraph's or its mark's properties are missing");
+    return {};
+}
+
+std::u16string legalContent(std::u16string_view text) {
+    std::u16string result = legalText(text);
+    for (std::size_t i = 0; i < text.size(); ++i)
+        if (text[i] == objectCharacter)
+            result[i] = objectCharacter;
+    return result;
+}
+
+ParagraphAttrs attrsOf(const Paragraph& paragraph) {
+    // Names every member, so that a new one, which steps would lose, does not compile here.
+    const auto& [id, text, runs, objects, props, propsChange, mark] = paragraph;
+    return {props, propsChange, mark};
+}
+
+void setAttrs(Paragraph& paragraph, const ParagraphAttrs& attrs) {
+    const auto& [props, propsChange, mark] = attrs; // every member, as above
+    paragraph.props = props;
+    paragraph.propsChange = propsChange;
+    paragraph.mark = mark;
 }
 
 } // namespace de

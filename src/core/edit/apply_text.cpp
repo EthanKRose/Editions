@@ -3,20 +3,16 @@
 #include "core/text/legal_text.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace de {
 
 namespace {
-
-Error invalid(BlockId block, std::string message) {
-    return {ErrorCode::InvalidArgument, std::move(message), "block " + std::to_string(block.value)};
-}
 
 std::uint32_t lengthOf(std::u16string_view text) { return static_cast<std::uint32_t>(text.size()); }
 
@@ -27,40 +23,6 @@ Result<void> checkRange(const Paragraph& paragraph, std::uint32_t from, std::uin
         return invalid(paragraph.id, "the range is not in the paragraph");
     if (insideSurrogatePair(paragraph.text, from) || insideSurrogatePair(paragraph.text, to))
         return invalid(paragraph.id, "the range splits a surrogate pair");
-    return {};
-}
-
-Result<void> checkRuns(const std::vector<Run>& runs, std::u16string_view text, BlockId block) {
-    std::uint32_t end = 0;
-    for (const Run& run : runs) {
-        if (run.end <= end || run.end > text.size())
-            return invalid(block, "a run is empty, out of order or too long");
-        if (insideSurrogatePair(text, run.end))
-            return invalid(block, "a run splits a surrogate pair");
-        if (!run.props)
-            return invalid(block, "a run has no properties");
-        end = run.end;
-    }
-    if (end != text.size())
-        return invalid(block, "the runs do not cover the text");
-    return {};
-}
-
-bool isNull(const InlineObject& object) {
-    return std::visit([](const auto& held) { return !held; }, object);
-}
-
-Result<void> checkSlice(const InlineSlice& slice, BlockId block) {
-    if (static_cast<std::size_t>(std::ranges::count(slice.text, objectCharacter)) != slice.objects.size())
-        return invalid(block, "the number of objects differs from the number of object characters");
-    if (std::ranges::any_of(slice.objects, isNull))
-        return invalid(block, "an object is missing");
-    return checkRuns(slice.runs, slice.text, block);
-}
-
-Result<void> checkAttrs(const ParagraphAttrs& attrs, BlockId block) {
-    if (!attrs.props || !attrs.mark.props)
-        return invalid(block, "the paragraph's or its mark's properties are missing");
     return {};
 }
 
@@ -81,15 +43,6 @@ Result<Target> findParagraph(const Document& document, BlockId id) {
 }
 
 // --- Content
-
-// Text that a paragraph may hold; the slice has an object for each object character.
-std::u16string legalContent(std::u16string_view text) {
-    std::u16string result = legalText(text);
-    for (std::size_t i = 0; i < text.size(); ++i)
-        if (text[i] == objectCharacter)
-            result[i] = objectCharacter;
-    return result;
-}
 
 // Appends runs that count from the end of `runs`, merging neighbours that are equal (SPEC 4.3, rule 2).
 void appendRuns(std::vector<Run>& runs, const std::vector<Run>& added) {
@@ -130,18 +83,10 @@ void append(Paragraph& paragraph, const InlineSlice& slice) {
     paragraph.objects.insert(paragraph.objects.end(), slice.objects.begin(), slice.objects.end());
 }
 
-ParagraphAttrs attrsOf(const Paragraph& paragraph) {
-    // Names every member, so that a new one, which steps would lose, does not compile here.
-    const auto& [id, text, runs, objects, props, propsChange, mark] = paragraph;
-    return {props, propsChange, mark};
-}
-
 Paragraph emptyParagraph(BlockId id, const ParagraphAttrs& attrs) {
     Paragraph result;
     result.id = id;
-    result.props = attrs.props;
-    result.propsChange = attrs.propsChange;
-    result.mark = attrs.mark;
+    setAttrs(result, attrs);
     return result;
 }
 
@@ -161,8 +106,7 @@ Ref<Paragraph> nodeFor(Paragraph result, const Ref<Paragraph>& old) {
 }
 
 void replaceTarget(Document& working, const Target& target, Paragraph changed) {
-    const Block block = std::make_shared<const Paragraph>(std::move(changed));
-    replaceBlocks(working, target.path, 1, std::span(&block, 1));
+    replaceNode(working, target.path, Ref<Paragraph>(std::make_shared<const Paragraph>(std::move(changed))));
 }
 
 // --- The steps. Each checks everything before it changes `working`.
@@ -174,7 +118,8 @@ Result<Applied> apply(Document& working, const ReplaceText& step) {
     const Paragraph& old = *target.value().node;
     if (const auto checked = checkRange(old, step.from, step.to); !checked)
         return checked.error();
-    if (const auto checked = checkSlice(step.slice, step.block); !checked)
+    if (const auto checked = checkContent(step.slice.text, step.slice.runs, step.slice.objects, step.block);
+        !checked)
         return checked.error();
     const std::uint32_t removed = step.to - step.from;
     if (!fitsParagraph(old.text.size() - removed, step.slice.text.size()))
@@ -253,12 +198,13 @@ Result<Applied> apply(Document& working, const SplitParagraph& step) {
     append(first, sliceOf(*old, 0, step.offset));
     Paragraph second = emptyParagraph(step.newId, step.secondHalf);
     append(second, sliceOf(*old, step.offset, lengthOf(old->text)));
-    const std::array<Block, 2> halves{nodeFor(std::move(first), step.oldFirst),
-                                      nodeFor(std::move(second), step.oldSecond)};
+    const std::vector<Block> halves{nodeFor(std::move(first), step.oldFirst),
+                                    nodeFor(std::move(second), step.oldSecond)};
 
     Applied applied{step, JoinParagraphs{step.block, step.newId, attrsOf(*old), old},
                     Mapping::split(step.block, step.offset, step.newId)};
-    replaceBlocks(working, target.value().path, 1, halves);
+    const BlockPath& path = target.value().path;
+    replaceChildren(working, path.parent(), path.levels.front().index, 1, halves);
     return applied;
 }
 
@@ -284,13 +230,13 @@ Result<Applied> apply(Document& working, const JoinParagraphs& step) {
     Paragraph joined = emptyParagraph(step.first, step.result);
     append(joined, sliceOf(*first, 0, length));
     append(joined, sliceOf(*second, 0, lengthOf(second->text)));
-    const Block block = nodeFor(std::move(joined), step.old);
+    const std::vector<Block> result{nodeFor(std::move(joined), step.old)};
 
     Applied applied{
         step,
         SplitParagraph{step.first, length, attrsOf(*first), attrsOf(*second), step.second, first, second},
         Mapping::joined(step.first, length, step.second)};
-    replaceBlocks(working, path, 2, std::span(&block, 1));
+    replaceChildren(working, path.parent(), path.levels.front().index, 2, result);
     return applied;
 }
 

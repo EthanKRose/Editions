@@ -3,6 +3,8 @@
 #include "core/model/anchors.h"
 
 #include <cstdint>
+#include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -36,6 +38,20 @@ public:
     // All of `second` moved to the end of `first`, which had `length` units.
     static Mapping joined(BlockId first, std::uint32_t length, BlockId second);
 
+    // Blocks that exist only before or only after a change, and where positions in them are on the other
+    // side. Without a fallback there is no such place, and they become the position without a block.
+    struct OneSided {
+        std::vector<BlockId> blocks; // sorted
+        std::optional<Position> fallback;
+    };
+    // A paragraph that exists on both sides with another length. Offsets stay, up to the new length.
+    struct Resized {
+        BlockId block;
+        std::uint32_t oldLength, newLength;
+    };
+    // Blocks were removed, added or built anew. Positions in removed ones are deleted.
+    static Mapping rebuilt(OneSided removed, OneSided added, std::vector<Resized> resized);
+
     Mapped map(Position position, Gravity gravity) const;
     // From the later version back to the earlier one.
     Mapping inverted() const;
@@ -64,10 +80,17 @@ private:
         void apply(Mapped& mapped, Gravity gravity) const;
         Split inverted() const;
     };
+    // One entry however many blocks it covers, found by binary search. The lists are shared.
+    struct Rebuilt {
+        Ref<OneSided> removed, added;
+        std::vector<Resized> resized; // sorted by block
+        void apply(Mapped& mapped, Gravity gravity) const;
+        Rebuilt inverted() const;
+    };
     // A further kind of change needs only a further alternative with these two functions.
-    using Change = std::variant<Replaced, Split, Joined>;
+    using Change = std::variant<Replaced, Split, Joined, Rebuilt>;
 
-    explicit Mapping(Change change) : changes_{change} {}
+    explicit Mapping(Change change) : changes_{std::move(change)} {}
 
     std::vector<Change> changes_; // in the order they happened
 };

@@ -9,7 +9,7 @@ using namespace de;
 
 namespace {
 
-constexpr BlockId a{1}, b{2}, c{3};
+constexpr BlockId a{1}, b{2}, c{3}, d{4}, e{5}, f{6};
 
 // Checks where one position goes, under both gravities, and whether it counts as deleted.
 void check(const Mapping& mapping, Position from, Position before, Position after, bool deleted = false) {
@@ -67,6 +67,52 @@ TEST_CASE("a join moves the second paragraph behind the first") {
     check(mapping, {b, 0}, {a, 3});
     check(mapping, {b, 2}, {a, 5});
     check(mapping, {c, 2}, {c, 2});
+}
+
+TEST_CASE("blocks that are gone map to the fallback, and longer or shorter ones keep their offsets") {
+    const Mapping mapping =
+        Mapping::rebuilt({{a, c}, Position{d, 7}}, {{e}, Position{b, 1}}, {{b, 5, 2}, {f, 2, 5}});
+    check(mapping, {a, 0}, {d, 7}, {d, 7}, true);
+    check(mapping, {c, 9}, {d, 7}, {d, 7}, true);
+    check(mapping, {d, 3}, {d, 3});
+    check(mapping, {b, 2}, {b, 2});
+    check(mapping, {b, 3}, {b, 2}, {b, 2}, true);
+    check(mapping, {b, 5}, {b, 2}); // the end stays the end
+    check(mapping, {f, 2}, {f, 2});
+
+    const Mapping back = mapping.inverted();
+    check(back, {e, 4}, {b, 1}, {b, 1}, true);
+    check(back, {a, 0}, {a, 0});
+    check(back, {b, 2}, {b, 2});
+    check(back, {f, 2}, {f, 2});
+    check(back, {f, 3}, {f, 2}, {f, 2}, true);
+    check(back, {f, 5}, {f, 2});
+    check(back.inverted(), {a, 0}, {d, 7}, {d, 7}, true);
+    check(back.inverted(), {b, 3}, {b, 2}, {b, 2}, true);
+}
+
+TEST_CASE("without a fallback a position in a block that is gone has no block, whatever comes later") {
+    Mapping mapping = Mapping::rebuilt({{a}, {}}, {}, {});
+    mapping.append(Mapping::replaced(b, 0, 0, 3));
+    check(mapping, {a, 4}, {}, {}, true);
+    check(mapping, {b, 1}, {b, 4});
+    mapping.append(Mapping::rebuilt({}, {{a}, {}}, {}));
+    check(mapping, {a, 4}, {}, {}, true);
+    check(mapping.inverted(), {a, 4}, {}, {}, true);
+}
+
+TEST_CASE("a fallback moves with later changes and stays deleted") {
+    Mapping mapping = Mapping::rebuilt({{a}, Position{b, 2}}, {}, {});
+    mapping.append(Mapping::replaced(b, 0, 0, 3));
+    mapping.append(Mapping::split(b, 5, c));
+    check(mapping, {a, 1}, {b, 5}, {c, 0}, true);
+}
+
+TEST_CASE("a deleted position that a shorter paragraph moves to its end stays deleted") {
+    Mapping mapping = Mapping::replaced(b, 2, 3, 3);
+    mapping.append(Mapping::rebuilt({}, {}, {{b, 5, 1}}));
+    check(mapping, {b, 5}, {b, 1});
+    check(mapping, {b, 3}, {b, 1}, {b, 1}, true);
 }
 
 TEST_CASE("an inverted mapping swaps the roles") {

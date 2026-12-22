@@ -71,8 +71,78 @@ struct JoinParagraphs {
     Ref<Paragraph> old = {}; // as in SplitParagraph
 };
 
-// SPEC 5.2 lists four more, which come with their implementation.
-using Step = std::variant<ReplaceText, SetRuns, ReplaceObject, SplitParagraph, JoinParagraphs>;
+// The same for the other nodes: all but the ID and the children. An opaque block has no attributes.
+struct TableAttrs {
+    Ref<TableProps> props = emptyOf<TableProps>(); // never null
+    Ref<PropsChange<TableProps>> propsChange = {};
+    std::vector<Emu> grid = {};
+};
+struct RowAttrs {
+    Ref<RowProps> props = emptyOf<RowProps>(); // never null
+    Ref<RevisionMarks> marks = {};
+    Ref<PropsChange<RowProps>> propsChange = {};
+    std::vector<Ref<OpaqueXml>> shells = {}; // none null
+};
+struct CellAttrs {
+    Ref<CellProps> props = emptyOf<CellProps>(); // never null
+    Ref<RevisionMarks> marks = {};
+    Ref<PropsChange<CellProps>> propsChange = {};
+    std::vector<Ref<OpaqueXml>> shells = {}; // none null
+};
+struct WrapperAttrs {
+    Ref<OpaqueXml> shell = emptyOf<OpaqueXml>(); // never null
+};
+struct FieldBlockAttrs {
+    Ref<FieldSpec> field = emptyOf<FieldSpec>(); // never null
+};
+using BlockAttrs =
+    std::variant<ParagraphAttrs, TableAttrs, RowAttrs, CellAttrs, WrapperAttrs, FieldBlockAttrs>;
+
+// Gives a paragraph, table, row, cell or container new attributes, which must be those of its kind.
+struct SetBlockAttrs {
+    BlockId block;
+    BlockAttrs attrs = {};
+};
+
+using ParentId = std::variant<StoryId, BlockId>; // a story has no block ID
+using Children = std::variant<std::vector<Block>, std::vector<Ref<Row>>, std::vector<Ref<Cell>>>;
+
+// Puts `newChildren` in the place of `count` children from `index` on. The parent is a story, cell, Wrapper
+// or FieldBlock with blocks, a table with rows or a row with cells; an empty list fits all of them.
+//
+// The new nodes are taken as they are. None is null, and each ID, nested ones included, is set and used
+// nowhere else in the document. The ID of a removed node may return: positions in a paragraph that is there
+// before and after keep their offset, up to the new length. All others in removed blocks go to `fallback`.
+struct ReplaceChildren {
+    ParentId parent;
+    std::size_t index = 0, count = 0;
+    Children newChildren = {};
+    // A place in the same story after the step. Empty: the end of the nearest paragraph before the removed
+    // children, else the start of the nearest one after that point, new children included. Without any, the
+    // positions map to Position{}, which has no block.
+    std::optional<Position> fallback = {};
+};
+
+// Adds the story, or replaces the one with its ID. Only the body's ID can be, and must be, a body.
+struct SetStory {
+    Ref<Story> story; // under the same conditions as new children
+};
+// The body cannot be removed. Nor does this look for references to the story.
+struct RemoveStory {
+    StoryId id;
+};
+
+// Replaces one part of the document. Of stories, positions behave as in ReplaceChildren: in a replaced one
+// they fall back to the start of its first paragraph, and in a removed one they map to Position{}.
+struct SetPart {
+    std::variant<Ref<StyleSheet>, Ref<Numbering>, Ref<DocSettings>, Ref<SectionProps>, // the final section
+                 Ref<CommentTable>, SetStory, RemoveStory>
+        value; // never null
+};
+
+// SPEC 5.2 lists SetAnchor too, which comes with its implementation.
+using Step = std::variant<ReplaceText, SetRuns, ReplaceObject, SplitParagraph, JoinParagraphs, SetBlockAttrs,
+                          ReplaceChildren, SetPart>;
 
 // What a step did to one anchor. Empty: the anchor did not exist.
 struct AnchorPatch {
@@ -95,11 +165,19 @@ constexpr bool fitsParagraph(std::size_t length, std::size_t added) {
 }
 
 // Applies the step to `working`, the caller's private copy of the root of a valid document. All nodes it does
-// not touch stay shared. On an error, or if memory runs out, `working` is unchanged. It checks what the step
-// itself needs; whether the values in it are valid in this document (such as a section break in a cell, or
-// the author of a tracked change) is for validateTouched().
+// not touch stay shared. On an error, or if memory runs out, `working` is unchanged.
 //
-// Anchors are NOT moved yet: after a step that changes text or paragraphs, anchors in them may be wrong.
+// A step checks what it and later steps need, so that each step that works can also be undone: that blocks,
+// ranges and offsets exist and are of the right kind, that no node or main property is null, and of the rules
+// in SPEC 4.3
+// - 1: that no story, cell, Wrapper or FieldBlock is left empty, but not that a paragraph ends it,
+// - 2: that runs and objects fit the text of a paragraph and the text is legal, but not that equal runs of a
+//      new node are merged, nor anything inside objects, marks and links,
+// - 3: that block IDs are set and unique, but not where section breaks are.
+// The rest is for validateTouched() after the last step: also anchors (4), table grids (5), which may be
+// irregular between two steps, and references to numbering, comments and stories (6).
+//
+// Anchors are NOT moved yet: after a step that changes text, blocks or stories, anchors in them may be wrong.
 Result<Applied> applyStep(Document& working, const Step& step);
 
 } // namespace de
