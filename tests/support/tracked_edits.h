@@ -198,10 +198,12 @@ inline std::vector<NamedCommand> commandsWith(char16_t letter) {
 // --- Edits of tables, and pasting
 
 // The slice as it is pasted with tracking on: without containers and blocks that cannot be marked.
-// Where one stood between two tables, an empty paragraph keeps these apart.
-inline BlockList unwrapped(const BlockList& blocks);
+// Where one stood between two tables, an empty paragraph keeps these apart, unless `inLine`: where all is
+// pasted as one line, there are no tables.
+inline BlockList unwrapped(const BlockList& blocks, bool inLine = false);
 
-inline void addUnwrapped(const BlockList& blocks, std::vector<Block>& result, Ref<Paragraph>& between) {
+inline void addUnwrapped(const BlockList& blocks, std::vector<Block>& result, Ref<Paragraph>& between,
+                         bool inLine) {
     const auto leaveOut = [&between](BlockId id) {
         Paragraph empty;
         empty.id = id;
@@ -210,9 +212,9 @@ inline void addUnwrapped(const BlockList& blocks, std::vector<Block>& result, Re
     for (std::size_t i = 0; i < blocks.size(); ++i) {
         const Block& block = blocks.at(i);
         if (const auto* wrapper = std::get_if<Ref<Wrapper>>(&block)) {
-            addUnwrapped((*wrapper)->children, result, between);
+            addUnwrapped((*wrapper)->children, result, between, inLine);
         } else if (const auto* field = std::get_if<Ref<FieldBlock>>(&block)) {
-            addUnwrapped((*field)->children, result, between);
+            addUnwrapped((*field)->children, result, between, inLine);
         } else if (const auto* opaque = std::get_if<Ref<OpaqueBlock>>(&block)) {
             leaveOut((*opaque)->id);
         } else if (const auto* held = std::get_if<Ref<Table>>(&block)) {
@@ -225,12 +227,12 @@ inline void addUnwrapped(const BlockList& blocks, std::vector<Block>& result, Re
                 Row line = *row;
                 for (Ref<Cell>& each : line.cells) {
                     Cell cell = *each;
-                    cell.children = unwrapped(cell.children);
+                    cell.children = unwrapped(cell.children, inLine);
                     each = ref(std::move(cell));
                 }
                 row = ref(std::move(line));
             }
-            if (between && !result.empty() && std::holds_alternative<Ref<Table>>(result.back()))
+            if (between && !inLine && !result.empty() && std::holds_alternative<Ref<Table>>(result.back()))
                 result.emplace_back(between);
             between = nullptr;
             result.emplace_back(ref(std::move(table)));
@@ -241,18 +243,18 @@ inline void addUnwrapped(const BlockList& blocks, std::vector<Block>& result, Re
     }
 }
 
-inline BlockList unwrapped(const BlockList& blocks) {
+inline BlockList unwrapped(const BlockList& blocks, bool inLine) {
     std::vector<Block> result;
     Ref<Paragraph> between;
-    addUnwrapped(blocks, result, between);
+    addUnwrapped(blocks, result, between, inLine);
     return BlockList(result);
 }
 
-inline Slice unwrapped(Slice slice) {
+inline Slice unwrapped(Slice slice, bool inLine = false) {
     if (slice.isEmpty())
         return slice;
     Story body = *slice.content.stories->body();
-    body.blocks = unwrapped(body.blocks);
+    body.blocks = unwrapped(body.blocks, inLine);
     slice.content = withStory(std::move(slice.content), std::move(body));
     return slice;
 }

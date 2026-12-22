@@ -158,6 +158,18 @@ struct Edited {
     Selection at; // where the first change was
 };
 
+// Whether the caret is in an inline content control when the selection is gone: a paste is one line there.
+bool pastesInLine(const Editor& editor) {
+    Editor copy(editor.document());
+    if (!copy.setSelection(editor.selection()))
+        return false;
+    if (editor.selection().anchor != editor.selection().head &&
+        !copy.run(deleteSelection(copy.context(), DeleteUnit::GraphemeAfter)))
+        return false;
+    const Position caret = copy.selection().head;
+    return isInControl(copy.document(), caret.block, caret.offset, caret.offset);
+}
+
 // Runs a command on a new editor with this document, and accepts it if it is tracked. Null if something is
 // wrong.
 std::optional<Edited> editedBy(const EditCommand& command, Session& session, const Choices& choices,
@@ -174,9 +186,13 @@ std::optional<Edited> editedBy(const EditCommand& command, Session& session, con
         return {};
     Session own(editor, session.other, now);
     // Tracked, a paste leaves out what cannot be marked (SPEC 6.4).
-    own.copied = isTracking ? session.copied : tracked_edits::unwrapped(session.copied);
-    own.copiedElsewhere =
-        isTracking ? session.copiedElsewhere : tracked_edits::unwrapped(session.copiedElsewhere);
+    own.copied = session.copied;
+    own.copiedElsewhere = session.copiedElsewhere;
+    if (!isTracking) {
+        const bool inLine = pastesInLine(session.editor);
+        own.copied = tracked_edits::unwrapped(std::move(own.copied), inLine);
+        own.copiedElsewhere = tracked_edits::unwrapped(std::move(own.copiedElsewhere), inLine);
+    }
     command.act(own, Choices(choices));
     if (own.problem())
         session.fail((isTracking ? "tracked: " : "untracked: ") + *own.problem());
