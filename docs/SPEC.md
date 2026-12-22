@@ -280,6 +280,7 @@ Mapping is still used for positions outside the document: other views' selection
 ### 5.5 Edit policies
 
 - **Join** (Backspace at a paragraph start, Delete at an end, deleting across paragraphs): if the first paragraph is empty, the result takes the second one's properties, otherwise the first one's. The result always has the second one's mark, so a section break on the second survives and one on the first is removed. **(P)** Users expect the text they join onto to keep its look.
+- **Typing or pasting over a selection:** first delete the whole selection and join, then insert. In any other order a bookmark or comment over the selection would survive around the new text, or not, depending on whether the selection crosses a paragraph. A replacement inside one paragraph is one `ReplaceText`.
 - **Enter:** both halves copy the paragraph properties. The second half keeps the original mark, including its section break and its revision marks. At the end of a paragraph the new one uses the style's `next` style.
 - **Edges.** Cells, `Wrapper` and `FieldBlock` have edges that no join crosses. A deletion across an edge removes the selected contents and leaves the structure, with one empty paragraph if nothing is left. Backspace or Delete with the caret at an edge only moves the caret. Otherwise a heading could be pulled into the contents list above it and vanish at the next update.
 - A selection that contains a whole table, `Wrapper` or `FieldBlock` removes it. The paragraphs on both sides are then joined if they have the same parent.
@@ -354,7 +355,7 @@ A flat vector copied when an anchor moves costs about 240 KB for 5,000 anchors, 
 - An end that a rebuilt paragraph leaves inside a surrogate pair moves to the start of the pair. `validate` reports anchors inside a pair (rule 4).
 - A collapsed anchor uses `Before` for both ends, so that inserting text at it cannot reverse the ends.
 - Two `InlineWrapper` ranges that were apart stay apart: if the later one's start would come before the earlier one's end, it moves to that end. So text inserted between touching ones, or typed over the end of one and the start of the next, belongs to the first.
-- An `InlineWrapper` lies in one paragraph. A split at its start moves it to the second half; a split at its end leaves it on the first. This goes before gravity. A split strictly inside is refused by the step, and commands insert a line break instead (5.5).
+- An `InlineWrapper` lies in one paragraph. A split at its start moves it to the second half; a split at its end leaves it on the first. This goes before gravity. An empty control at the very start of another stays on the first half. A split strictly inside is refused by the step, and commands insert a line break instead (5.5).
 - With tracking on, deleted text is still in the document, so anchors do not move until the deletion is accepted.
 - **Footnote references** and **cross-references** are inline objects. They move with the text by construction and need no mapping. A cross-reference finds its target by bookmark name.
 - A footnote's story stays in `StoryMap` when its reference is deleted, and a comment thread stays in `CommentTable` when its anchor is removed. Unreferenced ones are neither shown nor exported. Undo of the deletion is then trivial.
@@ -420,7 +421,7 @@ Edge rules:
 - Resolving part of a run splits the run.
 - Resolving a paragraph-crossing deletion by selection affects only what is selected.
 
-Two properties are tested on random edits: `rejectAll(tracked(edit)) == original` and `acceptAll(tracked(edit)) == untracked(edit)`, starting from documents without revisions, for text, paragraph, row and formatting commands. Comparison ignores block IDs.
+Two properties are tested on random edits: `rejectAll(tracked(edit)) == original` and `acceptAll(tracked(edit)) == untracked(edit)`, starting from documents without revisions, for text, paragraph, row and formatting commands. Comparison ignores block IDs. For a replacement, the second property also ignores the ranges of anchors: tracked, the new text comes after the deleted text and so after an anchor that ends there; untracked, it takes the place of the old text inside the anchor. The first property always includes anchors.
 
 ### 6.6 Moves
 

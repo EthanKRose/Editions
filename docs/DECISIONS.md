@@ -56,3 +56,4 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-22 | No parent map for blocks; finding a block walks the tree | Measured at under 0.1 ms in a very large document, and there is no second structure to keep in step or roll back |
 | 2026-12-22 | Undo and redo have their own step functions that never map anchors | Mapping through an inverse could move an anchor that the original step had not touched (SPEC 5.4) |
 | 2026-12-22 | Losing a whole range is decided by comparing an anchor before and after each step | A paragraph break is content too; the mapping's `deleted` does not report it |
+| 2026-12-22 | "Accept all equals the untracked edit" does not cover anchor ranges after a replacement | New text goes after the deleted text when tracking is on, so a bookmark that ends there does not take it in. Text, structure and formatting must still be equal |
