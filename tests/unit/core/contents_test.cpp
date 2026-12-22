@@ -229,6 +229,51 @@ TEST_CASE("missing entry styles are made", "[contents]") {
     CHECK(editor.document().styles->styles.size() == sheet.styles.size() + 1);
 }
 
+TEST_CASE("a new entry style is based on the default style, whatever its name", "[contents]") {
+    Paragraph deepest = p(u"a");
+    deepest.props = ref(only(&ParagraphProps::outlineLevel, 8U));
+    Document document = doc(deepest, styled("Other", p(u"b")), listOf(u"TOC \\u \\t Special,9"));
+    StyleSheet sheet;
+    Style standard;
+    standard.id = "Standard";
+    standard.isDefault = true;
+    sheet.styles.push_back(ref(standard));
+    Style special;
+    special.id = "Other";
+    special.name = u"special";
+    sheet.styles.push_back(ref(special));
+    document.styles = ref(sheet);
+    Editor editor(document);
+    update(editor);
+    CHECK(entriesOf(editor.document()) == Entries{u"TOC9:a\t" + mark(u'1'), u"TOC9:b\t" + mark(u'2')});
+    const Ref<Style> made = editor.document().styles->find("TOC9");
+    REQUIRE(made);
+    CHECK(made->basedOn == "Standard");
+    CHECK(made->next == "Standard");
+    CHECK(updateContents(editor.context(), listIn(editor.document()).id).value().steps.empty());
+}
+
+TEST_CASE("only a _Toc bookmark over a heading is used again", "[contents]") {
+    Document document = builtIn(heading(1, p(u"one")), heading(1, p(u"two")), listOf(u"TOC"));
+    document = withBookmark(document, u"_Ref1", 1);
+    document = withBookmark(document, u"_Toc7", {{1}, 1}, {{2}, 1});
+    document = withBookmark(document, u"_Toc8", {{2}, 1}, {{2}, 2});
+    CHECK(updated(document) == Entries{u"TOC1:one\t" + mark(u'1'), u"TOC1:two\t_Toc8"});
+}
+
+TEST_CASE("a field with one end in the list goes, and the selection stays", "[contents]") {
+    const auto marker = [](MarkerRole role) { return obj(OpaqueInline{emptyOf<OpaqueXml>(), role, {1}}); };
+    const Paragraph start = p({r(u"a"), marker(MarkerRole::FieldBegin), marker(MarkerRole::FieldSeparate)});
+    Editor editor(builtIn(start, listOf(u"TOC", blocks(p({r(u"x"), marker(MarkerRole::FieldEnd)}))),
+                          heading(1, p(u"b"))));
+    const Selection selection{{{4}, 0}, {{4}, 1}};
+    REQUIRE(editor.setSelection(selection).ok());
+    REQUIRE(editor.run(updateContents(editor.context(), {2}).value()).ok());
+    CHECK(paragraphsOf(editor.document()).at({1})->text == u"a");
+    CHECK(entriesOf(editor.document()) == Entries{u"TOC1:b\t" + mark(u'1')});
+    CHECK(editor.selection() == selection);
+}
+
 TEST_CASE("a heading shows the values of its fields in the list", "[contents]") {
     CHECK(updated(builtIn(listOf(u"TOC"), heading(1, p({r(u"Part "), seq({}, u"Part")})))) ==
           Entries{u"TOC1:Part 1\t" + mark(u'1')});

@@ -73,6 +73,21 @@ TEST_CASE("formatting a field formats its saved result as well", "[fields]") {
     CHECK(fieldAt(other.document(), 1).cached == innerAfter.cached);
 }
 
+TEST_CASE("only fields in the selection are formatted, at any depth", "[fields]") {
+    Field inner;
+    inner.cached = slice({r(u"7")});
+    Piece bright = obj(inner);
+    bright.run.props = ref(bold());
+    Field outer;
+    outer.cached = slice({bright});
+    Editor editor(doc(p({r(u"x"), obj(outer)})));
+    REQUIRE(editor.run(formatted(editor, {{1}, 0}, {{1}, 1})).ok());
+    CHECK(fieldAt(editor.document(), 1) == outer);
+    REQUIRE(editor.run(formatted(editor, {{1}, 1}, {{1}, 2})).ok());
+    const auto& changed = std::get<Ref<Field>>(fieldAt(editor.document(), 1).cached.objects.front());
+    CHECK(changed->cached == slice({r(u"7", bold())}));
+}
+
 TEST_CASE("a saved result records its formatting like other text", "[fields]") {
     Field mixed;
     mixed.cached = slice({r(u"a"), insertedBy(u"Ann", r(u"b")), insertedBy(u"Bo", r(u"c"))});
@@ -131,6 +146,13 @@ TEST_CASE("a field takes the place of the selection and looks like it", "[fields
     REQUIRE(other.run(insertField(other.context(), spec).value()).ok());
     CHECK(paragraphsOf(other.document()).size() == 1);
     CHECK(paragraphsOf(other.document()).at({1})->text == u"\uFFFCa\uFFFCd");
+}
+
+TEST_CASE("a field over all of a story leaves one paragraph", "[fields]") {
+    Editor editor(doc(p(u"a"), wrapper(p(u"b")), p(u"c")));
+    REQUIRE(editor.setSelection({{{1}, 0}, {{4}, 1}}).ok());
+    REQUIRE(editor.run(insertField(editor.context(), {FieldKind::Page, u"PAGE", {}, false}).value()).ok());
+    CHECK(body(editor.document()).size() == 1);
 }
 
 TEST_CASE("a tracked field is inserted text", "[fields]") {

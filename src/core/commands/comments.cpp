@@ -242,8 +242,8 @@ Result<Transaction> deleteComment(const EditContext& context, CommentId comment)
             continue;
         }
         kept.push_back(each);
-        if (each.parent == comment)
-            kept.back().parent = root;
+        if (each.parent == comment) // only in a damaged file
+            kept.back().parent = each.id == *root ? std::nullopt : root;
     }
     for (const Comment& each : kept) // in a damaged file, comments may share a story
         gone.erase(each.story);

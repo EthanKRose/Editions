@@ -130,6 +130,9 @@ TEST_CASE("without a selection a comment is on the word at the caret", "[comment
     CHECK(commentedAt(words, 11) == u"x");
     CHECK(commentedAt(doc(p()), 0) == std::nullopt);
     CHECK(commentedAt(doc(p(u" \t\n")), 1) == std::nullopt);
+    for (const char16_t* blanks :
+         {u"\n\n", u"\u00A0\u00A0", u"\u3000\u3000", u"\u2000\u2000", u"\u200A\u200A"})
+        CHECK(commentedAt(doc(p(blanks)), 1) == std::nullopt);
     CHECK(commentedAt(doc(p({r(u"a "), obj(Image{})})), 2) == u"\uFFFC");
     CHECK(commentedAt(doc(p({deleted(r(u"gone"))})), 2) == u"gone");
     const auto marker = [](MarkerRole role) { return obj(OpaqueInline{emptyOf<OpaqueXml>(), role, {1}}); };
@@ -174,7 +177,9 @@ TEST_CASE("deleting a reply takes only that, deleting the root all", "[comments]
     desk.add(u"another");
     desk.reply(1);
     desk.reply(1);
+    const Selection selection = desk.editor.selection();
     desk.remove(3);
+    CHECK(desk.editor.selection() == selection);
     CHECK(desk.ids() == Ids{1, 2, 4});
     CHECK(desk.document().stories->all().size() == 4);
 
@@ -242,6 +247,28 @@ TEST_CASE("comments of a damaged file", "[comments]") {
     CHECK(!desk.table().find({4}));
     desk.remove(6);
     CHECK(desk.document().anchors->size() == 0);
+}
+
+TEST_CASE("threads of a damaged file have one root, and an anchor on a reply shows them", "[comments]") {
+    Document document = doc(p(u"word"), story(StoryKind::Comment, p(u"shared")));
+    std::vector<Comment> all;
+    for (const auto& [id, parent] : {std::pair{1ULL, 3ULL}, std::pair{2ULL, 3ULL}, std::pair{3ULL, 2ULL}}) {
+        Comment comment;
+        comment.id = {id};
+        comment.parent = CommentId{parent};
+        comment.story = {2};
+        all.push_back(std::move(comment));
+    }
+    document.comments = ref(CommentTable(all));
+    document = withAnchor(document, {{1}, 0}, {{1}, 4}, {{}, {}, {3}}, AnchorKind::CommentRange);
+    Desk desk(document, {{1}, 0}, {{1}, 0});
+    desk.remove(3); // the lowest one in the circle is the root
+    CHECK(desk.ids() == Ids{1, 2});
+    CHECK(desk.table().find({1})->parent == CommentId{2});
+    CHECK(!desk.table().find({2})->parent);
+    CHECK(desk.document().anchors->at(0).payload->comment == CommentId{2});
+    desk.remove(2);
+    CHECK(desk.ids().empty());
 }
 
 } // namespace de::test::comments

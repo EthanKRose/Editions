@@ -67,11 +67,13 @@ Paragraph item(std::uint32_t level, Paragraph paragraph, std::uint64_t list = 1)
     return paragraph;
 }
 
-// Lists "1." "(a)" "i." in 1, "1." "1.1" "1.1.1." in 2, and bullets in 3.
+// Lists "1." "(a)" "i." in 1, "1." "1.1" "1.1.1." in 2, bullets in 3, and "1." "1.1" "no 2 1" in 4.
 Document withLists(Document document) {
     Numbering result;
-    const std::vector<std::vector<std::u16string>> texts{
-        {u"%1.", u"(%2)", u"%3."}, {u"%1.", u"%1.%2", u"%1.%2.%3."}, {u"*", u"*", u"*"}};
+    const std::vector<std::vector<std::u16string>> texts{{u"%1.", u"(%2)", u"%3."},
+                                                         {u"%1.", u"%1.%2", u"%1.%2.%3."},
+                                                         {u"*", u"*", u"*"},
+                                                         {u"%1.", u"%1.%2", u"no 2 %3"}};
     for (std::uint64_t id = 1; id <= texts.size(); ++id) {
         AbstractNumbering list;
         list.id = {id};
@@ -81,7 +83,7 @@ Document withLists(Document document) {
             each.text = texts[id - 1][level];
             using enum NumberFormat;
             each.format = id == 3                 ? Bullet
-                          : id == 2 || level == 0 ? Decimal
+                          : id != 1 || level == 0 ? Decimal
                           : level == 1            ? LowerLetter
                                                   : LowerRoman;
             list.levels.push_back(std::move(each));
@@ -121,8 +123,9 @@ TEST_CASE("the switches of a caption number", "[fields]") {
     check({u"\\r -3", u"\\r x", u"\\r 5 \\c"}, {u"1", u"2", u"5"});
     check({u"\\h", u"", u"\\h \\* roman"}, {u"", u"2", u"iii"});
     check({u"\\* ARABIC", u"\\* alphabetic", u"\\* ALPHABETIC", u"\\*roman", u"\\* \"Roman\"", u"\\* Ordinal",
-           u"\\* CardText", u"\\* OrdText", u"\\* MERGEFORMAT", u"\\* CHARFORMAT \\* roman"},
-          {u"1", u"b", u"C", u"iv", u"V", u"6th", u"seven", u"eighth", u"9", u"x"});
+           u"\\* CardText", u"\\* OrdText", u"\\* MERGEFORMAT", u"\\* CHARFORMAT \\* roman",
+           u"\\* roman \\* Arabic"},
+          {u"1", u"b", u"C", u"iv", u"V", u"6th", u"seven", u"eighth", u"9", u"x", u"11"});
     // They count, but what they show is not supported.
     check({u"\\* Upper", u"\\# 00", u"\\s 1", u"\\* roman \\* Lower", u"\\*", u""},
           {u"-", u"-", u"-", u"-", u"5", u"6"});
@@ -177,6 +180,11 @@ TEST_CASE("a Ref to nothing visible has no target, but one to a picture keeps it
     document = withBookmark(document, u"empty", {{1}, 5}, {{1}, 5});
     document = withBookmark(document, u"picture", {{1}, 5}, {{1}, 6});
     CHECK(shown(document) == Shown{u"?saved", u"?saved", u"-", u"?saved", u"0"});
+}
+
+TEST_CASE("what stands before deleted text is not in its bookmark", "[fields]") {
+    const Document document = doc(p({r(u"x"), deleted(r(u"gone")), r(u"y")}), p({refTo(u"b")}));
+    CHECK(shown(withBookmark(document, u"b", {{1}, 1}, {{1}, 5})) == Shown{u"?saved"});
 }
 
 TEST_CASE("a Ref over a caption shows its number, not its saved text", "[fields]") {
@@ -275,6 +283,102 @@ TEST_CASE("a Ref to the number of a paragraph", "[fields]") {
                                    u"0",     u"*",       u"2",       u"0", u"*", u"2"});
 }
 
+TEST_CASE("the numbers of the levels above a paragraph", "[fields]") {
+    Document document = withLists(
+        doc(item(1, p(u"x"), 2), item(2, p(u"no level above")), item(0, p(u"x")), item(1, p(u"x")), // to 4
+            item(0, p(u"x")), item(2, p(u"skips one")), item(0, p(u"x"), 4), item(1, p(u"x"), 4),   // to 8
+            item(2, p(u"half"), 4),
+            p({refTo(u"first", u"\\w"), refTo(u"skips", u"\\w"), refTo(u"half", u"\\w"),
+               refTo(u"half", u"\\n")})));
+    document = withBookmark(document, u"first", 2);
+    document = withBookmark(document, u"skips", 6);
+    document = withBookmark(document, u"half", 9);
+    CHECK(shown(document) == Shown{u"i", u"3.i", u"1.1no 2 1", u"no 2 1"});
+}
+
+TEST_CASE("a number follows changes of lists and styles from version to version", "[fields]") {
+    Document document =
+        withLists(builtIn(p(u"x"), item(0, p(u"target")), p({refTo(u"b", u"\\n"), refTo(u"b", u"\\r")})));
+    document = withBookmark(document, u"b", 2);
+    FieldValues values = computeFieldValues(document);
+    CHECK(shownIn(document, values) == Shown{u"1", u"1"});
+    const auto check = [&](const Document& next, const Shown& expected) {
+        values = computeFieldValues(next, values);
+        CHECK(shownIn(next, values) == expected);
+    };
+    const ParagraphProps inList = only(&ParagraphProps::numbering, NumId{1});
+    const Document second = withBody(document, withParagraph(body(document), {1}, [&](Paragraph& paragraph) {
+                                         paragraph.props = ref(inList);
+                                     }));
+    check(second, {u"2", u"2"});
+    Document styled = document;
+    StyleSheet sheet = *document.styles;
+    for (Ref<Style>& style : sheet.styles)
+        if (style->isDefault && style->kind == StyleKind::Paragraph) {
+            Style changed = *style;
+            changed.paragraph = ref(inList);
+            style = ref(std::move(changed));
+        }
+    styled.styles = ref(std::move(sheet));
+    check(document, {u"1", u"1"});
+    check(styled, {u"2", u"2"});
+    check(document, {u"1", u"1"});
+    Document lettered = document;
+    Numbering lists = *document.numbering;
+    lists.abstracts.front().levels.front().format = NumberFormat::UpperLetter;
+    lettered.numbering = ref(std::move(lists));
+    check(lettered, {u"A", u"A"});
+}
+
+TEST_CASE("a bookmark leaves out deleted ends and rows, and what is beside it", "[fields]") {
+    Paragraph joined = p(u"a");
+    joined.mark.marks = deleted(r(u"x")).run.marks;
+    Row gone = row(cell(p(u"gone")));
+    gone.marks = joined.mark.marks;
+    Document document = doc(joined, p(u"b"), table(gone, row(cell(p(u"c")))), p({r(u"d"), seq()}), // to 10
+                            p({field(FieldKind::PageRef, u"PAGEREF x", u"x", u"7"), seq()}),
+                            p({refTo(u"all"), refTo(u"page")}));
+    document = withBookmark(document, u"all", {{1}, 0}, {{10}, 1});
+    document = withBookmark(document, u"page", 11);
+    CHECK(shown(document) == Shown{u"1", u"-", u"2", u"ab\nc\nd", u"72"});
+}
+
+TEST_CASE("a Ref does not count as the caption of the same name", "[fields]") {
+    CHECK(shown(doc(p({seq(), refTo(u"figure"), seq()}))) == Shown{u"1", u"?saved", u"2"});
+}
+
+TEST_CASE("bookmarks far down in a long document", "[fields]") {
+    std::vector<Block> many;
+    for (std::uint64_t i = 1; i <= 1000; ++i) {
+        Paragraph each = i == 1000 ? p({refTo(u"b")}) : p(numberText(static_cast<std::uint32_t>(i), {}));
+        each.id = {i};
+        many.push_back(ref(std::move(each)));
+    }
+    const Document document = withBookmark(withBody(doc(p()), BlockList(many)), u"b", {{640}, 0}, {{642}, 3});
+    CHECK(shown(document) == Shown{u"640\n641\n642"});
+}
+
+TEST_CASE("text that is too long for a Ref gets no value, never a part of it", "[fields]") {
+    const auto lengths = [](const Document& document) {
+        std::vector<std::size_t> result;
+        for (const std::u16string& each : shown(document).all)
+            result.push_back(each.size());
+        return result;
+    };
+    const std::size_t half = 600'000;
+    Document document = doc(p(std::u16string(half, u'a')), p({r(u"b"), refTo(u"a")}),
+                            p({refTo(u"a"), refTo(u"b"), refTo(u"small")}), p(u"small"));
+    document = withBookmark(document, u"a", 1);
+    document = withBookmark(document, u"b", 2);
+    document = withBookmark(document, u"small", 4);
+    // The first one shows it; a second time, and with more around it, would be too much.
+    CHECK(lengths(document) == std::vector<std::size_t>{half, 1, 1, 5});
+    CHECK(shown(document).all[2] == u"-");
+
+    document = doc(p(std::u16string(maxReferredText, u'a')), p({refTo(u"a"), refTo(u"a", u"\\n")}));
+    CHECK(shown(withBookmark(document, u"a", 1)) == Shown{u"-", u"0"});
+}
+
 TEST_CASE("caption numbers follow the document after an edit and its undo", "[fields]") {
     Document document = doc(p({r(u"first "), seq()}), p({r(u"second "), seq()}), p({refTo(u"b")}));
     document = withBookmark(document, u"b", 2);
@@ -319,6 +423,9 @@ TEST_CASE("an instruction is read without failing, whatever it says", "[fields]"
     CHECK(!read.find(u'n')->value);
     CHECK(read.find(u't')->value == uR"(A "b",2)");
     CHECK(!read.find(u'x'));
+    CHECK(parseInstruction(u"A\tB\nC\u00A0\"D\\E\"", u"").words ==
+          std::vector<std::u16string>{u"A", u"B", u"C", u"D\\E"});
+    CHECK(equalIgnoringCase(u"AZ[", u"az["));
     CHECK(parseInstruction(u"\\", u"").switches.empty());
     CHECK(parseInstruction(u"\"", u"").words == std::vector<std::u16string>{u""});
     CHECK(parseInstruction(u"\"\\", u"").words == std::vector<std::u16string>{u"\\"});
@@ -335,7 +442,7 @@ TEST_CASE("an instruction is read without failing, whatever it says", "[fields]"
     CHECK(levels(u"2-4") == std::pair{2U, 4U});
     CHECK(levels(u"3") == std::pair{3U, 3U});
     CHECK(levels(u"2-99999999999") == std::pair{2U, 9U});
-    for (const char16_t* text : {u"", u"-", u"3-", u"0-3", u"4-2", u"a-b", u"1-2-3", u"12"})
+    for (const char16_t* text : {u"", u"-", u"3-", u"0-3", u"4-2", u"a-b", u"x-3", u"1-2-3", u"12"})
         CHECK(levels(text) == std::pair{1U, 9U});
 }
 
