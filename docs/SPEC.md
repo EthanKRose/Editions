@@ -391,7 +391,7 @@ struct RevisionMarks {
 };
 ```
 
-One user action shares one `RevisionInfo` pointer; the importer gives equal author and date the same pointer. The UI lists neighbouring marks of the same kind and author as one change. Text can be inserted by one author **and** deleted by another; docx allows this one nesting and no deeper.
+*Me* is the author name set in the editor, compared as text. Dates are UTC in the form `2026-12-22T14:05:09Z`. New text directly next to text that I inserted in the same minute takes over its `RevisionInfo`, so that typing makes one run and not one per second. One user action shares one `RevisionInfo` pointer; the importer gives equal author and date the same pointer. The UI lists neighbouring marks of the same kind and author as one change. Text can be inserted by one author **and** deleted by another; docx allows this one nesting and no deeper.
 
 ### 6.4 Editing while tracking is on (author *me*)
 
@@ -401,17 +401,18 @@ One user action shares one `RevisionInfo` pointer; the importer gives equal auth
 | Delete | untracked text | `deleted = me` |
 | Delete | text inserted by me | Removed for real |
 | Delete | text inserted by another author | `deleted = me`, `inserted` kept |
-| Delete | text already deleted | No change; the caret moves past it |
+| Delete | text already deleted | No change; with a caret, a key press moves past one character or word of it |
 | Format | text inserted by me | Formatting changes directly, no record |
 | Format | other text, first time | `formatted = {me, old properties}` |
 | Format | text with a formatting change | Properties change; the **first** old properties stay; author and date become mine. If the result equals the old properties, the record is dropped **(P)**: docx holds only one record per run |
 | Paragraph format | paragraph | `propsChange`, by the same rules |
 | Enter | paragraph | The first half's **new** mark gets `inserted = me`; the second half keeps the original mark. If the second half gets other properties (the `next` style), it also gets `propsChange = {me, original properties}` with the **same** `RevisionInfo`: the two are one change, shown and resolved together. Later formatting by me keeps that `RevisionInfo` |
 | Delete across paragraphs | range | Text marked; every paragraph mark inside the range gets `deleted = me`. No join. A mark inserted by me is handled as if its insertion were rejected (6.5), which joins |
-| Insert or delete rows | table | `marks` on rows, and on the cell contents |
-| Insert or delete a column | table | `marks` on cells (`w:cellIns`, `w:cellDel`). A cell that only widens gets no mark. A deletion marks the cells that lie wholly in the deleted columns and leaves wider ones alone |
+| Insert or delete rows | table | `marks` on rows, and on the cell contents. Rows that I inserted are removed for real |
+| Insert or delete a column | table | `marks` on cells (`w:cellIns`, `w:cellDel`). A cell that only widens gets no mark. A deletion marks the cells that lie wholly in the deleted columns and leaves wider ones alone. Cells that I inserted are removed for real if that empties their columns in every row, and are marked otherwise |
 | Merge or split cells, resize an image, change styles or numbering definitions, headers' existence | | Not tracked. The status bar says so. docx has no reliable record for these |
 | Table, row, cell, section properties | | `propsChange` on the owner |
+| Delete | whole `Wrapper`, `FieldBlock` or opaque block | These have no marks: the structure and opaque blocks stay, the text inside is marked. The status bar says so |
 | Paste | | Pasted content enters as if its own changes were accepted, then is marked `inserted = me` |
 | Replace a selection | | Delete rules, then insertion after the deleted text |
 
@@ -423,7 +424,7 @@ The author name is a setting. **(P)** It is asked for when tracking or commentin
 
 1. **Property changes.** Accept drops the record; reject restores the old properties. The structure of a table is not among them: `gridSpan`, `vMerge`, `gridBefore`, `gridAfter` and all widths of rows, cells and the table stay as they are now, because table commands may have changed them since. Otherwise rejecting a new cell colour could hide text in a merge.
 2. **Content.** Accept inserted: clear the mark. Accept deleted: remove. Reject inserted: remove. Reject deleted: clear the mark. Text with both marks: rejecting the insertion removes it whatever happens to the deletion; accepting the insertion leaves an ordinary tracked deletion; accepting the deletion removes it.
-3. **Rows, cells, tables.** Rows go; a table with no rows goes. A grid column that no longer has a cell of its own in any row, because all of them were removed, goes as with `deleteColumns`, and cells that span it narrow. Any other removed cell gives its width to its left neighbour, or to the right one if it is first. Then `repairTable` runs once per changed table.
+3. **Rows, cells, tables.** Rows go; a table with no rows goes. The grid columns covered by removed cells go, except those that a remaining cell lying wholly within them also covers; cells that reach across them narrow. After an accepted deletion the table becomes narrower, as with `deleteColumns`; after a rejected insertion the other columns are scaled back to the table's width. A removed cell whose columns stay gives its width to its left neighbour, or to the right one if it is first. Then `repairTable` runs once per changed table.
 4. **Paragraph marks,** from the last to the first. When a mark goes away (accepted deletion or rejected insertion), the paragraph joins the next one by the join policy in 5.5. This comes after step 3, so that paragraphs around a removed table are neighbours again.
 
 Edge rules:
@@ -434,7 +435,7 @@ Edge rules:
 - Resolving part of a run splits the run.
 - Resolving a paragraph-crossing deletion by selection affects only what is selected.
 
-Two properties are tested on random edits: `rejectAll(tracked(edit)) == original` and `acceptAll(tracked(edit)) == untracked(edit)`, starting from documents without revisions, for text, paragraph, row and formatting commands. Comparison ignores block IDs. For a replacement, the second property also ignores the ranges of anchors: tracked, the new text comes after the deleted text and so after an anchor that ends there; untracked, it takes the place of the old text inside the anchor. The first property always includes anchors.
+Two properties are tested on random edits: `rejectAll(tracked(edit)) == original` and `acceptAll(tracked(edit)) == untracked(edit)`, starting from documents without revisions, for text, paragraph, row and formatting commands. The second one leaves out deletions that cover a whole `Wrapper`, `FieldBlock` or opaque block (6.4). Comparison ignores block IDs. For a replacement, the second property also ignores the ranges of anchors: tracked, the new text comes after the deleted text and so after an anchor that ends there; untracked, it takes the place of the old text inside the anchor. The first property always includes anchors.
 
 ### 6.6 Moves
 

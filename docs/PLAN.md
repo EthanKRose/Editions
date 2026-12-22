@@ -269,8 +269,8 @@ editor.undo(); CHECK_FALSE(editor.isModified());
 
 **Produces:** `insertTable`, `insertRows`, `deleteRows`, `insertColumns`, `deleteColumns`. `repairTable` and `withoutRows` exist since M1.8; use them. Commands that merge and split cells come with their feature in M5; tests here build merged tables directly.
 
-- [ ] Tests: deleting the row that starts a vertical merge turns the next cell into a new start with its content kept; deleting a column inside a horizontal merge; deleting the last row removes the table; a selection from a paragraph into a table clears cell contents only.
-- [ ] Add these commands to the generator. All property tests pass. Commit: `Add table commands`.
+- [x] Tests: deleting the row that starts a vertical merge turns the next cell into a new start with its content kept; deleting a column inside a horizontal merge; deleting the last row removes the table; a selection from a paragraph into a table clears cell contents only.
+- [x] Add these commands to the generator. All property tests pass. Commit: `Add table commands`.
 
 ### Task M1.10: Editing with tracking on
 

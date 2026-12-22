@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M1, document core, on the branch `m1-document-core`. M0 is finished and tagged `m0`.
-**Current task:** M1.9 in `docs/PLAN.md`: table commands
-**Last verified commit:** e8cca8d (M1.8; debug, asan and release locally)
-**Next action:** finish and review M1.9, then M1.10. Ethan asked on 2026-12-21 for all of M1 to run without check-ins.
+**Current task:** M1.10 in `docs/PLAN.md`, in two parts: (a) tracked text, paragraphs and formatting, (b) tracked paste and tables, and the generator
+**Last verified commit:** 260d112 (M1.9; debug, asan and release locally)
+**Next action:** finish and review M1.10a, then M1.10b. Ethan asked on 2026-12-21 for all of M1 to run without check-ins.
 
 ## M1: document core
 
@@ -15,7 +15,8 @@
 - [x] M1.6 Anchors through edits and undo
 - [x] M1.7 Editor, history, saved state
 - [x] M1.8 Text, formatting and paste commands, with the property-test generator
-- [ ] M1.9 to M1.13
+- [x] M1.9 Table commands
+- [ ] M1.10 to M1.13
 
 ## M0: foundation
 
@@ -50,6 +51,8 @@ The milestone review confirmed 8 minor findings. All are fixed.
 - **M4:** The importer checks `DocumentLimits::tableColumns` before it calls `repairTable`, which allocates the width a row claims.
 - **M4:** The rich clipboard must not write out a `Slice` as it is: it shares the whole style sheet and numbering of its document.
 - **M4:** The exporter separates adjacent tables with an empty paragraph, because Word merges them.
+- **M4:** Write the current `gridSpan`, `vMerge` and widths into the old properties of tracked table changes, so that another program that rejects one does not bring back an outdated merge.
+- **M4:** Word writes local time with a `Z` in `w:date`, and UTC in `w16du:dateUtc`. Decide what the exporter writes; the model holds UTC.
 - **M4:** Return CI to a released aqtinstall when one supports Qt 6.12.
 - **M5:** Decide the order of footnotes after a continuous section break.
 - **M3:** Table style column bands count cells, not grid columns, so a merged cell shifts the bands in its row. Compare with Word before drawing them.
