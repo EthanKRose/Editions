@@ -2,8 +2,8 @@
 
 **Milestone:** M1, document core, on the branch `m1-document-core`. M0 is finished and tagged `m0`.
 **Current task:** M1.10 in `docs/PLAN.md`, in two parts: (a) tracked text, paragraphs and formatting, (b) tracked paste and tables, and the generator
-**Last verified commit:** 260d112 (M1.9; debug, asan and release locally)
-**Next action:** finish and review M1.10a, then M1.10b. Ethan asked on 2026-12-21 for all of M1 to run without check-ins.
+**Last verified commit:** 6d0a501 (M1.10a; debug, asan and release locally)
+**Next action:** finish and review M1.10b (M1.10a is reviewed), then M1.11. Ethan asked on 2026-12-21 for all of M1 to run without check-ins.
 
 ## M1: document core
 
