@@ -235,8 +235,16 @@ void Session::run(const Transaction& transaction, const Allowed& allowed) {
     undone_.clear();
     state_ = lastState_;
     lastTyped_.reset();
-    if (isSame) // travel() could not tell whether the next keystroke was merged with this one
-        editor.takeSaveSnapshot();
+    // travel() sees what was merged by the states: it could not if one came twice in the same typing.
+    bool isRepeated = isSame;
+    for (auto entry = done_.rbegin(); entry != done_.rend(); ++entry) {
+        isRepeated = isRepeated ||
+                     (entry->before == editor.document() && entry->selectionBefore == editor.selection());
+        if (!entry->mayJoin)
+            break;
+    }
+    if (isRepeated)
+        editor.takeSaveSnapshot(); // the next keystroke starts anew
     else if (const auto* typed = std::get_if<ReplaceText>(&transaction.steps.back());
              typed && transaction.coalesce == CoalesceKey::Typing)
         lastTyped_ = Typed{now_,

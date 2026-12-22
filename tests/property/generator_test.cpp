@@ -218,6 +218,20 @@ TEST_CASE("keystrokes that were merged but should not be are found") {
     CHECK(session.problem() == "undo did not give the earlier document");
 }
 
+TEST_CASE("merged typing that comes back to an earlier state is no fault") {
+    Bench bench(u"{ak^}");
+    // An input method puts "a" in place of both, and the next key makes it what it was, caret included.
+    const BlockId block = bench.editor.selection().head.block;
+    bench.session.run(insertText(bench.editor.context(), u"a", TextRange{{block, 0}, {block, 2}}));
+    bench.type(u"k");
+    REQUIRE(bench.editor.document() == parse(u"{ak^}").document);
+    bench.type(u"k");
+    for (int i = 0; i < 3; ++i)
+        bench.session.undo();
+    CHECK(bench.problem() == "none");
+    CHECK(print(bench.editor.document(), bench.editor.selection()) == "{ak^}");
+}
+
 TEST_CASE("a document that is not valid is found after the transaction") {
     Bench bench(u"{^}");
     CHECK_FALSE(bench.session.validator(Document()).empty()); // it has no body
