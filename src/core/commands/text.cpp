@@ -111,7 +111,7 @@ void deleteAtEdge(Draft& draft, const Paragraph& paragraph, bool isBackwards) {
     draft.moveCaret(*place);
 }
 
-// How the first selected character looks, or null if there is none.
+// How the first selected character looks that is in no link and no note reference, or null if there is none.
 Ref<RunProps> firstLook(const Document& document, const Range& range) {
     if (range.isEmpty())
         return nullptr; // without a walk through the story at each keystroke
@@ -119,8 +119,9 @@ Ref<RunProps> firstLook(const Document& document, const Range& range) {
         const std::uint32_t start = paragraph->id == range.from.block ? range.from.offset : 0;
         const auto end = paragraph->id == range.to.block ? range.to.offset
                                                          : static_cast<std::uint32_t>(paragraph->text.size());
-        if (start < end)
-            return std::ranges::upper_bound(paragraph->runs, start, {}, &Run::end)->props;
+        for (std::uint32_t i = start; i < end; ++i)
+            if (!hasOwnLook(*paragraph, i, nullptr))
+                return runAt(*paragraph, i).props;
     }
     return nullptr;
 }

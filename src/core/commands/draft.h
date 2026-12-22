@@ -85,6 +85,13 @@ std::optional<ParagraphProps> outdented(const Document& document, const Paragrap
 std::optional<Position> placeAfter(const Document& document, BlockId paragraph);
 std::optional<Position> placeBefore(const Document& document, BlockId paragraph);
 
+// The run around the character at the offset, which must lie before the end.
+const Run& runAt(const Paragraph& paragraph, std::uint32_t offset);
+
+// Whether that character is a note reference or in a link other than `around`: new text does not take its
+// look.
+bool hasOwnLook(const Paragraph& paragraph, std::uint32_t offset, const Ref<Link>& around);
+
 // How text looks that is put in the place of [from, to) (SPEC 5.5): like the character before it, else like
 // the one after it, else like the paragraph's mark. In a link only strictly inside it, and never tracked.
 // Links and note references before it are passed over; if nothing else is there, it has no formatting of its
@@ -113,8 +120,8 @@ void deleteRange(Draft& draft, const Range& range);
 
 // If the range is all of a story from its first to its last position, leaves one empty paragraph of it, which
 // looks like the last one and has its mark, as if all were joined. Returns false and does nothing if the
-// range is less or empty, or if the story is only one paragraph: then deleteRange() is right. For selections;
-// one key press or an input method may reach both ends and still not mean what is around them.
+// range is less, or lies in one paragraph, around which everything stays: then deleteRange() is right. For
+// selections; one key press or an input method may reach both ends and still not mean what is around them.
 bool deleteStory(Draft& draft, const Range& range);
 
 // Removes an empty paragraph, if the edge rules of SPEC 6.5 let it go and it does not separate two tables.

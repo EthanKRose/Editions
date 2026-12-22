@@ -147,12 +147,24 @@ std::optional<Position> placeBefore(const Document& document, BlockId paragraph)
     });
 }
 
+const Run& runAt(const Paragraph& paragraph, std::uint32_t offset) {
+    return *std::ranges::upper_bound(paragraph.runs, offset, {}, &Run::end);
+}
+
+bool hasOwnLook(const Paragraph& paragraph, std::uint32_t offset, const Ref<Link>& around) {
+    const Ref<Link>& link = runAt(paragraph, offset).link;
+    if (link && link != around)
+        return true;
+    if (paragraph.text[offset] != objectCharacter)
+        return false;
+    const auto object =
+        std::ranges::count(std::u16string_view(paragraph.text).substr(0, offset), objectCharacter);
+    return std::holds_alternative<Ref<NoteRef>>(paragraph.objects[static_cast<std::size_t>(object)]);
+}
+
 Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to) {
-    const auto runAt = [&paragraph](std::uint32_t offset) {
-        return &*std::ranges::upper_bound(paragraph.runs, offset, {}, &Run::end);
-    };
-    const Run* before = from > 0 ? runAt(from - 1) : nullptr;
-    const Run* after = to < paragraph.text.size() ? runAt(to) : nullptr;
+    const Run* before = from > 0 ? &runAt(paragraph, from - 1) : nullptr;
+    const Run* after = to < paragraph.text.size() ? &runAt(paragraph, to) : nullptr;
     Run result;
     if (before && after && before->link == after->link)
         result.link = before->link;
@@ -160,20 +172,10 @@ Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to) {
         result.props = after ? after->props : paragraph.mark.props;
         return result;
     }
-    const auto isPassedOver = [&](std::uint32_t offset) { // another link, or a note reference
-        const Ref<Link>& link = runAt(offset)->link;
-        if (link && link != result.link)
-            return true;
-        if (paragraph.text[offset] != objectCharacter)
-            return false;
-        const auto object =
-            std::ranges::count(std::u16string_view(paragraph.text).substr(0, offset), objectCharacter);
-        return std::holds_alternative<Ref<NoteRef>>(paragraph.objects[static_cast<std::size_t>(object)]);
-    };
     std::uint32_t end = from;
-    while (end > 0 && isPassedOver(end - 1))
+    while (end > 0 && hasOwnLook(paragraph, end - 1, result.link))
         --end;
-    result.props = end > 0 ? runAt(end - 1)->props : emptyOf<RunProps>();
+    result.props = end > 0 ? runAt(paragraph, end - 1).props : emptyOf<RunProps>();
     return result;
 }
 

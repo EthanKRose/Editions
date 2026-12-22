@@ -24,8 +24,8 @@ struct TextRange {
 
 // Puts text in the place of `replace` if given, otherwise of the selection. CR and CRLF become line breaks,
 // and characters that no document may hold become U+FFFD. The text looks as chosen at the
-// caret, or else like the first character it replaces, or else as SPEC 5.5 says for new text. It counts as
-// typing.
+// caret, or else like the first character it replaces that is in no link and no note reference, or else as
+// SPEC 5.5 says for new text. It counts as typing.
 Transaction insertText(const EditContext& context, std::u16string_view text,
                        std::optional<TextRange> replace = {});
 
@@ -37,8 +37,9 @@ enum class DeleteUnit : std::uint8_t {
     WordAfter       // the spaces after the caret and the word behind them
 };
 
-// Deletes the selection, or one unit at the caret. A selection from the first to the last position of a story
-// leaves one empty paragraph of it, with the properties and the mark of the last one.
+// Deletes the selection, or one unit at the caret. A selection from the first to the last position of a
+// story, over more than one paragraph, leaves one empty paragraph of it, with the properties and the mark of
+// the last one.
 //
 // One unit never takes field markers along: they are stepped over, and if only they are before the edge of
 // the paragraph, the caret counts as being there. At the start, deleting backwards first takes the paragraph

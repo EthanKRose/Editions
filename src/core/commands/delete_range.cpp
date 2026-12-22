@@ -365,12 +365,10 @@ bool deleteStory(Draft& draft, const Range& range) {
     const auto& [from, to] = range;
     const std::optional<BlockPath> path = findNode(draft.document(), from.block);
     const Ref<Paragraph> last = findParagraph(draft.document(), to.block);
-    if (!path || !last || range.isEmpty() || from.offset > 0 || to.offset < last->text.size() ||
+    if (from.block == to.block || !path || !last || from.offset > 0 || to.offset < last->text.size() ||
         placeBefore(draft.document(), from.block) || placeAfter(draft.document(), to.block))
         return false;
     const BlockList& all = path->story->blocks;
-    if (all.size() == 1 && path->levels.size() == 1)
-        return false;
     Paragraph rest;
     rest.id = from.block; // so that positions in it stay
     setAttrs(rest, attrsOf(*last));

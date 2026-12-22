@@ -218,7 +218,7 @@ Position removeRange(Nodes& body, Position from, Position to) {
         if (node.kind == Kind::Paragraph)
             paragraphs.push_back(node);
     });
-    if (from == Position{paragraphs.front().id, 0} &&
+    if (from.block != to.block && from == Position{paragraphs.front().id, 0} &&
         to == Position{paragraphs.back().id, static_cast<std::uint32_t>(paragraphs.back().units.size())}) {
         Node last = paragraphs.back();
         last.units.clear();

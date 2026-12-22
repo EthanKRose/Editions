@@ -261,6 +261,10 @@ TEST_CASE("an empty paragraph beside a table or container stays where it is need
     check(u"F({^} T({b}) {}) {}", forward, u"F({} T({^b}) {}) {}"); // first in a contents list
     check(u"F({^}+ T({b}) {}) {}", forward, u"F({}+ T({^b}) {}) {}");
     check(u"{a} O {^} {b}", backspace, u"{a^} O {} {b}");
+    check(u"{^} T({a}) {}", backspace, u"{^} T({a}) {}"); // each key looks only its own way
+    check(u"{x} W({^} T({a}) {}) {}", backspace, u"{x^} W({} T({a}) {}) {}");
+    check(u"{a} T({b}) {^} {c}", forward, u"{a} T({b}) {^c}");
+    check(u"T({a}) {^} O {b}", forward, u"T({a}) {} O {^b}");
     check(u"T({a}) {^b} {c}", backspace, u"T({a^}) {b} {c}"); // not empty
 }
 
@@ -272,8 +276,11 @@ TEST_CASE("a selection from the first to the last position of a story covers eve
         check(u"{[a} T({b}|{c}) {d]}", forward, u"{^}", kind);
         check(u"{[a} W({b} c{c]}b)", backspace, u"c{^}b", kind);
         check(u"F({]a} {b[})", backspace, u"{^}", kind);
-        check(u"W({[ab]})", backspace, u"{^}", kind);
-        check(u"O T() {[ab]}", backspace, u"{^}", kind);
+        check(u"O T() {[a} {b]}", backspace, u"{^}", kind);
+        // In one paragraph what is around it stays, such as a content control that is all of a header.
+        check(u"W({[ab]})", backspace, u"W({^})", kind);
+        check(u"W({[ab]})", type(u"x"), u"W({x^})", kind);
+        check(u"O T() {[ab]}", backspace, u"O T() {^}", kind);
         check(u"H{[a} {b]}+", backspace, u"{^}+", kind);
         check(u"T({[a}) {b]}", type(u"x"), u"{x^}", kind);
         check(u"T({[a}) {b]}", enter, u"{} {^}", kind);
@@ -369,7 +376,13 @@ TEST_CASE("typing over a selection deletes and joins first, then inserts") {
     check(u"{a[b]c}", type(u""), u"{a^c}");
 }
 
-TEST_CASE("text typed over a selection looks like the first selected character") {
+TEST_CASE(
+    "text typed over a selection looks like the first character that is in no link and no note reference") {
+    check(u"{$a$[*_b_*c]d}", type(u"x"), u"{$a$x^d}");
+    check(u"{$a$[*#_b_*} {*c*]d}", type(u"x"), u"{$a$*x*^d}");
+    check(u"{$a$[*_b_#*]c}", type(u"x"), u"{$ax$^c}"); // nothing else is selected: like new text
+    check(u"{*_[a]_*}", type(u"x"), u"{x^}");
+    check(u"{_$a$*[b]c*_}", type(u"x"), u"{_$ax$^*c*_}"); // strictly inside the link, which stays
     check(u"{a[$b$*c*} {d]e}", type(u"x"), u"{a$x$^e}");
     check(u"{a[} {*b*]c}", type(u"x"), u"{a*x*^c}");
     check(u"{a[} T({} {*b*]c}) {}", type(u"x"), u"{a*x*^} T({c}) {}");
