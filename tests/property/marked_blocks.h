@@ -112,7 +112,10 @@ private:
     }
 
     void addAnchor(Draft& draft, const std::vector<Ref<Paragraph>>& near) {
-        const auto kind = static_cast<AnchorKind>(pick(4));
+        auto kind = static_cast<AnchorKind>(pick(4));
+        const auto comments = draft.document().comments->all();
+        if (kind == AnchorKind::CommentRange && comments.empty())
+            kind = AnchorKind::OpaqueRange;
         const std::size_t first = pick(near.size());
         const std::size_t last =
             kind == AnchorKind::InlineWrapper ? first : first + pick(near.size() - first);
@@ -120,7 +123,7 @@ private:
         if (kind == AnchorKind::Bookmark)
             payload.name = u"x";
         else if (kind == AnchorKind::CommentRange)
-            payload.comment = {1};
+            payload.comment = comments.front().id;
         else
             payload.xml = emptyOf<OpaqueXml>();
         const auto length = static_cast<std::uint32_t>(near[first]->text.size());

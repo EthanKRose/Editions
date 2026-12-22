@@ -337,6 +337,8 @@ Result<Transaction> updateContents(const EditContext& context, BlockId contents)
         for (Paragraph& entry : entries)
             blocks.emplace_back(std::make_shared<const Paragraph>(std::move(entry)));
         draft.add(ReplaceChildren{contents, 0, old.children.size(), std::move(blocks), start});
+        draft.moveCaret(start);
+        deleteLoneMarkers(draft, context.document); // of a field that reaches out of the list
     }
     // The selection moves with the text; what was in the list goes to its start.
     Transaction result = draft.finish(UndoLabel::UpdateContents);

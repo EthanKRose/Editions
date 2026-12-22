@@ -184,7 +184,11 @@ private:
         case 1:
         case 2: {
             Field field;
-            field.spec = {pick(2) == 0 ? FieldKind::Page : FieldKind::Ref, u"FIELD", u"a", false};
+            static const std::array<FieldSpec, 4> specs{{{FieldKind::Page, u"PAGE", {}, false},
+                                                         {FieldKind::Ref, u"REF a", u"a", false},
+                                                         {FieldKind::Ref, u"REF a \\w", u"a", false},
+                                                         {FieldKind::Seq, u"SEQ a", u"a", false}}};
+            field.spec = specs.at(pick(specs.size()));
             field.cached = slice({r(u"1"), obj(Break{BreakKind::Column}), r(u"2", bold())});
             return objectUnits(ref(std::move(field)));
         }
@@ -239,6 +243,25 @@ private:
                                             ref(RevisionInfo{u"Bob", "2027"})};
 };
 
+// Gives each contents list an instruction of its own.
+BlockList withInstructions(const BlockList& blocks) {
+    static const std::array<std::u16string, 3> instructions{u"TOC \\o \"1-3\" \\h", u"TOC \\u", u"TOC \\n"};
+    return withLists(blocks, {}, [](BlockList list, BlockId /*parent*/) {
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const Block child = list.at(i);
+            const auto* held = std::get_if<Ref<FieldBlock>>(&child);
+            if (!held)
+                continue;
+            FieldBlock contents = **held;
+            FieldSpec spec = *contents.field;
+            spec.instruction = instructions.at(contents.id.value % instructions.size());
+            contents.field = ref(std::move(spec));
+            list = list.replace(i, ref(std::move(contents)));
+        }
+        return list;
+    });
+}
+
 void dropRevisions(Nodes& nodes) {
     random_documents::each(nodes, [](Node& node) {
         node.attributes.propsChange = nullptr;
@@ -282,9 +305,17 @@ std::size_t sizeOf(const Nodes& nodes) {
     return result;
 }
 
-// A style with the same ID but, mostly, another name in every document, so that a paste has to rename it.
+// Makes the headings real ones, for contents lists. Adds a style with the same ID but, mostly, another name
+// in every document, so that a paste has to rename it.
 Ref<StyleSheet> withOwnStyle(const StyleSheet& old, std::size_t number) {
     StyleSheet result = old;
+    for (Ref<Style>& style : result.styles)
+        if (style->id == "Heading") {
+            Style heading = *style;
+            heading.name = u"heading 1";
+            heading.paragraph = ref(only(&ParagraphProps::outlineLevel, 0U));
+            style = ref(std::move(heading));
+        }
     Style own;
     own.id = "Own";
     own.name = u"Own " + std::u16string(1, static_cast<char16_t>(u'0' + number));
@@ -321,7 +352,7 @@ Document startDocument(std::uint32_t seed, bool hasRevisions) {
             decorator.addSplitField(nodes, {1000 + id.value});
         if (!hasRevisions)
             dropRevisions(nodes);
-        BlockList blocks = decorator.withTrackedTables(random_documents::toBlocks(nodes));
+        BlockList blocks = withInstructions(decorator.withTrackedTables(random_documents::toBlocks(nodes)));
         stories.push_back(ref(Story{id, kind, hasRevisions ? blocks : withPlainTables(blocks), {}}));
     };
     add({1}, StoryKind::Body);

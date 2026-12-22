@@ -1,3 +1,4 @@
+#include "core/derived/field_values.h"
 #include "core/model/validate.h"
 #include "property/generator.h"
 #include "property/start_document.h"
@@ -22,6 +23,19 @@ constexpr std::uint32_t firstSeed = 20261222;
 
 std::size_t lengthOf(std::uint32_t seed) { return 20 + std::mt19937(seed)() % 181; }
 
+// Whether both give the same value to every place where one could be.
+bool haveSameValues(const Document& document, const FieldValues& a, const FieldValues& b) {
+    for (const StoryText& text : storyTexts(document))
+        for (const Paragraph* paragraph : text.paragraphs)
+            for (std::uint32_t i = 0; i < paragraph->text.size(); ++i) {
+                const FieldValue* one = a.find(paragraph->id, i);
+                const FieldValue* other = b.find(paragraph->id, i);
+                if (!one != !other || (one && *one != *other))
+                    return false;
+            }
+    return true;
+}
+
 } // namespace
 
 // DE_PROPERTY_SEEDS=<seed> or <first>-<last> runs those seeds instead. The seeds are dealt out to the parts,
@@ -41,10 +55,18 @@ TEMPLATE_TEST_CASE_SIG("random edits stay valid and can all be undone and redone
         const Document start = startDocument(seed);
         REQUIRE(validate(start).empty());
         Editor editor(start, edits.clock());
+        // Field values that were kept from change to change are those that a new start gives.
+        FieldValues values = computeFieldValues(start);
+        bool areSame = true;
+        const Subscription observer = editor.onChange([&](const Change& change) {
+            values = computeFieldValues(change.after, values);
+            areSame = areSame && haveSameValues(change.after, values, computeFieldValues(change.after));
+        });
         if (const std::optional<Failure> failure = edits.run(editor, lengthOf(seed))) {
             std::cerr << failure->report; // Catch2 would break the lines
             FAIL("seed " << seed << " failed, see above");
         }
+        CHECK(areSame);
         for (const auto& [command, counts] : edits.coverage())
             for (const auto& [container, count] : counts)
                 coverage[command][container] += count;

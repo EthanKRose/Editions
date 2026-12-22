@@ -1,5 +1,7 @@
 #include "property/generator.h"
 
+#include "core/commands/comments.h"
+#include "core/commands/fields.h"
 #include "core/commands/format.h"
 #include "core/commands/list.h"
 #include "core/commands/slice.h"
@@ -443,6 +445,92 @@ void removeColumns(Session& session, const Choices& choices) {
     session.run(deleteColumns(session.editor.context()));
 }
 
+// --- Fields
+
+void putField(Session& session, const Choices& choices) {
+    std::vector<std::u16string> bookmarks{u"nowhere"};
+    const AnchorTable& anchors = *session.editor.document().anchors;
+    for (std::size_t i = 0; i < anchors.size(); ++i)
+        if (anchors.anchors()[i].kind == AnchorKind::Bookmark)
+            bookmarks.push_back(anchors.payload(i)->name);
+    const std::u16string& target = bookmarks.at(choices.pick(1, bookmarks.size()));
+    const std::vector<FieldSpec> specs{{FieldKind::Seq, u" SEQ Figure ", u"Figure", false},
+                                       {FieldKind::Ref, u" REF " + target, target, false},
+                                       {FieldKind::Ref, u" REF " + target + u" \\r", target, false},
+                                       {FieldKind::Seq, u" SEQ Figure \\r 5", u"Figure", false},
+                                       {FieldKind::Page, u" PAGE ", {}, false},
+                                       {FieldKind::Unknown, u" DATE ", {}, false}};
+    const std::size_t chosen = choices.pick(0, specs.size());
+    session.note("field " + std::to_string(chosen));
+    session.run(insertField(session.editor.context(), specs[chosen], choices.pick(2, 3) == 0 ? u"" : u"12"),
+                replacing(session));
+}
+
+void updateList(Session& session, const Choices& choices) {
+    std::vector<BlockId> lists;
+    for (const StoryText& text : storyTexts(session.editor.document()))
+        eachNode(text.story->blocks, [&lists]([[maybe_unused]] const auto& node) {
+            if constexpr (std::is_same_v<decltype(node), const Ref<FieldBlock>&>)
+                lists.push_back(node->id);
+        });
+    if (lists.empty())
+        return;
+    const BlockId list = lists.at(choices.pick(0, lists.size()));
+    session.note("list " + std::to_string(list.value));
+    session.run(updateContents(session.editor.context(), list));
+}
+
+// --- Comments
+
+void comment(Session& session, const Choices& choices) {
+    if (sizeOf(session.editor.document()) > largestDocument) {
+        session.note("too large");
+        return;
+    }
+    if (choices.pick(0, 2) == 1)
+        selectNearby(session, choices);
+    session.run(
+        addComment(session.editor.context(), choices.pick(0, 2) == 0 ? u"why?" : u"two\nlines", u"A"),
+        {{"only the text and its notes can have comments", "there is nothing here to comment on"}, false});
+}
+
+// Any comment, but mostly the root of a thread that is shown.
+CommentId chooseComment(Session& session, const Choices& choices) {
+    const Document& document = session.editor.document();
+    std::vector<CommentId> all;
+    if (choices.pick(0, 4) < 3)
+        for (std::size_t i = 0; i < document.anchors->size(); ++i)
+            if (document.anchors->anchors()[i].kind == AnchorKind::CommentRange)
+                all.push_back(document.anchors->payload(i)->comment);
+    if (all.empty())
+        for (const Comment& each : document.comments->all())
+            all.push_back(each.id);
+    const CommentId result = all.empty() ? CommentId{} : all.at(choices.pick(0, all.size()));
+    session.note("comment " + std::to_string(result.value));
+    return result;
+}
+Allowed ifShown() { return {{"there is no such comment"}, false}; }
+
+void reply(Session& session, const Choices& choices) {
+    if (sizeOf(session.editor.document()) > largestDocument)
+        session.note("too large");
+    else
+        session.run(replyToComment(session.editor.context(), chooseComment(session, choices), u"so", u"B"),
+                    ifShown());
+}
+void resolveThread(Session& session, const Choices& choices) {
+    const CommentId chosen = chooseComment(session, choices);
+    const Comment* root = session.editor.document().comments->find(chosen);
+    if (root && root->parent)
+        root = session.editor.document().comments->find(*root->parent);
+    const bool isResolved = root && root->resolved;
+    session.run(resolveComment(session.editor.context(), chosen, isResolved == (choices.pick(1, 6) == 5)),
+                ifShown());
+}
+void removeComment(Session& session, const Choices& choices) {
+    session.run(deleteComment(session.editor.context(), chooseComment(session, choices)), ifShown());
+}
+
 // --- Tracked changes
 
 void switchTracking(Session& session, const Choices& /*choices*/) {
@@ -519,6 +607,12 @@ const std::vector<EditCommand>& editCommands() {
         {"delete rows", 3, removeRows},
         {"insert columns", 3, addColumns},
         {"delete columns", 3, removeColumns},
+        {"insert a field", 5, putField},
+        {"update contents", 4, updateList},
+        {"add a comment", 4, comment},
+        {"reply to a comment", 4, reply},
+        {"resolve a comment", 4, resolveThread},
+        {"delete a comment", 4, removeComment},
         {"track changes", 3, switchTracking},
         {"change the author", 3, changeAuthor},
         {"undo", 5, undoSome},

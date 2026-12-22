@@ -230,9 +230,10 @@ EditCommand compared(const EditCommand& edit) {
     EditCommand result = edit;
     result.act = [held = ref(edit)](Session& session, const Choices& choices) {
         const EditCommand& command = *held;
-        static constexpr std::array<std::string_view, 7> replacements{
-            "type",          "type keys", "input method", "enter", "paste", "paste from another document",
-            "insert a table"};
+        static constexpr std::array<std::string_view, 8> replacements{
+            "type",           "type keys",     "input method",
+            "enter",          "paste",         "paste from another document",
+            "insert a table", "insert a field"};
         const Document before = session.editor.document();
         const std::optional<Edited> plain = editedBy(command, session, choices, false);
         const std::optional<Edited> tracked = editedBy(command, session, choices, true);
@@ -516,7 +517,8 @@ void resolveInParts(Session& session, const Choices& choices) {
 TEMPLATE_TEST_CASE_SIG("rejecting all tracked edits gives the document from before", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
     const auto effects = runSequences(part, false, true, 40, [](const Document& start) {
-        Commands result = editsWithout({"track changes"});
+        Commands result =
+            editsWithout({"track changes", "update contents", "delete a comment"}); // not tracked
         result.push_back({"reject all", 12, [start](Session& session, const Choices& /*choices*/) {
                               rejectAll(session, start);
                           }});
