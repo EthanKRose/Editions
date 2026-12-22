@@ -6,9 +6,12 @@
 #include "core/commands/text.h"
 #include "core/text/graphemes.h"
 #include "core/text/legal_text.h"
+#include "support/build.h"
 
 #include <algorithm>
 #include <limits>
+#include <stdexcept>
+#include <type_traits>
 
 namespace de::test::property {
 
@@ -152,6 +155,12 @@ std::u16string chooseText(const Choices& choices, std::size_t argument) {
     return texts.at(choices.pick(argument, texts.size()));
 }
 
+// Only what replaces something can be the same as that.
+Allowed replacing(const Session& session, std::vector<std::string_view> errors = {}) {
+    const Selection& selection = session.editor.selection();
+    return {std::move(errors), selection.anchor != selection.head};
+}
+
 std::string unitsOf(std::u16string_view text) {
     std::string result = "units";
     for (const char16_t unit : text)
@@ -162,7 +171,7 @@ std::string unitsOf(std::u16string_view text) {
 void type(Session& session, const Choices& choices) {
     const std::u16string text = chooseText(choices, 0);
     session.note(unitsOf(text));
-    session.run(insertText(session.editor.context(), text));
+    session.run(insertText(session.editor.context(), text), replacing(session));
 }
 
 // Several keys, mostly quick enough to be one undo step.
@@ -170,7 +179,7 @@ void typeKeys(Session& session, const Choices& choices) {
     for (std::size_t keys = 2 + choices.pick(0, 5); keys > 0; --keys) {
         const std::u16string text = choices.pick(1, 5) == 4 ? u" " : u"k";
         session.note(unitsOf(text));
-        session.run(insertText(session.editor.context(), text));
+        session.run(insertText(session.editor.context(), text), replacing(session));
         session.wait(std::chrono::milliseconds(choices.pick(2, 6) == 5 ? 1000 : 100));
     }
 }
@@ -189,15 +198,44 @@ void replaceByInputMethod(Session& session, const Choices& choices) {
     session.note(unitsOf(text) + " for block " + std::to_string(range.from.block.value) + " offset " +
                  std::to_string(range.from.offset) + " to block " + std::to_string(range.to.block.value) +
                  " offset " + std::to_string(range.to.offset));
-    session.run(insertText(session.editor.context(), text, range));
+    session.run(insertText(session.editor.context(), text, range), {{}, range.from != range.to});
 }
 
 template <DeleteUnit unit> void erase(Session& session, const Choices& /*choices*/) {
     session.run(deleteSelection(session.editor.context(), unit));
 }
 
+// From a paragraph in a row with vertically merged cells to one near it, mostly outside its cell, which
+// chance alone hardly ever selects. Without such rows, from anywhere.
+void deleteOverMergedRow(Session& session, const Choices& choices) {
+    const Document& document = session.editor.document();
+    std::vector<BlockId> paragraphs;
+    for (const StoryText& text : storyTexts(document))
+        eachNode(text.story->blocks, [&paragraphs]([[maybe_unused]] const auto& node) {
+            if constexpr (std::is_same_v<decltype(node), const Ref<Row>&>) {
+                if (std::ranges::none_of(node->cells, [](const Ref<Cell>& cell) {
+                        return cell->props->verticalMerge.has_value();
+                    }))
+                    return;
+                for (const Ref<Cell>& cell : node->cells)
+                    eachNode(cell->children, [&paragraphs]([[maybe_unused]] const auto& child) {
+                        if constexpr (std::is_same_v<decltype(child), const Ref<Paragraph>&>)
+                            paragraphs.push_back(child->id);
+                    });
+            }
+        });
+    if (paragraphs.empty()) {
+        selectNearby(session, choices);
+    } else {
+        const Chosen anchor = find(document, paragraphs.at(choices.pick(0, paragraphs.size())));
+        const Chosen head = nearby(anchor, 3, choices, 2);
+        session.select({placeIn(anchor.paragraph(), choices, 1), placeIn(head.paragraph(), choices, 2)});
+    }
+    session.run(deleteSelection(session.editor.context(), DeleteUnit::GraphemeAfter));
+}
+
 void enter(Session& session, const Choices& /*choices*/) {
-    session.run(splitParagraph(session.editor.context()));
+    session.run(splitParagraph(session.editor.context()), replacing(session));
 }
 
 // --- Formatting
@@ -242,7 +280,7 @@ void style(Session& session, const Choices& choices) {
     session.note(id);
     if (chosen == styles.size())
         session.run(applyStyle(session.editor.context(), id),
-                    {"there is no such paragraph or character style"});
+                    {{"there is no such paragraph or character style"}, false});
     else
         session.run(applyStyle(session.editor.context(), id));
 }
@@ -254,7 +292,7 @@ void list(Session& session, const Choices& choices) {
     const std::size_t chosen = choices.pick(0, lists.size() + 2); // the last two: none, and one not there
     if (chosen == lists.size() + 1) {
         session.run(setList(session.editor.context(), {std::numeric_limits<std::uint64_t>::max()}),
-                    {"there is no such list"});
+                    {{"there is no such list"}, false});
         return;
     }
     const NumId id = chosen == lists.size() ? NumId{} : lists[chosen].id;
@@ -311,7 +349,7 @@ void paste(Session& session, const Slice& slice) {
         return;
     }
     session.run(pasteSlice(session.editor.context(), slice),
-                {"nesting of tables, content controls and contents lists: at most 32"});
+                replacing(session, {"nesting of tables, content controls and contents lists: at most 32"}));
 }
 
 void pasteHere(Session& session, const Choices& /*choices*/) { paste(session, session.copied); }
@@ -339,14 +377,22 @@ void pause(Session& session, const Choices& choices) {
 
 } // namespace
 
+Call call(std::string_view name, const std::array<std::uint32_t, 3>& arguments) {
+    const std::vector<EditCommand>& commands = editCommands();
+    const auto found = std::ranges::find(commands, name, &EditCommand::name);
+    if (found == commands.end())
+        throw std::invalid_argument("no command has the name " + std::string(name));
+    return {static_cast<std::size_t>(found - commands.begin()), arguments};
+}
+
 const std::vector<EditCommand>& editCommands() {
     static const std::vector<EditCommand> commands{
         {"move the caret", 12, moveCaret},
         {"move by a cluster", 4, moveByCluster},
         {"select in a paragraph", 8, selectInParagraph},
         {"select nearby", 10, selectNearby},
-        {"select far", 1, selectFar},
-        {"select everything", 1, selectEverything},
+        {"select far", 2, selectFar},
+        {"select everything", 2, selectEverything},
         {"move into an inline control", 5, moveIntoControl},
         {"type", 8, type},
         {"type keys", 5, typeKeys},
@@ -355,6 +401,7 @@ const std::vector<EditCommand>& editCommands() {
         {"delete", 3, erase<DeleteUnit::GraphemeAfter>},
         {"delete the word before", 2, erase<DeleteUnit::WordBefore>},
         {"delete the word after", 2, erase<DeleteUnit::WordAfter>},
+        {"delete over a merged row", 5, deleteOverMergedRow},
         {"enter", 7, enter},
         {"format text", 5, formatText},
         {"format paragraphs", 4, formatParagraphs},

@@ -66,6 +66,7 @@ if(BUILD_TESTING)
     add_executable(de_property_tests
         tests/property/edit_commands.cpp
         tests/property/generator.cpp
+        tests/property/generator_test.cpp
         tests/property/start_document.cpp
         tests/property/undo_test.cpp)
     target_include_directories(de_property_tests PRIVATE tests)

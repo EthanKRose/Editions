@@ -7,9 +7,12 @@
 #include "support/notation.h"
 
 #include <algorithm>
+#include <charconv>
 #include <exception>
+#include <iterator>
 #include <random>
 #include <sstream>
+#include <system_error>
 #include <type_traits>
 #include <variant>
 
@@ -37,6 +40,20 @@ std::string printStory(const Document& document, const Story& story, const Selec
            notation::Printer(document, selection).blocks(story.blocks);
 }
 
+std::string print(const std::vector<Violation>& violations) {
+    std::string result;
+    for (const Violation& each : violations)
+        result += "\n    rule " + std::to_string(each.invariant) + ", block " +
+                  std::to_string(each.block.value) + ": " + each.message;
+    return result;
+}
+
+bool isSpace(char16_t unit) { return unit == u' ' || unit == u'\t' || unit == u'\n'; } // of those typed here
+bool startsWithSpace(const std::u16string& text) { return !text.empty() && isSpace(text.front()); }
+bool endsWithSpace(const std::u16string& text) { return !text.empty() && isSpace(text.back()); }
+
+} // namespace
+
 std::string printDocument(const Document& document, const Selection& selection) {
     std::ostringstream out;
     for (const Ref<Story>& story : document.stories->all())
@@ -50,16 +67,6 @@ std::string printDocument(const Document& document, const Selection& selection) 
     }
     return out.str();
 }
-
-std::string violationsOf(const Document& document) {
-    std::string result;
-    for (const Violation& each : validate(document))
-        result += "\n    rule " + std::to_string(each.invariant) + ", block " +
-                  std::to_string(each.block.value) + ": " + each.message;
-    return result;
-}
-
-} // namespace
 
 std::vector<StoryText> storyTexts(const Document& document) {
     std::vector<StoryText> result;
@@ -102,6 +109,58 @@ std::vector<std::string> containersOf(const Document& document, Position at) {
     return result;
 }
 
+std::vector<std::string> placesOf(const Document& before, const Selection& selection, UndoLabel label) {
+    std::vector<std::string> result = containersOf(before, selection.head);
+    const std::optional<BlockPath> anchor = findNode(before, selection.anchor.block);
+    const std::optional<BlockPath> head = findNode(before, selection.head.block);
+    if (label != UndoLabel::Deletion || !anchor || !head)
+        return result;
+    // Paths compare by the cell or container that the paragraph is directly in.
+    const auto parentOf = [](const BlockPath& path) {
+        return path.levels.size() < 2
+                   ? BlockId{}
+                   : std::visit([](const auto& node) { return node->id; }, path.levels[1].node);
+    };
+    if (parentOf(*anchor) == parentOf(*head))
+        return result;
+    result.emplace_back("deletion across an edge");
+
+    bool isInside = false; // between the two ends, which come in any order
+    const auto touches = [&](const Ref<Cell>& cell, int& ends) {
+        bool isTouched = false;
+        eachNode(cell->children, [&]([[maybe_unused]] const auto& node) {
+            if constexpr (std::is_same_v<decltype(node), const Ref<Paragraph>&>) {
+                const bool isEnd = node->id == selection.anchor.block || node->id == selection.head.block;
+                ends += isEnd ? 1 : 0;
+                isTouched = isTouched || isInside || isEnd;
+            }
+        });
+        return isTouched;
+    };
+    bool isOverMerged = false;
+    eachNode(head->story->blocks, [&]([[maybe_unused]] const auto& node) {
+        using Node = std::remove_cvref_t<decltype(*node)>;
+        if constexpr (std::is_same_v<Node, Paragraph>) {
+            if (node->id == selection.anchor.block || node->id == selection.head.block)
+                isInside = !isInside;
+        } else if constexpr (std::is_same_v<Node, Row>) {
+            bool isMerged = false;
+            bool isTouched = false;
+            bool isInOneCell = false;
+            for (const Ref<Cell>& cell : node->cells) {
+                int ends = 0;
+                isTouched = touches(cell, ends) || isTouched;
+                isMerged = isMerged || cell->props->verticalMerge.has_value();
+                isInOneCell = isInOneCell || ends == 2;
+            }
+            isOverMerged = isOverMerged || (isMerged && isTouched && !isInOneCell);
+        }
+    });
+    if (isOverMerged)
+        result.emplace_back("deletion over merged rows");
+    return result;
+}
+
 // --- Session
 
 Session::Session(Editor& tested, const Document& otherDocument, Time& time)
@@ -124,18 +183,28 @@ void Session::fail(const std::string& message) {
         problem_ = message;
 }
 
-void Session::run(const Result<Transaction>& result, std::initializer_list<std::string_view> expected) {
+void Session::run(const Result<Transaction>& result, const Allowed& allowed) {
     if (result) {
-        run(result.value());
+        run(result.value(), allowed);
         return;
     }
     const std::string& message = result.error().message;
     note("refused: " + message);
-    if (std::ranges::find(expected, std::string_view(message)) == expected.end())
+    if (std::ranges::find(allowed.errors, message) == allowed.errors.end())
         fail("the command refused with an error that is not expected: " + message);
 }
 
-void Session::run(const Transaction& transaction) {
+bool Session::mayJoin(const Transaction& transaction) const {
+    if (!lastTyped_ || transaction.coalesce != CoalesceKey::Typing || transaction.steps.size() != 1)
+        return false;
+    // SPEC 5.3: right behind the last keystroke, within a second, and no new word after a space.
+    const auto* typed = std::get_if<ReplaceText>(&transaction.steps.front());
+    return typed && typed->from == typed->to && Position{typed->block, typed->from} == lastTyped_->end &&
+           now_ - lastTyped_->at < std::chrono::seconds(1) &&
+           (!lastTyped_->endsInSpace || startsWithSpace(typed->slice.text));
+}
+
+void Session::run(const Transaction& transaction, const Allowed& allowed) {
     if (problem_)
         return;
     const Document before = editor.document();
@@ -154,25 +223,27 @@ void Session::run(const Transaction& transaction) {
         check();
         return;
     }
-    // Text that is typed or pasted, and the line break of Enter, can be the very one that it replaces.
     const bool isSame = editor.document() == before;
-    if (isSame && transaction.label != UndoLabel::Typing && transaction.label != UndoLabel::Paste &&
-        transaction.label != UndoLabel::ParagraphSplit)
+    if (isSame && !allowed.sameResult)
         fail("a transaction with steps changed nothing");
+    if (!isSame)
+        std::ranges::move(placesOf(before, selection, transaction.label), std::back_inserter(places_));
 
-    const bool isTyping = transaction.coalesce == CoalesceKey::Typing;
-    const bool mayJoin = isTyping && lastTyped_ && now_ - *lastTyped_ < std::chrono::seconds(1);
     ++lastState_;
-    done_.push_back({before, editor.document(), selection, editor.selection(), state_, lastState_, mayJoin});
+    done_.push_back(
+        {before, editor.document(), selection, editor.selection(), state_, lastState_, mayJoin(transaction)});
     undone_.clear();
     state_ = lastState_;
-    lastTyped_ = isTyping ? std::optional(now_) : std::nullopt;
-    if (isSame) { // travel() could not tell whether the next keystroke was merged with this one
+    lastTyped_.reset();
+    if (isSame) // travel() could not tell whether the next keystroke was merged with this one
         editor.takeSaveSnapshot();
-        lastTyped_.reset();
-    }
+    else if (const auto* typed = std::get_if<ReplaceText>(&transaction.steps.back());
+             typed && transaction.coalesce == CoalesceKey::Typing)
+        lastTyped_ = Typed{now_,
+                           {typed->block, typed->from + static_cast<std::uint32_t>(typed->slice.text.size())},
+                           endsWithSpace(typed->slice.text)};
     noteEffect();
-    if (const std::string violations = violationsOf(editor.document()); !violations.empty())
+    if (const std::string violations = print(validator(editor.document())); !violations.empty())
         fail("the document is not valid:" + violations);
     check();
 }
@@ -288,6 +359,8 @@ void Session::unwind() {
 
 namespace {
 
+constexpr std::uint32_t otherSeed = 0x40000000; // added to the seed, for the document to copy from
+
 struct Problem {
     std::size_t at = 0; // the call; the number of calls if it showed when everything was undone
     std::string message;
@@ -321,19 +394,17 @@ struct Replay {
 private:
     void step(Session& session, const Call& call) const {
         const EditCommand& command = commands.at(call.command);
-        std::vector<std::string> containers;
-        if (coverage)
-            containers = containersOf(session.editor.document(), session.editor.selection().head);
         if (log)
             *log << "  " << command.name << ": ";
         command.act(session, Choices(call.arguments));
         session.check();
         const bool hadEffect = session.takeEffect();
-        if (coverage && hadEffect) {
+        const std::vector<std::string> places = session.takePlaces();
+        if (coverage) {
             auto& counts = (*coverage)[command.name];
-            ++counts["all"];
-            for (const std::string& container : containers)
-                ++counts[container];
+            counts["effects"] += hadEffect ? 1 : 0;
+            for (const std::string& place : places)
+                ++counts[place];
         }
         const std::string notes = session.takeNotes();
         if (log) {
@@ -357,6 +428,26 @@ Calls shrink(Calls calls, const Fails& fails, std::chrono::milliseconds limit) {
             return false;
         calls = candidate;
         return true;
+    };
+    // Without one call, and with another value for an argument: in the document without that call, the old
+    // one may choose something else. That takes many runs, so only for a few calls.
+    const auto dropsOneOfFew = [&] {
+        constexpr std::size_t few = 8;
+        constexpr std::uint32_t values = 8;
+        if (calls.size() > few)
+            return false;
+        for (std::size_t gone = 0; gone < calls.size(); ++gone) {
+            Calls fewer = calls;
+            fewer.erase(fewer.begin() + static_cast<std::ptrdiff_t>(gone));
+            for (std::size_t i = 0; i < fewer.size() * 3; ++i)
+                for (std::uint32_t value = 0; value < values; ++value) {
+                    Calls candidate = fewer;
+                    candidate[i / 3].arguments.at(i % 3) = value * (0xFFFFFFFFU / values);
+                    if (works(candidate))
+                        return true;
+                }
+        }
+        return false;
     };
     for (bool isShorter = true; isShorter;) {
         isShorter = false;
@@ -388,12 +479,35 @@ Calls shrink(Calls calls, const Fails& fails, std::chrono::milliseconds limit) {
                 while (argument > 0 && works(candidate));
             }
         }
+        isShorter = isShorter || dropsOneOfFew();
     }
     return calls;
 }
 
+std::optional<SeedRange> seedsFrom(std::string_view text) {
+    const auto number = [](std::string_view digits) -> std::optional<std::uint32_t> {
+        std::uint32_t result = 0;
+        const char* const begin = digits.data();
+        const char* const end = begin + digits.size();
+        const auto [stop, error] = std::from_chars(begin, end, result);
+        return error == std::errc() && stop == end ? std::optional(result) : std::nullopt;
+    };
+    const std::size_t dash = text.find('-');
+    const auto first = number(text.substr(0, dash));
+    const auto last = dash == std::string_view::npos ? first : number(text.substr(dash + 1));
+    if (!first || !last || *first > *last)
+        return {};
+    return SeedRange{*first, *last};
+}
+
 RandomEdits::RandomEdits(std::uint32_t seed, std::vector<EditCommand> commands)
     : seed_(seed), commands_(std::move(commands)) {}
+
+std::optional<std::string> RandomEdits::replay(Editor& editor, const Calls& calls) {
+    const Document other = startDocument(seed_ + otherSeed);
+    const std::optional<Problem> problem = Replay{commands_, other}.run(editor, *now_, calls);
+    return problem ? std::optional(problem->message) : std::nullopt;
+}
 
 std::optional<Failure> RandomEdits::run(Editor& editor, std::size_t count) {
     // The engine is defined to the bit, unlike the distributions of the standard library.
@@ -410,7 +524,9 @@ std::optional<Failure> RandomEdits::run(Editor& editor, std::size_t count) {
 
     const Document start = editor.document();
     const Selection selection = editor.selection();
-    const Document other = startDocument(seed_ + 0x40000000U);
+    const bool isTracking = editor.tracking();
+    const std::u16string author = editor.author();
+    const Document other = startDocument(seed_ + otherSeed);
     Replay replay{commands_, other, &coverage_};
     const std::optional<Problem> problem = replay.run(editor, *now_, calls);
     merged_ += replay.merged;
@@ -422,6 +538,8 @@ std::optional<Failure> RandomEdits::run(Editor& editor, std::size_t count) {
         Editor fresh(start, [&now] { return now; });
         if (!fresh.setSelection(selection))
             return Problem{0, "the first selection was refused"};
+        fresh.setTracking(isTracking);
+        fresh.setAuthor(author);
         return Replay{commands_, other, nullptr, log}.run(fresh, now, candidate);
     };
     calls.resize(std::min(problem->at + 1, count));
@@ -437,7 +555,11 @@ std::optional<Failure> RandomEdits::run(Editor& editor, std::size_t count) {
     report << problem->message << "\nshrunk to " << result.calls.size() << " commands:\n"
            << log.str() << "  "
            << (last ? last->message : "does not fail when it is run again: not deterministic")
-           << "\nstart document (see support/notation.h):\n"
+           << "\nthe same as data, for RandomEdits::replay():\n";
+    for (const Call& each : result.calls)
+        report << "  call(\"" << commands_.at(each.command).name << "\", {" << each.arguments[0] << "U, "
+               << each.arguments[1] << "U, " << each.arguments[2] << "U}),\n";
+    report << "start document (see support/notation.h):\n"
            << printDocument(start, selection) << "run this seed alone: DE_PROPERTY_SEEDS=" << seed_
            << " <build directory>/de_property_tests\n";
     result.report = report.str();

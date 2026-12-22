@@ -3,13 +3,13 @@
 #include "core/commands/slice.h"
 #include "core/edit/editor.h"
 #include "core/model/document.h"
+#include "core/model/validate.h"
 
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -33,6 +33,8 @@ struct Call {
     std::array<std::uint32_t, 3> arguments{};
 };
 using Calls = std::vector<Call>;
+// A call of the command with this name, as reports print it. Throws std::invalid_argument if there is none.
+Call call(std::string_view name, const std::array<std::uint32_t, 3>& arguments = {});
 
 // Reads the arguments of a call.
 class Choices {
@@ -51,11 +53,15 @@ private:
     mutable std::array<std::uint32_t, 3> left_;
 };
 
-// How often each command changed something, by the kind of container that the caret was in.
+// For each command: under "effects" how often it did anything at all, and under the names of placesOf() how
+// many of its transactions changed the document there.
 using Coverage = std::map<std::string, std::map<std::string, std::size_t>>;
 
 // The kinds of containers around a place: of its story, and all that it is nested in.
 std::vector<std::string> containersOf(const Document& document, Position at);
+// Those around the head, and for a deletion also "deletion across an edge" of a container, and "deletion over
+// merged rows" if it reaches out of a cell in a row with vertically merged cells.
+std::vector<std::string> placesOf(const Document& before, const Selection& selection, UndoLabel label);
 
 // All paragraphs of one story in reading order. Held by the document.
 struct StoryText {
@@ -63,6 +69,16 @@ struct StoryText {
     std::vector<const Paragraph*> paragraphs = {};
 };
 std::vector<StoryText> storyTexts(const Document& document);
+
+// The stories in the notation of support/notation.h, and the anchors.
+std::string printDocument(const Document& document, const Selection& selection);
+
+// What a command may do besides changing the document.
+struct Allowed {
+    std::vector<std::string_view> errors = {}; // refuse with one of these messages
+    // Have steps that change nothing: true only where new content can be the very one that it replaces.
+    bool sameResult = false;
+};
 
 // An editor under test with the model of its history. Commands change the editor only through this class,
 // which checks each change. After the first problem it does nothing more. Refers to all it is given.
@@ -76,9 +92,12 @@ public:
     const Document& other; // where pasted content can come from
     Slice copied, copiedElsewhere;
 
-    // Fails unless the editor takes it, or the command refused with one of these messages.
-    void run(const Transaction& transaction);
-    void run(const Result<Transaction>& result, std::initializer_list<std::string_view> expected = {});
+    // Finds what is wrong with the document after each transaction. Another one than this is for tests.
+    std::function<std::vector<Violation>(const Document&)> validator = validate;
+
+    // Fails unless the editor takes it and it changes the document, but for what is allowed.
+    void run(const Transaction& transaction, const Allowed& allowed = {});
+    void run(const Result<Transaction>& result, const Allowed& allowed = {});
     void select(const Selection& selection);
     void undo() { travel(true); }
     void redo() { travel(false); }
@@ -97,6 +116,7 @@ public:
     const std::optional<std::string>& problem() const { return problem_; }
     std::size_t merged() const { return merged_; } // how many keystrokes were undone with the one before
     bool takeEffect() { return std::exchange(hasEffect_, false); }
+    std::vector<std::string> takePlaces() { return std::exchange(places_, {}); } // of placesOf()
     std::string takeNotes() { return std::exchange(notes_, {}); }
 
 private:
@@ -108,15 +128,24 @@ private:
         bool mayJoin = false; // typing that may have been merged with the entry before
     };
 
+    // The last keystroke, while the next one may be merged with it.
+    struct Typed {
+        Time at;
+        Position end; // behind its text; the caret may be further on, behind a combining mark
+        bool endsInSpace = false;
+    };
+
     void travel(bool isUndo);
+    bool mayJoin(const Transaction& transaction) const;
 
     Time& now_;
     const Document start_;
     std::vector<Entry> done_, undone_;
     std::uint64_t state_ = 0, lastState_ = 0, saved_ = 0;
     std::optional<std::pair<StateId, std::uint64_t>> snapshot_;
-    std::optional<Time> lastTyped_; // set while the next keystroke may be merged
+    std::optional<Typed> lastTyped_;
     std::optional<std::string> problem_;
+    std::vector<std::string> places_;
     std::string notes_;
     std::size_t merged_ = 0;
     bool hasEffect_ = false;
@@ -154,6 +183,13 @@ public:
     // on editors of its own, and returns the report.
     std::optional<Failure> run(Editor& editor, std::size_t count);
 
+    // Runs the calls of a report instead, on an editor with the start document of its seed:
+    //     RandomEdits edits(seed);
+    //     Editor editor(startDocument(seed), edits.clock());
+    //     CHECK(edits.replay(editor, {call("select nearby", {1U, 2U, 3U}), call("enter")}) == std::nullopt);
+    // Returns what is wrong.
+    std::optional<std::string> replay(Editor& editor, const Calls& calls);
+
     const Coverage& coverage() const { return coverage_; } // of all runs
     std::size_t merged() const { return merged_; }
 
@@ -164,5 +200,10 @@ private:
     Coverage coverage_;
     std::size_t merged_ = 0;
 };
+
+// The first and the last seed.
+using SeedRange = std::pair<std::uint32_t, std::uint32_t>;
+// Reads "<seed>" or "<first>-<last>"; nothing else is a range.
+std::optional<SeedRange> seedsFrom(std::string_view text);
 
 } // namespace de::test::property
