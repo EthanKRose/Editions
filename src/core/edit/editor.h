@@ -119,6 +119,9 @@ private:
 // Injected so that tests are deterministic. It measures pauses in typing.
 using Clock = std::function<std::chrono::steady_clock::time_point()>;
 
+// The time that tracked changes get, injected as well.
+using WallClock = std::function<std::chrono::system_clock::time_point()>;
+
 // What a command reads to build a transaction (SPEC 5.6). Refers to the Editor, so use it before the next
 // change. Only `ids` can be changed through it, and that is not part of the document.
 struct EditContext {
@@ -131,6 +134,7 @@ struct EditContext {
     // Formatting chosen with no selection, for the next typed text (SPEC 5.5); all of its direct properties.
     // Null: none chosen, so new text looks like its surroundings.
     const Ref<RunProps>& typingProps;
+    const WallClock& wallClock;
 };
 
 // Owns one open document, its selection and its undo history, and is the only thing that changes them
@@ -140,7 +144,9 @@ struct EditContext {
 class Editor {
 public:
     // The document must be valid. It counts as saved.
-    explicit Editor(Document initial, Clock clock = [] { return std::chrono::steady_clock::now(); });
+    explicit Editor(
+        Document initial, Clock clock = [] { return std::chrono::steady_clock::now(); },
+        WallClock wallClock = [] { return std::chrono::system_clock::now(); });
     Editor(const Editor&) = delete;
     Editor& operator=(const Editor&) = delete;
     Editor(Editor&&) = delete;
@@ -173,13 +179,16 @@ public:
     // other observers are still told. One registered inside a callback hears of the next change.
     [[nodiscard]] Subscription onChange(std::function<void(const Change&)> callback);
 
-    // Settings, not part of the history. Nothing is tracked yet: that comes with task M1.10.
+    // Settings, not part of the history. pasteSlice() and the table commands do not track yet: that comes
+    // with task M1.10b.
     bool tracking() const { return tracking_; }
     void setTracking(bool on) { tracking_ = on; }
     const std::u16string& author() const { return author_; }
     void setAuthor(std::u16string_view author); // made legal text (SPEC 4.1)
 
-    EditContext context() { return {document_, selection_, tracking_, author_, clock_, ids_, typingProps_}; }
+    EditContext context() {
+        return {document_, selection_, tracking_, author_, clock_, ids_, typingProps_, wallClock_};
+    }
 
 private:
     struct Entry {
@@ -205,6 +214,7 @@ private:
 
     Document document_;
     Clock clock_;
+    WallClock wallClock_;
     Selection selection_;
     Ref<RunProps> typingProps_;        // dropped by a new selection, undo and redo; not in the history
     std::vector<Entry> done_, undone_; // the last one is next

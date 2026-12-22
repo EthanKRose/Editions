@@ -216,7 +216,7 @@ Applied joined(const Applied& last, const Applied& next) {
     step.slice.text = legalContent(step.slice.text) + text;
     step.slice.objects.insert(step.slice.objects.end(), more.objects.begin(), more.objects.end());
     const auto length = static_cast<std::uint32_t>(text.size());
-    step.slice.runs.back().end += length;
+    appendRuns(step.slice.runs, more.runs); // they may differ in the minute of a tracked insertion
     std::get<ReplaceText>(result.inverse).to += length;
     result.mapping.append(next.mapping); // key by key, so that `deleted` stays what it was
     // An anchor was as before the first key that changed it, and is as after the last.
@@ -236,11 +236,25 @@ bool isSpace(char16_t unit) {
            (unit >= 0x2000 && unit <= 0x200A && unit != 0x2007);
 }
 
+// Whether the runs have the same attributes, but for the time at which one author inserted them.
+bool isTypedLike(Run a, const Run& b) {
+    const auto insertedBy = [](const Ref<RevisionMarks>& marks) -> const std::u16string* {
+        const bool isPlain = marks && marks->inserted && !marks->deleted && !marks->formatted;
+        return isPlain && !marks->inserted->move ? &marks->inserted->info->author : nullptr;
+    };
+    const std::u16string* one = insertedBy(a.marks);
+    const std::u16string* other = insertedBy(b.marks);
+    if (one && other && *one == *other)
+        a.marks = b.marks;
+    return sameAttributes(a, b);
+}
+
 constexpr std::chrono::seconds typingPause{1};
 
 } // namespace
 
-Editor::Editor(Document initial, Clock clock) : document_(std::move(initial)), clock_(std::move(clock)) {
+Editor::Editor(Document initial, Clock clock, WallClock wallClock)
+    : document_(std::move(initial)), clock_(std::move(clock)), wallClock_(std::move(wallClock)) {
     const Position start = bodyStart(document_);
     selection_ = {start, start};
     skipUsed(ids_, document_);
@@ -279,7 +293,7 @@ bool Editor::continuesTyping(const std::vector<Step>& steps,
            text->from == last.end && now - last.at < typingPause &&
            (!last.endsInSpace || isSpace(text->slice.text.front())) &&
            std::ranges::all_of(
-               text->slice.runs, [&last](const Run& run) { return sameAttributes(run, last.attributes); });
+               text->slice.runs, [&last](const Run& run) { return isTypedLike(run, last.attributes); });
 }
 
 Result<void> Editor::run(const Transaction& transaction) {
