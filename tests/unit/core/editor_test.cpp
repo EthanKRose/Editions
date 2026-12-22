@@ -373,7 +373,8 @@ Document anchored() {
 }
 
 // Types the keys into one editor as typing, which merges, and into another as separate edits, then checks
-// that undo and redo of the merged ones do what the separate ones do, one after another.
+// that undo and redo of the merged ones do what the separate ones do, one after another. The key U+FFFC is a
+// page break.
 void checkMergedLikeSeparate(const std::vector<std::u16string>& keys, Selection from, int mergedSteps) {
     Session merged(anchored()), separate(anchored());
     std::vector<Mapping> undone, redone;
@@ -390,8 +391,9 @@ void checkMergedLikeSeparate(const std::vector<std::u16string>& keys, Selection 
         for (const std::u16string& key : keys) {
             const Position at = s->editor.selection().head;
             const std::uint32_t begin = isFirst ? from.anchor.offset : at.offset;
+            const Piece piece = key == u"\uFFFC" ? obj(Break{}) : r(key);
             REQUIRE(s->editor
-                        .run({{ReplaceText{at.block, begin, at.offset, slice({r(key)})}},
+                        .run({{ReplaceText{at.block, begin, at.offset, slice({piece})}},
                               {},
                               UndoLabel::Typing,
                               s == &merged ? CoalesceKey::Typing : CoalesceKey::None})
@@ -440,6 +442,7 @@ TEST_CASE("merged typing is undone and redone like its keystrokes, anchors and m
     // The halves of a surrogate pair as two keys: neither is legal alone, and merging must not join them.
     checkMergedLikeSeparate({u"\xD83D", u"\xDC69", u"!"}, caret(1, 2), 1);
     checkMergedLikeSeparate({u"\x01", u"q"}, caret(1, 5), 1);
+    checkMergedLikeSeparate({u"a", u"\uFFFC", u"b", u"\uFFFC"}, caret(1, 2), 1); // inline objects
 }
 
 TEST_CASE("typing is one undo step that returns the selection from before and after all of it") {
