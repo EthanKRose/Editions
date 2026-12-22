@@ -262,6 +262,7 @@ struct Transaction { std::vector<Step> steps; std::optional<Selection> selection
 - ID counters are never rolled back.
 - Typing coalesces while it is contiguous, in the same paragraph, with the same attributes, with pauses under 1 s, and stops at a word boundary after whitespace. **(P)** This matches common editors.
 - The selection before and after is stored with each transaction and restored.
+- Both ends of a selection are in one story, at valid positions. If a transaction would leave them in different stories, the selection collapses to its head.
 - Not in history: selection, zoom, view mode, the tracking switch, displayed field values. Everything else that changes `Document` is in history.
 - **Modified flag.** Every document state in the history has a `StateId` that is never reused; each `run`, also one that coalesces, creates a new one, and undo and redo return to the old ones. `takeSaveSnapshot()` returns the document with its `StateId` and ends coalescing. When that save succeeds, `markSaved(id)` records it. Modified means current ID ≠ saved ID. A counter or list index would be wrong: after undo and new edits it can have the saved value for another document.
 
