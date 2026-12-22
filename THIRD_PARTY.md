@@ -23,5 +23,5 @@ the Python packages in `.github/lint-requirements.txt` are pinned with SHA-256.
 | [jurplel/install-qt-action](https://github.com/jurplel/install-qt-action) | 4.5.0 | MIT |
 | [actions/setup-python](https://github.com/actions/setup-python), run by install-qt-action | 6.3.0 | MIT |
 | [ilammy/msvc-dev-cmd](https://github.com/ilammy/msvc-dev-cmd) | 1.13.0 | MIT |
-| [aqtinstall](https://github.com/miurahr/aqtinstall), run by install-qt-action | 3.3.0 | MIT |
+| [aqtinstall](https://github.com/miurahr/aqtinstall), run by install-qt-action | commit 4c759852 | MIT |
 | [clang-format, clang-tidy](https://pypi.org/project/clang-tidy/) wheels | 23.1.8 | Apache-2.0 |

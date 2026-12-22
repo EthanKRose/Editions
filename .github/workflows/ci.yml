@@ -53,7 +53,8 @@ jobs:
         with:
           version: 6.12.1
           arch: ${{ matrix.arch }}
-          aqtversion: ==3.3.0
+          # aqtinstall 3.3.0, the latest release, cannot find Qt 6.11 and later for Windows. This commit can.
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
           install-deps: false
           cache: true
 
