@@ -2,6 +2,7 @@
 #include "core/commands/resolve_revisions.h"
 #include "core/text/graphemes.h"
 #include "property/generator.h"
+#include "property/marked_blocks.h"
 #include "property/start_document.h"
 #include "support/revision_model.h"
 #include "support/tracked_edits.h"
@@ -18,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -245,24 +247,26 @@ EditCommand compared(const EditCommand& edit) {
 
 // --- Resolving in parts
 
-// Calls visit(author, kind) for every tracked change.
+// Calls visit(author, kind, node) for every tracked change; the section at the end has no node.
 template <class Visit> void eachRevision(const Document& document, const Visit& visit) {
-    const auto record = [&visit](const auto& change) {
+    BlockId id;
+    const auto record = [&](const auto& change) {
         if (change)
-            visit(change->info->author, RevisionKind::Formatting);
+            visit(change->info->author, RevisionKind::Formatting, id);
     };
     const auto marks = [&](const Ref<RevisionMarks>& held) {
         if (held && held->inserted)
-            visit(held->inserted->info->author, RevisionKind::Insertion);
+            visit(held->inserted->info->author, RevisionKind::Insertion, id);
         if (held && held->deleted)
-            visit(held->deleted->info->author, RevisionKind::Deletion);
+            visit(held->deleted->info->author, RevisionKind::Deletion, id);
         if (held)
             record(held->formatted);
     };
     record(document.finalSection->propsChange);
     for (const Ref<Story>& story : document.stories->all())
-        eachNode(story->blocks, [&]([[maybe_unused]] const auto& node) {
+        eachNode(story->blocks, [&](const auto& node) {
             using Node = std::remove_cvref_t<decltype(*node)>;
+            id = node->id;
             if constexpr (requires { node->propsChange; })
                 record(node->propsChange);
             if constexpr (std::is_same_v<Node, Paragraph>) {
@@ -309,6 +313,9 @@ public:
             add(story->blocks, false);
     }
     const std::u16string& text() const { return text_; }
+    // The nodes that are in the range with all that they have, so nothing in them stays marked: covered rows
+    // and cells with everything in them, and other paragraphs whose end cannot join them with more text.
+    const std::set<BlockId>& whole() const { return whole_; }
 
 private:
     using Place = std::pair<std::size_t, std::size_t>; // of a paragraph in the document, and in its text
@@ -344,7 +351,15 @@ private:
         for (std::size_t i = 0; i < blocks.size(); ++i)
             std::visit([&](const auto& node) { add(*node, isGoing); }, blocks.at(i));
     }
+    void addWhole(const Cell& cell) {
+        whole_.insert(cell.id);
+        eachNode(cell.children, [this](const auto& node) { whole_.insert(node->id); });
+    }
     void add(const Paragraph& paragraph, bool isGoing) {
+        const Ref<RevisionMarks>& end = paragraph.mark.marks;
+        const Place start(order_.at(paragraph.id), 0);
+        if (from_ <= start && start.first < to_.first && !(end && (end->inserted || end->deleted)))
+            whole_.insert(paragraph.id);
         std::size_t offset = 0;
         for (const Unit& unit : unitsOf(paragraph.text, paragraph.runs, paragraph.objects)) {
             const Ref<RevisionMarks>& marks = unit.attributes.marks;
@@ -359,9 +374,14 @@ private:
             const bool isRowInRange = std::ranges::all_of(
                 row->cells, [this](const Ref<Cell>& cell) { return isAllInRange(cell->children); });
             const bool isRowGoing = isMoved(row->marks) || (isMeant(row->marks) && isRowInRange);
-            for (const Ref<Cell>& cell : row->cells)
+            if (isRowInRange)
+                whole_.insert(row->id);
+            for (const Ref<Cell>& cell : row->cells) {
+                if (isAllInRange(cell->children))
+                    addWhole(*cell);
                 add(cell->children, isGoing || isRowGoing || isMoved(cell->marks) ||
                                         (isMeant(cell->marks) && isAllInRange(cell->children)));
+            }
         }
     }
     void add(const OpaqueBlock& /*block*/, bool /*isGoing*/) {}
@@ -372,6 +392,7 @@ private:
     std::map<BlockId, std::size_t> order_;
     Place from_, to_;
     std::u16string text_;
+    std::set<BlockId> whole_;
 };
 
 std::u16string textOf(const Document& document) {
@@ -421,15 +442,15 @@ void resolve(Session& session, const RevisionFilter& filter, Resolution resoluti
     if (session.problem())
         return;
     const Document& after = session.editor.document();
-    if (!contains(textOf(after), LeftAlone(before, filter, resolution).text()))
+    const LeftAlone leftAlone(before, filter, resolution);
+    if (!contains(textOf(after), leftAlone.text()))
         session.fail("text went that was not meant");
-    if (filter.range)
-        return;
-    eachRevision(after, [&](const std::u16string& author, RevisionKind kind) {
-        if (filter.author.value_or(author) == author && filter.kind.value_or(kind) == kind)
+    eachRevision(after, [&](const std::u16string& author, RevisionKind kind, BlockId node) {
+        if (filter.author.value_or(author) == author && filter.kind.value_or(kind) == kind &&
+            (!filter.range || leftAlone.whole().contains(node)))
             session.fail("a change that was meant is still there");
     });
-    if (filter.author || filter.kind)
+    if (filter.range || filter.author || filter.kind)
         return;
     const Document wanted = isAccept ? revision_model::accepted(before) : revision_model::rejected(before);
     if (!hasBrokenField(before, wanted) && !equalIgnoringBlockIds(revision_model::comparable(after, before),
@@ -460,9 +481,8 @@ void resolveInParts(Session& session, const Choices& choices) {
         resolve(session, {{}, authors.at(i % 3), static_cast<RevisionKind>((i + i / 3) % 3)},
                 choices.pick(i % 3, 2) == 0 ? Resolution::Accept : Resolution::Reject);
     if (!session.problem())
-        eachRevision(session.editor.document(), [&session](const std::u16string& /*author*/, RevisionKind) {
-            session.fail("a change is left");
-        });
+        eachRevision(session.editor.document(), [&session](const std::u16string& /*author*/, RevisionKind,
+                                                           BlockId) { session.fail("a change is left"); });
 }
 
 } // namespace
@@ -494,6 +514,9 @@ TEMPLATE_TEST_CASE_SIG("resolving in parts ends without revisions and takes only
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
     const auto effects = runSequences(part, true, true, 30, [](const Document& /*start*/) {
         Commands result = editCommands();
+        result.push_back({"insert marked blocks", 12, [](Session& session, const Choices& choices) {
+                              MarkedBlocks(session, choices).insert();
+                          }});
         result.push_back({"resolve some", 25, resolveSome});
         result.push_back({"resolve in parts", 6, resolveInParts});
         result.push_back({"resolve all", 10, [](Session& session, const Choices& choices) {
@@ -502,7 +525,7 @@ TEMPLATE_TEST_CASE_SIG("resolving in parts ends without revisions and takes only
                           }});
         return result;
     });
-    for (const char* command : {"resolve some", "resolve in parts", "resolve all"})
+    for (const char* command : {"insert marked blocks", "resolve some", "resolve in parts", "resolve all"})
         CHECK(effects.contains(command));
 }
 
