@@ -3,5 +3,7 @@ third_party/
 tests/fixtures/
 tests/golden/data/
 spikes/
+tests/build_rules/cases/
+.claude/skills/
 graphify-out/
 *_autogen/
