@@ -53,3 +53,6 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-21 | Every struct that is written back from the model has `UnknownProps`, and `Story` keeps its docx note ID or part name | The exporter needs both to return a file with unknown content intact (SPEC 8.2, 8.4) |
 | 2026-12-21 | Indents of a list level lose to the style that names the list, but win over styles when the paragraph names it | This is how Word is known to behave; the order in the docx standard's text gives other indents. Check with real files in M4 |
 | 2026-12-22 | A position at the edge of a replaced range stays at that edge | Replacing the first word of a bookmark or a content control then keeps the new word inside it |
+| 2026-12-22 | No parent map for blocks; finding a block walks the tree | Measured at under 0.1 ms in a very large document, and there is no second structure to keep in step or roll back |
+| 2026-12-22 | Undo and redo have their own step functions that never map anchors | Mapping through an inverse could move an anchor that the original step had not touched (SPEC 5.4) |
+| 2026-12-22 | Losing a whole range is decided by comparing an anchor before and after each step | A paragraph break is content too; the mapping's `deleted` does not report it |

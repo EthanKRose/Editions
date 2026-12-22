@@ -130,7 +130,7 @@ struct Document {                  // cheap to copy: a handful of shared pointer
 
 `BlockList` is a two-level list: a spine of chunks of at most 128 `{BlockId, Block}` entries. Replacing one paragraph in a 10,000-block body copies one chunk and the spine, not 10,000 reference counts. It is one small class; nothing else knows about the chunks.
 
-Finding a block by ID: `Editor` keeps a mutable `BlockId -> parent BlockId` hash map, updated by each step. Finding the child in its parent is a linear scan of contiguous IDs. Snapshots used on other threads do not need the map; they walk the tree.
+Finding a block by ID walks the tree; in a list it is a linear scan of contiguous IDs. Measured in M1.4: 0.009 ms in the last of 10,000 paragraphs, 0.084 ms in the last cell of 1,000 tables. A parent map is added only if a measurement asks for it.
 
 Neighbouring rows (or cells) that hold the same shell pointer are inside one content control, as runs with the same `Link` pointer are one link. A row inserted between two rows gets the shells both have.
 
@@ -228,6 +228,8 @@ class FieldValues {                       // derived, immutable, replaced as a w
 | `SetAnchor{id, record or none}` | Adds, changes, renames or removes an anchor explicitly, payload included | identity |
 | `SetPart{part, value}` | Replaces styles, numbering, settings, final section, comments table, or one story | identity; for a story, as for removed blocks |
 
+`SplitParagraph` and `JoinParagraphs` take the attributes as `ParagraphAttrs` (properties, property change, mark). Their inverses also carry the old nodes, which are put back themselves when they equal the result, so that the layout cache still knows them. `ReplaceChildren` names its parent as a story or a block, because a story has no `BlockId`; its children are blocks, rows or cells. `SetBlockAttrs` has one attribute struct per node type.
+
 Nine steps are enough for the 1.0 commands. Typing uses only the first. A new step type needs an entry in `DECISIONS.md` and in the property-test generator.
 
 A replaced range keeps its edges: a position at `from` stays there and one at `to` moves to the end of the new text, whatever the gravity. Gravity decides only for a pure insertion and for positions strictly inside the range, which are reported as deleted.
@@ -246,6 +248,8 @@ using Step = std::variant<ReplaceText, SetRuns, ReplaceObject, SplitParagraph, J
 struct AnchorPatch { AnchorId id; std::optional<AnchorRecord> before, after; };  // 6.1
 struct Applied { Step step; Step inverse; Mapping mapping; std::vector<AnchorPatch> anchors; };
 Result<Applied> applyStep(Document& working, const Step&);     // `working` is a private copy of the root
+Result<void>    undoStep(Document& working, const Applied&);   // the inverse on the tree, then anchors `before`
+Result<void>    redoStep(Document& working, const Applied&);   // the step on the tree, then anchors `after`
 
 struct Transaction { std::vector<Step> steps; std::optional<Selection> selectionAfter;
                      UndoLabel label; CoalesceKey coalesce; };
@@ -266,7 +270,7 @@ struct Transaction { std::vector<Step> steps; std::optional<Selection> selection
 A mapping alone cannot restore an anchor whose surroundings were deleted: all positions in the range collapse to one point. So:
 
 1. When a step is applied, every anchor that has an end in a touched block is mapped. The rules per anchor kind (6.1), including removal, are part of `applyStep`, so no invalid anchor exists between steps. If the anchor changed in any way, `{id, before, after}` is recorded in that step's `anchors`. A record includes the payload, so a removed bookmark returns with its name.
-2. Undo of the step applies the inverse to the tree, then sets each recorded anchor to `before`. It does not map document anchors through the inverse at all.
+2. Undo of the step applies the inverse to the tree, then sets each recorded anchor to `before`. It does not map document anchors through the inverse at all, so undo and redo have their own functions: `applyStep(inverse)` would map them, and could move an anchor that the step had left alone.
 3. Redo applies the step, then sets each recorded anchor to `after`.
 
 This is exact because undo is strictly linear: the document before undoing a step is precisely the one the step produced. Selective undo or collaboration would need a different rule; nothing is built for them.
@@ -342,6 +346,8 @@ A flat vector copied when an anchor moves costs about 240 KB for 5,000 anchors, 
 | InlineWrapper (inline content control) | Before, After | Deleted: removed. Replaced: kept around the new text, so a control can be filled in |
 | OpaqueRange (permission ranges, unknown range markers) | After, Before | Collapses to a point before any new text (both ends map with `Before`) and is kept |
 
+- **Whole range.** An anchor that covered something before a step and nothing after it has lost its whole range. This is decided per step by comparing its range before and after, not from `deleted`: a paragraph break counts as content, so the join that ends a deletion across paragraphs can be the step that removes a bookmark.
+- One `ReplaceText` with new text that covers the whole range counts as "replaced". An `InlineWrapper` is kept only if exactly its range is replaced; if more is replaced, it is removed. An `OpaqueRange` moves to `from`, before the new text, although 5.2 keeps edges.
 - A collapsed anchor uses `Before` for both ends, so that inserting text at it cannot reverse the ends.
 - Where one `InlineWrapper` ends exactly where another starts, text inserted between them belongs to the first: the second one's start maps with `After`. Otherwise both would grow and cross.
 - An `InlineWrapper` lies in one paragraph. A split at its start moves it to the second half; a split at its end leaves it on the first. A split strictly inside is refused by the step, and commands insert a line break instead (5.5).
