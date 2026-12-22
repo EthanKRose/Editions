@@ -106,8 +106,10 @@ Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, D
     if (dropped)
         *dropped = prepared.dropped;
     const bool isText = prepared.isInline;
+    // Also not inline: what was before the one open paragraph may have been left out.
+    const bool isOnlyOpen = prepared.openEnd && prepared.blocks.size() == 1;
     if (prepared.blocks.empty() ||
-        (isText && std::get<Ref<Paragraph>>(prepared.blocks.front())->text.empty()))
+        (isOnlyOpen && std::get<Ref<Paragraph>>(prepared.blocks.front())->text.empty()))
         return Transaction{};
 
     if (isText && isInOne) { // in one step, so that anchors at its edges stay around the new text

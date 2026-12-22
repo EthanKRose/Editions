@@ -178,6 +178,22 @@ TEST_CASE("complete fields get a new pair, and incomplete ones lose their marker
     checkPaste(u"{[ab]}", u"{x<1[y>1z]}", u"{xab^}"); // of the replaced text, the partners go
 }
 
+TEST_CASE("a paste of which only an empty paragraph is left does nothing") {
+    // The paragraph end before the opaque block was deleted, so that the slice starts with the block.
+    Slice slice = copied(u"{a[} O {<1]b>1}");
+    slice.content = withBody(slice.content, body(slice.content).erase(0));
+    for (const std::u16string_view target : {u"{x^y}", u"{^xy}", u"{x[z]y}", u"H{^}"})
+        check(
+            target,
+            [&slice](const EditContext& context) {
+                Transaction result =
+                    paste(slice, Origin::Other, {{Dropped::OpaqueContent, 1}, {Dropped::Field, 1}})(context);
+                CHECK(result.steps.empty()); // steps without effect would be an undo step, and end redo
+                return result;
+            },
+            target);
+}
+
 TEST_CASE("in another document fields become their text") {
     checkPaste(Origin::Other, u"{[<1=1ab>1]}", u"{x^y}", u"{xab^y}", {{Dropped::Field, 1}});
     checkPaste(Origin::Other, u"{[<1=1ab>1]}", u"{<7>7^}", u"{<7>7ab^}", {{Dropped::Field, 1}});
