@@ -300,9 +300,11 @@ TableLeft resolvedTable(const Ref<Table>& old, const ChangeScope& scope, IdSourc
                     left.inserted.reset();
                 if (cell->open || cell->isFreed)
                     left.deleted = cell->open;
-                now.marks =
-                    left.inserted || left.deleted || left.formatted ? shared(std::move(left)) : nullptr;
-                isCellChanged = true;
+                if (left != *now.marks) { // the open deletion may be the very one that it has
+                    now.marks =
+                        left.inserted || left.deleted || left.formatted ? shared(std::move(left)) : nullptr;
+                    isCellChanged = true;
+                }
             }
             if (isCellChanged) {
                 held = shared(std::move(now));

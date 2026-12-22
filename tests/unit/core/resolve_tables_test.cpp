@@ -144,6 +144,15 @@ TEST_CASE("a cell that two deletions marked keeps its text while one of them is 
     checkTable(u"~a %b %c @d / %e- %f g / %h-- i", {reject(ann())}, "a %b %c @d / e- %f g / h-- i");
 }
 
+TEST_CASE("a wide cell that only an open deletion holds has nothing to accept") {
+    tables::Case start = tables::parse(u"~@a- / ~b ~c / d e");
+    const BlockId wide = start.selection.head.block;
+    start.selection = {{wide, 0}, {wide, 1}};
+    Editor editor(start.document);
+    REQUIRE(editor.setSelection(start.selection).ok());
+    CHECK(selected(Resolution::Accept)(editor.context()).steps.empty());
+}
+
 TEST_CASE("rejecting an inserted column gives the others their widths back") {
     const std::vector<Emu> grid{fromPoints(100), fromPoints(50), fromPoints(150)};
     const tables::Case start = tables::withWidths(tables::parse(u"@a +b c / d +e f / g--"), grid);
