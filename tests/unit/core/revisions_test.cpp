@@ -52,6 +52,9 @@ Command type(std::u16string text) {
 Transaction makeBold(const EditContext& context) {
     return applyRunProps(context, RunPropsPatch().set(&RunProps::bold, true));
 }
+Transaction makeItalic(const EditContext& context) {
+    return applyRunProps(context, RunPropsPatch().set(&RunProps::italic, true));
+}
 Transaction notBold(const EditContext& context) {
     return applyRunProps(context, RunPropsPatch().clear(&RunProps::bold));
 }
@@ -129,6 +132,13 @@ TEST_CASE("tracked: new text does not look like deleted text beside it") {
     checkAnn(u"{-*a*-^}", type(u"x"), u"{-*a*-+x^+}");
     checkAnn(u"{-_a_-^_b_}", type(u"x"), u"{-_a_-+x^+_b_}");
     checkAnn(u"{a-*b*-^}", enter, u"{a-*b*-}+ {^}"); // nor will text typed in the new paragraph
+}
+
+TEST_CASE("tracked: formatting chosen at a caret beside deleted text does not take its look") {
+    Session s(u"{a-*b*-^c}");
+    s.run(makeItalic);
+    s.run(type(u"x"));
+    CHECK(s.text() == written(u"{a-*b*-+$x$^+c}"));
 }
 
 // --- Delete
@@ -242,6 +252,8 @@ TEST_CASE("tracked: the last paragraph that is left between two tables is not ma
     checkAnn(u"T({a}) {[x} T({c}) {]}- T({b}) {}", forward, u"T({a}) {-x-} T(-{-c-}-) {^}- T({b}) {}");
     checkAnn(u"T({a}) {^} T(-{-c-}-) T({b}) {}", forward, u"T({a}) {} T(-{-^c-}-) T({b}) {}");
     checkAnn(u"T({a}) {^} T(-{-c-}-) {}", forward, u"T({a}) {}- T(-{-^c-}-) {}");
+    // A range that ends inside the table takes it, as without tracking.
+    checkAnn(u"T({a}) {[x} T({b]}- {c}) {}", forward, u"T({a}) {-x-}- T({-b-^}- {c}) {}");
     // With something else beside it, it goes.
     checkAnn(u"T({a}) {}- {^} W({b}) {}", forward, u"T({a}) {}- {}- W({^b}) {}");
     checkAnn(u"{a}- {^} T({b}) {}", forward, u"{a}- {}- T({^b}) {}");
@@ -259,6 +271,8 @@ TEST_CASE("tracked: containers and opaque blocks stay, and the text inside is ma
 }
 
 TEST_CASE("tracked: a deleted field marker takes its partners along") {
+    // Of a field that loses a marker with a row of mine nothing can stay, whoever inserted the others.
+    checkAnn(u"{[a} T(+{&<1&}) {b]&=1&c>1}", forward, u"{-a-}- {-b-^c}");
     checkAnn(u"{<1a[=1]b>1}", forward, u"{-<1-a-=1-^b->1-}");
     checkAnn(u"{a<1} {[b=1]} {c>1d}", forward, u"{a-<1-} {-b=1-^} {c->1-d}");
     checkAnn(u"{+<1a[=1]b>1+}", forward, u"{+a^b+}");
@@ -463,6 +477,8 @@ TEST_CASE("tracked: formatting back to what it was drops the record") {
 
 TEST_CASE("tracked: what I inserted is formatted directly") {
     checkAnn(u"{+a[b]+}", makeBold, u"{+a*[b]*+}");
+    checkAnn(u"{+`*[a]*`+}", notBold, u"{+[a]+}"); // Bo's record goes if nothing is left of the change
+    checkAnn(u"{+`*[a]*`+}", makeItalic, u"{+`*$[a]$*`+}");
     checkAnn(u"{[a}+ {b]}", makeBold, u"{\"*[a*\"}b+ {\"*b]*\"}");
 }
 
@@ -494,6 +510,7 @@ TEST_CASE("dates of tracked changes are in UTC, in the form of the file format")
     using namespace std::chrono;
     CHECK(revisionDate(sys_days(year(2026) / 12 / 22) + 14h + 5min + 9s + 700ms) == "2026-12-22T14:05:09Z");
     CHECK(revisionDate(sys_days(year(2027) / 1 / 2)) == "2027-01-02T00:00:00Z");
+    CHECK(revisionDate(sys_days(year(1969) / 12 / 31) + 23h + 59min + 58s + 300ms) == "1969-12-31T23:59:58Z");
 }
 
 TEST_CASE("one action has one RevisionInfo") {
@@ -524,6 +541,20 @@ TEST_CASE("tracked typing makes one run a minute, and one step to undo") {
     *s.now += 1min;
     s.run(type(u"s"));
     CHECK(s.paragraph(0).runs.size() == 4);
+}
+
+TEST_CASE("typing is not merged across a switch of tracking") {
+    Session s(u"{^}");
+    s.run(type(u"a"));
+    s.editor.setTracking(false);
+    s.run(type(u"b"));
+    s.editor.setTracking(true);
+    s.run(type(u"c"));
+    CHECK(s.text() == written(u"{+a+b+c^+}"));
+    for (const std::u16string_view left : {u"{+a+b^}", u"{+a^+}", u"{^}"}) {
+        REQUIRE(s.editor.undo());
+        CHECK(s.text() == written(left));
+    }
 }
 
 TEST_CASE("typing of two authors is not one step to undo") {
