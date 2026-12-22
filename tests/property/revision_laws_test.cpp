@@ -354,8 +354,18 @@ private:
             std::visit([&](const auto& node) { add(*node, isGoing); }, blocks.at(i));
     }
     void addWhole(const Cell& cell) {
-        whole_.insert(cell.id);
-        eachNode(cell.children, [this](const auto& node) { whole_.insert(node->id); });
+        addWholeCell(cell);
+        eachNode(cell.children, [this](const auto& node) {
+            if constexpr (std::is_same_v<decltype(node), const Ref<Cell>&>)
+                addWholeCell(*node);
+            else
+                whole_.insert(node->id);
+        });
+    }
+    // An accepted wide cell keeps the mark of a deleted column in it that the filter does not mean.
+    void addWholeCell(const Cell& cell) {
+        if (!isAccept_ || cell.props->gridSpan.value_or(1) == 1 || !cell.marks || !cell.marks->deleted)
+            whole_.insert(cell.id);
     }
     void add(const Paragraph& paragraph, bool isGoing) {
         const Ref<RevisionMarks>& end = paragraph.mark.marks;
