@@ -243,18 +243,6 @@ bool areSame(const Items& a, const Items& b) {
     });
 }
 
-// Whether all text of the paragraph on one side of the place is field markers. They may go with their
-// partners, after the paragraph's end, when tracking is off, but before it when the deletion is accepted. So
-// a paragraph that is empty in the end was not always empty when its end went.
-bool leavesMarkers(const Document& document, Position place) {
-    const Ref<Paragraph> paragraph = paragraphsOf(document).at(place.block);
-    const Units units = unitsOf(paragraph->text, paragraph->runs, paragraph->objects);
-    const auto middle = units.begin() + static_cast<std::ptrdiff_t>(place.offset);
-    const auto isMarker = [](const Unit& unit) { return pairOf(unit).has_value(); };
-    return (middle != units.begin() && std::all_of(units.begin(), middle, isMarker)) ||
-           (middle != units.end() && std::all_of(middle, units.end(), isMarker));
-}
-
 // How many blocks a document has that tracking cannot delete (SPEC 6.4), and tables without rows.
 std::size_t untrackable(const Document& document) {
     std::size_t result = 0;
@@ -404,9 +392,6 @@ TEST_CASE("one tracked edit accepted is the edit without tracking") {
         plain.run(command, at);
         if (untrackable(plain.editor.document()) != untrackable(start))
             continue;
-        if (command.deletes() && at.anchor.block != at.head.block &&
-            (leavesMarkers(start, at.anchor) || leavesMarkers(start, at.head)))
-            continue;
         Session tracked(start, true);
         edits[command.name] += tracked.run(command, at) ? 1 : 0;
         Document wanted = plain.editor.document();
@@ -469,9 +454,6 @@ TEST_CASE("many tracked edits accepted give the text of the same edits without t
             Selection atTracked{same(at.anchor, at.head), same(at.head, at.anchor)};
             const std::vector<NamedCommand> commands = commandsWith(letter++);
             const NamedCommand& command = commands[random.pick(8)]; // those for text, and bold
-            if (command.deletes() && at.anchor.block != at.head.block &&
-                (leavesMarkers(before, at.anchor) || leavesMarkers(before, at.head)))
-                continue;
             if (at.anchor == at.head && command.deletes() && !command.replaces) {
                 // The key has to meet what it meets without tracking, and not step over something first.
                 const Item& item = wasTracked.at(itemOf(head));
@@ -529,9 +511,16 @@ TEST_CASE("many tracked edits accepted give the text of the same edits without t
                     continue;
             }
 
-            // New text stays before an edge if there is text before the selection in this paragraph.
+            // New text stays before an edge if there is text before the selection in this paragraph, which
+            // may be from a paragraph that is joined, or deleted text beside field markers that go.
+            const bool isAnchorFirst = isFirst(at.anchor, head);
+            const Position firstEnd = isAnchorFirst ? atTracked.anchor : atTracked.head;
+            const Ref<Paragraph> firstOne = findParagraph(tracked.editor.document(), firstEnd.block);
             if (command.replaces && at.anchor.block != at.head.block &&
-                wasTracked.at(std::min(itemOf(at.anchor), itemOf(head))).joined > 1)
+                (wasTracked.at(itemOf(isAnchorFirst ? at.anchor : head)).joined > 1 ||
+                 (firstEnd.offset > 0 &&
+                  std::ranges::any_of(firstOne->runs, [](const Run& run) { return isDeleted(run); }) &&
+                  !firstOne->objects.empty())))
                 continue;
             // Enter asks whether the paragraph is empty, and whether only field markers are behind the caret:
             // the one with the end of the selection, not all those that will be joined.

@@ -439,6 +439,7 @@ void deleteRange(Draft& draft, const Range& range, bool overDeleted) {
     const Document before = draft.document();
     if (from.block == to.block) {
         draft.add(ReplaceText{from.block, from.offset, to.offset});
+        deleteLoneMarkers(draft, before);
     } else {
         const auto length =
             static_cast<std::uint32_t>(std::get<Ref<Paragraph>>(path->levels.front().node)->text.size());
@@ -446,12 +447,14 @@ void deleteRange(Draft& draft, const Range& range, bool overDeleted) {
             draft.add(ReplaceText{to.block, 0, to.offset});
         if (from.offset < length)
             draft.add(ReplaceText{from.block, from.offset, length});
+        const std::vector<BlockId> left = clearBetween(draft, from.block, to.block);
+        // Before the marks go, since a paragraph with nothing else is empty for the join.
+        deleteLoneMarkers(draft, before);
         // From the last mark to the first, as SPEC 6.5 says: whether one can go depends on what is behind it.
-        for (const BlockId& each : clearBetween(draft, from.block, to.block) | std::views::reverse)
+        for (const BlockId& each : left | std::views::reverse)
             removeParagraphMark(draft, each, overDeleted);
         removeParagraphMark(draft, from.block, overDeleted);
     }
-    deleteLoneMarkers(draft, before);
 }
 
 } // namespace de

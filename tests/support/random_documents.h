@@ -226,11 +226,27 @@ inline Position removeRange(Nodes& body, Position from, Position to) {
 
     Position caret = from;
     const Pairs before = pairsOf(body);
+    // Field markers whose partners went. Before the paragraph ends, since a paragraph with nothing else is
+    // empty for the join.
+    const auto removeLone = [&] {
+        const Pairs after = pairsOf(body);
+        each(body, [&](Node& node) {
+            const auto isLone = [&](const Unit& unit) {
+                const auto pair = pairOf(unit);
+                return pair && after.at(*pair) != before.at(*pair);
+            };
+            if (node.id == caret.block)
+                caret.offset -= static_cast<std::uint32_t>(
+                    std::count_if(node.units.begin(), node.units.begin() + caret.offset, isLone));
+            std::erase_if(node.units, isLone);
+        });
+    };
     if (from.block == to.block) {
         each(body, [&](Node& node) {
             if (node.id == from.block)
                 node.units.erase(node.units.begin() + from.offset, node.units.begin() + to.offset);
         });
+        removeLone();
     } else {
         // The text, and what is covered: nodes that start and end between the two paragraphs.
         std::vector<BlockId> marks;
@@ -275,20 +291,10 @@ inline Position removeRange(Nodes& body, Position from, Position to) {
                 list.insert(list.begin() + signedOf(i), last);
         })) {
         }
+        removeLone();
         for (auto id = marks.rbegin(); id != marks.rend(); ++id)
             removeMark(body, *id, caret);
     }
-    const Pairs after = pairsOf(body);
-    each(body, [&](Node& node) {
-        const auto isLone = [&](const Unit& unit) {
-            const auto pair = pairOf(unit);
-            return pair && after.at(*pair) != before.at(*pair);
-        };
-        if (node.id == caret.block)
-            caret.offset -= static_cast<std::uint32_t>(
-                std::count_if(node.units.begin(), node.units.begin() + caret.offset, isLone));
-        std::erase_if(node.units, isLone);
-    });
     return caret;
 }
 
