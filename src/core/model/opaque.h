@@ -1,0 +1,51 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace de {
+
+// Content of a .docx file that Editions keeps but does not understand (SPEC 8.4). Plain values.
+// XML and names from it are UTF-8; text for the user is UTF-16.
+
+struct NamespaceBinding {
+    std::string prefix, uri;
+
+    friend bool operator==(const NamespaceBinding&, const NamespaceBinding&) = default;
+};
+
+// One r:* attribute, resolved when imported, because a relationship ID is valid in one part only.
+struct RelationshipRef {
+    std::string attribute, originalId, type, target;
+    bool external = false;
+
+    friend bool operator==(const RelationshipRef&, const RelationshipRef&) = default;
+};
+
+struct OpaqueXml {
+    std::string xml;
+    std::vector<NamespaceBinding> namespaces;
+    std::vector<RelationshipRef> relationships;
+    std::u16string label;     // what the user sees, such as "Chart"
+    std::u16string plainText; // for display and search
+
+    friend bool operator==(const OpaqueXml&, const OpaqueXml&) = default;
+};
+
+// An unknown attribute of a known property element, such as w:asciiTheme on w:rFonts.
+struct UnknownAttribute {
+    std::string element, name, value;
+    std::string namespaceUri; // of the attribute's prefix
+
+    friend bool operator==(const UnknownAttribute&, const UnknownAttribute&) = default;
+};
+
+// What a property element held besides the fields of its struct, in file order.
+struct UnknownProps {
+    std::vector<OpaqueXml> elements;
+    std::vector<UnknownAttribute> attributes;
+
+    friend bool operator==(const UnknownProps&, const UnknownProps&) = default;
+};
+
+} // namespace de
