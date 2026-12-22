@@ -458,21 +458,16 @@ void rejectParagraphMark(Draft& draft, BlockId id) {
         const Paragraph& next = **held;
         ParagraphAttrs attrs = attrsOf(next);
         const Ref<RevisionMarks>& nextMarks = next.mark.marks;
-        // Enter leaves no record if it gives back what was there before an older change.
-        const Ref<PropsChange<ParagraphProps>>& older = paragraph->propsChange;
+        // Enter leaves a record of all that it changed.
+        const bool isProps = next.propsChange && next.propsChange->info == info;
+        const bool isMark = nextMarks && nextMarks->formatted && nextMarks->formatted->info == info;
         const Ref<PropsChange<RunProps>>& olderLook = marks->formatted;
-        const bool isProps =
-            next.propsChange ? next.propsChange->info == info
-                             : older && older->info->dateText <= info->dateText && *older->old == *next.props;
-        const bool isMark = nextMarks && nextMarks->formatted
-                                ? nextMarks->formatted->info == info
-                                : olderLook && *olderLook->old == *next.mark.props;
         if (isProps) {
             attrs.props = paragraph->props;
-            attrs.propsChange = older;
+            attrs.propsChange = paragraph->propsChange;
         }
         if (isMark) {
-            RevisionMarks rest = nextMarks ? *nextMarks : RevisionMarks();
+            RevisionMarks rest = *nextMarks;
             // Without an older record, only that of Enter knows the look: this end is formatted without one.
             attrs.mark.props = olderLook ? paragraph->mark.props : rest.formatted->old;
             rest.formatted = olderLook;

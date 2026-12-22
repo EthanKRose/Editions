@@ -193,6 +193,28 @@ ParagraphMark Revisions::formatted(ParagraphMark mark, const Ref<RunProps>& now)
     return mark;
 }
 
+ParagraphMark Revisions::formattedByEnter(ParagraphMark mark, const Ref<RunProps>& now) {
+    const Ref<PropsChange<RunProps>> older = mark.marks ? mark.marks->formatted : nullptr;
+    if (!isOn() || !older || *mark.props == *now)
+        return formatted(std::move(mark), now);
+    RevisionMarks marks = *mark.marks;
+    marks.formatted =
+        std::make_shared<const PropsChange<RunProps>>(PropsChange<RunProps>{info(), older->old});
+    mark.marks = shared(std::move(marks));
+    mark.props = now;
+    return mark;
+}
+
+ParagraphAttrs Revisions::formattedByEnter(ParagraphAttrs attrs, const Ref<ParagraphProps>& now) {
+    const Ref<PropsChange<ParagraphProps>> older = attrs.propsChange;
+    if (!isOn() || !older || *attrs.props == *now)
+        return formatted(std::move(attrs), now);
+    attrs.propsChange =
+        std::make_shared<const PropsChange<ParagraphProps>>(PropsChange<ParagraphProps>{info(), older->old});
+    attrs.props = now;
+    return attrs;
+}
+
 ParagraphAttrs Revisions::formatted(ParagraphAttrs attrs, const Ref<ParagraphProps>& now) {
     // Also for a paragraph whose end I inserted: if that is rejected, its text stays with these properties.
     if (isOn() && *attrs.props != *now)

@@ -64,6 +64,10 @@ public:
     Run formatted(Run run, const Ref<RunProps>& now);
     ParagraphMark formatted(ParagraphMark mark, const Ref<RunProps>& now);
     ParagraphAttrs formatted(ParagraphAttrs attrs, const Ref<ParagraphProps>& now);
+    // The same for the second half after Enter. If that changes something, there is always a record of it,
+    // even if it gives back what was there before an older change: taking Enter back looks for it.
+    ParagraphMark formattedByEnter(ParagraphMark mark, const Ref<RunProps>& now);
+    ParagraphAttrs formattedByEnter(ParagraphAttrs attrs, const Ref<ParagraphProps>& now);
     // The same for a paragraph of the document. What Enter changed in it stays one change with the paragraph
     // end that it inserted.
     ParagraphAttrs formatted(const Document& document, const Paragraph& paragraph, ParagraphProps now);

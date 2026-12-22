@@ -419,19 +419,19 @@ TEST_CASE("tracked: Enter over a field marker splits behind the fields that end 
 
 TEST_CASE("tracked: Enter keeps an older record of the paragraph end where it changes that") {
     checkAnn(u"{a^b}b`", enter, u"{a}b+ {^b}b`");
-    checkAnn(u"H{a^}b`", enter, u"H{a}b+` N{^}p");
+    checkAnn(u"H{a^}b`", enter, u"H{a}b+` N{^}\"p"); // with one of Enter, although it looks as it once did
 }
 
 TEST_CASE("tracked: Backspace takes Enter back, but not what changed after it") {
     const Command heading = [](const EditContext& context) { return applyStyle(context, "Heading").value(); };
-    // A heading that was in the style after it before: Enter changes that back, which leaves no record.
+    // A heading that was in the style after it before: Enter changes that back, and has a record of it.
     Session s(u"N{^}");
     s.run(heading);
     const Document before = s.editor.document();
     CHECK(s.text() == written(u"H{^}p"));
     *s.now += 10s;
     s.run(enter);
-    CHECK(s.text() == written(u"H{}+p N{^}"));
+    CHECK(s.text() == written(u"H{}+p N{^}p"));
     *s.now += 10s;
     const Document entered = s.editor.document();
     s.run(backspace);
@@ -439,9 +439,23 @@ TEST_CASE("tracked: Backspace takes Enter back, but not what changed after it") 
 
     REQUIRE(s.editor.undo());
     REQUIRE(s.editor.document() == entered);
+    // Formatting it goes on with the change of Enter, so it is taken back with that, as without an older one.
     s.run(align(Alignment::Center));
+    CHECK(s.text() == written(u"H{}+p Nc{^}p"));
+    CHECK(s.paragraph(1).propsChange->info == s.paragraph(0).mark.marks->inserted->info);
     s.run(backspace);
-    CHECK(s.text() == written(u"Nc{^}p"));
+    CHECK(s.editor.document() == before);
+    Session plain(u"H{^}");
+    for (const Command& command : {Command(enter), align(Alignment::Center), Command(backspace)})
+        plain.run(command);
+    CHECK(plain.text() == written(u"H{^}"));
+
+    // But back in the old properties by hand there is nothing left of the change of Enter.
+    REQUIRE(s.editor.undo());
+    s.run(align(std::nullopt));
+    CHECK(s.text() == written(u"H{}+p N{^}"));
+    s.run(backspace);
+    CHECK(s.text() == written(u"N{^}"));
 
     // If the first one becomes a heading only later, it gives way as without tracking.
     Session other(u"N{^}");
@@ -453,6 +467,46 @@ TEST_CASE("tracked: Backspace takes Enter back, but not what changed after it") 
     REQUIRE(other.editor.setSelection(second).ok());
     other.run(backspace);
     CHECK(other.text() == written(u"N{^}"));
+}
+
+TEST_CASE("tracked: Backspace after Enter keeps a style that I gave back by hand") {
+    const Command heading = [](const EditContext& context) { return applyStyle(context, "Heading").value(); };
+    const Command normal = [](const EditContext& context) { return applyStyle(context, "Normal").value(); };
+    // Enter changes nothing in the second paragraph: that it has no record is my own doing.
+    Session s(u"N{^abc}");
+    s.run(heading);
+    *s.now += 10s;
+    s.run(enter);
+    CHECK(s.text() == written(u"H{}+p H{^abc}p"));
+    *s.now += 10s;
+    s.run(normal);
+    CHECK(s.text() == written(u"H{}+p N{^abc}"));
+    s.run(backspace);
+    CHECK(s.text() == written(u"N{^abc}"));
+    checkAccepted(u"N{^abc}", {heading, enter, normal, backspace});
+
+    // The same for the look of the paragraph end.
+    Session look(u"{*a^*}b` {}");
+    look.run(enter);
+    CHECK(look.text() == written(u"{*a*}b+` {^}b` {}"));
+    REQUIRE(look.editor.setSelection({{look.paragraph(1).id, 0}, {look.paragraph(2).id, 0}}).ok());
+    look.run(notBold);
+    CHECK(look.text() == written(u"{*a*}b+` {[} {]}"));
+    REQUIRE(look.editor.setSelection({{look.paragraph(0).id, 1}, {look.paragraph(0).id, 1}}).ok());
+    look.run(forward);
+    CHECK(look.text() == written(u"{*a*^} {}"));
+}
+
+TEST_CASE("tracked: Backspace takes Enter back whatever the clock says") {
+    const Command heading = [](const EditContext& context) { return applyStyle(context, "Heading").value(); };
+    Session s(u"N{^}");
+    s.run(heading);
+    const Document before = s.editor.document();
+    *s.now -= 10s;
+    s.run(enter);
+    s.run(backspace);
+    CHECK(s.text() == written(u"H{^}p"));
+    CHECK(s.editor.document() == before);
 }
 
 TEST_CASE("tracked: taking back Enter gives the paragraph end the look from before it") {

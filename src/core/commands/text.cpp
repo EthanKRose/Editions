@@ -181,7 +181,7 @@ void split(Draft& draft, const Draft& untracked, IdSource& ids, Revisions& revis
     const std::uint32_t offset = splitAt(draft.document(), *paragraph, draft.caret().offset, isOn);
     ParagraphAttrs first = attrsOf(*paragraph);
     first.mark = {first.mark.props, revisions.insertedMark(), nullptr};
-    ParagraphAttrs second = revisions.formatted(attrsOf(*paragraph), like->props);
+    ParagraphAttrs second = revisions.formattedByEnter(attrsOf(*paragraph), like->props);
     std::uint32_t visible = place;
     while (visible < length && !isVisible(*like, visible, isOn))
         ++visible;
@@ -190,14 +190,14 @@ void split(Draft& draft, const Draft& untracked, IdSource& ids, Revisions& revis
         if (const std::optional<StyleId> next = nextStyle(untracked.document(), *like)) {
             ParagraphProps plain;
             plain.style = next;
-            second = revisions.formatted(attrsOf(*paragraph),
-                                         std::make_shared<const ParagraphProps>(std::move(plain)));
+            second = revisions.formattedByEnter(attrsOf(*paragraph),
+                                                std::make_shared<const ParagraphProps>(std::move(plain)));
             if (!isOn)
                 second.propsChange = nullptr;
-            second.mark = revisions.formatted(second.mark, emptyOf<RunProps>());
+            second.mark = revisions.formattedByEnter(second.mark, emptyOf<RunProps>());
         } else {
-            second.mark =
-                revisions.formatted(second.mark, chosen ? chosen : newRunAt(*like, caret, caret, isOn).props);
+            second.mark = revisions.formattedByEnter(
+                second.mark, chosen ? chosen : newRunAt(*like, caret, caret, isOn).props);
         }
     }
     const BlockId newId = ids.next<BlockId>();
