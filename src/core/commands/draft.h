@@ -50,15 +50,19 @@ Ref<Paragraph> findParagraph(const Document& document, BlockId id);
 // The start of the grapheme cluster around the offset, which may lie past the end.
 std::uint32_t clusterStart(std::u16string_view text, std::uint32_t offset);
 
-// Two places of one story in reading order, each at the start of its grapheme cluster.
+// Two places of one story in reading order.
 struct Range {
     Position from, to;
 
     bool isEmpty() const { return from == to; }
 };
+// What a place inside is moved to the start of.
+enum class Snap : std::uint8_t { Cluster, SurrogatePair };
+
 // The range between two places in any order. Nothing if one is not in a paragraph, or they are in two
 // stories.
-std::optional<Range> rangeBetween(const Document& document, Position a, Position b);
+std::optional<Range> rangeBetween(const Document& document, Position a, Position b,
+                                  Snap snap = Snap::Cluster);
 
 // The paragraphs that the range touches, in reading order. They live as long as the document.
 std::vector<const Paragraph*> paragraphsIn(const Document& document, const Range& range);

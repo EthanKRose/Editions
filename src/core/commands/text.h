@@ -10,13 +10,14 @@
 namespace de {
 
 // Typing, deleting and Enter (SPEC 5.5). Each command reads the context and returns a transaction for
-// Editor::run(); it changes nothing itself. Places in the context and in arguments count from the start of
-// their grapheme cluster. A command with nothing to do returns no steps, but it may still move the caret.
+// Editor::run(); it changes nothing itself. The ends of the selection count from the start of their
+// grapheme cluster. A command with nothing to do returns no steps, but it may still move the caret.
 //
 // All commands here and in format.h and list.h edit without tracking, also when it is on: tracked editing
 // comes with task M1.10. They may throw std::bad_alloc.
 
-// What an input method asks to replace. The ends may come in any order.
+// What an input method asks to replace. The ends may come in any order, and lie inside a grapheme cluster:
+// only one inside a surrogate pair moves to the start of that.
 struct TextRange {
     Position from, to;
 };

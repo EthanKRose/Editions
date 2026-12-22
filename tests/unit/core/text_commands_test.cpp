@@ -329,6 +329,26 @@ TEST_CASE("an input method can replace a range other than the selection") {
     check(u"{ab^}", replace(77, 0, 77, 1, u"x"), u"{ab^}"); // no such paragraph
 }
 
+TEST_CASE("an input method can replace a part of a grapheme cluster") {
+    const auto replace = [](std::uint32_t from, std::uint32_t to, const char16_t* text) {
+        return [=](const EditContext& context) {
+            return insertText(context, text, TextRange{{{1}, from}, {{1}, to}});
+        };
+    };
+    check(u"{\u0915\u093F^}", replace(1, 2, u"\u0940"), u"{\u0915\u0940^}");
+    check(u"{e\u0301^}", replace(1, 2, u"\u0300"), u"{e\u0300^}");
+    check(u"{\u1112\u1161^}", replace(1, 2, u"\u1162"), u"{\u1112\u1162^}");
+    check(u"{e\u0301b^}", replace(1, 2, u""), u"{e^b}");
+    check(u"{ae\u0301^}", replace(1, 2, u"o"), u"{ao\u0301^}"); // the caret goes to the end of the cluster
+    check(u"{a\U0001F469^}", replace(2, 3, u"x"), u"{ax^}");    // never half of a surrogate pair
+    check(
+        u"W({ab^})",
+        [](const EditContext& context) { // and no more than it was asked to
+            return insertText(context, u"x", TextRange{{{2}, 0}, {{2}, 2}});
+        },
+        u"W({x^})");
+}
+
 TEST_CASE("keystrokes become one undo step") {
     Editor editor(parse(u"{}").document, [] { return std::chrono::steady_clock::time_point(); });
     for (const char16_t key : std::u16string_view(u"word"))

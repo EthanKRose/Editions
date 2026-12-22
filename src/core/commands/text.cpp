@@ -116,8 +116,9 @@ void split(Draft& draft, IdSource& ids, const Paragraph& paragraph) {
 
 Transaction insertText(const EditContext& context, std::u16string_view text,
                        std::optional<TextRange> replace) {
-    const TextRange chosen = replace ? *replace : TextRange{context.selection.anchor, context.selection.head};
-    const std::optional<Range> range = rangeBetween(context.document, chosen.from, chosen.to);
+    const std::optional<Range> range =
+        replace ? rangeBetween(context.document, replace->from, replace->to, Snap::SurrogatePair)
+                : rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range || (text.empty() && range->isEmpty()))
         return {};
     const auto& [from, to] = *range;

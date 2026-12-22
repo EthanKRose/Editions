@@ -3,6 +3,7 @@
 #include "core/edit/block_path.h"
 #include "core/model/walk.h"
 #include "core/text/graphemes.h"
+#include "core/text/legal_text.h"
 
 #include <algorithm>
 #include <type_traits>
@@ -92,20 +93,27 @@ std::uint32_t clusterStart(std::u16string_view text, std::uint32_t offset) {
     return offset == 0 || nextGrapheme(text, start) == offset ? offset : static_cast<std::uint32_t>(start);
 }
 
-std::optional<Range> rangeBetween(const Document& document, Position a, Position b) {
+std::optional<Range> rangeBetween(const Document& document, Position a, Position b, Snap snap) {
     const std::optional<BlockPath> pathA = findNode(document, a.block);
     if (!pathA)
         return {};
     const std::optional<BlockPath> pathB = a.block == b.block ? pathA : findNode(document, b.block);
     if (!pathB || pathA->story != pathB->story)
         return {};
-    const auto snap = [](const BlockPath& path, Position& position) {
+    const auto moveOut = [snap](const BlockPath& path, Position& position) {
         const auto* paragraph = std::get_if<Ref<Paragraph>>(&path.levels.front().node);
-        if (paragraph)
-            position.offset = clusterStart((*paragraph)->text, position.offset);
-        return paragraph != nullptr;
+        if (!paragraph)
+            return false;
+        const std::u16string& text = (*paragraph)->text;
+        if (snap == Snap::Cluster)
+            position.offset = clusterStart(text, position.offset);
+        else if (position.offset > text.size())
+            position.offset = static_cast<std::uint32_t>(text.size());
+        else if (insideSurrogatePair(text, position.offset))
+            --position.offset;
+        return true;
     };
-    if (!snap(*pathA, a) || !snap(*pathB, b))
+    if (!moveOut(*pathA, a) || !moveOut(*pathB, b))
         return {};
     const bool isReversed = a.block == b.block ? b.offset < a.offset : isBefore(*pathB, *pathA);
     return isReversed ? Range{b, a} : Range{a, b};
