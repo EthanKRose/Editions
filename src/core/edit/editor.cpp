@@ -253,6 +253,7 @@ Result<void> Editor::setSelection(Selection selection) {
         if (selection != selection_) {
             selection_ = selection;
             lastKeystroke_.reset();
+            typingProps_.reset();
         }
         return {};
     });
@@ -285,8 +286,13 @@ Result<void> Editor::run(const Transaction& transaction) {
     return guarded([&]() -> Result<void> {
         if (isNotifying_)
             return Error{ErrorCode::InvalidArgument, "no edits while observers are told", "Editor::run"};
-        if (transaction.steps.empty())
-            return transaction.selectionAfter ? setSelection(*transaction.selectionAfter) : Result<void>();
+        if (transaction.steps.empty()) {
+            const Result<void> moved =
+                transaction.selectionAfter ? setSelection(*transaction.selectionAfter) : Result<void>();
+            if (moved && transaction.typingProps)
+                typingProps_ = transaction.typingProps;
+            return moved;
+        }
         Result<Outcome> performed = perform(document_, transaction);
         if (!performed)
             return performed.error();
@@ -329,6 +335,8 @@ Result<void> Editor::run(const Transaction& transaction) {
         }
         undone_.clear();
         document_ = change.after;
+        if (after != selection_ || transaction.typingProps)
+            typingProps_ = transaction.typingProps;
         selection_ = after;
         state_ = lastState_ = state;
         lastKeystroke_ = std::move(keystroke);
@@ -363,6 +371,7 @@ bool Editor::travel(bool isUndo) {
         from.pop_back();
         document_ = change.after;
         lastKeystroke_.reset();
+        typingProps_.reset();
         notify(change);
         return true;
     } catch (...) {

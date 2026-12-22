@@ -28,9 +28,18 @@ struct Selection {
     friend bool operator==(const Selection&, const Selection&) = default;
 };
 
-// What undo and redo would do, for the UI to put in words: core does not translate. Values are added when a
-// command needs them.
-enum class UndoLabel : std::uint8_t { Edit, Typing };
+// What undo and redo would do, for the UI to put in words: core does not translate. One value per kind of
+// command, added with it.
+enum class UndoLabel : std::uint8_t {
+    Edit, // anything else
+    Typing,
+    Deletion,
+    ParagraphSplit,
+    CharacterFormat,
+    ParagraphFormat,
+    ParagraphStyle,
+    List
+};
 
 // Which transactions may become one undo step (SPEC 5.3). A command marks what is typing; the Editor checks
 // whether it continues the typing before it.
@@ -43,6 +52,7 @@ struct Transaction {
     std::optional<Selection> selectionAfter; // empty: the selection moves with the text
     UndoLabel label = UndoLabel::Edit;
     CoalesceKey coalesce = CoalesceKey::None;
+    Ref<RunProps> typingProps = {}; // set: how the next typed text will look (EditContext::typingProps)
 };
 
 // Names one version of the document in an editor. Never reused.
@@ -112,6 +122,9 @@ struct EditContext {
     const std::u16string& author;
     const Clock& clock;
     IdSource& ids;
+    // Formatting chosen with no selection, for the next typed text (SPEC 5.5); all of its direct properties.
+    // Null: none chosen, so new text looks like its surroundings.
+    const Ref<RunProps>& typingProps;
 };
 
 // Owns one open document, its selection and its undo history, and is the only thing that changes them
@@ -136,7 +149,7 @@ public:
     Result<void> setSelection(Selection selection);
 
     // Applies all steps, checks the result (SPEC 4.3) and makes it the document, as one undo step. Without
-    // steps it only sets selectionAfter, if given. Refused while observers are being told.
+    // steps it only sets selectionAfter and typingProps, if given. Refused while observers are being told.
     Result<void> run(const Transaction& transaction);
     // False if there is nothing to undo or redo, on failure, and while observers are being told.
     bool undo();
@@ -160,7 +173,7 @@ public:
     const std::u16string& author() const { return author_; }
     void setAuthor(std::u16string_view author); // made legal text (SPEC 4.1)
 
-    EditContext context() { return {document_, selection_, tracking_, author_, clock_, ids_}; }
+    EditContext context() { return {document_, selection_, tracking_, author_, clock_, ids_, typingProps_}; }
 
 private:
     struct Entry {
@@ -187,6 +200,7 @@ private:
     Document document_;
     Clock clock_;
     Selection selection_;
+    Ref<RunProps> typingProps_;        // dropped by a new selection, undo and redo; not in the history
     std::vector<Entry> done_, undone_; // the last one is next
     std::optional<Keystroke> lastKeystroke_;
     StateId state_{1}, lastState_{1}, saved_{1};
