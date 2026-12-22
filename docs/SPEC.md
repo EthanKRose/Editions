@@ -153,6 +153,7 @@ Files that break these rules but are valid or common are repaired on import, not
 
 - `RunProps`, `ParagraphProps`, `TableProps`, `RowProps`, `CellProps` and `SectionProps` are structs of `std::optional` fields plus `UnknownProps unknown` (section 8.4). An empty optional means "inherit".
 - Effective value order: document defaults, table style (with its conditional parts), paragraph style chain, numbering level, character style chain, direct formatting.
+- The paragraph properties of a numbering level sit directly below the place that names the list. If the paragraph names it, they override every style. If a style names it, that style's own properties override them. The level's run properties format only the label. `NumId` 0 means "no list" and overrides a style's list.
 - Bold, italic, caps and the other docx toggle properties combine by exclusive-or across the table, paragraph and character style levels; direct formatting is absolute. This follows the docx rule and is easy to miss.
 - `StyleSheet` keeps docx style IDs and names. `basedOn` chains stop at depth 64 and cycles are cut on import. `StyleResolver` caches effective properties by (style sheet pointer, property pointers).
 - `Numbering` mirrors docx: abstract definitions, instances, level overrides. List labels are **derived data**, never stored: `computeListLabels(doc)` walks list paragraphs in order. The same module derives the heading outline and caption numbers.
@@ -683,6 +684,7 @@ Not opened, with a clear message: encrypted files and `.doc` (both start with th
 | Story, cell or container that does not end with a paragraph as rule 1 of 4.3 asks | An empty paragraph is added |
 | `w:numId="0"`; `w:numId` without a definition | No numbering |
 | `w:pStyle`, `w:rStyle` or `w:tblStyle` naming an unknown style | Default style; the ID is kept and written back |
+| Two styles with one ID | The first is kept |
 | Note reference without a note; comment range without a comment | An empty note; the range is dropped |
 
 An element that no rule of this section consumed is reported as `Lost`, so a gap in the importer cannot stay silent.

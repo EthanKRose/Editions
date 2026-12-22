@@ -220,6 +220,8 @@ void RandomEdit::moveMarker(Document& document) {
     const auto [from, offset] = places[pick(places.size())];
     std::optional<InlineObject> marker;
     change(document, from, [&marker, at = offset](Paragraph& v) {
+        if (at >= v.text.size() || v.text[at] != u'\uFFFC') // an earlier edit gave two paragraphs this ID
+            return;
         marker = v.objects[static_cast<std::size_t>(
             std::count(v.text.begin(), v.text.begin() + static_cast<std::ptrdiff_t>(at), u'\uFFFC'))];
         eraseUnit(v, at);
