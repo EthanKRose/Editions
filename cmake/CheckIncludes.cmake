@@ -1,14 +1,15 @@
 # cmake -DROOT=<project dir> -DSTAMP=<file> -P CheckIncludes.cmake
 # Checks every #include under ROOT/src against the allow list for its directory (docs/SPEC.md section 9)
-# and bans QTextDocument, QTextEdit and QTextCursor. STAMP is touched only when nothing is wrong.
-# shortcut: a line scanner, not a preprocessor. Raw string literals, and QtWidgets class headers such as
-# <QWidget> in a QtGui-only directory, are not recognised; the latter still fail to link.
+# and bans QTextDocument, QTextEdit and QTextCursor, also in .ui files. Sources are .h and .cpp only; other
+# source extensions are errors. STAMP is touched only when nothing is wrong.
+# shortcut: a line scanner, not a preprocessor. Raw string literals are not parsed; one that leaves a comment
+# open at the end of the file is reported. Class headers from other Qt modules pass the scan: <QWidget> in a
+# QtGui-only directory then fails to compile, because Qt6::Gui does not add the QtWidgets include folder.
 cmake_minimum_required(VERSION 3.28)
 
 # Per directory: own prefixes, exact third-party headers, Qt modules.
 set(dirs core layout io/base io/docx io/markdown io/rtf io/text io/pdf platform app)
 set(own_core core)
-set(extern_core utf8proc.h)
 set(own_layout layout core)
 set(own_io/base io/base core)
 set(own_io/docx io/docx io/base core)
@@ -43,18 +44,36 @@ string(ASCII 239 187 191 bom)
 
 set(failed FALSE)
 file(GLOB_RECURSE files RELATIVE "${ROOT}" "${ROOT}/src/*")
-list(FILTER files INCLUDE REGEX "\\.(h|hh|hpp|hxx|inl|inc|def|ipp|tpp|c|cc|cpp|cxx|m|mm)$")
+set(sourceLike "^(h|hh|hpp|hxx|h\\+\\+|c|cc|cpp|cxx|c\\+\\+|cppm|ccm|cxxm|ixx|mpp|inl|inc|def|ipp|tpp|tcc|m|mm)$")
 foreach(file IN LISTS files)
+    set(extension "")
+    if(file MATCHES "\\.([^./]+)$")
+        set(extension "${CMAKE_MATCH_1}")
+    endif()
+    string(TOLOWER "${extension}" lowerExtension)
+    if(NOT extension MATCHES "^(h|cpp|ui)$")
+        if(lowerExtension MATCHES "${sourceLike}")
+            message(NOTICE "unknown source extension: ${file} (use .h or .cpp)")
+            set(failed TRUE)
+        endif()
+        continue()
+    endif()
+
     set(dir "")
     foreach(candidate IN LISTS dirs)
         if(file MATCHES "^src/${candidate}/")
             set(dir ${candidate})
         endif()
     endforeach()
-    if(dir STREQUAL "")
+    if(dir STREQUAL "" AND NOT extension STREQUAL "ui")
         message(NOTICE "no include rule: ${file} (add its directory to cmake/CheckIncludes.cmake)")
         set(failed TRUE)
         continue()
+    endif()
+
+    set(thirdParty ${extern_${dir}})
+    if(file MATCHES "^src/core/text/graphemes\\.")  # SPEC 4.1: the only user of utf8proc
+        list(APPEND thirdParty utf8proc.h)
     endif()
 
     # Semicolons, brackets and trailing backslashes would break the list of lines. None affects a rule.
@@ -74,6 +93,10 @@ foreach(file IN LISTS files)
         set(code "")  # the line without comments
         set(bare "")  # and without string and character literals
         while(TRUE)
+            if(extension STREQUAL "ui")  # XML: the class name sits inside a quoted attribute
+                set(bare "${line}")
+                break()
+            endif()
             if(inComment)
                 string(FIND "${line}" "*/" at)
                 if(at EQUAL -1)
@@ -100,6 +123,7 @@ foreach(file IN LISTS files)
                 break()
             elseif(found STREQUAL "/*")
                 set(inComment TRUE)
+                set(openedAt ${number})
                 string(APPEND code " ")
             else()
                 string(APPEND code "${found}")
@@ -125,7 +149,7 @@ foreach(file IN LISTS files)
             if(header MATCHES "(^|/)\\.\\.(/|$)" OR header MATCHES "\\\\" OR header MATCHES "${wholeModule}"
                OR lower MATCHES "(^|/)qtext(document|edit|cursor)(\\.h)?$")
                 # never allowed
-            elseif((angled AND header IN_LIST standard) OR header IN_LIST extern_${dir})
+            elseif((angled AND header IN_LIST standard) OR header IN_LIST thirdParty)
                 set(allowed TRUE)
             else()
                 foreach(prefix IN LISTS own_${dir})
@@ -152,6 +176,10 @@ foreach(file IN LISTS files)
             set(failed TRUE)
         endif()
     endforeach()
+    if(inComment)
+        message(NOTICE "src/${dir} rule: ${file}:${openedAt}: comment opened here is never closed")
+        set(failed TRUE)
+    endif()
 endforeach()
 
 if(failed)

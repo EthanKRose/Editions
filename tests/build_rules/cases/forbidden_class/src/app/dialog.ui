@@ -1,0 +1,3 @@
+<ui version="4.0">
+ <widget class="QTextEdit" name="body"/>
+</ui>

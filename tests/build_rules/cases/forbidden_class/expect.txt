@@ -3,3 +3,4 @@ src/app rule: src/app/window.cpp:2: forbidden include <qtextcursor.h>
 src/app rule: src/app/window.cpp:3: forbidden include <QtWidgets>
 src/app rule: src/app/window.cpp:4: forbidden include <QtGui/QtGui>
 src/app rule: src/app/window.cpp:5: forbidden class QTextEdit
+src/app rule: src/app/dialog.ui:2: forbidden class QTextEdit

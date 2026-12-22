@@ -1,0 +1,2 @@
+<widget class="QPlainTextEdit" name="notes"/>
+<widget class="QLineEdit" name="find"/>

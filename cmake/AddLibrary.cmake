@@ -5,6 +5,7 @@ include_guard(GLOBAL)
 # Creates the library for <dir>: INTERFACE while it holds only headers, STATIC once it has .cpp files.
 # Configuring fails if it links anything outside ALLOWED, a Qt target without QT_ALLOWED, or third-party
 # code other than PRIVATE. Building it first runs the include scan of src/.
+# Not checked: LINK_OPTIONS, INTERFACE_LINK_LIBRARIES_DIRECT and targets made without de_add_library.
 function(de_add_library name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "QT_ALLOWED" "DIR" "ALLOWED")
     set(dir "${CMAKE_CURRENT_SOURCE_DIR}/${arg_DIR}")
@@ -13,8 +14,10 @@ function(de_add_library name)
     endif()
 
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${dir}/*.cpp")
+    list(FILTER sources EXCLUDE REGEX "/main\\.cpp$")  # belongs to the executable (SPEC 9)
     if(sources)
-        add_library(${name} STATIC ${sources})
+        file(GLOB_RECURSE headers CONFIGURE_DEPENDS "${dir}/*.h")  # AUTOMOC needs Q_OBJECT headers listed
+        add_library(${name} STATIC ${sources} ${headers})
         target_include_directories(${name} PUBLIC "${PROJECT_SOURCE_DIR}/src")
         de_set_warnings(${name})
     else()
@@ -64,6 +67,9 @@ function(_de_check_links name)
             endif()
             string(REGEX REPLACE "\\$<(LINK_ONLY|BUILD_INTERFACE):" "" item "${raw}")
             string(REGEX REPLACE ">+$" "" item "${item}")
+            if(item MATCHES "\\$<")  # an expression we do not unwrap: keep it whole for the message
+                set(item "${raw}")
+            endif()
             set(problem "")
             if(NOT item IN_LIST allowed)
                 set(problem "must not link ${item}")

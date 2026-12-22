@@ -17,3 +17,9 @@ target_link_libraries(de_core PRIVATE $<BUILD_INTERFACE:third::party>)
 target_link_libraries(de_layout INTERFACE de_core)
 target_link_libraries(de_app INTERFACE Qt6::Gui)
 add_subdirectory(extra)
+
+# Headers belong to a static library too, so that AUTOMOC sees them.
+get_target_property(sources de_core SOURCES)
+if(NOT "${CMAKE_CURRENT_SOURCE_DIR}/src/core/thing.h" IN_LIST sources)
+    message(FATAL_ERROR "de_core does not list its headers: ${sources}")
+endif()

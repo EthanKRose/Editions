@@ -1,1 +1,2 @@
 de_layout must not link Qt6::Gui
+de_layout must not link $<$<CONFIG:Debug>:Qt6::Gui>
