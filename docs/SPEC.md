@@ -348,11 +348,11 @@ A flat vector copied when an anchor moves costs about 240 KB for 5,000 anchors, 
 
 - **Whole range.** An anchor that covered something before a step and nothing after it has lost its whole range. This is decided per step by comparing its range before and after, not from `deleted`: a paragraph break counts as content, so the join that ends a deletion across paragraphs can be the step that removes a bookmark.
 - One `ReplaceText` with new text that covers the whole range counts as "replaced". An `InlineWrapper` is kept only if exactly its range is replaced; if more is replaced, it is removed. An `OpaqueRange` moves to `from`, before the new text, although 5.2 keeps edges.
-- An anchor whose end maps to no block is removed, whatever its kind: its story is gone. If surviving blocks changed order and the ends are reversed, they are swapped.
+- An anchor whose end maps to no block is removed, whatever its kind: its story is gone. If the ends are reversed after a step, whatever the cause, they are swapped.
 - An end that a rebuilt paragraph leaves inside a surrogate pair moves to the start of the pair. `validate` reports anchors inside a pair (rule 4).
 - A collapsed anchor uses `Before` for both ends, so that inserting text at it cannot reverse the ends.
-- Where one `InlineWrapper` ends exactly where another starts, text inserted between them belongs to the first: the second one's start maps with `After`. Otherwise both would grow and cross.
-- An `InlineWrapper` lies in one paragraph. A split at its start moves it to the second half; a split at its end leaves it on the first. A split strictly inside is refused by the step, and commands insert a line break instead (5.5).
+- Two `InlineWrapper` ranges that were apart stay apart: if the later one's start would come before the earlier one's end, it moves to that end. So text inserted between touching ones, or typed over the end of one and the start of the next, belongs to the first.
+- An `InlineWrapper` lies in one paragraph. A split at its start moves it to the second half; a split at its end leaves it on the first. This goes before gravity. A split strictly inside is refused by the step, and commands insert a line break instead (5.5).
 - With tracking on, deleted text is still in the document, so anchors do not move until the deletion is accepted.
 - **Footnote references** and **cross-references** are inline objects. They move with the text by construction and need no mapping. A cross-reference finds its target by bookmark name.
 - A footnote's story stays in `StoryMap` when its reference is deleted, and a comment thread stays in `CommentTable` when its anchor is removed. Unreferenced ones are neither shown nor exported. Undo of the deletion is then trivial.
