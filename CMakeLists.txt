@@ -32,7 +32,9 @@ if(BUILD_TESTING)
         tests/unit/core/graphemes_test.cpp
         tests/unit/core/legal_text_test.cpp
         tests/unit/core/result_test.cpp
-        tests/unit/core/units_test.cpp)
+        tests/unit/core/units_test.cpp
+        tests/unit/core/validate_test.cpp
+        tests/unit/core/validate_touched_test.cpp)
     target_include_directories(de_core_tests PRIVATE tests)  # support/build.h
     # utf8proc: the grapheme property test compares against a plain walk from the start of the text.
     target_link_libraries(de_core_tests PRIVATE de_core utf8proc Catch2::Catch2WithMain)
