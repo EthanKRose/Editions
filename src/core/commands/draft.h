@@ -167,8 +167,10 @@ bool mayGoFromStart(const BlockPath& path, const Block& next);
 // the next block if that is a paragraph. Otherwise the edge rules of SPEC 6.5 apply: an empty paragraph goes,
 // and what was in it moves to the next place, unless it ends its container or starts a FieldBlock that must
 // start with one (4.3, rule 1). One that stays gets an untracked mark. With `overDeleted`, a paragraph with
-// nothing but deleted text counts as empty when it is joined.
-void removeParagraphMark(Draft& draft, BlockId paragraph, bool overDeleted = false);
+// nothing but deleted text counts as empty when it is joined. With `isInRange` it is not the first paragraph
+// of what is deleted: when it goes, what was in it moves to the end of the paragraph before it, in any
+// container.
+void removeParagraphMark(Draft& draft, BlockId paragraph, bool overDeleted = false, bool isInRange = false);
 
 // The blocks with a place in them: the caret or the end of an anchor.
 std::set<BlockId> blocksWithPlaces(const Draft& draft);
@@ -194,7 +196,8 @@ void replaceRows(Draft& draft, BlockId table, const std::vector<Ref<Row>>& rows)
 // `overDeleted` is that of removeParagraphMark().
 void deleteRange(Draft& draft, const Range& range, bool overDeleted = false);
 
-// Moves the caret out of the inline content controls that it is strictly inside of, to their start.
+// Moves the caret out of the inline content controls that it is strictly inside of, to their start, or to
+// their end if only deleted text is left on the way there.
 void leaveControls(Draft& draft);
 
 // If the range is all of a story from its first to its last position, leaves one empty paragraph of it, which

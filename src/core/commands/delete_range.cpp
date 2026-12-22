@@ -130,8 +130,9 @@ private:
     }
 
     // The empty paragraph that stays for fully selected neighbours, or null if none needs to. It has the ID
-    // of the first paragraph in them, so positions in all of them meet in it. `previous` and `next` are the
-    // blocks around them that are not fully selected.
+    // of the first paragraph among them, so positions in those after it meet in it. Those in tables before it
+    // go to the paragraph before them, as when a tracked deletion of these is accepted. `previous` and `next`
+    // are the blocks around them that are not fully selected.
     static Ref<Paragraph> restOf(const std::vector<Block>& between, const Block* previous,
                                  const Block* next) {
         std::vector<const Paragraph*> all, direct;
@@ -145,13 +146,16 @@ private:
         }
         if (all.empty())
             return nullptr;
-        const auto isParagraph = [](const Block& block) {
-            return std::holds_alternative<Ref<Paragraph>>(block);
+        const auto isParagraph = [](const Block* block) {
+            return std::holds_alternative<Ref<Paragraph>>(*block);
         };
-        const bool isNeeded =
-            previous ? (next ? !isParagraph(*previous) && isParagraph(*next)
-                             : !direct.empty() || !endsWithParagraph(*previous))
-                     : !next || isParagraph(*next) || !direct.empty() || !startsWithParagraph(*next);
+        bool isNeeded = !direct.empty();
+        if (previous && next)
+            isNeeded = isNeeded && !isParagraph(previous) && isParagraph(next); // it is joined with that one
+        else if (previous)
+            isNeeded = isNeeded || !endsWithParagraph(*previous);
+        else
+            isNeeded = isNeeded || !next || !startsWithParagraph(*next);
         if (!isNeeded)
             return nullptr;
 
@@ -161,7 +165,7 @@ private:
         if (between.size() == 1 && !direct.empty() && like.text.empty() && !like.mark.marks)
             return std::get<Ref<Paragraph>>(between.front()); // it is already what stays
         Paragraph result;
-        result.id = all.front()->id;
+        result.id = (direct.empty() ? all : direct).front()->id;
         setAttrs(result, attrsOf(like));
         result.mark.marks = nullptr;
         return std::make_shared<const Paragraph>(std::move(result));
@@ -314,7 +318,7 @@ JoinParagraphs joinOf(const Paragraph& first, const Paragraph& second, bool isFi
     return {first.id, second.id, result};
 }
 
-void removeParagraphMark(Draft& draft, BlockId id, bool overDeleted) {
+void removeParagraphMark(Draft& draft, BlockId id, bool overDeleted, bool isInRange) {
     const std::optional<BlockPath> path = findNode(draft.document(), id);
     if (!path || !std::holds_alternative<Ref<Paragraph>>(path->levels.front().node))
         return;
@@ -331,7 +335,8 @@ void removeParagraphMark(Draft& draft, BlockId id, bool overDeleted) {
         while (old + 1 < siblings.size() && isInsertedTable(siblings.at(old)))
             ++old;
         const bool isCaretHere = draft.caret().block == id;
-        draft.add(ReplaceChildren{parentOf(*path), index, 1, {}, startOf(siblings.at(old))});
+        draft.add(ReplaceChildren{
+            parentOf(*path), index, 1, {}, isInRange ? std::nullopt : startOf(siblings.at(old))});
         if (const std::optional<Position> start = startOf(*next); start && isCaretHere)
             draft.moveCaret(*start);
     } else if (paragraph.mark.marks) {
@@ -426,7 +431,7 @@ void deleteRange(Draft& draft, const Range& range, bool overDeleted) {
         deleteLoneMarkers(draft, before);
         // From the last mark to the first, as SPEC 6.5 says: whether one can go depends on what is behind it.
         for (const BlockId& each : left | std::views::reverse)
-            removeParagraphMark(draft, each, overDeleted);
+            removeParagraphMark(draft, each, overDeleted, true);
         removeParagraphMark(draft, from.block, overDeleted);
     }
 }
@@ -439,12 +444,29 @@ Draft withoutRange(const Document& document, const Range& range, bool isSelectio
 }
 
 void leaveControls(Draft& draft) {
-    Position caret = draft.caret();
-    for (const Anchor& anchor : draft.document().anchors->anchors())
-        if (anchor.kind == AnchorKind::InlineWrapper && anchor.start.block == caret.block &&
-            anchor.start.offset < caret.offset && draft.caret().offset < anchor.end.offset)
-            caret.offset = anchor.start.offset;
-    draft.moveCaret(caret);
+    const Position caret = draft.caret();
+    const Ref<Paragraph> paragraph = findParagraph(draft.document(), caret.block);
+    if (!paragraph)
+        return;
+    const auto isAnyLeft = [&paragraph](std::uint32_t from, std::uint32_t to) {
+        while (from < to && isDeleted(runAt(*paragraph, from)))
+            ++from;
+        return from < to;
+    };
+    std::uint32_t start = caret.offset;
+    std::uint32_t end = caret.offset;
+    for (const Anchor& anchor : draft.document().anchors->anchors()) {
+        const std::uint32_t first = anchor.start.offset;
+        const std::uint32_t last = anchor.end.offset;
+        if (anchor.kind != AnchorKind::InlineWrapper || anchor.start.block != caret.block ||
+            caret.offset <= first || last <= caret.offset)
+            continue;
+        if (isAnyLeft(first, caret.offset) && !isAnyLeft(caret.offset, last))
+            end = std::max(end, last); // the caret is at its end when the deletions are accepted
+        else
+            start = std::min(start, first);
+    }
+    draft.moveCaret({caret.block, start < caret.offset ? start : end});
 }
 
 } // namespace de

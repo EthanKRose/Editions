@@ -361,6 +361,13 @@ TEST_CASE("anchors do what they do when the same text is deleted") {
     CHECK(places(three, bookmark, at(1, 1), at(3, 0)) == std::nullopt); // the whole range is deleted
     CHECK(places(three, opaqueRange, at(1, 1), at(3, 0)) == std::pair(at(1, 1), at(1, 1)));
     CHECK(places(three, bookmark, at(2, 1), at(2, 1)) == std::pair(at(1, 1), at(1, 1))); // it was empty
+    // {a}1 {-b-}2 {c}3 with something between the last two: a range from before it to where it ended.
+    for (const std::u16string_view text : {u"{ax}- {-b-}- W({c}) {}", u"{ax}- {-b-}- T({c}) {}"}) {
+        const Position end = at(text.find(u'W') != text.npos ? 4 : 6, 0);
+        CHECK(places(text, bookmark, at(1, 1), at(2, 1)) == std::pair(at(1, 1), at(1, 2)));
+        CHECK(places(text, opaqueRange, at(2, 0), at(2, 1)) == std::pair(at(1, 2), at(1, 2)));
+        CHECK(places(text, opaqueRange, at(2, 0), end) == std::pair(at(1, 2), end));
+    }
     // {a}1 T2 row3 cell4 {-b-}5 row6 cell7 {c}8 {d}9
     constexpr std::u16string_view rows = u"{a} T(-{-b-}- / {c}) {d}";
     CHECK(places(rows, bookmark, at(5, 0), at(5, 1)) == std::nullopt);

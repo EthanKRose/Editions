@@ -567,6 +567,7 @@ TEST_CASE("tracked: Enter over a selection") {
     checkAnn(u"{a[b} {c]d}", enter, u"{a-b-}- {-c-}+ {^d}");
     checkAnn(u"c{a[b} H{c]d}", enter, u"c{a-b-}- H{-c-}+ c{^d}p"); // as without tracking
     checkAnn(u"{a([b]c)d}", enter, u"{a}+ {^(-b-c)d}");            // not inside the control
+    checkAnn(u"{a(b[c<1]>1)d}", enter, u"{a(b-c<1>1-)}+ {^d}");    // where the caret is without all that
     checkAnn(u"{a(b[c]d)e}", enter, u"{a(b-c-+~^+d)e}");
 }
 

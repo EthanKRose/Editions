@@ -74,7 +74,7 @@ private:
     BlockList list(const BlockList& blocks, bool mustStart);
     Ref<Table> table(const Ref<Table>& old);
     template <class Node> void lose(const Node& node); // with all paragraphs in it
-    void placeLost(const BlockList& blocks);
+    void placeGone(const BlockList& blocks);
 
     // The paragraph without what goes. Its end keeps the mark if that goes. The record of what was changed
     // with the end before it, `linked`, is left for when that goes.
@@ -87,9 +87,10 @@ private:
 
     const ChangeScope& scope_;
     IdSource& ids_;
-    std::set<PairId> broken_;                       // fields that go with a marker of theirs
-    std::unordered_map<BlockId, Moved> moved_;      // paragraphs that changed
-    std::unordered_set<BlockId> lost_;              // paragraphs that went with all around them
+    std::set<PairId> broken_;                  // fields that go with a marker of theirs
+    std::unordered_map<BlockId, Moved> moved_; // paragraphs that changed
+    std::unordered_set<BlockId> lost_;         // paragraphs that went with all around them
+    std::unordered_set<BlockId> removed_; // paragraphs that went because they were empty, and are in moved_
     std::unordered_map<BlockId, Position> instead_; // the places in the old document that stand for these
 };
 

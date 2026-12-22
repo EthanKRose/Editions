@@ -228,8 +228,7 @@ public:
             // What was at its start stays before what comes next once tables that may go again are gone.
             if (start_)
                 resolver_.moved_[paragraph->id].start = *start_;
-            else
-                resolver_.lost_.insert(paragraph->id);
+            (start_ ? resolver_.removed_ : resolver_.lost_).insert(paragraph->id);
             return;
         }
         finishParagraph();
@@ -386,24 +385,29 @@ BlockList ChangeResolver::list(const BlockList& blocks, bool mustStart) {
 
 // --- Documents
 
-// Places in paragraphs that went with a row or cell go to the end of the nearest paragraph before them that
-// is left, or else to the start of the nearest one after them, as with a ReplaceChildren.
-void ChangeResolver::placeLost(const BlockList& blocks) {
-    std::optional<Position> before;
+// Places in paragraphs that are gone go to the end of the nearest paragraph before them that is left, or else
+// to the start of the nearest one after them, as with a ReplaceChildren. A paragraph that went because it was
+// empty only does so if the end before it goes as well: then one deletion reaches over both, and what was in
+// it is where that began. Else what was in it is before the next block, where ListBuilder put it.
+void ChangeResolver::placeGone(const BlockList& blocks) {
+    std::optional<Position> before; // the end of the last paragraph, or what stands for it
+    bool isEndGoing = false;
     std::vector<BlockId> waiting;
     walk(blocks, [&](BlockId id, const Paragraph* paragraph) {
         if (!paragraph)
             return;
-        if (lost_.contains(id)) {
-            if (before)
-                instead_.emplace(id, *before);
-            else
-                waiting.push_back(id);
-            return;
+        const bool isLost = lost_.contains(id);
+        if (isLost && !before) {
+            waiting.push_back(id);
+        } else if (before && (isLost || (isEndGoing && removed_.contains(id)))) {
+            instead_.emplace(id, *before);
+        } else {
+            for (const BlockId each : std::exchange(waiting, {}))
+                instead_.emplace(each, Position{id, 0});
+            before = Position{id, static_cast<std::uint32_t>(paragraph->text.size())};
         }
-        for (const BlockId each : std::exchange(waiting, {}))
-            instead_.emplace(each, Position{id, 0});
-        before = Position{id, static_cast<std::uint32_t>(paragraph->text.size())};
+        const ChangeScope::Taken end = scope_.takenAtEnd(*paragraph);
+        isEndGoing = scope_.isReject() ? end.inserted : end.deleted;
     });
     if (!blocks.empty())
         for (const BlockId each : waiting) // the empty paragraph that is all there is now
@@ -432,6 +436,7 @@ Document ChangeResolver::resolved(const Document& document, bool takesPartners) 
     for (bool isDone = false; !isDone;) {
         moved_.clear();
         lost_.clear();
+        removed_.clear();
         instead_.clear();
         result = document;
         std::vector<Ref<Story>> stories;
@@ -444,8 +449,8 @@ Document ChangeResolver::resolved(const Document& document, bool takesPartners) 
             Story story = *old;
             story.blocks = blocks;
             stories.push_back(std::make_shared<const Story>(std::move(story)));
-            if (!lost_.empty())
-                placeLost(old->blocks);
+            if (!lost_.empty() || !removed_.empty())
+                placeGone(old->blocks);
         }
         if (!std::ranges::equal(stories, document.stories->all()))
             result.stories = std::make_shared<const StoryMap>(std::move(stories));
