@@ -1,0 +1,1 @@
+src/layout rule: src/layout/bad.h:1: forbidden include <QString>

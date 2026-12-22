@@ -1,0 +1,9 @@
+src/app rule: src/app/window.cpp:1: forbidden include <QTextDocument>
+src/app rule: src/app/window.cpp:2: forbidden include <qtextcursor.h>
+src/app rule: src/app/window.cpp:3: forbidden include <QtWidgets>
+src/app rule: src/app/window.cpp:4: forbidden include <QtGui/QtGui>
+src/app rule: src/app/window.cpp:5: forbidden class QTextEdit
+src/app rule: src/app/dialog.ui:2: forbidden class QTextEdit
+src/app rule: src/app/window.cpp:6: forbidden include <QTextBrowser>
+src/app rule: src/app/window.cpp:7: forbidden include <qtextbrowser.h>
+src/app rule: src/app/window.cpp:8: forbidden class QTextBrowser

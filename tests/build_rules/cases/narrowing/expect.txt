@@ -1,0 +1,2 @@
+# One of: Clang, GCC, MSVC.
+regex:(-Wimplicit-int-conversion|-Werror=conversion|C4244)

@@ -1,0 +1,32 @@
+src/core rule: src/core/bad.cpp:2: forbidden include <QString>
+src/core rule: src/core/bad.cpp:3: forbidden include "platform/shaper.h"
+src/core rule: src/core/bad.cpp:4: forbidden include "core/../platform/shaper.h"
+src/core rule: src/core/bad.cpp:5: forbidden include "bad.h"
+src/core rule: src/core/bad.cpp:6: forbidden include HEADER
+src/core rule: src/core/bad.cpp:7: forbidden include <windows.h>
+src/core rule: src/core/bad.cpp:8: forbidden include "vector"
+no include rule: src/other/stray.h
+src/core rule: src/core/text.cpp:1: forbidden include <utf8proc.h>
+src/core rule: src/core/open.cpp:2: comment opened here is never closed
+src/io/docx rule: src/io/docx/reader.cpp:1: forbidden include <QString>
+src/platform rule: src/platform/shaper.cpp:1: forbidden include <QtWidgets/QWidget>
+unknown source extension: src/core/module.cppm
+unknown source extension: src/core/other.cc
+unknown source extension: src/core/other.hpp
+unknown source extension: src/core/upper.H
+src/core rule: src/core/rules.cpp:1: forbidden include <QtCore/QString>
+src/core rule: src/core/rules.cpp:2: forbidden include "layout/page.h"
+src/layout rule: src/layout/rules.cpp:1: forbidden include <QString>
+src/layout rule: src/layout/rules.cpp:2: forbidden include "io/base/importer.h"
+src/io/base rule: src/io/base/rules.cpp:1: forbidden include <QString>
+src/io/base rule: src/io/base/rules.cpp:2: forbidden include "layout/page.h"
+src/io/docx rule: src/io/docx/reader.cpp:2: forbidden include "layout/page.h"
+src/io/markdown rule: src/io/markdown/rules.cpp:1: forbidden include <QString>
+src/io/markdown rule: src/io/markdown/rules.cpp:2: forbidden include "platform/files.h"
+src/io/rtf rule: src/io/rtf/rules.cpp:1: forbidden include <QString>
+src/io/rtf rule: src/io/rtf/rules.cpp:2: forbidden include "app/main_window.h"
+src/io/text rule: src/io/text/rules.cpp:1: forbidden include <QString>
+src/io/text rule: src/io/text/rules.cpp:2: forbidden include "layout/page.h"
+src/io/pdf rule: src/io/pdf/rules.cpp:1: forbidden include <QtWidgets/QWidget>
+src/io/pdf rule: src/io/pdf/rules.cpp:2: forbidden include "app/main_window.h"
+src/platform rule: src/platform/shaper.cpp:2: forbidden include "app/main_window.h"

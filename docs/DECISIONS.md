@@ -45,3 +45,7 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-21 | Plan approved by Ethan for M0 to M8. Public repository `EthanKRose/Editions` approved, planning docs and agent files included | Approval gate |
 | 2026-12-21 | In 1.0, text pasted from browsers loses its formatting, and links in exported PDFs are not clickable | Accepted by Ethan. No HTML reader; Qt's PDF writer has no link function |
 | 2026-12-21 | Bundle US and UK English dictionaries only. Hunspell and the UK dictionary (LGPL) stay separate, replaceable files | Accepted by Ethan |
+| 2026-12-21 | macOS bundle identifier `io.github.ethankrose.editions` | Matches the GitHub account, needs no domain. It must not change after release, because macOS keys user data on it |
+| 2026-12-21 | CI installs Qt with aqtinstall at a fixed commit (release 3.3.0 cannot install Qt 6.12 for Windows), but its Python dependencies are not pinned by hash | CI has a read-only token, no secrets, and publishes nothing. Revisit in M4, before CI builds installers |
+| 2026-12-21 | Graphify is used for C++ from M1 on | Checked at the end of M0: classes, inheritance, includes and users appear with file and line. Calls on Qt objects mostly do not, so confirm callers in the source |
+| 2026-12-21 | Quit uses `QApplication::quit`, not the window's `close()` | Closing one window would leave the app running once two documents are open. In Qt 6 every window still gets a close event and can refuse |

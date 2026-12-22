@@ -19,8 +19,16 @@ A cross-platform desktop word processor in C++20 and Qt 6 Widgets, with its own 
 
 ## Build and test
 
-There is no build until M0. M0 adds CMake presets and replaces this section with the verified commands.
+```sh
+cmake --workflow --preset debug      # configure, build, test. Also: release, asan
+cmake --build --preset debug         # build only
+ctest --preset debug -R '^ui'        # one group of tests
+cmake --build --preset debug --target format-check tidy
+open build/debug/Editions.app
+```
 
+- All of these must pass before a commit. CI runs debug and release on macOS, Windows and Linux, and asan, format-check and tidy on Linux only: `gh run list --branch <branch>`.
+- New library: `de_add_library` in `cmake/AddLibrary.cmake`. Include rules per directory: `cmake/CheckIncludes.cmake`.
 - Qt 6 comes from Homebrew (`qtbase`, `qtsvg`) under `/opt/homebrew`.
 - `clang-format` and `clang-tidy` are at `/opt/homebrew/opt/llvm/bin/`, not on `PATH`. The compiler is Apple clang.
 - Show only errors and failures from builds and tests, never full logs.

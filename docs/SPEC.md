@@ -794,7 +794,7 @@ All third-party links are `PRIVATE`. Three checks make a violation fail the buil
 2. **Includes:** a CMake script (`cmake -P`, no extra tool) scans the `#include` lines of each directory against its allowed prefixes. It is a build step that every library depends on. Linking alone is not enough: on this Mac, Homebrew puts all headers in one shared folder, so another library's include path could make forbidden headers visible.
 3. **The checks are tested:** a CTest case runs both on a small project with a forbidden include and a forbidden link, and expects failure.
 
-`de_app` may include only the public headers of core. A further scan rule forbids `QTextDocument`, `QTextEdit` and `QTextCursor` in all of `src/`. (`QLineEdit` and `QPlainTextEdit` in dialogs are allowed.)
+`de_app` may include only the public headers of core. A further scan rule forbids `QTextDocument`, `QTextEdit`, `QTextBrowser` (a `QTextEdit`) and `QTextCursor` in all of `src/`. (`QLineEdit` and `QPlainTextEdit` in dialogs are allowed.)
 
 Dependencies **(P)**: utf8proc, pugixml, miniz, md4c (all MIT), Hunspell (used under its MPL or LGPL option), Catch2 (BSL-1.0, tests only). They are fetched by CMake at a fixed version and SHA-256. The release engineer checks each current license, and every dictionary and font license, before adding it to `THIRD_PARTY.md`. Qt is found on the system and linked dynamically.
 
