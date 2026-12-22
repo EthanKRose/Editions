@@ -252,7 +252,8 @@ Result<void>    undoStep(Document& working, const Applied&);   // the inverse on
 Result<void>    redoStep(Document& working, const Applied&);   // the step on the tree, then anchors `after`
 
 struct Transaction { std::vector<Step> steps; std::optional<Selection> selectionAfter;
-                     UndoLabel label; CoalesceKey coalesce; };
+                     UndoLabel label; CoalesceKey coalesce;
+                     std::optional<RunPropsPatch> typingProps; };  // formatting chosen at the caret
 ```
 
 ### 5.3 Undo
@@ -282,10 +283,10 @@ Mapping is still used for positions outside the document: other views' selection
 
 - **Join** (Backspace at a paragraph start, Delete at an end, deleting across paragraphs): if the first paragraph is empty, the result takes the second one's properties, otherwise the first one's. The result always has the second one's mark, so a section break on the second survives and one on the first is removed. **(P)** Users expect the text they join onto to keep its look.
 - **Typing or pasting over a selection:** first delete the whole selection and join, then insert. In any other order a bookmark or comment over the selection would survive around the new text, or not, depending on whether the selection crosses a paragraph. A replacement inside one paragraph is one `ReplaceText`.
-- **Enter:** both halves copy the paragraph properties. The second half keeps the original mark, including its section break and its revision marks. At the end of a paragraph the new one uses the style's `next` style; if that is another style, the new paragraph has no direct formatting. Otherwise its mark takes the formatting that typing would have had there, so that bold continues after Enter.
+- **Enter:** both halves copy the paragraph properties. The second half keeps the original mark, including its section break and its revision marks. At the end of a paragraph the new one uses the style's `next` style; if that is another style, the new paragraph has no direct formatting. Otherwise its mark takes the formatting that typing would have had there, so that bold continues after Enter, also when Enter replaces a selection. Field markers after the caret do not count: it is still the end.
 - **Lists (P).** Enter in an empty list item adds no item: it moves the item up one level, and at the top level ends the list there. Backspace at the start of a list item first removes its list formatting, and joins only when pressed again. Both match common editors.
 - **Text typed over a selection** looks like the first selected character that is neither in a link nor a note reference; if there is none, the rule for new text applies. Text typed inside a link, with the selection strictly inside it, stays in the link.
-- **New text** looks like the character before it, or at the start of a paragraph like the one after it; in an empty paragraph it takes the mark's properties. It continues a link only strictly inside the link, and never inherits revision marks. Directly after a link or a note reference it looks like the nearest text before it in the paragraph that is neither, or like the paragraph's style if there is none. Formatting chosen with no selection is kept by the `Editor` for the next typed text and dropped when the caret moves; it is not in history.
+- **New text** looks like the character before it, or at the start of a paragraph like the one after it; in an empty paragraph it takes the mark's properties. It continues a link only strictly inside the link, and never inherits revision marks. Directly after a link or a note reference it looks like the nearest text before it in the paragraph that is neither, or like the paragraph's style if there is none. Field markers never give their look to text. Formatting chosen with no selection is kept by the `Editor` for the next typed text and dropped when the caret moves; it is not in history.
 - **Paragraph style (P).** Applying one replaces the direct paragraph formatting, list included, and keeps the formatting of the text.
 - **Edges.** Cells, `Wrapper` and `FieldBlock` have edges that no join crosses. A deletion across an edge removes the selected contents and leaves the structure, with one empty paragraph if nothing is left. Backspace or Delete with the caret at an edge otherwise only moves the caret. Otherwise a heading could be pulled into the contents list above it and vanish at the next update.
 - A selection from the first to the last position of a story covers everything in it, also when a table is first or last: deleting leaves one empty paragraph. If both ends are in the same paragraph this rule does not apply, so that typing over the text of a content control that is all of a header keeps the control.
@@ -296,7 +297,9 @@ Mapping is still used for positions outside the document: other views' selection
 - **Inside an inline content control,** Enter and the paragraph ends of a paste become line breaks, and pasted tables become text, because such a control cannot span paragraphs.
 - **Size limits.** Commands that nest tables, add columns or insert images enforce `DocumentLimits` (block nesting, table columns, image size; same values as in 8.6) and refuse with a message at that moment, not at the next save.
 
-**Paste.** A `Slice` holds blocks, open ends, its own anchors, and the styles, numbering definitions, note stories and comment threads it refers to. `prepareSlice(slice, target, position)` runs before every paste and drop, and returns the slice plus the steps for the definitions it needs:
+**Paste.** Text of one paragraph goes into the target paragraph and leaves its properties alone. Of a longer slice the first and last paragraph are joined with the text around them when that end is open, that is, when the paragraph was not selected with its mark or beginning; the paragraphs between keep their own properties. An empty target paragraph takes those of the pasted one. Copying takes the text as if its tracked changes were accepted, without revision marks. A paste that exceeds `DocumentLimits` is refused as a whole. **(P)**
+
+A `Slice` holds blocks, open ends, its own anchors, and the styles, numbering definitions, note stories and comment threads it refers to. `prepareSlice(slice, target, position)` runs before every paste and drop, and returns the slice plus the steps for the definitions it needs:
 
 | Content | Result |
 |---|---|
