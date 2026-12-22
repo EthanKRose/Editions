@@ -11,7 +11,10 @@
 
 #include <chrono>
 #include <cstdint>
+#include <set>
+#include <span>
 #include <string>
+#include <vector>
 
 namespace de {
 
@@ -69,8 +72,19 @@ private:
     Ref<RevisionMarks> formattedMarks(const Ref<RevisionMarks>& marks, const RunProps& now,
                                       const Ref<RunProps>& before);
     Ref<RevisionMarks> deletedMarks(const Ref<RevisionMarks>& marks);
+    // A part of a paragraph's text with one run, of which all goes or all is marked.
+    struct Segment;
+    std::vector<Segment> segmentsOf(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to);
+    static InlineSlice leftOf(const Paragraph& paragraph, std::span<const Segment> segments);
     void deleteText(Draft& draft, BlockId id, std::uint32_t from, std::uint32_t to);
-    void deleteRows(Draft& draft, BlockId table);
+    // Marks all in these tables and takes my rows out. All of a table is marked in one step, since each step
+    // copies its row list. What needs a step of its own stays as it is: paragraph ends that go for real, and
+    // paragraphs with a place in them and text that goes.
+    struct Tables;
+    void deleteTables(Draft& draft, const std::vector<BlockId>& ids, Tables& tables);
+    template <class Node> Ref<Node> marked(const Ref<Node>& node, Tables& tables);
+    Ref<Paragraph> marked(const Ref<Paragraph>& paragraph, Tables& tables);
+    static Ref<OpaqueBlock> marked(const Ref<OpaqueBlock>& block, Tables& tables);
     void deleteMark(Draft& draft, BlockId paragraph);
     void deletePartners(Draft& draft, PairCounts pairs);
     PairCounts sharedPairs(const Story& story) const;

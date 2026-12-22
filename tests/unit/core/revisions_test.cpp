@@ -590,6 +590,47 @@ TEST_CASE("tracked typing over the end of a minute is still one step to undo") {
     CHECK(editor.document() == typed);
 }
 
+// How many steps it takes to delete the selection. Checks that they can be undone.
+std::size_t stepsToDelete(std::u16string_view text) {
+    Session s(text);
+    const Document before = s.editor.document();
+    const Transaction transaction = forward(s.editor.context());
+    REQUIRE(s.editor.run(transaction).ok());
+    REQUIRE(s.editor.undo());
+    CHECK(s.editor.document() == before);
+    return transaction.steps.size();
+}
+
+TEST_CASE("tracked: the steps of a deletion do not grow with the rows or runs") {
+    // Each step copies the row list or the paragraph, so one per row or run takes seconds for some thousands.
+    const auto repeated = [](std::u16string_view first, std::u16string_view each, int count,
+                             std::u16string_view last) {
+        std::u16string result(first);
+        for (int i = 0; i < count; ++i)
+            result += each;
+        return result.append(last);
+    };
+    for (const std::u16string_view row :
+         {u" / {one}|{two}", u" / {o+n+e}|T({&two&}) {}", u" / {}|W({-x-}- {y}) {}"}) {
+        const auto table = [&](int count) { return repeated(u"{[a} T({x}|{y}", row, count, u") {b]}"); };
+        CHECK(stepsToDelete(table(40)) == stepsToDelete(table(1)));
+    }
+    const auto runs = [&](int count) { return repeated(u"{[", u"ab+cd+&ef&", count, u"]}"); };
+    CHECK(stepsToDelete(runs(40)) == stepsToDelete(runs(1)));
+}
+
+TEST_CASE("tracked: rows that I inserted go with the tables in them") {
+    checkAnn(u"{[a} T(+T(+{x} / {y}) {} / {c}) {b]}", forward, u"{-a-}- T(-{-c-}-) {-b-^}");
+    checkAnn(u"{[a} T(T(+{x} / {y}) {}) {b]}", forward, u"{-a-}- T(-T(-{-y-}-) {}-) {-b-^}");
+}
+
+TEST_CASE("tracked: anchors keep their place in text of mine and others") {
+    checkAnn(u"{[a+b+(c+d+)e+f+g]}", forward, u"{-a(c)eg-^}");
+    checkAnn(u"{[a+b+c+(d)+e+f+g]}", forward, u"{-aceg-^}"); // nothing is left in it
+    checkAnn(u"{[a+b+c(+d+e+f+g)+h+i]}", forward, u"{-ac(eg)i-^}");
+    checkAnn(u"{[a} T({b+c+(d+e+)f+g+h}|{+i+(j)}) {k]}", forward, u"{-a-}- T(-{-b(d)fh-}-|{(-j-)}-) {-k-^}");
+}
+
 TEST_CASE("tracked changes leave anchors alone") {
     checkAnn(u"{a([bc])d}", forward, u"{a(-bc-^)d}");
     checkAnn(u"{a([b)c]d}", forward, u"{a(-b)c-^d}");
