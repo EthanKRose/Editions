@@ -15,4 +15,6 @@ TEST_CASE("points round to the nearest EMU on both sides of zero") {
     STATIC_CHECK(de::fromPoints(-0.4 / 12700) == 0);
     STATIC_CHECK(de::fromPoints(-0.6 / 12700) == -1);
     STATIC_CHECK(de::fromPoints(-10.5) == -133350);
+    STATIC_CHECK(de::fromPoints(0.125) == 1588); // exactly 1587.5 EMU: halves go away from zero
+    STATIC_CHECK(de::fromPoints(-0.125) == -1588);
 }
