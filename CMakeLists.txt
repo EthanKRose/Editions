@@ -33,7 +33,13 @@ if(BUILD_TESTING)
     target_link_libraries(main_window_test PRIVATE de_app Qt6::Widgets Qt6::Test)
     de_set_warnings(main_window_test)
     add_test(NAME ui_main_window COMMAND main_window_test)
-    set_tests_properties(ui_main_window PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+    # Without the second variable, Windows sends Qt's test output to the debugger and CTest shows nothing.
+    set(ui_test_environment QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1)
+    if(WIN32)  # the offscreen platform does not look for the system's fonts there
+        file(TO_CMAKE_PATH "$ENV{SystemRoot}/Fonts" windows_fonts)
+        list(APPEND ui_test_environment "QT_QPA_FONTDIR=${windows_fonts}")
+    endif()
+    set_tests_properties(ui_main_window PROPERTIES ENVIRONMENT "${ui_test_environment}")
 
     add_subdirectory(tests/build_rules)
 endif()
