@@ -434,6 +434,18 @@ TEST_CASE("tracked: Backspace takes Enter back, but not what changed after it") 
     CHECK(other.text() == written(u"N{^}"));
 }
 
+TEST_CASE("tracked: taking back Enter gives the paragraph end the look from before it") {
+    // My own paragraph end is formatted without a record, so its look is not that of the original one.
+    Session s(u"{*a*^}");
+    s.run(enter);
+    CHECK(s.text() == written(u"{*a*}+ {^}b\""));
+    REQUIRE(s.editor.setSelection({{s.paragraph(0).id, 0}, {s.paragraph(1).id, 0}}).ok());
+    s.run(makeBold);
+    CHECK(s.text() == written(u"{[*a*}b+ {]}b\""));
+    s.run(forward);
+    CHECK(s.text() == written(u"{-*a*-^}"));
+}
+
 TEST_CASE("tracked: Enter in an empty list item changes its formatting") {
     checkAnn(u"n1l1{^}", enter, u"n1l0{^}p");
     checkAnn(u"n1{^}", enter, u"{^}p");

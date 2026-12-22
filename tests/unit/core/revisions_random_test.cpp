@@ -277,6 +277,8 @@ struct NamedCommand {
     std::string name;
     Command run;
     bool replaces = false; // puts text in the place of a selection
+
+    bool deletes() const { return replaces || name.starts_with("backspace") || name.starts_with("delete"); }
 };
 
 // The letter is new, so that none can go or move unseen.
@@ -402,7 +404,7 @@ TEST_CASE("one tracked edit accepted is the edit without tracking") {
         plain.run(command, at);
         if (untrackable(plain.editor.document()) != untrackable(start))
             continue;
-        if (at.anchor.block != at.head.block &&
+        if (command.deletes() && at.anchor.block != at.head.block &&
             (leavesMarkers(start, at.anchor) || leavesMarkers(start, at.head)))
             continue;
         Session tracked(start, true);
@@ -467,33 +469,38 @@ TEST_CASE("many tracked edits accepted give the text of the same edits without t
             Selection atTracked{same(at.anchor, at.head), same(at.head, at.anchor)};
             const std::vector<NamedCommand> commands = commandsWith(letter++);
             const NamedCommand& command = commands[random.pick(8)]; // those for text, and bold
-            if (command.name.starts_with("delete the word"))
-                continue; // deleted text parts words
-            if (at.anchor.block != at.head.block &&
+            if (command.deletes() && at.anchor.block != at.head.block &&
                 (leavesMarkers(before, at.anchor) || leavesMarkers(before, at.head)))
                 continue;
-            if (at.anchor == at.head && (command.name == "backspace" || command.name == "delete")) {
+            if (at.anchor == at.head && command.deletes() && !command.replaces) {
                 // The key has to meet what it meets without tracking, and not step over something first.
                 const Item& item = wasTracked.at(itemOf(head));
-                const bool isBackwards = command.name == "backspace";
+                const bool isBackwards =
+                    command.name == "backspace" || command.name == "delete the word before";
                 const bool isEdge = head.offset == (isBackwards ? 0 : item.letters.size());
                 if (isEdge && item.joined > 1)
                     continue; // of an empty one it would delete the wrong end, which is deleted already
-                // And what it does depends on the blocks around the paragraph, which here may be deleted
-                // already.
-                const auto around = [isBackwards](const Document& document, BlockId id) {
-                    const std::optional<BlockPath> path = findNode(document, id);
-                    const BlockList& siblings = *path->siblings();
-                    const std::size_t index = path->levels.front().index;
-                    return std::tuple(
-                        (isBackwards ? placeBefore(document, id) : placeAfter(document, id)).has_value(),
-                        index == 0 ? std::variant_npos : siblings.at(index - 1).index(),
-                        index + 1 == siblings.size() ? std::variant_npos : siblings.at(index + 1).index());
+                // Nor does it do anything without a paragraph to go to, which here may be a deleted one.
+                const auto hasPlace = [isBackwards](const Document& document, BlockId id) {
+                    return (isBackwards ? placeBefore(document, id) : placeAfter(document, id)).has_value();
                 };
                 if (isEdge &&
-                    around(before, head.block) != around(tracked.editor.document(), item.start.block))
+                    hasPlace(before, head.block) != hasPlace(tracked.editor.document(), item.start.block))
                     continue;
-                if (!isEdge && item.letters[head.offset - (isBackwards ? 1 : 0)].first == objectCharacter)
+                // A deleted table is still there, so the key goes into it and may delete an empty paragraph.
+                const auto isBesideDeletedTable = [&] {
+                    const std::optional<BlockPath> path =
+                        findNode(tracked.editor.document(), item.start.block);
+                    const std::size_t index = path->levels.front().index;
+                    if (isBackwards ? index == 0 : index + 1 == path->siblings()->size())
+                        return false;
+                    const Block beside = path->siblings()->at(isBackwards ? index - 1 : index + 1);
+                    const auto* table = std::get_if<Ref<Table>>(&beside);
+                    return table && !(*table)->rows.empty() &&
+                           std::ranges::all_of((*table)->rows,
+                                               [](const Ref<Row>& row) { return isDeleted(row->marks); });
+                };
+                if (isEdge && isBesideDeletedTable())
                     continue;
                 Position place = isBackwards && isEdge ? item.start : item.places[head.offset];
                 if (isBackwards && !isEdge) {
@@ -501,6 +508,25 @@ TEST_CASE("many tracked edits accepted give the text of the same edits without t
                     ++place.offset;
                 }
                 atTracked = {place, place};
+
+                const Ref<Paragraph> own = findParagraph(tracked.editor.document(), place.block);
+                const Units units = unitsOf(own->text, own->runs, own->objects);
+                const auto middle = units.begin() + static_cast<std::ptrdiff_t>(place.offset);
+                const auto isGone = [](const Unit& unit) { return isDeleted(unit.attributes.marks); };
+                // Deleted text parts words, or joins them.
+                if (command.name.starts_with("delete the word") &&
+                    (item.joined > 1 || std::ranges::any_of(units, isGone)))
+                    continue;
+                // The caret steps over field markers, and what comes then may be deleted already: text, over
+                // which the key only steps too, or the end of the paragraph.
+                std::vector<Unit> ahead(isBackwards ? units.begin() : middle,
+                                        isBackwards ? middle : units.end());
+                if (isBackwards)
+                    std::ranges::reverse(ahead);
+                const auto met =
+                    std::ranges::find_if(ahead, [](const Unit& unit) { return !pairOf(unit).has_value(); });
+                if (!isEdge && (met == ahead.end() ? item.joined > 1 : isGone(*met)))
+                    continue;
             }
 
             // New text stays before an edge if there is text before the selection in this paragraph.
@@ -523,7 +549,9 @@ TEST_CASE("many tracked edits accepted give the text of the same edits without t
             const auto isInList = [](const Document& document, Position place) {
                 return withoutList(document, *findParagraph(document, place.block)).has_value();
             };
-            if (at.anchor == at.head && (command.name == "enter" || command.name == "backspace") &&
+            if (at.anchor == at.head &&
+                (command.name == "enter" || command.name == "backspace" ||
+                 command.name == "delete the word before") &&
                 isInList(before, head) != isInList(tracked.editor.document(), atTracked.head))
                 continue;
 

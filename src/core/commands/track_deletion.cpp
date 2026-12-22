@@ -476,8 +476,9 @@ void rejectParagraphMark(Draft& draft, BlockId id) {
         }
         if (isMark) {
             RevisionMarks rest = nextMarks ? *nextMarks : RevisionMarks();
+            // Without an older record, only that of Enter knows the look: this end is formatted without one.
+            attrs.mark.props = olderLook ? paragraph->mark.props : rest.formatted->old;
             rest.formatted = olderLook;
-            attrs.mark.props = paragraph->mark.props;
             attrs.mark.marks = rest.inserted || rest.deleted || rest.formatted
                                    ? std::make_shared<const RevisionMarks>(rest)
                                    : nullptr;
