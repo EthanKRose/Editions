@@ -118,7 +118,8 @@ struct OpaqueInline { Ref<OpaqueXml> xml; MarkerRole role; PairId pair; };  // p
 using Block = std::variant<Ref<Paragraph>, Ref<Table>, Ref<FieldBlock>, Ref<Wrapper>, Ref<OpaqueBlock>>;
 using InlineObject = std::variant<Ref<Image>, Ref<Field>, Ref<NoteRef>, Ref<Break>, Ref<OpaqueInline>>;
 
-struct Story { StoryId id; StoryKind kind; BlockList blocks; };  // Body, Header, Footer, Footnote, Comment
+struct Story { StoryId id; StoryKind kind; BlockList blocks;    // Body, Header, Footer, Footnote, Comment
+               std::string docxId; };                           // note ID or part name in the file; empty if new
 
 struct Document {                  // cheap to copy: a handful of shared pointers
   Ref<StoryMap> stories;  Ref<StyleSheet> styles;  Ref<Numbering> numbering;
@@ -140,7 +141,7 @@ Neighbouring rows (or cells) that hold the same shell pointer are inside one con
 1. A story, a cell, a `Wrapper` and a `FieldBlock` contain at least one paragraph. Their last block is a paragraph, or a `Wrapper` or `FieldBlock` whose last descendant is one. The first block of a `FieldBlock` obeys the same rule.
 2. Runs cover the text exactly, none is empty, equal neighbours are merged. Objects match U+FFFC characters in number and order.
 3. Block IDs are unique. A section break appears only on a paragraph whose ancestors up to the body are all `Wrapper` or `FieldBlock`; in a `FieldBlock`, only on its last paragraph.
-4. Anchor positions exist, and start is not after end.
+4. Anchor positions exist, and start is not after end. Two `InlineWrapper` ranges are nested or apart, never crossing: XML cannot express that.
 5. Row spans fit the grid: `gridBefore` + sum of `gridSpan` + `gridAfter` ≤ number of grid columns. A `vMerge` continuation has a cell of the same span above it.
 6. Every numbering, comment and note ID that is used exists. A style ID may be unknown: it resolves as the default style and is kept.
 
@@ -338,6 +339,7 @@ A flat vector copied when an anchor moves costs about 240 KB for 5,000 anchors, 
 | OpaqueRange (permission ranges, unknown range markers) | After, Before | Collapses to a point before any new text (both ends map with `Before`) and is kept |
 
 - A collapsed anchor uses `Before` for both ends, so that inserting text at it cannot reverse the ends.
+- Where one `InlineWrapper` ends exactly where another starts, text inserted between them belongs to the first: the second one's start maps with `After`. Otherwise both would grow and cross.
 - An `InlineWrapper` lies in one paragraph. A split at its start moves it to the second half; a split at its end leaves it on the first. A split strictly inside is refused by the step, and commands insert a line break instead (5.5).
 - With tracking on, deleted text is still in the document, so anchors do not move until the deletion is accepted.
 - **Footnote references** and **cross-references** are inline objects. They move with the text by construction and need no mapping. A cross-reference finds its target by bookmark name.
