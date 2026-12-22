@@ -1,9 +1,9 @@
 # Progress
 
-**Milestone:** Phase 1, design and plan. No production code before Ethan approves at the gate.
-**Current task:** waiting for Ethan at the approval gate
+**Milestone:** M0, foundation. Plan approved on 2026-12-21.
+**Current task:** M0.1, build skeleton and test harness, on branch `m0-foundation`
 **Last verified commit:** none yet (no build)
-**Next action:** after approval, record the answers (name, open questions, GitHub permission) in `docs/DECISIONS.md`, then start task M0.1 on branch `m0-foundation` with the `release-engineer` agent.
+**Next action:** finish M0.1, then M0.2 to M0.5 in `docs/PLAN.md`.
 
 ## Done
 

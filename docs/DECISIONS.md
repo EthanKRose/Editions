@@ -42,3 +42,6 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-21 | Relationships in opaque content are stored resolved and rewritten for the part being written | Relationship IDs are valid in one part only |
 | 2026-12-21 | Rejected review claims and their reasons are in `docs/reviews/design-review.md` | One place for them |
 | 2026-12-21 | The app is named Editions; the executable is `editions` | Ethan's choice |
+| 2026-12-21 | Plan approved by Ethan for M0 to M8. Public repository `EthanKRose/Editions` approved, planning docs and agent files included | Approval gate |
+| 2026-12-21 | In 1.0, text pasted from browsers loses its formatting, and links in exported PDFs are not clickable | Accepted by Ethan. No HTML reader; Qt's PDF writer has no link function |
+| 2026-12-21 | Bundle US and UK English dictionaries only. Hunspell and the UK dictionary (LGPL) stay separate, replaceable files | Accepted by Ethan |

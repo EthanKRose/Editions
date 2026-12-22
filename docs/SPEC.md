@@ -882,13 +882,13 @@ These are targets to test, not measurements. The shaping experiment gives the fi
 | 6 | Unknown docx content is preserved | 8.2 to 8.4 |
 | 7 | One encoding, graphemes, bidirectional text, IME | 4.1, 7.2, 10 |
 
-## 15. Open questions for the owner
+## 15. Questions answered by the owner
 
-1. **Pasting from web browsers.** Browsers usually offer HTML and plain text. Without an HTML reader, text pasted from a web page loses its formatting in 1.0. Is that acceptable? The proposal is yes. If not, a small HTML reader adds a task to M4.
-2. **PDF links.** Contents entries and hyperlinks will not be clickable in exported PDFs in 1.0. Is that acceptable? The proposal is yes, because the alternative is a second PDF library.
-3. **Spell-check languages.** Is English (US and UK) enough to bundle, with others added as files?
+1. Text pasted from web browsers loses its formatting in 1.0.
+2. Contents entries and hyperlinks are not clickable in exported PDFs in 1.0.
+3. English (US and UK) dictionaries are bundled; others can be added as files.
 
-Everything else marked (P) stands unless the owner objects at the gate.
+The proposals marked (P) were accepted with the plan.
 
 ## 16. Known weak points
 
