@@ -470,6 +470,16 @@ TEST_CASE("keystrokes become one undo step") {
     CHECK(editor.undoLabel() == UndoLabel::ParagraphSplit);
 }
 
+TEST_CASE("a field marker never gives its look to text") {
+    check(u"{[<1*b*>1]c}", type(u"x"), u"{*x^*c}");
+    check(u"{[<1>1]*c*}", type(u"x"), u"{*x^c*}"); // nothing else is selected: like new text
+    check(u"{*b*<1^>1}", type(u"x"), u"{*b*<1*x^*>1}");
+    check(u"{*_b_*<1>1^}", type(u"x"), u"{*_b_*<1>1x^}"); // beyond the marker is a link
+    check(u"{<1^>1*b*}", type(u"x"), u"{<1*x^*>1*b*}");   // only markers before it: like the text after
+    check(u"{*<1>1*^}", type(u"x"), u"{*<1>1*x^}");       // only markers: like the mark
+    check(u"{<1>1^}b", type(u"x"), u"{<1>1*x^*}b");
+}
+
 // --- Enter
 
 TEST_CASE("Enter copies the properties and leaves the original mark on the second half") {
@@ -501,6 +511,37 @@ TEST_CASE("after Enter at the end of a paragraph typing goes on as it would have
     check(u"{a*_b_*^}", enter, u"{a*_b_*} {^}");
     check(u"{*a[b*]}", enter, u"{*a*} {^}b");
     check(u"H{*a*^}", enter, u"H{*a*} N{^}"); // but not in another style
+}
+
+TEST_CASE("after Enter over a selection typing goes on as it would have over that") {
+    check(u"{[*ab*]}", enter, u"{} {^}b");
+    check(u"{a[*b*]}", enter, u"{a} {^}b");
+    check(u"{*a*[b]}", enter, u"{*a*} {^}");
+    check(u"{a[*b*} {c]}", enter, u"{a} {^}b");
+    check(u"{[_a_*b*]}", enter, u"{} {^}b");
+    check(u"H{[*ab*]}", enter, u"H{} N{^}");     // not in another style
+    check(u"{(a[*b*]c)}", enter, u"{(a*~^*c)}"); // a line break looks like that as well
+    const Command enterAndType = [](const EditContext& context) {
+        Editor editor(context.document);
+        REQUIRE(editor.setSelection(context.selection).ok());
+        REQUIRE(editor.run(splitParagraph(editor.context())).ok());
+        CHECK(print(editor.document(), editor.selection()) == "{} {^}b");
+        REQUIRE(editor.run(insertText(editor.context(), u"x")).ok());
+        CHECK(print(editor.document(), editor.selection()) == "{} {*x*^}b");
+        return Transaction{};
+    };
+    check(u"{[*ab*]}", enterAndType, u"{[*ab*]}");
+}
+
+TEST_CASE("Enter before nothing but field markers is at the end of the paragraph") {
+    check(u"H{<1=1a^>1}", enter, u"H{<1=1a>1} N{^}");
+    check(u"{<1=1*a*^>1}", enter, u"{<1=1*a*>1} {^}b");
+    check(u"H{<1^=1} {a>1}", enter, u"H{<1=1} N{^} {a>1}");
+    check(u"H{a^<1} {b>1}", enter, u"H{a} N{^<1} {b>1}"); // a field that starts there stays behind the caret
+    check(u"H{<1a^>1<2} {>2}", enter, u"H{<1a>1} N{^<2} {>2}");
+    check(u"H{<1a^>1b}", enter, u"H{<1a} H{^>1b}");
+    check(u"H{<1a^(>1<2)} {>2}", enter, u"H{<1a(>1<2)} N{^} {>2}"); // never inside a content control
+    check(u"H{<1a^>1}S", enter, u"H{<1a>1} N{^}S");
 }
 
 TEST_CASE("Enter continues a list, and in an empty item goes up a level or ends it") {

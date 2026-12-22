@@ -43,6 +43,15 @@ bool isBefore(const BlockPath& a, const BlockPath& b) {
                                                 b.levels.rend(), {}, index, index);
 }
 
+// The inline object at the offset, or null if there is another character.
+const InlineObject* objectAt(const Paragraph& paragraph, std::uint32_t offset) {
+    const std::u16string_view text = paragraph.text;
+    if (text[offset] != objectCharacter)
+        return nullptr;
+    const auto index = std::ranges::count(text.substr(0, offset), objectCharacter);
+    return &paragraph.objects[static_cast<std::size_t>(index)];
+}
+
 // Calls use(before, after) with the paragraphs around this one in its story, each null if there is none.
 template <class Use> auto withNeighbours(const Document& document, BlockId paragraph, const Use& use) {
     const Paragraph* before = nullptr;
@@ -151,31 +160,39 @@ const Run& runAt(const Paragraph& paragraph, std::uint32_t offset) {
     return *std::ranges::upper_bound(paragraph.runs, offset, {}, &Run::end);
 }
 
+MarkerRole markerAt(const Paragraph& paragraph, std::uint32_t offset) {
+    const InlineObject* object = objectAt(paragraph, offset);
+    const auto* opaque = object ? std::get_if<Ref<OpaqueInline>>(object) : nullptr;
+    return opaque ? (*opaque)->role : MarkerRole::None;
+}
+
 bool hasOwnLook(const Paragraph& paragraph, std::uint32_t offset, const Ref<Link>& around) {
     const Ref<Link>& link = runAt(paragraph, offset).link;
     if (link && link != around)
         return true;
-    if (paragraph.text[offset] != objectCharacter)
-        return false;
-    const auto object =
-        std::ranges::count(std::u16string_view(paragraph.text).substr(0, offset), objectCharacter);
-    return std::holds_alternative<Ref<NoteRef>>(paragraph.objects[static_cast<std::size_t>(object)]);
+    const InlineObject* object = objectAt(paragraph, offset);
+    return object && std::holds_alternative<Ref<NoteRef>>(*object);
 }
 
 Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to) {
-    const Run* before = from > 0 ? &runAt(paragraph, from - 1) : nullptr;
-    const Run* after = to < paragraph.text.size() ? &runAt(paragraph, to) : nullptr;
+    const auto length = static_cast<std::uint32_t>(paragraph.text.size());
+    const auto isMarker = [&paragraph](std::uint32_t offset) {
+        return markerAt(paragraph, offset) != MarkerRole::None;
+    };
     Run result;
-    if (before && after && before->link == after->link)
-        result.link = before->link;
-    if (!before) {
-        result.props = after ? after->props : paragraph.mark.props;
+    if (from > 0 && to < length && runAt(paragraph, from - 1).link == runAt(paragraph, to).link)
+        result.link = runAt(paragraph, to).link;
+    while (from > 0 && isMarker(from - 1))
+        --from;
+    while (to < length && isMarker(to))
+        ++to;
+    if (from == 0) {
+        result.props = to < length ? runAt(paragraph, to).props : paragraph.mark.props;
         return result;
     }
-    std::uint32_t end = from;
-    while (end > 0 && hasOwnLook(paragraph, end - 1, result.link))
-        --end;
-    result.props = end > 0 ? runAt(paragraph, end - 1).props : emptyOf<RunProps>();
+    while (from > 0 && (isMarker(from - 1) || hasOwnLook(paragraph, from - 1, result.link)))
+        --from;
+    result.props = from > 0 ? runAt(paragraph, from - 1).props : emptyOf<RunProps>();
     return result;
 }
 

@@ -111,7 +111,8 @@ void deleteAtEdge(Draft& draft, const Paragraph& paragraph, bool isBackwards) {
     draft.moveCaret(*place);
 }
 
-// How the first selected character looks that is in no link and no note reference, or null if there is none.
+// How the first selected character looks that is in no link and neither a note reference nor a field marker,
+// or null if there is none.
 Ref<RunProps> firstLook(const Document& document, const Range& range) {
     if (range.isEmpty())
         return nullptr; // without a walk through the story at each keystroke
@@ -120,7 +121,7 @@ Ref<RunProps> firstLook(const Document& document, const Range& range) {
         const auto end = paragraph->id == range.to.block ? range.to.offset
                                                          : static_cast<std::uint32_t>(paragraph->text.size());
         for (std::uint32_t i = start; i < end; ++i)
-            if (!hasOwnLook(*paragraph, i, nullptr))
+            if (markerAt(*paragraph, i) == MarkerRole::None && !hasOwnLook(*paragraph, i, nullptr))
                 return runAt(*paragraph, i).props;
     }
     return nullptr;
@@ -145,15 +146,34 @@ std::optional<StyleId> nextStyle(const Document& document, const Paragraph& para
     return own->next;
 }
 
-// Splits the paragraph at the caret. The second half keeps the mark. If it is empty, it is in the next style,
-// or else typing in it goes on as it would have in the first; `chosen` is the formatting chosen for that, or
-// null.
+// Where Enter at this place splits the paragraph. If only field markers follow, that is behind those that end
+// something, so that a field stays in one piece and the new paragraph is not in it.
+std::uint32_t splitAt(const Document& document, const Paragraph& paragraph, std::uint32_t caret) {
+    const auto length = static_cast<std::uint32_t>(paragraph.text.size());
+    std::uint32_t result = caret;
+    for (std::uint32_t i = caret; i < length; ++i) {
+        const MarkerRole role = markerAt(paragraph, i);
+        if (role == MarkerRole::None)
+            return caret;
+        if (role != MarkerRole::FieldBegin)
+            result = i + 1;
+    }
+    return isInControl(document, {paragraph.id, result}) ? length : result;
+}
+
+// Splits the paragraph at the caret. The second half keeps the mark. If it has nothing visible, it is in the
+// next style, or else typing in it goes on as it would have in the first; `chosen` is the formatting for that
+// if it is not that of the surroundings, or null.
 void split(Draft& draft, IdSource& ids, const Paragraph& paragraph, const Ref<RunProps>& chosen) {
-    const std::uint32_t offset = draft.caret().offset;
+    const std::uint32_t caret = draft.caret().offset;
+    const std::uint32_t offset = splitAt(draft.document(), paragraph, caret);
     ParagraphAttrs first = attrsOf(paragraph);
     ParagraphAttrs second = first;
     first.mark = {first.mark.props, nullptr, nullptr};
-    if (offset == paragraph.text.size()) {
+    std::uint32_t visible = offset;
+    while (visible < paragraph.text.size() && markerAt(paragraph, visible) != MarkerRole::None)
+        ++visible;
+    if (visible == paragraph.text.size()) {
         if (const std::optional<StyleId> next = nextStyle(draft.document(), paragraph)) {
             ParagraphProps plain;
             plain.style = next;
@@ -161,7 +181,7 @@ void split(Draft& draft, IdSource& ids, const Paragraph& paragraph, const Ref<Ru
             second.propsChange = nullptr;
             second.mark.props = emptyOf<RunProps>();
         } else {
-            second.mark.props = chosen ? chosen : newRunAt(paragraph, offset, offset).props;
+            second.mark.props = chosen ? chosen : newRunAt(paragraph, caret, caret).props;
         }
     }
     const BlockId newId = ids.next<BlockId>();
@@ -243,11 +263,16 @@ Transaction splitParagraph(const EditContext& context) {
             return draft.finish(UndoLabel::ParagraphSplit);
         }
     }
-    if (isInControl(draft.document(), caret))
-        put(draft, *paragraph, caret.offset, caret.offset, u"\n",
-            newRunAt(*paragraph, caret.offset, caret.offset));
-    else
-        split(draft, context.ids, *paragraph, context.typingProps);
+    const Ref<RunProps> look =
+        context.typingProps ? context.typingProps : firstLook(context.document, *range);
+    if (isInControl(draft.document(), caret)) {
+        Run run = newRunAt(*paragraph, caret.offset, caret.offset);
+        if (look)
+            run.props = look;
+        put(draft, *paragraph, caret.offset, caret.offset, u"\n", std::move(run));
+    } else {
+        split(draft, context.ids, *paragraph, look);
+    }
     return draft.finish(UndoLabel::ParagraphSplit);
 }
 

@@ -88,14 +88,17 @@ std::optional<Position> placeBefore(const Document& document, BlockId paragraph)
 // The run around the character at the offset, which must lie before the end.
 const Run& runAt(const Paragraph& paragraph, std::uint32_t offset);
 
+// The role of that character if it is a field marker, over which the caret steps, or else None.
+MarkerRole markerAt(const Paragraph& paragraph, std::uint32_t offset);
+
 // Whether that character is a note reference or in a link other than `around`: new text does not take its
-// look.
+// look. Nor does it take that of a field marker, which markerAt() tells.
 bool hasOwnLook(const Paragraph& paragraph, std::uint32_t offset, const Ref<Link>& around);
 
 // How text looks that is put in the place of [from, to) (SPEC 5.5): like the character before it, else like
 // the one after it, else like the paragraph's mark. In a link only strictly inside it, and never tracked.
-// Links and note references before it are passed over; if nothing else is there, it has no formatting of its
-// own. The end of the run is not set.
+// Field markers do not count at all. Links and note references before it are passed over; if nothing else is
+// there, it has no formatting of its own. The end of the run is not set.
 Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to);
 
 // What a paragraph becomes when the next one is joined to it (SPEC 5.5): the properties of the first one that
