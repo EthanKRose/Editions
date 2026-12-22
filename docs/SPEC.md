@@ -202,7 +202,7 @@ class FieldValues {                       // derived, immutable, replaced as a w
 | Everything else: nested fields in the instruction, form data, other fields across paragraphs, contents fields that share a paragraph with other text | Paired `OpaqueInline` markers: begin, separate, end |
 
 - The begin marker stores everything from begin up to separate, nested fields included. The result between the markers is ordinary editable content. Such a field is never updated by us, and "Update contents" is not offered for it.
-- Markers have zero width and the caret skips them. Deleting any marker deletes its partners in the same transaction, or marks them deleted when tracking is on, so the file never contains an unbalanced field.
+- Markers have zero width and the caret skips them. Backspace and Delete at a caret step over markers to the next visible content and leave them alone; only a selection deletes them. Deleting any marker deletes its partners in the same transaction, or marks them deleted when tracking is on, so the file never contains an unbalanced field.
 - For a `FieldBlock` the exporter writes begin, instruction and separate at the start of its first paragraph and end at the end of its last paragraph.
 
 ## 5. Commands, transactions and undo (M1)
@@ -283,10 +283,14 @@ Mapping is still used for positions outside the document: other views' selection
 - **Join** (Backspace at a paragraph start, Delete at an end, deleting across paragraphs): if the first paragraph is empty, the result takes the second one's properties, otherwise the first one's. The result always has the second one's mark, so a section break on the second survives and one on the first is removed. **(P)** Users expect the text they join onto to keep its look.
 - **Typing or pasting over a selection:** first delete the whole selection and join, then insert. In any other order a bookmark or comment over the selection would survive around the new text, or not, depending on whether the selection crosses a paragraph. A replacement inside one paragraph is one `ReplaceText`.
 - **Enter:** both halves copy the paragraph properties. The second half keeps the original mark, including its section break and its revision marks. At the end of a paragraph the new one uses the style's `next` style; if that is another style, the new paragraph has no direct formatting. Otherwise its mark takes the formatting that typing would have had there, so that bold continues after Enter.
-- **Lists (P).** Enter in an empty list item ends the list there instead of adding an item. Backspace at the start of a list item first removes its list formatting, and joins only when pressed again. Both match common editors.
+- **Lists (P).** Enter in an empty list item adds no item: it moves the item up one level, and at the top level ends the list there. Backspace at the start of a list item first removes its list formatting, and joins only when pressed again. Both match common editors.
+- **Text typed over a selection** looks like the first selected character; if only paragraph marks are selected, the rule for new text applies.
 - **New text** looks like the character before it, or at the start of a paragraph like the one after it; in an empty paragraph it takes the mark's properties. It continues a link only strictly inside the link, and never inherits revision marks. Directly after a link or a note reference it looks like the nearest text before it in the paragraph that is neither, or like the paragraph's style if there is none. Formatting chosen with no selection is kept by the `Editor` for the next typed text and dropped when the caret moves; it is not in history.
 - **Paragraph style (P).** Applying one replaces the direct paragraph formatting, list included, and keeps the formatting of the text.
-- **Edges.** Cells, `Wrapper` and `FieldBlock` have edges that no join crosses. A deletion across an edge removes the selected contents and leaves the structure, with one empty paragraph if nothing is left. Backspace or Delete with the caret at an edge only moves the caret. Otherwise a heading could be pulled into the contents list above it and vanish at the next update.
+- **Edges.** Cells, `Wrapper` and `FieldBlock` have edges that no join crosses. A deletion across an edge removes the selected contents and leaves the structure, with one empty paragraph if nothing is left. Backspace or Delete with the caret at an edge otherwise only moves the caret. Otherwise a heading could be pulled into the contents list above it and vanish at the next update.
+- A selection from the first to the last position of a story covers everything in it, also when a table is first or last: deleting leaves one empty paragraph.
+- Backspace or Delete in an empty paragraph next to a table, `Wrapper` or `FieldBlock` removes the paragraph if the edge rules in 6.5 allow it and it is not the only thing between two tables; the caret moves into the neighbour.
+- **Input methods** may replace a range inside a grapheme cluster: such a range snaps only out of surrogate pairs. Everything else snaps to whole clusters.
 - A selection that contains a whole table, `Wrapper` or `FieldBlock` removes it. The paragraphs on both sides are then joined if they have the same parent.
 - When a deleted paragraph mark has nothing to join with, the edge rules in 6.5 apply. Tracked and untracked deletion call the same function for this.
 - **Inside an inline content control,** Enter and the paragraph ends of a paste become line breaks, and pasted tables become text, because such a control cannot span paragraphs.
@@ -329,7 +333,7 @@ PreparedSlice prepareSlice(Slice, const Document& target, Position);
 Result<Document> applyToCopy(const Document&, const Transaction&);   // previews; no history, no editor
 ```
 
-`EditContext` is a read-only view: document, selection, tracking on or off, author, clock, and the source of new IDs. A command with nothing to do returns a transaction without steps, which leaves the modified flag and redo alone. An observer must not destroy the `Editor` from inside its callback; a window that closes itself does so afterwards. The clock is injected so that tests are deterministic.
+`EditContext` is a read-only view: document, selection, tracking on or off, author, clock, the formatting chosen at the caret (`typingProps`), and the source of new IDs. A command with nothing to do returns a transaction without steps, which leaves the modified flag and redo alone. An observer must not destroy the `Editor` from inside its callback; a window that closes itself does so afterwards. The clock is injected so that tests are deterministic.
 
 ## 6. Anchors and revisions (M1; UI in M6 and M7)
 
