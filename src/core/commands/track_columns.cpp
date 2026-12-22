@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -18,23 +20,90 @@ namespace de {
 
 namespace {
 
-// A cell that lies wholly in the deleted columns.
+// A cell that goes with the deleted columns.
 struct Inside {
     std::size_t row = 0, cell = 0;
-    std::size_t first = 0, end = 0; // its columns, from the first deleted one on
+    std::size_t first = 0, end = 0; // its columns, from the first deleted one on; none for a wide one
+    bool isWide = false;            // lies also in columns deleted before
     bool isMine = false;            // and may go for real
 };
 
-std::vector<Inside> cellsInside(const Table& table, const TableArea& area) {
-    std::vector<Inside> result;
+bool isDeleted(const Ref<RevisionMarks>& marks) { return marks && marks->deleted; }
+
+// Calls visit(row, cell, place, marks of the cell) for all cells.
+template <class Visit> void eachCell(const Table& table, const Visit& visit) {
     for (std::size_t row = 0; row < table.rows.size(); ++row) {
         const std::vector<Place> places = placesOf(*table.rows[row]);
         for (std::size_t cell = 0; cell < places.size(); ++cell)
-            if (places[cell].column >= area.firstColumn && places[cell].end() <= area.endColumn)
-                result.push_back({row, cell, static_cast<std::size_t>(places[cell].column) - area.firstColumn,
-                                  static_cast<std::size_t>(places[cell].end()) - area.firstColumn});
+            visit(row, cell, places[cell], table.rows[row]->cells[cell]->marks);
     }
+}
+
+bool liesIn(const Place& place, const std::vector<bool>& columns) {
+    for (std::uint64_t i = place.column; i < place.end(); ++i)
+        if (!columns.at(static_cast<std::size_t>(i)))
+            return false;
+    return true;
+}
+
+void setColumns(std::vector<bool>& columns, const Place& place) {
+    for (std::uint64_t i = place.column; i < place.end(); ++i)
+        columns.at(static_cast<std::size_t>(i)) = true;
+}
+
+// The columns that go when all deletions are accepted (SPEC 6.5, step 3). Marks in deleted rows count too.
+std::vector<bool> deletedColumns(const Table& table) {
+    std::vector<bool> result(table.grid.size(), false);
+    eachCell(table, [&](std::size_t, std::size_t, const Place& place, const Ref<RevisionMarks>& marks) {
+        if (isDeleted(marks))
+            setColumns(result, place);
+    });
+    std::vector<bool> kept(result.size(), false);
+    eachCell(table, [&](std::size_t row, std::size_t, const Place& place, const Ref<RevisionMarks>& marks) {
+        if (!isDeleted(marks) && !isDeleted(table.rows[row]->marks) && liesIn(place, result))
+            setColumns(kept, place);
+    });
+    for (std::size_t i = 0; i < result.size(); ++i)
+        result[i] = result[i] && !kept[i];
     return result;
+}
+
+std::vector<Inside> cellsInside(const Table& table, const TableArea& area) {
+    std::vector<bool> going = deletedColumns(table);
+    for (std::size_t i = area.firstColumn; i < area.endColumn; ++i)
+        going.at(i) = true;
+    std::vector<Inside> result;
+    eachCell(table, [&](std::size_t row, std::size_t cell, const Place& place, const Ref<RevisionMarks>&) {
+        if (place.end() <= area.firstColumn || place.column >= area.endColumn || !liesIn(place, going))
+            return;
+        if (place.column < area.firstColumn || place.end() > area.endColumn)
+            result.push_back({row, cell, 0, 0, true});
+        else
+            result.push_back({row, cell, static_cast<std::size_t>(place.column) - area.firstColumn,
+                              static_cast<std::size_t>(place.end()) - area.firstColumn});
+    });
+    return result;
+}
+
+// Whether the marks of the node, or of any paragraph end, row or cell in it, pass the test. Recurses with the
+// nesting of blocks, which importers and commands cap (SPEC 5.5, 8.6).
+template <class Node, class Test> bool holdsMarks(const Node& node, const Test& test) {
+    if constexpr (requires { node.marks; })
+        if (test(node.marks))
+            return true;
+    if constexpr (std::is_same_v<Node, Paragraph>) {
+        return test(node.mark.marks);
+    } else if constexpr (holdsBlocks<Node>) {
+        for (const Block& block : node.children)
+            if (std::visit([&test](const auto& child) { return holdsMarks(*child, test); }, block))
+                return true;
+        return false;
+    } else if constexpr (std::is_same_v<Node, OpaqueBlock>) {
+        return false;
+    } else {
+        return std::ranges::any_of(childrenOf(node),
+                                   [&test](const auto& child) { return holdsMarks(*child, test); });
+    }
 }
 
 // The columns in which only cells of mine lie: one flag for each deleted one. A cell goes with all of its
@@ -74,14 +143,17 @@ std::vector<bool> columnsOfMine(const std::vector<Inside>& cells, std::size_t co
 } // namespace
 
 bool Revisions::holdsOthers(const Cell& cell) const {
-    bool result = false;
+    const auto isOthers = [this](const Ref<RevisionMarks>& marks) {
+        return marks && marks->inserted && !isMine(marks);
+    };
+    bool result = holdsMarks(cell, isOthers);
     walk(cell.children, [&](BlockId /*id*/, const Paragraph* paragraph) {
         if (!paragraph || result)
             return;
         std::size_t object = 0;
         std::uint32_t begin = 0;
         for (const Run& run : paragraph->runs) {
-            result = result || (run.marks && run.marks->inserted && !isMine(run.marks));
+            result = result || isOthers(run.marks);
             for (; begin < run.end; ++begin) {
                 if (paragraph->text[begin] != objectCharacter)
                     continue;
@@ -132,7 +204,8 @@ void Revisions::deleteColumns(Draft& draft, const TableArea& area, IdSource& ids
         bool isChanged = false;
         for (; i < cells.size() && cells[i].row == index; ++i) {
             Ref<Cell>& held = now[cells[i].cell];
-            if ((cells[i].isMine && isReal[cells[i].first]) || (held->marks && held->marks->deleted))
+            if ((cells[i].isMine && !cells[i].isWide && isReal[cells[i].first]) ||
+                (held->marks && held->marks->deleted))
                 continue;
             Cell cell = *held;
             cell.marks = deletedMarks(cell.marks);

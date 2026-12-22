@@ -198,6 +198,26 @@ TEST_CASE("tracked: a cell of mine with text or a field of others is marked inst
     checkAnn(u"{<1} T({a}|:+{+=1^+}) {>1}", noColumns, u"{-<1-} T({a}|:+-{^+-=1-+}) {->1-}");
 }
 
+TEST_CASE("tracked: a cell of mine with anything that somebody else inserted is marked instead") {
+    checkAnn(u"T({a}|:+{^b}) {}", noColumns, u"T({^a}) {}"); // untracked text does not protect it
+    checkAnn(u"T({a}|:+{^b}& {c}) {}", noColumns, u"T({a}|:+-{^b}& {c}) {}");
+    checkAnn(u"T({a}|:+{^b} T(&{c}) {}) {}", noColumns, u"T({a}|:+-{^b} T(&{c}) {}) {}");
+    checkAnn(u"T({a}|:+{^b} T({c}|:&{d}) {}) {}", noColumns, u"T({a}|:+-{^b} T({c}|:&{d}) {}) {}");
+    // The cell itself, in rows of mine.
+    checkTable(u"+: a @&b / +: c &d", noColumns, "+: a @&~b / +: c &~d");
+    checkTable(u"+: a @+b / +: c &d", noColumns, "+: a @+~b / +: c &~d");
+}
+
+TEST_CASE("tracked: a cell in the columns of two deletions goes with the second one") {
+    checkTable(u"~a @b c / d- e", noColumns, "~a @~b c / ~d- e");
+    checkTable(u"a @b ~c / d e-", noColumns, "a @~b ~c / d ~e-");
+    checkTable(u"&a @b c / d- e", noColumns, "&a @~b c / d- e");
+    checkTable(u"~: ~a @b c / d- e", noColumns, "~: ~a @~b c / ~d- e"); // a mark in a deleted row counts
+    checkTable(u"~a @b c / d- e / f g h", noColumns, "~a @~b c / d- e / f ~g h"); // f keeps the first one
+    checkTable(u"~a @+b c / d- e", noColumns, "~a @c / ~d e"); // also if the second goes for real
+    checkTable(u"~a @b ~c d / e-- f", noColumns, "~a @~b ~c d / ~e-- f");
+}
+
 TEST_CASE("tracked: a field that loses a marker with a column is marked as a whole") {
     checkAnn(u"{<1} T({=1a^}|{b}) {c>1}", noColumns, u"{-<1-} T(:-{^-=1-a}|{b}) {c->1-}");
     checkAnn(u"T({<1a=1b>1^}|{b}) {c}", noColumns, u"T(:-{^<1a=1b>1}|{b}) {c}"); // all in the cell

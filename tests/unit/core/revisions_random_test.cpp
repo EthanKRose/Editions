@@ -199,10 +199,9 @@ TEST_CASE("many tracked edits of a table accepted are the same edits without tra
             const std::vector<NamedCommand> commands = structuralCommands(0);
             const NamedCommand& command = commands[random.pick(6)];
             // A cell that reaches over the edge of a deleted column gets wider, but without that column it
-            // ends there. And one that lies in the columns of two deletions, but not wholly in those of one,
-            // gets no mark.
+            // ends there.
             const bool isDeletion = command.name.starts_with("no ");
-            if (isCut && (command.name.starts_with("column") || (hasSpans && command.name == "no columns")))
+            if (isCut && hasSpans && command.name.starts_with("column"))
                 continue;
             isCut = isCut || command.name == "no columns";
             const auto head = pick();
