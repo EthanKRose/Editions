@@ -1,5 +1,6 @@
 #include "core/commands/draft.h"
 #include "core/commands/resolve_revisions.h"
+#include "core/commands/sections.h"
 #include "core/edit/block_path.h"
 #include "core/text/graphemes.h"
 #include "property/generator.h"
@@ -652,6 +653,13 @@ std::string printable(std::u16string_view name) {
     return result;
 }
 
+bool isHeaderOrFooter(StoryKind kind) { return kind == StoryKind::Header || kind == StoryKind::Footer; }
+bool isNamed(const Document& document, StoryId story) {
+    return std::ranges::any_of(sectionsOf(document), [story](const SectionEnd& section) {
+        return revision_model::Model::names(*section.props, story);
+    });
+}
+
 // Resolves what the filter means and checks what became of the rest.
 void resolve(Session& session, const RevisionFilter& filter, Resolution resolution) {
     if (session.problem())
@@ -666,7 +674,12 @@ void resolve(Session& session, const RevisionFilter& filter, Resolution resoluti
         return;
     const Document& after = session.editor.document();
     const LeftAlone leftAlone(before, filter, resolution);
-    if (!contains(textOf(after), leftAlone.text()))
+    // A header or footer goes as a whole if no section is left that names it, and only then.
+    Document whole = after;
+    for (const Ref<Story>& old : before.stories->all())
+        if (!after.stories->find(old->id) && isHeaderOrFooter(old->kind) && !isNamed(after, old->id))
+            whole = withStory(whole, *old);
+    if (!contains(textOf(whole), leftAlone.text()))
         session.fail("text went that was not meant");
     eachRevision(after, [&](const std::u16string& author, RevisionKind kind, BlockId node) {
         if (filter.author.value_or(author) == author && filter.kind.value_or(kind) == kind &&

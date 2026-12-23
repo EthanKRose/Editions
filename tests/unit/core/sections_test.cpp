@@ -1,6 +1,7 @@
 #include "core/commands/sections.h"
 
 #include "core/commands/resolve_revisions.h"
+#include "core/commands/slice.h"
 #include "core/commands/text.h"
 #include "support/commands.h"
 #include "support/fields.h"
@@ -293,6 +294,114 @@ TEST_CASE("deleting a new section break leaves the header") {
     CHECK(s.headers() == u"head head");
     s.run(deleteSelection(s.editor->context(), DeleteUnit::GraphemeBefore));
     CHECK(s.headers() == u"head");
+}
+
+TEST_CASE("the section that stays when a break goes shows the header it did before") {
+    const auto caretIn = [](Session& s, std::size_t paragraph) {
+        const Position place{blockId(body(s.document()).at(paragraph)), 0};
+        REQUIRE(s.editor->setSelection({place, place}).ok());
+    };
+    const auto deleteBreakBefore = [&](Session& s, std::size_t paragraph) {
+        caretIn(s, paragraph);
+        s.run(deleteSelection(s.editor->context(), DeleteUnit::GraphemeBefore));
+    };
+    SECTION("the only one, made after the break") {
+        Session s(u"{a^} {b}");
+        s.run(sectionBreak(s.editor->context()));
+        const StoryId head = s.edit(0);
+        s.type(u"head");
+        CHECK(s.headers() == u"head head");
+        deleteBreakBefore(s, 1);
+        CHECK(s.headers() == u"head");
+        CHECK(s.document().stories->find(head));
+    }
+    SECTION("the second of two, and the one that nothing shows any more goes") {
+        Session s(u"{a^}S {b}S {c}S {d}");
+        const StoryId first = s.edit(0);
+        s.type(u"x");
+        s.edit(1);
+        s.type(u"y");
+        CHECK(s.headers() == u"x yx yx yx");
+        deleteBreakBefore(s, 2);
+        CHECK(s.headers() == u"x yx yx");
+        CHECK(s.document().stories->find(first));
+        deleteBreakBefore(s, 1);
+        CHECK(s.headers() == u"yx yx");
+        CHECK_FALSE(s.document().stories->find(first));
+    }
+    SECTION("each kind and part") {
+        Session s(u"{a^}S {b}");
+        for (const StoryKind kind : {StoryKind::Header, StoryKind::Footer})
+            for (const PagePart part : {PagePart::Default, PagePart::First, PagePart::Even})
+                s.edit(0, kind, part);
+        const std::size_t count = s.document().stories->size();
+        const SectionProps shown = *sectionsOf(s.document()).front().props;
+        deleteBreakBefore(s, 1);
+        const SectionProps& now = *s.document().finalSection;
+        CHECK(now.headerDefault == shown.headerDefault);
+        CHECK(now.headerFirst == shown.headerFirst);
+        CHECK(now.headerEven == shown.headerEven);
+        CHECK(now.footerDefault == shown.footerDefault);
+        CHECK(now.footerFirst == shown.footerFirst);
+        CHECK(now.footerEven == shown.footerEven);
+        CHECK(s.document().stories->size() == count);
+    }
+    SECTION("text, a break and a paste in the place of breaks") {
+        for (const int edit : {0, 1, 2}) {
+            Session s(u"{a^}S {b}S {} {c}S {d}");
+            s.edit(0);
+            s.type(u"x");
+            s.edit(1);
+            s.type(u"y");
+            const BlockList& all = body(s.document());
+            REQUIRE(s.editor->setSelection({{blockId(all.at(0)), 1}, {blockId(all.at(3)), 0}}).ok());
+            if (edit == 0) {
+                s.type(u"z");
+                CHECK(s.headers() == u"yx yx");
+            } else if (edit == 1) {
+                s.run(sectionBreak(s.editor->context()));
+                CHECK(s.headers() == u"yx yx yx");
+            } else {
+                const Document source = parse(u"{p} {q}").document;
+                const Slice slice = copySlice(source, {{{1}, 0}, {{2}, 1}});
+                s.run(pasteSlice(s.editor->context(), slice).value());
+                CHECK(s.headers() == u"yx yx");
+            }
+        }
+    }
+}
+
+TEST_CASE("headers stay when tracked changes take a section break away") {
+    Session s(u"{a^} {b}", u"Ann");
+    s.run(sectionBreak(s.editor->context()));
+    s.edit(0);
+    s.type(u"head");
+    const Document inserted = s.document();
+    const Selection inHeader = s.editor->selection();
+
+    s.run(resolveRevisions(
+        s.editor->context(),
+        RevisionFilter{
+            TextRange{{blockId(body(inserted).front()), 0}, {blockId(body(inserted).back()), 0}}, {}, {}},
+        Resolution::Reject));
+    CHECK(sectionsOf(s.document()).size() == 1);
+    CHECK(s.headers() == u"head");
+
+    // Accepting a deletion that somebody else marked. The selection is in the header that goes.
+    s.start(inserted, inHeader, u"Bo");
+    const StoryId second = s.edit(1);
+    s.type(u"y");
+    const BlockList& all = body(s.document());
+    const Position end{blockId(all.at(1)), 0};
+    REQUIRE(s.editor->setSelection({end, end}).ok());
+    s.run(deleteSelection(s.editor->context(), DeleteUnit::GraphemeBefore));
+    CHECK(sectionsOf(s.document()).size() == 2);
+    REQUIRE(s.editor->setSelection(inHeader).ok());
+    s.run(resolveRevisions(s.editor->context(), {}, Resolution::Accept));
+    CHECK(sectionsOf(s.document()).size() == 1);
+    CHECK(headerFooterOf(s.document(), 0, StoryKind::Header, PagePart::Default) == second);
+    CHECK(s.document().stories->size() == 2);
+    CHECK(s.editor->selection().head.block == blockId(body(s.document()).front()));
 }
 
 // --- Headers and footers

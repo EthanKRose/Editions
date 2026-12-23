@@ -15,7 +15,9 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 
@@ -113,12 +115,7 @@ Error refusal(const char* message, const char* action) {
     return {ErrorCode::InvalidArgument, message, action};
 }
 
-Selection caretIn(const Story& story) {
-    std::optional<Position> start; // an opaque block has no place
-    for (std::size_t i = 0; !start && i < story.blocks.size(); ++i)
-        start = startOf(story.blocks.at(i));
-    return {start.value_or(Position{}), start.value_or(Position{})};
-}
+Selection caretIn(const Story& story) { return {startOf(story), startOf(story)}; }
 
 // An empty header or footer. Its paragraph has the style that Word has for it, if the document does.
 Ref<Story> emptyStory(const Document& document, StoryKind kind, IdSource& ids) {
@@ -169,6 +166,98 @@ std::size_t sectionAt(const Document& document, Position at) {
         section += end ? 1U : 0U;
     });
     return result.value_or(section);
+}
+
+void Draft::keepHeaders() {
+    if (!losesSection_)
+        return;
+    const std::vector<SectionEnd> old = sectionsOf(before_);
+    std::vector<SectionEnd> now = sectionsOf(document_);
+    std::set<BlockId> left;
+    std::set<StoryId> named;
+    for (const SectionEnd& section : now) {
+        if (const std::optional<BlockId> end = sectionEndOf(section.paragraph))
+            left.insert(*end);
+        for (const StoryField field : storyFields)
+            if ((*section.props).*field)
+                named.insert(*((*section.props).*field));
+    }
+
+    // What sections show, and whether a tracked new section that went has named it.
+    struct Shown {
+        std::optional<StoryId> story;
+        bool isFromNew = false;
+    };
+    using AllShown = std::array<Shown, storyFields.size()>;
+    const auto pass = [](AllShown& shown, const SectionProps& section, bool isNew) {
+        for (std::size_t i = 0; i < storyFields.size(); ++i)
+            if (section.*storyFields.at(i))
+                shown.at(i) = {section.*storyFields.at(i), isNew};
+    };
+    // For each section that is left what the one before it showed, and the same in their order.
+    std::unordered_map<BlockId, std::size_t> numbers;
+    std::vector<AllShown> shownBefore;
+    AllShown shown;
+    for (const SectionEnd& section : old) {
+        const bool isLeft = left.contains(section.paragraph);
+        if (isLeft) {
+            numbers.emplace(section.paragraph, shownBefore.size());
+            shownBefore.push_back(shown);
+        }
+        const Ref<RevisionMarks> marks =
+            isLeft ? nullptr : findParagraph(before_, section.paragraph)->mark.marks;
+        pass(shown, *section.props, marks && marks->inserted);
+    }
+
+    // New sections come behind those that went in their place.
+    std::size_t next = 0;
+    bool isBehindNew = false;
+    AllShown wanted;
+    std::array<std::optional<StoryId>, storyFields.size()> inherited;
+    for (SectionEnd& section : now) {
+        const std::optional<BlockId> end = sectionEndOf(section.paragraph);
+        const auto number = end ? numbers.find(*end) : numbers.end();
+        if (!isBehindNew && next < shownBefore.size())
+            wanted = shownBefore[next];
+        isBehindNew = number == numbers.end();
+        next = isBehindNew ? next : number->second + 1;
+        pass(wanted, *section.props, false);
+
+        SectionProps props = *section.props;
+        for (std::size_t i = 0; i < storyFields.size(); ++i) {
+            std::optional<StoryId>& own = props.*storyFields.at(i);
+            // A new or pasted section can have brought headers that the ones behind it did not show before.
+            // So they take only those that no other section names, which would be lost.
+            if (const auto& [story, isFromNew] = wanted.at(i);
+                !own && story && story != inherited.at(i) && !(isFromNew && named.contains(*story)))
+                own = story;
+            if (own)
+                inherited.at(i) = own;
+        }
+        if (props == *section.props)
+            continue;
+        section.props = shared(props);
+        add(stepFor(document_, section, std::move(props)));
+    }
+
+    std::set<StoryId> unused;
+    for (const SectionEnd& section : old)
+        for (const StoryField field : storyFields)
+            if ((*section.props).*field)
+                unused.insert(*((*section.props).*field));
+    for (const SectionEnd& section : now)
+        for (const SectionProps* props :
+             {section.props.get(),
+              section.props->propsChange ? section.props->propsChange->old.get() : nullptr})
+            for (const StoryField field : storyFields)
+                if (props && props->*field)
+                    unused.erase(*(props->*field));
+    for (const StoryId id : unused)
+        if (document_.stories->find(id))
+            add(SetPart{RemoveStory{id}});
+    before_ = document_;
+    sectionEnds_.clear();
+    losesSection_ = false;
 }
 
 // --- Properties

@@ -1,15 +1,18 @@
 #pragma once
 
+#include "core/commands/sections.h"
 #include "core/commands/tables.h"
 #include "core/model/document.h"
 #include "support/build.h"
 #include "support/random_documents.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -29,12 +32,15 @@ public:
     explicit Model(Resolution resolution) : isReject_(resolution == Resolution::Reject) {}
 
     Document resolved(Document document) const {
-        for (const Ref<Story>& old : document.stories->all()) {
+        const std::set<StoryId> before = labelled(document);
+        const Ref<StoryMap> stories = document.stories; // held, as the loop replaces it
+        for (const Ref<Story>& old : stories->all()) {
             Story story = *old;
             story.blocks = list(story.blocks, false);
             document = withStory(std::move(document), std::move(story));
         }
         document.finalSection = section(document.finalSection);
+        keepShown(document, before);
         return random_documents::withoutAnchors(std::move(document));
     }
 
@@ -154,7 +160,108 @@ public:
         return repairTable(ref(std::move(result)));
     }
 
+    static bool names(const SectionProps& section, StoryId story) {
+        return std::ranges::count(namedBy(section), std::optional(story)) > 0;
+    }
+
 private:
+    // The headers and footers that a section names, or that it shows.
+    using Headers = std::array<std::optional<StoryId>, 6>;
+    static Headers namedBy(const SectionProps& section) {
+        return {section.headerDefault, section.headerFirst, section.headerEven,
+                section.footerDefault, section.footerFirst, section.footerEven};
+    }
+    // Those that the next section shows.
+    static Headers shownWith(Headers shown, const Headers& named) {
+        for (std::size_t i = 0; i < named.size(); ++i)
+            if (named.at(i))
+                shown.at(i) = named.at(i);
+        return shown;
+    }
+    // Gives each section an object of its own and `change(section, shown before it)`, in reading order.
+    template <class Change> static void eachSection(Document& document, const Change& change) {
+        Headers shown;
+        const auto next = [&](const Ref<SectionProps>& old) {
+            SectionProps now = change(old, shown);
+            shown = shownWith(shown, namedBy(now));
+            return ref(std::move(now));
+        };
+        std::map<BlockId, Ref<SectionProps>> changed;
+        eachNode(document.stories->body()->blocks, [&]([[maybe_unused]] const auto& node) {
+            if constexpr (requires { node->mark; })
+                if (node->mark.sectionBreak)
+                    changed.emplace(node->id, next(node->mark.sectionBreak));
+        });
+        for (const auto& [id, section] : changed)
+            document =
+                withBody(document,
+                         withParagraph(document.stories->body()->blocks, id,
+                                       [&](Paragraph& paragraph) { paragraph.mark.sectionBreak = section; }));
+        document.finalSection = next(document.finalSection);
+    }
+
+    // Remembers the sections under their properties. Returns all stories that they name.
+    std::set<StoryId> labelled(Document& document) const {
+        eachSection(document, [](const Ref<SectionProps>& old, const Headers& /*shown*/) { return *old; });
+        std::set<BlockId> inserted;
+        eachNode(document.stories->body()->blocks, [&]([[maybe_unused]] const auto& node) {
+            if constexpr (requires { node->mark; })
+                if (isInserted(node->mark.marks))
+                    inserted.insert(node->id);
+        });
+        std::set<StoryId> result;
+        sections_.clear();
+        numbers_.clear();
+        for (const SectionEnd& section : sectionsOf(document)) {
+            numbers_[section.props] = sections_.size();
+            sections_.push_back({namedBy(*section.props), inserted.contains(section.paragraph)});
+            for (const std::optional<StoryId>& each : namedBy(*section.props))
+                if (each)
+                    result.insert(*each);
+        }
+        return result;
+    }
+    // A section that is left names what it showed, unless the one before it still shows that. What a tracked
+    // insertion that goes has named it takes only if no other names it. Stories that none names any more go.
+    void keepShown(Document& document, const std::set<StoryId>& before) const {
+        std::set<StoryId> unused = before;
+        std::set<StoryId> named;
+        std::set<std::size_t> left;
+        for (const SectionEnd& section : sectionsOf(document)) {
+            left.insert(numbers_.at(section.props));
+            for (const std::optional<StoryId>& each : namedBy(*section.props))
+                if (each)
+                    named.insert(*each);
+        }
+        const auto use = [&unused](const SectionProps& section) {
+            for (const std::optional<StoryId>& each : namedBy(section))
+                if (each)
+                    unused.erase(*each);
+        };
+        eachSection(document, [&](const Ref<SectionProps>& old, const Headers& shown) {
+            SectionProps now = *old;
+            const std::array fields{&now.headerDefault, &now.headerFirst, &now.headerEven,
+                                    &now.footerDefault, &now.footerFirst, &now.footerEven};
+            for (std::size_t i = 0; i < fields.size(); ++i) {
+                // Back to the section that named what this one showed.
+                std::size_t from = numbers_.at(old);
+                while (from > 0 && !sections_.at(from).named.at(i))
+                    --from;
+                const auto& [names, isNew] = sections_.at(from);
+                const std::optional<StoryId> wanted = names.at(i);
+                if (!*fields.at(i) && wanted && wanted != shown.at(i) &&
+                    !(isNew && !left.contains(from) && named.contains(*wanted)))
+                    *fields.at(i) = wanted;
+            }
+            use(now);
+            if (now.propsChange)
+                use(*now.propsChange->old);
+            return now;
+        });
+        for (const StoryId id : unused)
+            document.stories = ref(document.stories->with(id, nullptr));
+    }
+
     bool goes(const Ref<RevisionMarks>& marks) const {
         return isReject_ ? isInserted(marks) : isDeleted(marks);
     }
@@ -171,7 +278,9 @@ private:
         result.footerFirst = now->footerFirst;
         result.footerEven = now->footerEven;
         result.propsChange = nullptr;
-        return ref(std::move(result));
+        const Ref<SectionProps> made = ref(std::move(result));
+        numbers_[made] = numbers_.at(now);
+        return made;
     }
 
     static void widen(Ref<Cell>& cell, std::uint32_t by) {
@@ -279,6 +388,12 @@ private:
     }
 
     bool isReject_;
+    struct OldSection {
+        Headers named;
+        bool isNew = false; // its end was a tracked insertion
+    };
+    mutable std::vector<OldSection> sections_;
+    mutable std::map<Ref<SectionProps>, std::size_t> numbers_;
 };
 
 inline Document rejected(Document document) {

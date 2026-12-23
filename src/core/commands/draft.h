@@ -17,6 +17,7 @@
 #include <ranges>
 #include <set>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace de {
@@ -29,7 +30,7 @@ struct BlockPath;
 // can be built from the result, and takes the caret along. Shares all content with the document.
 class Draft {
 public:
-    Draft(const Document& document, Position caret) : document_(document), caret_(caret) {}
+    Draft(const Document& document, Position caret) : document_(document), caret_(caret), before_(document) {}
 
     const Document& document() const { return document_; }
     Position caret() const { return caret_; }
@@ -41,12 +42,27 @@ public:
     // Whether a step removed or rebuilt content with paired field markers.
     bool touchesMarkers() const { return touchesMarkers_; }
 
+    // Says that this paragraph now ends the section that another one did, which only add() can tell for
+    // itself when it joins or splits.
+    void moveSectionEnd(BlockId now, BlockId old) { sectionEnds_[now] = sectionEndOf(old); }
+    // Lets each section show the headers and footers that it did although others before it went: it names
+    // them itself. A new section in the place of those shows what they did. What only a tracked insertion
+    // that went has named they take if no other section names it. Headers of the sections that went are
+    // removed if nothing names them any more. finish() does this too. In sections.cpp.
+    void keepHeaders();
+
     // The caret ends as the selection, at the end of the grapheme cluster if it came to lie inside one.
     Transaction finish(UndoLabel label, CoalesceKey coalesce = CoalesceKey::None) const;
 
 private:
+    std::optional<BlockId> sectionEndOf(BlockId now) const;
+
     Document document_;
     Position caret_;
+    Document before_; // since the last keepHeaders()
+    // For paragraphs that end another section now the one that did before; nothing if none did.
+    std::unordered_map<BlockId, std::optional<BlockId>> sectionEnds_;
+    bool losesSection_ = false;
     std::vector<Step> steps_;
     bool touchesMarkers_ = false;
 };
@@ -144,6 +160,8 @@ Emu availableWidth(const Document& document, const BlockPath& path, BlockId bloc
 
 // The place at the start of the first paragraph in the block, or nothing if it has none.
 std::optional<Position> startOf(const Block& block);
+// The same for the story, or Position{}.
+Position startOf(const Story& story);
 
 // The step that replaces the old children from `first` on, but only those between the first and the last that
 // changed. Nothing if none did.

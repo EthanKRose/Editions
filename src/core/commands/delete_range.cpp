@@ -268,6 +268,13 @@ std::optional<Position> startOf(const Block& block) {
     return first;
 }
 
+Position startOf(const Story& story) {
+    std::optional<Position> start; // an opaque block has no place
+    for (std::size_t i = 0; !start && i < story.blocks.size(); ++i)
+        start = startOf(story.blocks.at(i));
+    return start.value_or(Position{});
+}
+
 ParentId parentOf(const BlockPath& path) {
     return path.levels.size() == 1
                ? ParentId(path.story->id)
@@ -406,6 +413,7 @@ bool deleteStory(Draft& draft, const Range& range) {
     setAttrs(rest, attrsOf(*last));
     draft.add(ReplaceChildren{path->story->id, 0, all.size(),
                               std::vector<Block>{std::make_shared<const Paragraph>(std::move(rest))}});
+    draft.moveSectionEnd(from.block, to.block);
     draft.moveCaret({from.block, 0});
     return true;
 }

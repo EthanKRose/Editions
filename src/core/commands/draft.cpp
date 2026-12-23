@@ -36,6 +36,18 @@ bool tookMarkers(const Step& inverse) {
     return found;
 }
 
+// Whether a step took away paragraphs that end a section, by its inverse.
+bool tookSectionEnd(const Step& inverse) {
+    if (const auto* split = std::get_if<SplitParagraph>(&inverse))
+        return split->firstHalf.mark.sectionBreak != nullptr;
+    bool found = false;
+    if (const auto* children = std::get_if<ReplaceChildren>(&inverse))
+        walkChildren(children->newChildren, [&found](BlockId /*id*/, const Paragraph* paragraph) {
+            found = found || (paragraph && paragraph->mark.sectionBreak);
+        });
+    return found;
+}
+
 // Reading order: where the two ways down from the story part.
 bool isBefore(const BlockPath& a, const BlockPath& b) {
     const auto index = [](const BlockPath::Level& level) { return level.index; };
@@ -79,9 +91,26 @@ void Draft::add(const Step& step) {
         return;
     caret_ = applied.value().mapping.map(caret_, Gravity::Before).pos;
     touchesMarkers_ = touchesMarkers_ || tookMarkers(applied.value().inverse);
+    losesSection_ = losesSection_ || tookSectionEnd(applied.value().inverse);
+    if (const auto* join = std::get_if<JoinParagraphs>(&step)) {
+        moveSectionEnd(join->first, join->second);
+    } else if (const auto* split = std::get_if<SplitParagraph>(&step)) {
+        moveSectionEnd(split->newId, split->block);
+        sectionEnds_[split->block].reset(); // a break that it gets is a new one
+    }
+}
+
+std::optional<BlockId> Draft::sectionEndOf(BlockId now) const {
+    const auto found = sectionEnds_.find(now);
+    return found == sectionEnds_.end() ? now : found->second;
 }
 
 Transaction Draft::finish(UndoLabel label, CoalesceKey coalesce) const {
+    if (losesSection_) {
+        Draft kept = *this;
+        kept.keepHeaders();
+        return kept.finish(label, coalesce);
+    }
     Position caret = caret_;
     if (const Ref<Paragraph> paragraph = findParagraph(document_, caret.block))
         if (clusterStart(paragraph->text, caret.offset) != caret.offset)

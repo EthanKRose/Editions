@@ -54,6 +54,8 @@ public:
     Document resolved(const Document& document, bool takesPartners);
     // Where a place in the old document is then.
     Position placeOf(Position old) const;
+    // The paragraphs that now end a section which another one did, with that one.
+    const std::unordered_map<BlockId, BlockId>& sectionEnds() const { return sectionEnds_; }
 
 private:
     // Text that goes, in the offsets of its paragraph.
@@ -101,6 +103,7 @@ private:
     std::unordered_set<BlockId> removed_; // paragraphs that went because they were empty, and are in moved_
     std::unordered_map<BlockId, Position> instead_; // the places in the old document that stand for these
     std::unordered_map<BlockId, BlockId> next_;     // the first paragraph behind them that is left
+    std::unordered_map<BlockId, BlockId> sectionEnds_;
 };
 
 } // namespace de

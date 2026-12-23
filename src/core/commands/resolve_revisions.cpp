@@ -48,9 +48,12 @@ Transaction resolveRevisions(const EditContext& context, const RevisionFilter& f
     const Document now = resolver.resolved(document, true);
     Draft draft(document, {});
     replaceStories(draft, now);
+    for (const auto& [paragraph, old] : resolver.sectionEnds())
+        draft.moveSectionEnd(paragraph, old);
     placeAnchors(draft, document, now);
     if (now.finalSection != document.finalSection)
         draft.add(SetPart{now.finalSection});
+    draft.keepHeaders();
 
     Transaction result =
         draft.finish(resolution == Resolution::Accept ? UndoLabel::AcceptChanges : UndoLabel::RejectChanges);
@@ -59,6 +62,8 @@ Transaction resolveRevisions(const EditContext& context, const RevisionFilter& f
         return result;
     const auto placeOf = [&](Position old) {
         Position place = resolver.placeOf(old);
+        if (!findParagraph(draft.document(), place.block)) // in a header that nothing shows any more
+            place = startOf(*draft.document().stories->body());
         const Ref<Paragraph> paragraph = findParagraph(now, place.block);
         if (paragraph && clusterStart(paragraph->text, place.offset) != place.offset)
             place.offset = static_cast<std::uint32_t>(nextGrapheme(paragraph->text, place.offset));

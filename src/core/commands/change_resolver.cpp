@@ -284,6 +284,8 @@ Block ChangeResolver::finished(const Joined& joined) {
     Paragraph result;
     result.id = first->id;
     setAttrs(result, joined.attrs);
+    if (joined.parts.size() > 1 && joined.attrs.mark.sectionBreak)
+        sectionEnds_[first->id] = joined.parts.front()->id;
     if (joined.parts.size() == 1) {
         if (joined.attrs.mark.marks == first->mark.marks)
             return first;
@@ -470,6 +472,7 @@ Document ChangeResolver::resolved(const Document& document, bool takesPartners) 
         removed_.clear();
         instead_.clear();
         next_.clear();
+        sectionEnds_.clear();
         result = document;
         std::vector<Ref<Story>> stories;
         for (const Ref<Story>& old : document.stories->all()) {
