@@ -72,6 +72,9 @@ struct ParagraphInput {
 //   line counts as being there, if text is aligned to it or nothing else is on the line; else the tab goes to
 //   the next line. Text at a decimal stop is aligned at its first period. Bar tabs are no stops, and drawing
 //   them is left to the painter.
+// - Indents leave half an inch for text, or a quarter of a region that is narrower than two inches: first the
+//   one at the end gives way to that, then the one at the start. Behind a list label, a stop over the end of
+//   the line counts as the last place that leaves this room. Negative indents may reach out of the region.
 // - Justified text widens its spaces behind the last tab, also before a line break, as Word does. The last
 //   line and one before a page break stay as they are, except with Alignment::Distribute.
 // - A multiple of the line height adds space below the text, or takes it away above. An exact or least height

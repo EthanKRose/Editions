@@ -241,6 +241,47 @@ TEST_CASE("a hanging indent is a tab stop, and default stops may make no sense")
     }
 }
 
+TEST_CASE("a tab always moves to a stop behind it, also left of the region") {
+    const auto tabAt = [](double indent) {
+        return boxes(lines(with(only(&ParagraphProps::indentStart, pt(indent)), p(u"\tb")), 200));
+    };
+    CHECK(tabAt(-37) == Boxes{{-37, 1}, {-36, 5}});
+    CHECK(tabAt(-36) == Boxes{{-36, 36}, {0, 5}});
+    CHECK(tabAt(-35) == Boxes{{-35, 35}, {0, 5}});
+    CHECK(tabAt(-72) == Boxes{{-72, 36}, {-36, 5}});
+    CHECK(tabAt(0) == Boxes{{0, 36}, {36, 5}});
+}
+
+TEST_CASE("the first of several stops counts, and the first period") {
+    ParagraphProps props = tabs({{pt(20)}});
+    props.indentStart = pt(40);
+    props.indentFirstLine = pt(-40);
+    CHECK(boxes(lines(with(props, p(u"a\tb\tc")), 200)) ==
+          Boxes{{0, 5}, {5, 15}, {20, 5}, {25, 15}, {40, 5}});
+    const Broken number = lines(with(tabs({{pt(50), TabKind::Decimal}}), p(u"\t12.3.45")), 200);
+    CHECK(boxes(number) == Boxes{{0, 40}, {40, 35}});
+}
+
+TEST_CASE("indents leave room for text in the region") {
+    const auto first = [](double start, double end, double width) {
+        ParagraphProps props;
+        props.indentStart = pt(start);
+        props.indentEnd = pt(end);
+        return lines(with(props, p(u"aaa bbb ccc ddd")), width);
+    };
+    // Half an inch, which here is 7 letters.
+    CHECK(boxes(first(700, 0, 468)).at(0) == Box{432, 40});
+    CHECK(startsOf(first(700, 0, 468).layout) == Starts{0, 8, 15});
+    CHECK(startsOf(first(0, 700, 468).layout) == Starts{0, 8, 15});
+    CHECK(boxes(first(0, 700, 468)).at(0) == Box{0, 40});
+    CHECK(boxes(first(100, 150, 200)).at(0) == Box{14, 40}); // the start gives way
+    CHECK(boxes(first(100, 50, 200)).at(0).x == 100);
+    CHECK(boxes(first(40, 0, 40)).at(0) == Box{30, 10});  // a quarter of a narrow region
+    CHECK(boxes(first(20, 10, 55)).at(0) == Box{20, 20}); // that is room enough
+    ParagraphProps props = only(&ParagraphProps::indentFirstLine, pt(700));
+    CHECK(boxes(lines(with(props, p(u"aaa bbb ccc")), 100)).at(0) == Box{75, 20});
+}
+
 TEST_CASE("list labels stand before the first line") {
     const auto listed = [](Alignment alignment, LabelSuffix suffix, double indent, double hanging) {
         ParagraphProps props = only(&ParagraphProps::numbering, NumId{1});
@@ -391,6 +432,25 @@ TEST_CASE("the space between paragraphs") {
     bad.spaceBefore = std::numeric_limits<Emu>::min();
     bad.spaceAfter = std::numeric_limits<Emu>::max();
     CHECK(spaceBetween(&bad, bad) == maxLength);
+}
+
+TEST_CASE("the text behind a label stays in the region") {
+    const auto listed = [](const std::u16string& label, Emu stop) {
+        Document document = doc(with(only(&ParagraphProps::numbering, NumId{1}), p(u"aa bb")));
+        NumberingLevel level;
+        level.text = label;
+        level.paragraph = ref(tabs({{stop}}));
+        Numbering numbering;
+        numbering.abstracts.push_back({{0}, {level}, {}, {}, {}});
+        numbering.instances.push_back({{1}, {0}, {}});
+        document.numbering = ref(numbering);
+        return lines(document, 100);
+    };
+    CHECK(boxes(listed(u"-", pt(300))) == Boxes{{0, 5}, {75, 25}}); // as if that were its indent
+    CHECK(boxes(listed(u"-", pt(80))) == Boxes{{0, 5}, {80, 15}});
+    CHECK(boxes(listed(std::u16string(30, u'-'), pt(300))) == Boxes{{0, 150}, {150, 5}});
+    for (const Emu stop : {std::numeric_limits<Emu>::min(), Emu{-1}, Emu{0}, std::numeric_limits<Emu>::max()})
+        CHECK(listed(u"-", stop).layout.lines.back()->end == 5);
 }
 
 TEST_CASE("sizes from a damaged file") {

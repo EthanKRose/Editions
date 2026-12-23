@@ -210,6 +210,22 @@ TEST_CASE("notes are numbered through the document") {
     CHECK(line.parts.at(0).glyphs.visual.at(0).glyphs == std::vector<std::uint32_t>{u'3'});
 }
 
+TEST_CASE("the time for one paragraph over very many pages is in proportion to them") {
+    // Each page counted all pictures again once, which took minutes for this one.
+    constexpr std::size_t count = 100'000;
+    Image image;
+    image.width = image.height = pt(50);
+    const Piece one = obj(image);
+    Piece all = one;
+    all.text = std::u16string(count, u'\uFFFC');
+    all.objects.assign(count, one.objects.front());
+    const LayoutState state =
+        laidOut(pages(p({obj(NoteRef{{2}, false}), all, obj(NoteRef{{2}, false})}), p()));
+    CHECK(state.pages.size() >= count / 2);
+    CHECK(state.pages.at(count / 4)->end.notesBefore == 1);
+    CHECK(state.pages.back()->end.notesBefore == 2);
+}
+
 TEST_CASE("two layouts of one document are equal, and any difference counts") {
     const Document document = pages(rows(3), p({r(u"aaaa "), r(u"b", bold())}), opaque(), p());
     const LayoutState state = laidOut(document);

@@ -119,6 +119,11 @@ private:
     StyleResolver resolverBefore_, resolverAfter_;
 };
 
+// A line of a leaf, or the end of the document.
+struct Place {
+    std::size_t leaf = 0, line = 0;
+};
+
 } // namespace
 
 class LayoutJob::Builder {
@@ -152,13 +157,19 @@ public:
     }
 
 private:
-    // A line of a leaf, or the end of the document.
-    struct Place {
-        std::size_t leaf = 0, line = 0;
-    };
     struct CountedFlow {
         Flow flow;
-        std::uint32_t notesBefore = 0;
+        std::uint32_t notesBefore = 0; // numbered ones before the item `next` of the content
+        std::size_t next = 0;
+
+        // Goes on to this offset: a paragraph over many pages is counted once, not once for each of them. A
+        // box has no content.
+        std::uint32_t countTo(std::uint32_t offset) {
+            if (flow.content)
+                for (; next < flow.content->items.size() && flow.content->items[next].offset < offset; ++next)
+                    notesBefore += flow.content->items[next].isNumberedNote() ? 1U : 0U;
+            return notesBefore;
+        }
     };
     // The lines of one leaf on the page, from this one on.
     struct Piece {
@@ -278,9 +289,11 @@ private:
         flows_.clear();
         firstFlow_ = state_.reach.back().end;
         notes_ = start.notesBefore;
-        if (start.offset > 0) // the leaf counts from its own start
-            notes_ -=
-                notesIn(cache_.content(state_.document, state_.derived, leaves()[firstFlow_]), start.offset);
+        if (start.offset > 0) { // the leaf counts from its own start
+            CountedFlow leaf;
+            leaf.flow.content = cache_.content(state_.document, state_.derived, leaves()[firstFlow_]);
+            notes_ -= leaf.countTo(start.offset);
+        }
         startPage({firstFlow_, start.linesBefore}, start);
     }
 
@@ -304,10 +317,10 @@ private:
         result.section = state_.leaves->sections[leaf.section];
         if (firstFlow_ + flows_.size() <= place.leaf) // not reached yet, so notes_ counts up to it
             return result;
-        const CountedFlow& counted = flows_[place.leaf - firstFlow_];
+        CountedFlow& counted = flows_[place.leaf - firstFlow_];
         result.offset = counted.flow.layout->lines[place.line]->begin;
         result.linesBefore = static_cast<std::uint32_t>(place.line);
-        result.notesBefore = counted.notesBefore + notesIn(counted.flow.content, result.offset);
+        result.notesBefore = counted.countTo(result.offset);
         return result;
     }
 
@@ -334,18 +347,9 @@ private:
             flows_.push_back(
                 {cache_.get(state_.document, state_.derived, leaves()[leaf], page_.body.rect.width, notes_),
                  notes_});
-            notes_ += notesIn(flows_.back().flow.content, 0xFFFFFFFF);
+            notes_ = CountedFlow(flows_.back()).countTo(0xFFFFFFFF);
         }
         return flows_[leaf - firstFlow_].flow;
-    }
-
-    // The numbered notes before this offset. A box has no content.
-    static std::uint32_t notesIn(const Ref<InlineContent>& content, std::uint32_t end) {
-        std::uint32_t result = 0;
-        if (content)
-            for (const InlineItem& item : content->items)
-                result += item.offset < end && item.isNumberedNote() ? 1U : 0U;
-        return result;
     }
 
     const LayoutState base_;

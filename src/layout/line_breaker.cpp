@@ -37,6 +37,14 @@ struct Segment {
     std::uint32_t length = 0; // of the shaped text
 };
 
+// Of a list item. Not inside Breaker, which has an optional one: Clang could not tell there that a member
+// with default values can be constructed.
+struct Label {
+    LinePart part;
+    FontMetrics metrics;
+    Emu shift = 0;
+};
+
 bool endsPage(const InlineItem& item) {
     return item.kind == ItemKind::PageBreak || item.kind == ItemKind::ColumnBreak;
 }
@@ -227,11 +235,11 @@ private:
     Emu startOf(std::size_t firstAtom) {
         label_.reset();
         hangingStop_.reset();
-        const Emu indent = limited(props_.indentStart.value_or(0), -maxLength);
+        const Emu indent = std::min(limited(props_.indentStart.value_or(0), -maxLength), lastStart());
         if (firstAtom > 0 || from_ > 0)
             return indent;
         const Emu hanging = limited(props_.indentFirstLine.value_or(0), -maxLength);
-        const Emu start = indent + hanging;
+        const Emu start = std::min(indent + hanging, lastStart());
         if (hanging < 0)
             hangingStop_ = indent;
         return input_.label ? addLabel(start) : start;
@@ -258,7 +266,10 @@ private:
                                                                 : 0;
         label_->part.x = start - before;
         const Emu end = start - before + label_->part.width;
-        return label.suffix == LabelSuffix::Tab ? nextStop(end).position : end;
+        if (label.suffix != LabelSuffix::Tab)
+            return end;
+        const Emu stop = nextStop(end).position;
+        return stop > limit() ? std::max(end, lastStart()) : stop;
     }
 
     // The first stop behind this place.
@@ -273,15 +284,21 @@ private:
         } else {
             const Emu asked = limited(input_.defaultTabStop);
             const Emu step = asked > 0 ? asked : fromTwips(720);
-            result.position = (x / step + (x >= 0 ? 1 : 0)) * step;
+            result.position = x >= 0 ? (x / step + 1) * step : -((-x - 1) / step) * step;
         }
         return result;
     }
 
-    Emu limit() const { return width_ - limited(props_.indentEnd.value_or(0), -maxLength); }
+    // What indents leave for text: half an inch, or a quarter of a narrow region.
+    Emu leastRoom() const { return std::min(fromPoints(36), width_ / 4); }
+    Emu limit() const {
+        return width_ - std::min(limited(props_.indentEnd.value_or(0), -maxLength), width_ - leastRoom());
+    }
+    Emu lastStart() const { return limit() - leastRoom(); }
 
-    // Adds the atom to the line, and says whether it is a tab that has to go to the next line.
-    bool add(Ruler& ruler, const Atom& atom, bool isFirst) const {
+    // Adds the atom to the line, and says whether it is a tab to a stop behind the end of the line, which
+    // goes to the next line if it is not the first on this one.
+    bool add(Ruler& ruler, const Atom& atom) const {
         if (!atom.item || atom.item->kind != ItemKind::Tab) {
             ruler.addText(atom.advance, atom.isSpace, !atom.item && content_.text[atom.begin] == u'.');
             return false;
@@ -292,7 +309,7 @@ private:
         if (isBehind)
             stop.position = std::max(from, ruler.limit());
         ruler.addTab(stop.position, stop.kind);
-        return isBehind && stop.kind == TabKind::Start && !isFirst;
+        return isBehind && stop.kind == TabKind::Start;
     }
 
     // Behind the last atom of the line that begins with `first`.
@@ -301,7 +318,7 @@ private:
         std::size_t lastBreak = first;
         for (std::size_t i = first; i < atoms_.size(); ++i) {
             const Atom& atom = atoms_[i];
-            const bool isLeft = add(ruler, atom, i == first);
+            const bool isLeft = add(ruler, atom);
             const bool needsRoom = !atom.isSpace && !atom.endsLine();
             if (i > first && (isLeft || (needsRoom && ruler.isTooLong())))
                 return lastBreak > first ? lastBreak : i;
@@ -356,7 +373,7 @@ private:
             if (!atom.item) {
                 Emu measured = 0;
                 for (; i < last && !atoms_[i].item && atoms_[i].segment == atom.segment; ++i) {
-                    add(ruler, atoms_[i], i == first);
+                    add(ruler, atoms_[i]);
                     measured += atoms_[i].advance;
                 }
                 part.end = endOf(i - 1);
@@ -370,7 +387,7 @@ private:
                 if (atom.item->kind == ItemKind::Tab) {
                     const Emu from = ruler.end();
                     endSection();
-                    add(ruler, atom, i - 1 == first);
+                    add(ruler, atom);
                     part.kind = LinePart::Kind::Tab;
                     part.leader = nextStop(from).leader;
                     part.x = from; // its width is known when the text behind it is
@@ -378,7 +395,7 @@ private:
                     section = line.parts.size();
                     continue;
                 }
-                add(ruler, atom, i - 1 == first);
+                add(ruler, atom);
                 if (endsLine(*atom.item) ||
                     (atom.item->kind == ItemKind::Note && !atom.item->isNumberedNote()))
                     continue;
@@ -542,12 +559,6 @@ private:
         }
     }
     bool isWidened(const Atom& atom) const { return atom.isSpace && content_.text[atom.begin] == u' '; }
-
-    struct Label {
-        LinePart part;
-        FontMetrics metrics;
-        Emu shift = 0;
-    };
 
     const ParagraphInput& input_;
     const InlineContent& content_;

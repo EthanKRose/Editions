@@ -57,8 +57,12 @@ TEST_CASE("golden pages: sizes and margins of sections, and breaks") {
 
 TEST_CASE("golden pages: a chain of headings, longer than a page and shorter") {
     const ParagraphProps next = only(&ParagraphProps::keepWithNext, true);
-    check("pages-keep-next", doc(rows(u'a', 1), rows(u'b', 4, next), rows(u'c', 1, next), rows(u'd', 1, next),
-                                 rows(u'e', 3), rows(u'f', 1, next), rows(u'g', 1, next), rows(u'h', 2)));
+    check("pages-keep-next",
+          doc(rows(u'a', 1), rows(u'b', 4, next), rows(u'c', 1, next), rows(u'd', 1, next), rows(u'e', 3),
+              rows(u'f', 1, next), rows(u'g', 1, next), rows(u'h', 2),
+              // From here on no page may end before `q`, so one ends where it is full.
+              rows(u'i', 1, next), rows(u'j', 1, next), rows(u'k', 1, next), rows(u'l', 1, next),
+              rows(u'm', 1, next), rows(u'n', 1, next), rows(u'o', 1, next), rows(u'p', 1), rows(u'q', 1)));
 }
 
 TEST_CASE("golden pages: lines kept together, widows and orphans") {
