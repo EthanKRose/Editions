@@ -51,10 +51,14 @@ struct Cluster {
 };
 
 // The font face that was really used, as a plain value: any thread can make its own font object from it.
+// Weight and italic are those that were asked for. Where the family has no such face, the system may imitate
+// it, and the face itself does not tell.
 struct FontId {
     std::u16string family = {}, style = {};
     Emu size = 0;
     std::uint32_t headChecksum = 0; // of the head table; tells two versions of a face apart
+    int weight = 400;
+    bool italic = false;
     bool operator==(const FontId&) const = default;
 };
 

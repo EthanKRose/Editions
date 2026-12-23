@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstddef>
 #include <map>
+#include <tuple>
 #include <utility>
 
 // How it works. Qt shapes each paragraph once, at one large size, and shape() copies all of it into plain
@@ -354,14 +355,14 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
     if (count == 0)
         return;
     std::vector<double> widths(count, 0.0); // in pixels, of a whole ligature at its first cluster
-    std::map<std::pair<std::size_t, Emu>, std::uint32_t> faces; // by loaded face and size
-    const auto faceFor = [&](std::size_t loaded, Emu size) {
-        const auto [face, added] =
-            faces.try_emplace({loaded, size}, static_cast<std::uint32_t>(shaped.faces.size()));
+    std::map<std::tuple<std::size_t, Emu, int, bool>, std::uint32_t> faces; // by loaded face and request
+    const auto faceFor = [&](std::size_t loaded, const FontRequest& font) {
+        const auto [face, added] = faces.try_emplace({loaded, font.size, font.weight, font.italic},
+                                                     static_cast<std::uint32_t>(shaped.faces.size()));
         if (added)
-            shaped.faces.push_back(
-                {{loaded_[loaded].family, loaded_[loaded].style, size, loaded_[loaded].headChecksum},
-                 scaled(loaded_[loaded], size)});
+            shaped.faces.push_back({{loaded_[loaded].family, loaded_[loaded].style, font.size,
+                                     loaded_[loaded].headChecksum, font.weight, font.italic},
+                                    scaled(loaded_[loaded], font.size)});
         return face->second;
     };
 
@@ -386,9 +387,10 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
     layout.setTextOption(option);
 
     // The width of a part of the text in pixels. Appends its glyphs.
-    const auto read = [&](const QTextLine& line, std::size_t from, std::size_t to, Emu size, double pen,
-                          bool& cut) {
+    const auto read = [&](const QTextLine& line, std::size_t from, std::size_t to, const FontRequest& request,
+                          double pen, bool& cut) {
         cut = false;
+        const Emu size = request.size;
         const auto runs =
             line.glyphRuns(static_cast<int>(from), static_cast<int>(to - from),
                            QTextLayout::RetrieveGlyphIndexes | QTextLayout::RetrieveGlyphPositions);
@@ -401,7 +403,7 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
             const QList<QPointF> positions = run.positions();
             const QRawFont font = run.rawFont();
             const std::size_t loaded = load(font);
-            const std::uint32_t face = faceFor(loaded, size);
+            const std::uint32_t face = faceFor(loaded, request);
 
             // The rectangle holds the exact advances with kerning, but only if they are not zero: then Qt
             // answers with the ink of the glyphs instead.
@@ -442,7 +444,7 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
             std::size_t next = i + 1;
             std::size_t to = std::min(shaped.end(i), lineEnd);
             ClusterDetails& details = shaped.details[i];
-            const Emu size = shaped.styles[details.style].font.size;
+            const FontRequest& font = shaped.styles[details.style].font;
             if (details.glyphCount == 0)
                 details.firstGlyph = static_cast<std::uint32_t>(shaped.glyphs.size());
             if (from >= spaces && !isSilent(shaped.text[from])) {
@@ -450,13 +452,13 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
                     lineEndSpaces.push_back(i);
             } else if (!isSilent(shaped.text[from])) {
                 bool cut = false;
-                double width = read(line, from, to, size, widths[i], cut);
+                double width = read(line, from, to, font, widths[i], cut);
                 while (cut && next < count && shaped.end(next - 1) == to && to < lineEnd) {
                     to = std::min(shaped.end(next), lineEnd);
                     shaped.details[next].ligature = static_cast<std::uint32_t>(i);
                     ++next;
                     shaped.glyphs.resize(details.firstGlyph);
-                    width = read(line, from, to, size, widths[i], cut);
+                    width = read(line, from, to, font, widths[i], cut);
                 }
                 widths[i] = std::clamp(widths[i] + width, 0.0, maxPixels);
                 // Some systems give direction marks and joiners an empty glyph, others none.
@@ -501,7 +503,7 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
         bool cut = false;
         details.firstGlyph = static_cast<std::uint32_t>(shaped.glyphs.size());
         widths[space] =
-            read(line, offset - begin, offset - begin + 1, shaped.styles[details.style].font.size, 0, cut);
+            read(line, offset - begin, offset - begin + 1, shaped.styles[details.style].font, 0, cut);
         details.glyphCount = static_cast<std::uint32_t>(shaped.glyphs.size()) - details.firstGlyph;
         single.endLayout();
         previous = space;

@@ -553,6 +553,43 @@ TEST_CASE("the font ID names the face that was used, with a checksum of its head
     CHECK(closeTo(bold.width, fromUnits(787)));
 }
 
+TEST_CASE("italic text uses the italic face") {
+    FontRequest request = font(u"Noto Sans");
+    request.italic = true;
+    const auto shaper = makeQtTextShaper();
+    const LineGlyphs line = shaper->line(*shaper->shape(u"ab", all(request), ltr), 0, 2);
+    REQUIRE(line.visual.size() == 1);
+    CHECK(line.visual[0].font.style == u"Italic");
+    CHECK(line.visual[0].font.italic);
+    CHECK(closeTo(line.width, fromUnits(1147)));
+}
+
+TEST_CASE("bold and italic stay visible where the font has no such face") {
+    // Noto Serif is loaded in one style only.
+    const auto shaper = makeQtTextShaper();
+    const FontRequest regular = font(u"Noto Serif");
+    FontRequest bold = regular, italic = regular;
+    bold.weight = 700;
+    italic.italic = true;
+    const auto whole = [&](const FontRequest& request) {
+        return shaper->line(*shaper->shape(u"aabb", all(request), ltr), 0, 4);
+    };
+    CHECK(whole(regular).visual.at(0).font.weight == 400);
+    CHECK(whole(bold).visual.at(0).font.weight == 700);
+    CHECK(!(whole(bold) == whole(regular)));
+    CHECK(whole(italic).visual.at(0).font.italic);
+    CHECK(!(whole(italic) == whole(regular)));
+    for (const FontRequest& half : {bold, italic}) {
+        const auto shaped =
+            shaper->shape(u"aabb", std::vector<StyledSpan>{{0, 2, regular}, {2, 4, half}}, ltr);
+        const LineGlyphs line = shaper->line(*shaped, 0, 4);
+        REQUIRE(line.visual.size() == 2);
+        CHECK(line.visual[1].clusters == std::vector<std::uint32_t>{2, 3});
+        CHECK(line.visual[1].font.weight == half.weight);
+        CHECK(line.visual[1].font.italic == half.italic);
+    }
+}
+
 TEST_CASE("a face has one ID, however its family is written in the document") {
     const auto shaper = makeQtTextShaper();
     const auto id = [&](std::u16string family) {

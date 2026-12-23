@@ -20,13 +20,14 @@ It is not built, run, linked or shipped by this project.
 
 ## Test fonts
 
-Committed unchanged in `tests/fixtures/fonts` (1.5 MB) and used by tests only; not shipped in the app. All are under the
+Committed unchanged in `tests/fixtures/fonts` (2 MB) and used by tests only; not shipped in the app. All are under the
 SIL Open Font License 1.1, stated in each font's own name table and in the license file beside it, both read on
 2026-12-22. No reserved font names are declared. Do not subset, convert or rename them.
 
 | File | Version | Copyright | Source | SHA-256 |
 |---|---|---|---|---|
 | `NotoSans-Regular.ttf` | 2.015 | 2022 The Noto Project Authors | N `fonts/NotoSans/unhinted/ttf` | `f3961a9cde016d41a4879aecda1474d3a36d6bf54fa0e4643de029cc2248b0e8` |
+| `NotoSans-Italic.ttf` | 2.015 | 2022 The Noto Project Authors | N `fonts/NotoSans/unhinted/ttf` | `678288f868807d4d64a6f3b51466871d117d915780381ce9d0ed4b3bcbd06d37` |
 | `NotoSerif-Regular.ttf` | 2.015 | 2022 The Noto Project Authors | N `fonts/NotoSerif/unhinted/ttf` | `a15cfbbc1539d707115111d672d590a3d70d4f74b4c0a315956da20ae19a14e1` |
 | `NotoSansArabic-Regular.ttf` | 2.013 | 2022 The Noto Project Authors | N `fonts/NotoSansArabic/unhinted/ttf` | `bd86ca02f087d7f3c3788ba458fb6b73744c7639ed276b8d870dba6def6c40d0` |
 | `NotoSansHebrew-Regular.ttf` | 3.001 | 2024 The Noto Project Authors | N `fonts/NotoSansHebrew/unhinted/ttf` | `04272f5600d0ec816d31d0df73b23aa8d3501ea359ebe820da31c11ffcf00853` |

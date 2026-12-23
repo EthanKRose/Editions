@@ -15,8 +15,9 @@ int main(int argc, char** argv) {
         qputenv("QT_QPA_PLATFORM", "offscreen"); // also while CTest only asks for the names of the tests
     const QGuiApplication app(argc, argv);
 
-    for (const char* file : {"NotoSans-Regular", "NotoSerif-Regular", "NotoSansArabic-Regular",
-                             "NotoSansHebrew-Regular", "NotoSansHebrew-Bold", "NotoEmoji-Regular"}) {
+    for (const char* file :
+         {"NotoSans-Regular", "NotoSans-Italic", "NotoSerif-Regular", "NotoSansArabic-Regular",
+          "NotoSansHebrew-Regular", "NotoSansHebrew-Bold", "NotoEmoji-Regular"}) {
         const QString path = QStringLiteral(DE_FIXTURE_DIR "/fonts/%1.ttf").arg(QLatin1StringView(file));
         if (QFontDatabase::addApplicationFont(path) < 0) {
             std::fprintf(stderr, "cannot load %s\n", qPrintable(path));
