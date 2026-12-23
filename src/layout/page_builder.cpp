@@ -267,13 +267,16 @@ private:
             const auto startOf = [this](std::size_t page) {
                 return page > 0 ? base_.reach[page - 1].end : 0;
             };
-            while (nextInBase_ < base_.pages.size() && startOf(nextInBase_) < leaf)
+            const auto isBehind = [&](std::size_t page) { // one paragraph can be on very many pages
+                return startOf(page) < leaf ||
+                       (startOf(page) == leaf && base_.pages[page]->start.offset < start.offset);
+            };
+            while (nextInBase_ < base_.pages.size() && isBehind(nextInBase_))
                 ++nextInBase_;
-            for (std::size_t i = nextInBase_; i < base_.pages.size() && startOf(i) == leaf; ++i)
-                if (base_.pages[i]->start == start) {
-                    take(i, base_.pages.size(), backInBase_, back_);
-                    return;
-                }
+            if (nextInBase_ < base_.pages.size() && base_.pages[nextInBase_]->start == start) {
+                take(nextInBase_, base_.pages.size(), backInBase_, back_);
+                return;
+            }
         }
         startPage(next, start);
     }
