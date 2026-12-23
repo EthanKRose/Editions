@@ -91,3 +91,6 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-23 | A new section starts on a new page, with the same properties and headers, and its page numbers go on | As Word does for "Next page", its most common break |
 | 2026-12-23 | Styles may follow each other in a circle through `next`; only `basedOn` may not | Word allows it, so its files can have it, and nothing walks along `next` |
 | 2026-12-23 | Limits: 64 styles based on one another, 20,000,000 characters put in by one Replace All | Opened files and replacements must not take all memory |
+| 2026-12-23 | New documents kern text from 1 point on | Current versions of Word name a kerning limit in their own defaults, and text looks better |
+| 2026-12-23 | Small capitals are drawn at 80% of the size | LibreOffice does it so; Word's factor is not documented. Compare in M4 |
+| 2026-12-23 | Some borders are drawn plainer: Thick is one line, Double and Triple have equal lines and gaps, corners of patterns are not aligned | Few cases in the painter; nobody has missed them yet |

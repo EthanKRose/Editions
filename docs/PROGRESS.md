@@ -1,7 +1,7 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, planned in `docs/plans/M3.md`. M2 is finished and tagged `m2`.
-**Current task:** M3.2, looks that are not drawn yet. M3.1, the missing commands, is written; its review is running
+**Current task:** M3.3, tables. M3.1 (commands) and M3.2 (looks) are written and reviewed; the second look at the fixes of M3.1 is running, those of M3.2 come with M3.3
 **Last verified commit:** a244ada (end of M2; CI run 51338550660, all six jobs)
 **Next action:** go on with `docs/plans/M3.md` on the branch `m3-everyday-formatting`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
 
@@ -99,7 +99,8 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Known problems
 
-- With tracking on, text that an input method puts beside a selection, which it replaces as well, can be in another paragraph or look different once accepted than without tracking. Cause: `insertComposed` joins two edits, and the second does not see what the paragraphs will be. Tracking cannot be turned on before M6; fix it there. Until then the accept law leaves out the generator command "input method beside a selection" (seeds 20261612 and 20261415). The command "input method" can meet it too, rarely (seeds 106005154 and 107017438).
+- With tracking on: Enter, formatting of the new paragraph mark, another author, Enter again, and reject all leaves the new formatting on the mark (property seed 117011196). Tracking cannot be turned on before M6; fix it there.
+- With tracking on, text that an input method puts beside a selection, which it replaces as well, can be in another paragraph or look different once accepted than without tracking. Cause: `insertComposed` joins two edits, and the second does not see what the paragraphs will be. Tracking cannot be turned on before M6; fix it there. Until then the accept law leaves out the generator command "input method beside a selection" (seeds 20261612 and 20261415). The command "input method" can meet it too, rarely (seeds 106005154, 107017438 and 112015381).
 - Beyond about 500 pages, an edit that moves all lines shapes again, on the worker, what does not fit in the line store: 0.5 s on 902 pages.
 - Undo that gives back a selection out of sight does not scroll there. To do in M3.6.
 - After a command over a long selection, seen far down in the document, the highlight is missing until the worker is done: 0.25 s on 82 pages, 1.3 s on 443. To do in M3.6.
@@ -113,18 +114,16 @@ The milestone review confirmed 8 minor findings. All are fixed.
 ## Notes for later milestones
 
 - **M6:** Tracked paragraph marks and tracked changes of formatting are not painted yet.
-- **M3:** Not drawn yet: borders and shading of paragraphs, shading of runs, leaders behind list labels. No visible control may offer them before they are.
-- **M3:** Tables need `flowBlock`, `BreakState` and nested fragments (SPEC 7.3). Not shown yet: restarts of note numbering. A paragraph that is all hidden still takes an empty line; Word shows none.
-- **M4, compare with Word:** the space between two paragraphs is the sum of both; rules of lines and pages that the spec did not give are listed in `docs/DECISIONS.md`, 2026-12-23.
+- **M3:** Tables need `flowBlock`, `BreakState` and nested fragments (SPEC 7.3). Not shown yet: restarts of note numbering.
+- **M4, compare with Word:** whether hidden list items count in the numbering (ours do), the size of small capitals, and that a paragraph mark counts in the height of the last line; the space between two paragraphs is the sum of both; rules of lines and pages that the spec did not give are listed in `docs/DECISIONS.md`, 2026-12-23.
 - **M3, moved from M2.6 (SPEC 7.8):** page number fields, together with headers and footers. Tests: `Page`, `NumPages`, `PageRef` with number formats; a missing target; a reference that grows from 9 to 10 and moves its own target; at most 5 passes; the shown numbers match the final pages; the document and `isModified()` are untouched. `computeDerivedData` does not carry `pageValues` over.
 - **M6:** In the `Final` view, a paragraph whose mark is deleted should be shown joined to the next one. Layout takes one paragraph at a time and does not do that; the view cannot be chosen before M6.
-- **M3:** Capitals, small capitals, horizontal scaling and the kerning limit are resolved but not shown yet (`inline_content.h`). Capitals need an upper-case function in core. The commands that set them come with the font dialog.
 - **M3:** The first command that changes properties of a table, row, cell or section must record them when tracking is on (SPEC 6.4). No such command exists yet; accepting and rejecting such records works.
 - **M6:** SPEC 6.4 lets the status bar say when a tracked deletion leaves a content control or unknown block in place. `deleteSelection` does not report that yet.
 - **M4:** `validate` does not check how deep blocks and fields nest; paste and new tables do. The importer must check both while it reads, before it builds the tree: only freeing 1,000 nested fields overflows the 1 MB stack of Windows. To test with such a stack here: `bash -c 'ulimit -s 1024; ctest --preset debug'` (it has no effect from zsh).
 - **M7:** A command that puts a new contents list into a document; and the number of a numbered heading in its entry ("1.1 Title"), as Word shows it.
 - **M7:** Check in Word what a `Ref` to the number of a paragraph without a number shows. We show `0`, from memory.
-- **Known problem, rare:** with tracking on, text typed before a deleted field marker that has a combining accent or a zero-width joiner right behind it can come out in another order after accepting than without tracking (property seeds 720475, 798172, 30041045, 70008685, 81040018, 81051421, 81094340 and 106000645 of the accept law, about 1 in 50,000). It needs a rule for the caret there.
+- **Known problem, rare:** with tracking on, text typed before a deleted field marker that has a combining accent or a zero-width joiner right behind it can come out in another order after accepting than without tracking (property seeds 720475, 798172, 30041045, 70008685, 81040018, 81051421, 81094340, 106000645, 112007010 and 113007567 of the accept law, about 1 in 50,000). It needs a rule for the caret there.
 - **M4:** `w14:paraId` and `w14:textId` on ordinary paragraphs have no place in the model. Decide whether the importer drops them, as it does `w:rsid*`, and say so in SPEC 8.2.
 - **M4:** SPEC 6.3 lets the importer merge equal author and date into one pointer. Two separate actions can then become one after a save, and `==` sees the difference.
 - **M4:** The importer checks `DocumentLimits::tableColumns` before it calls `repairTable`, which allocates the width a row claims.
