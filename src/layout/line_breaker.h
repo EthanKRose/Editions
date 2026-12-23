@@ -89,6 +89,14 @@ struct ParagraphInput {
 ParagraphLayout breakLines(const ParagraphInput& input, TextShaper& shaper, Emu width,
                            std::uint32_t fromOffset = 0);
 
+// How wide a region the text of a paragraph asks for, with its indents: so that no word is broken, and so
+// that a line ends only at a break. Not negative.
+struct ContentWidths {
+    Emu least = 0, most = 0;
+    bool operator==(const ContentWidths&) const = default;
+};
+ContentWidths contentWidths(const ParagraphInput& input, TextShaper& shaper);
+
 // Where the lines of a paragraph with these resolved properties begin and end in a region of this width, from
 // the side where its text starts. A first line that hangs out counts, one that is indented does not.
 struct TextEdges {

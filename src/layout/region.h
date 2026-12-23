@@ -18,7 +18,7 @@ struct Rect {
     bool operator==(const Rect&) const = default;
 };
 
-// Headers, footers, cells and notes get theirs with M3 and M5.
+// Headers, footers and notes get theirs with M3 and M5. That of a cell is only a width.
 enum class RegionKind : std::uint8_t { Body };
 
 // A rectangle that content flows into (docs/SPEC.md 7.3).

@@ -14,19 +14,40 @@ struct Leaf {
     const OpaqueBlock* opaque = nullptr;
     TablePlace place = {};
     std::size_t section = 0; // an index in Leaves::sections
-    bool hasFields = false;
+    bool hasFields = false, hasNotes = false;
 
     BlockId id() const { return paragraph ? (*paragraph)->id : opaque->id; }
 };
 
-// All leaves of the body in reading order. This is how M2 shows tables: each cell below the one before it.
-// Immutable once shared; use it only while the document or a copy of it lives.
+// A row of a table that is in no other table, and its leaves: those from `first` up to `end`.
+struct LeafRow {
+    std::size_t table = 0; // an index in Leaves::tables
+    std::size_t first = 0, end = 0;
+};
+struct LeafTable {
+    const Ref<Table>* table = nullptr;
+    std::size_t firstRow = 0;       // an index in Leaves::rows; the others follow it, if there are any
+    std::size_t first = 0, end = 0; // the leaves
+};
+
+// All leaves of the body in reading order: in a table row by row and cell by cell, also those of tables in
+// cells. Immutable once shared; use it only while the document or a copy of it lives.
 struct Leaves {
     std::vector<Leaf> all;
     std::vector<Ref<SectionProps>> sections;
+    std::vector<LeafTable> tables; // the outermost ones
+    std::vector<LeafRow> rows;     // of all these tables
 
     Leaves() = default;
     explicit Leaves(const Document& document);
+
+    const LeafRow* rowOf(std::size_t leaf) const; // null for one that is in no table
+    // The first leaf of its row, or itself.
+    std::size_t unitOf(std::size_t leaf) const;
 };
+
+// How many leaves there are in these blocks.
+std::size_t leavesIn(const BlockList& blocks);
+std::size_t leavesIn(const Row& row);
 
 } // namespace de

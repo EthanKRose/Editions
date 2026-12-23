@@ -167,6 +167,28 @@ void drawBorders(QPainter& painter, const QRectF& rect, const ParagraphBox& box)
     painter.restore();
 }
 
+void drawTableLine(QPainter& painter, const TableLine& line) {
+    const QTransform device = painter.deviceTransform();
+    const QRect place = inPixels(device, QRectF(toPoints(line.rect.x), toPoints(line.rect.y),
+                                                toPoints(line.rect.width), toPoints(line.rect.height)));
+    painter.save();
+    painter.setTransform(device.inverted(), true);
+    Borders lines(painter, device);
+    int from = place.y(), to = place.y() + place.height();
+    if (line.isAcross) {
+        from = place.x();
+        to = place.x() + place.width();
+        if (lineCount(line.corner) > 0) {
+            const double corner = toPoints(line.rect.x + line.rect.width - thicknessOf(line.corner));
+            to = qRound(device.map(QPointF(corner, 0)).x()) + lines.thickness(line.corner);
+        }
+    }
+    for (int i = 0; i < lineCount(line.border); ++i)
+        lines.draw(line.border, line.isAcross, from, to,
+                   (line.isAcross ? place.y() : place.x()) + 2 * i * lines.width(line.border));
+    painter.restore();
+}
+
 void drawZigzag(QPainter& painter, const QPolygonF& points, const QColor& color, double thickness) {
     QList<QLineF> lines;
     for (qsizetype i = 1; i < points.size(); ++i)

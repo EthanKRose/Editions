@@ -118,25 +118,52 @@ public:
 
     // All that is behind text goes first: lines may overlap. Borders lie over the shading of neighbours.
     void run() {
+        for (const CellBox& cell : page_.cells) // those of tables in a cell come later
+            if (isInArea(cell.rect.y, cell.rect.height))
+                fillBox(painter_, inPoints(cell.rect), colorOf(cell.shading));
         for (const bool isShading : {true, false})
             for (const PlacedFragment& placed : page_.items)
-                drawParagraphBox(placed, isShading);
+                drawClipped(placed, [&] { drawParagraphBox(placed, isShading); });
+        for (const TableLine& line : page_.lines)
+            if (const Emu over = fromPoints(pixel_);
+                isInArea(line.rect.y - over, line.rect.height + 2 * over))
+                drawTableLine(painter_, line);
         for (const bool isBehind : {true, false})
             for (const PlacedFragment& placed : page_.items)
-                for (const PlacedLine& line : placed.fragment->lines)
-                    if (canShow(*line.line, placed.origin.y + line.y))
-                        drawLine(placed, line, isBehind);
+                drawClipped(placed, [&] {
+                    for (const PlacedLine& line : placed.fragment->lines)
+                        if (canShow(*line.line, placed.origin.y + line.y))
+                            drawLine(placed, line, isBehind);
+                });
     }
 
 private:
+    static QRectF inPoints(const Rect& rect) {
+        return {toPoints(rect.x), toPoints(rect.y), toPoints(rect.width), toPoints(rect.height)};
+    }
+    bool isInArea(Emu top, Emu height) const {
+        const std::optional<Rect>& area = options_.area;
+        return !area || (top < area->y + area->height && top + height > area->y);
+    }
+    // Draws something of a fragment, cut to its cell if that has a height of its own.
+    template <class Draw> void drawClipped(const PlacedFragment& placed, const Draw& draw) {
+        if (placed.cell == noCell || !page_.cells[placed.cell].isClipped) {
+            draw();
+            return;
+        }
+        painter_.save();
+        painter_.setClipRect(inPoints(page_.cells[placed.cell].rect), Qt::IntersectClip);
+        draw();
+        painter_.restore();
+    }
+
     void drawParagraphBox(const PlacedFragment& placed, bool isShading) {
         const std::optional<ParagraphBox>& box = placed.fragment->box;
         if (!box)
             return;
         const Rect& rect = box->rect;
         const Emu top = placed.origin.y + rect.y;
-        const std::optional<Rect>& area = options_.area;
-        if (area && (top >= area->y + area->height || top + rect.height <= area->y))
+        if (!isInArea(top, rect.height))
             return;
         const QRectF place(toPoints(placed.origin.x + rect.x), toPoints(top), toPoints(rect.width),
                            toPoints(rect.height));
@@ -152,17 +179,18 @@ private:
         if (!options_.area)
             return true;
         const Emu over = reachOf(line);
-        const Rect& area = *options_.area;
-        return top - over < area.y + area.height && top + line.height + over > area.y;
+        return isInArea(top - over, line.height + 2 * over);
     }
 
     void drawLine(const PlacedFragment& placed, const PlacedLine& at, bool isBehind) {
         fragment_ = placed.fragment.get();
         line_ = at.line.get();
         left_ = placed.origin.x;
+        width_ = placed.width;
+        ground_ = groundOf(placed);
         isRight_ = fragment_->props && fragment_->props->rightToLeft.value_or(false);
         if (fragment_->content)
-            end_ = shownEnd(*line_, *fragment_->content, page_.body.rect.width, isRight_);
+            end_ = shownEnd(*line_, *fragment_->content, width_, isRight_);
         const Emu top = placed.origin.y + at.y;
         top_ = toPoints(top);
         baseline_ = toPoints(top + line_->baseline);
@@ -202,12 +230,11 @@ private:
     void drawBars() {
         if (!fragment_->props || !fragment_->props->tabs)
             return;
-        const Rect& body = page_.body.rect;
         for (const TabStop& stop : *fragment_->props->tabs) {
             if (stop.kind != TabKind::Bar)
                 continue;
             const Emu position = limited(stop.position, -maxLength);
-            const double x = toPoints(isRight_ ? body.x + body.width - position : body.x + position);
+            const double x = toPoints(isRight_ ? left_ + width_ - position : left_ + position);
             const double half = std::max(0.5, pixel_) / 2;
             fill(x - half, top_, x + half, top_ + toPoints(line_->height), Qt::black);
         }
@@ -266,9 +293,16 @@ private:
             return QColor::fromRgb(color.rgb);
         const QColor marked = colorOf(look.props->highlight.value_or(Highlight::None));
         const QColor behind = marked.isValid() ? marked : colorOf(look.props->shading.value_or(Shading()));
-        const QColor ground =
-            fragment_->props ? colorOf(fragment_->props->shading.value_or(Shading())) : QColor();
-        return isDark(behind.isValid() ? behind : ground) ? Qt::white : Qt::black;
+        return isDark(behind.isValid() ? behind : ground_) ? Qt::white : Qt::black;
+    }
+    // The shading behind a paragraph: its own, or that of the innermost cell that has one.
+    QColor groundOf(const PlacedFragment& placed) const {
+        const Ref<ParagraphProps>& props = placed.fragment->props;
+        QColor result = props ? colorOf(props->shading.value_or(Shading())) : QColor();
+        for (std::uint32_t cell = placed.cell; cell != noCell && !result.isValid();
+             cell = page_.cells[cell].around)
+            result = colorOf(page_.cells[cell].shading);
+        return result;
     }
 
     // ---- Glyphs ----
@@ -629,8 +663,9 @@ private:
     // The line being drawn, in points on the page.
     const Fragment* fragment_ = nullptr;
     const Line* line_ = nullptr;
-    Emu left_ = 0; // of its region
-    Emu end_ = 0;  // see shownEnd()
+    Emu left_ = 0, width_ = 0; // of its region
+    QColor ground_;            // the shading behind it, not valid if there is none
+    Emu end_ = 0;              // see shownEnd()
     bool isRight_ = false;
     double top_ = 0, baseline_ = 0, textTop_ = 0, textBottom_ = 0;
     SpanLook labelLook_;

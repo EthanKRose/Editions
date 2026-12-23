@@ -75,12 +75,39 @@ void LineStore::put(Ref<Entry> entry, const Document& document) {
     bytes_ += bytes;
 }
 
-bool FlowCache::hasSameLines(const Entry& a, const Entry& b) {
-    return a.width == b.width && a.defaultTabStop == b.defaultTabStop && a.label == b.label &&
+bool FlowCache::hasSameText(const Entry& a, const Entry& b) {
+    return a.defaultTabStop == b.defaultTabStop && a.label == b.label &&
            isEqual(a.flow.props, b.flow.props) && isEqual(a.mark, b.mark) &&
            isEqual(a.flow.labelLook, b.flow.labelLook) && isEqual(a.flow.content, b.flow.content) &&
            (a.notesBefore == b.notesBefore ||
             std::ranges::none_of(a.flow.content->items, &InlineItem::isNumberedNote));
+}
+
+FlowCache::Entry FlowCache::entryOf(const Document& document, const DerivedData& derived, const Leaf& leaf,
+                                    std::uint32_t notesBefore) {
+    const Paragraph& paragraph = **leaf.paragraph;
+    Entry entry;
+    entry.paragraph = *leaf.paragraph;
+    entry.flow.props = props(document, leaf);
+    entry.flow.content = content(document, derived, leaf);
+    entry.mark = resolver_.run(document, paragraph.props, paragraph.mark.props, leaf.place);
+    if (const ListLabel* label = derived.label(paragraph.id)) {
+        entry.label = *label;
+        entry.flow.labelLook = resolver_.label(document, paragraph.props, paragraph.mark.props, leaf.place);
+    }
+    entry.defaultTabStop = document.settings->defaultTabStop;
+    entry.notesBefore = notesBefore;
+    return entry;
+}
+
+ParagraphInput FlowCache::inputOf(const Entry& entry) {
+    return {*entry.flow.content,
+            *entry.flow.props,
+            *entry.mark,
+            entry.label ? &*entry.label : nullptr,
+            entry.flow.labelLook.get(),
+            entry.defaultTabStop,
+            entry.notesBefore};
 }
 
 Flow FlowCache::get(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
@@ -89,34 +116,39 @@ Flow FlowCache::get(const Document& document, const DerivedData& derived, const 
         return {props(document, leaf), nullptr,
                 std::make_shared<const ParagraphLayout>(
                     ParagraphLayout{{boxFor(document, *leaf.opaque, width)}})};
-    const Paragraph& paragraph = **leaf.paragraph;
-    const ListLabel* label = derived.label(paragraph.id);
-    Entry entry;
-    entry.paragraph = *leaf.paragraph;
-    entry.flow.props = props(document, leaf);
-    entry.flow.content = content(document, derived, leaf);
-    entry.mark = resolver_.run(document, paragraph.props, paragraph.mark.props, leaf.place);
-    if (label) {
-        entry.label = *label;
-        entry.flow.labelLook = resolver_.label(document, paragraph.props, paragraph.mark.props, leaf.place);
-    }
-    entry.defaultTabStop = document.settings->defaultTabStop;
+    Entry entry = entryOf(document, derived, leaf, notesBefore);
     entry.width = width;
-    entry.notesBefore = notesBefore;
-
-    const Ref<Entry> known = lines_->find(paragraph);
-    if (known && hasSameLines(*known, entry)) {
+    const Ref<Entry> known = lines_->find(**leaf.paragraph);
+    const bool isSame = known && hasSameText(*known, entry);
+    if (isSame)
+        entry.content = known->content;
+    if (isSame && known->flow.layout && known->width == width) {
         entry.flow.layout = known->flow.layout;
         entry.bytes = known->bytes;
     } else {
-        entry.flow.layout = std::make_shared<const ParagraphLayout>(
-            breakLines({*entry.flow.content, *entry.flow.props, *entry.mark, label,
-                        entry.flow.labelLook.get(), entry.defaultTabStop, notesBefore},
-                       shaper_, width));
-        entry.bytes = sizeOf(*entry.flow.layout) + sizeOf(paragraph, *entry.flow.content);
+        entry.flow.layout =
+            std::make_shared<const ParagraphLayout>(breakLines(inputOf(entry), shaper_, width));
+        entry.bytes = sizeOf(*entry.flow.layout) + sizeOf(**leaf.paragraph, *entry.flow.content);
     }
     Flow result = entry.flow;
     // Known lines too, so that the next comparison finds the same objects.
+    lines_->put(std::make_shared<const Entry>(std::move(entry)), document);
+    return result;
+}
+
+ContentWidths FlowCache::widths(const Document& document, const DerivedData& derived, const Leaf& leaf) {
+    Entry entry = entryOf(document, derived, leaf, 0);
+    const Ref<Entry> known = lines_->find(**leaf.paragraph);
+    const bool isSame = known && hasSameText(*known, entry);
+    if (isSame && known->content)
+        return *known->content;
+    const ContentWidths result = contentWidths(inputOf(entry), shaper_);
+    if (isSame) {
+        entry = *known;
+    } else {
+        entry.bytes = sizeOf(**leaf.paragraph, *entry.flow.content);
+    }
+    entry.content = result;
     lines_->put(std::make_shared<const Entry>(std::move(entry)), document);
     return result;
 }

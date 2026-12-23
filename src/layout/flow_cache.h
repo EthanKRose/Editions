@@ -3,6 +3,7 @@
 #include "layout/inline_content_cache.h"
 #include "layout/leaves.h"
 #include "layout/line_breaker.h"
+#include "layout/row_store.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -32,7 +33,8 @@ public:
 
     explicit LineStore(std::size_t maxBytes = defaultBytes) : maxBytes_(maxBytes) {}
 
-    std::size_t bytes() const; // an estimate
+    std::size_t bytes() const; // an estimate, without the rows
+    RowStore& rows() { return rows_; }
 
 private:
     friend class FlowCache;
@@ -44,6 +46,7 @@ private:
         Emu defaultTabStop = 0, width = 0;
         std::uint32_t notesBefore = 0;
         std::size_t bytes = 0;
+        std::optional<ContentWidths> content; // if a table asked for it; the lines may be missing then
     };
     Ref<Entry> find(const Paragraph& paragraph) const;    // null if there is none
     void put(Ref<Entry> entry, const Document& document); // which the paragraph is of
@@ -53,6 +56,7 @@ private:
     std::size_t offered_ = 0; // bytes since lines were last looked for that can go
     std::unordered_map<const Paragraph*, Ref<Entry>> entries_;
     const std::size_t maxBytes_;
+    RowStore rows_;
 };
 
 // Makes the lines of leaves, and remembers them by the paragraph, which it keeps alive. The result is always
@@ -71,6 +75,9 @@ public:
     // The leaf is one of this document. `notesBefore` is how many numbered notes are before it.
     Flow get(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
              std::uint32_t notesBefore);
+    // How wide the text of a paragraph is. Its notes count as if they were the first ones: else a new note
+    // could change the columns of all tables behind it.
+    ContentWidths widths(const Document& document, const DerivedData& derived, const Leaf& leaf);
     // Whether the leaf is a paragraph of which all is hidden, its mark too, so that pages leave it out.
     bool isHidden(const Document& document, const DerivedData& derived, const Leaf& leaf);
     // Only the resolved properties of a paragraph; empty for a box.
@@ -78,9 +85,17 @@ public:
     // Only the text of a paragraph.
     Ref<InlineContent> content(const Document& document, const DerivedData& derived, const Leaf& leaf);
 
+    // The properties of tables, rows and cells, with the same memory of styles.
+    StyleResolver& resolver() { return resolver_; }
+    RowStore& rows() { return lines_->rows(); }
+
 private:
     using Entry = LineStore::Entry;
-    static bool hasSameLines(const Entry& a, const Entry& b);
+    // All but the lines and their width.
+    Entry entryOf(const Document& document, const DerivedData& derived, const Leaf& leaf,
+                  std::uint32_t notesBefore);
+    static ParagraphInput inputOf(const Entry& entry);
+    static bool hasSameText(const Entry& a, const Entry& b);
     Ref<Line> boxFor(const Document& document, const OpaqueBlock& block, Emu width);
 
     TextShaper& shaper_;

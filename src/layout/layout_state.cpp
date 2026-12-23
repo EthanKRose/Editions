@@ -1,6 +1,7 @@
 #include "layout/layout_state.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace de {
 
@@ -13,17 +14,45 @@ bool operator==(const Fragment& a, const Fragment& b) {
 
 bool operator==(const Checkpoint& a, const Checkpoint& b) {
     return a.block == b.block && a.offset == b.offset && a.linesBefore == b.linesBefore &&
-           a.notesBefore == b.notesBefore && a.isInBox == b.isInBox && a.isAfterBreak == b.isAfterBreak &&
-           isEqual(a.section, b.section);
+           a.notesBefore == b.notesBefore && a.notesBeforeTable == b.notesBeforeTable &&
+           (a.inside == b.inside || (a.inside && b.inside && *a.inside == *b.inside)) &&
+           a.isInBox == b.isInBox && a.isAfterBreak == b.isAfterBreak && isEqual(a.section, b.section);
 }
 
 bool operator==(const PlacedFragment& a, const PlacedFragment& b) {
-    return a.origin == b.origin && isEqual(a.fragment, b.fragment);
+    return a.origin == b.origin && a.width == b.width && a.cell == b.cell && a.isRepeated == b.isRepeated &&
+           isEqual(a.fragment, b.fragment);
+}
+
+bool operator==(const Content& a, const Content& b) {
+    return a.items == b.items && a.cells == b.cells && a.lines == b.lines;
+}
+
+void append(Content& to, const Content& added, Point at, std::uint32_t around) {
+    const auto base = static_cast<std::uint32_t>(to.cells.size());
+    const auto inside = [&](std::uint32_t cell) { return cell == noCell ? around : base + cell; };
+    for (PlacedFragment each : added.items) {
+        each.origin = {each.origin.x + at.x, each.origin.y + at.y};
+        each.cell = inside(each.cell);
+        to.items.push_back(std::move(each));
+    }
+    const auto moved = [&at](Rect rect) {
+        return Rect{rect.x + at.x, rect.y + at.y, rect.width, rect.height};
+    };
+    for (CellBox each : added.cells) {
+        each.rect = moved(each.rect);
+        each.around = inside(each.around);
+        to.cells.push_back(each);
+    }
+    for (TableLine each : added.lines) {
+        each.rect = moved(each.rect);
+        to.lines.push_back(each);
+    }
 }
 
 bool operator==(const PageLayout& a, const PageLayout& b) {
     return a.start == b.start && a.end == b.end && a.width == b.width && a.height == b.height &&
-           a.body == b.body && a.items == b.items;
+           a.body == b.body && static_cast<const Content&>(a) == static_cast<const Content&>(b);
 }
 
 bool operator==(const LayoutState& a, const LayoutState& b) {

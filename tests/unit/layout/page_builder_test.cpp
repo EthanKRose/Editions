@@ -346,14 +346,14 @@ TEST_CASE("borders of a damaged file") {
         }
 }
 
-TEST_CASE("what stands in for tables, containers and opaque blocks") {
+TEST_CASE("what stands in for containers and opaque blocks") {
     OpaqueBlock chart = opaque();
     chart.xml = ref(OpaqueXml{"<x/>", {}, {}, std::u16string(30, u'c'), {}});
     const LayoutState state =
         laidOut(pages(contents(rows(2), rows(2)), table(row(cell(rows(2)), cell(rows(1)))),
                       wrapper(wrapper(p(u"in"))), chart, p()));
-    CHECK(itemsOf(state) == Items{{{2, 2}, {3, 2}, {7, 1}}, {{7, 1}, {9, 1}, {12, 1}}, {{13, 1}, {14, 1}}});
-    const Fragment& box = *state.pages[2]->items[0].fragment;
+    CHECK(itemsOf(state) == Items{{{2, 2}, {3, 2}, {7, 1}, {9, 1}}, {{7, 1}, {12, 1}, {13, 1}}, {{14, 1}}});
+    const Fragment& box = *state.pages[1]->items[2].fragment;
     CHECK_FALSE(box.content);
     const Line& line = *box.lines.at(0).line;
     CHECK(line.height == pt(30)); // three lines of the default font

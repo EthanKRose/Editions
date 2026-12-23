@@ -12,33 +12,84 @@
 
 namespace de {
 
+// Where the content of a cell is cut at the end of a page, and goes on: at a line of a block, or in the cells
+// of a row of a table in the cell. As the content of a split row, the breaks of its cells. Indexes are safe
+// here: a place in a row is only compared with one in the same row.
+struct BreakState {
+    std::uint32_t block = 0; // paragraphs, opaque blocks and rows of tables count, as many as are finished
+    std::uint32_t line = 0;
+    std::vector<BreakState> cells; // not empty: the row has begun
+    bool operator==(const BreakState&) const = default;
+};
+
 // Everything that what is on a page depends on, besides the blocks from there on (docs/SPEC.md 7.9): where
 // the page starts in the text, and what the pages before it leave behind. It names no index and no page, so
 // that it can be found again in another version of the document.
 struct Checkpoint {
-    BlockId block;            // a paragraph or an opaque block at any depth; none: the end of the document
-    std::uint32_t offset = 0; // where the first line begins, in the display text
-    std::uint32_t linesBefore = 0; // lines of the paragraph on earlier pages
-    std::uint32_t notesBefore = 0; // numbered notes before this place
-    bool isInBox = false;          // the box of the paragraph before goes on in the one that begins here
+    BlockId block; // a paragraph or an opaque block; the first one of a row; none: the end of the document
+    std::uint32_t offset = 0;           // where the first line begins, in the display text; 0 in a row
+    std::uint32_t linesBefore = 0;      // lines of the paragraph, or of the row, on earlier pages
+    std::uint32_t notesBefore = 0;      // numbered notes before this place, or before the row
+    std::uint32_t notesBeforeTable = 0; // the same for the table that the page starts in, for its header
+    Ref<BreakState> inside;             // the cells of a row that began on an earlier page, or null
+    bool isInBox = false;               // the box of the paragraph before goes on in the one that begins here
     bool isAfterBreak = true;  // the start of the document, or behind a page or section break: space is kept
     Ref<SectionProps> section; // of the block; null at the end
 };
 bool operator==(const Checkpoint&, const Checkpoint&); // deep
 
+inline constexpr std::uint32_t noCell = 0xFFFFFFFF;
+
 // A fragment on the page.
 struct PlacedFragment {
     Point origin; // its top left corner
     Ref<Fragment> fragment;
+    Emu width = 0;               // of the region: the body, or a cell without its margins
+    std::uint32_t cell = noCell; // the one it is in, an index in Content::cells
+    bool isRepeated = false;     // of a header row that an earlier page has too: no place for a caret
 };
 bool operator==(const PlacedFragment&, const PlacedFragment&); // deep
 
+// The part of a cell that is on the page. Cells merged into one are one, unless a page ends in them: then
+// each has its own box, and only the first one has content.
+struct CellBox {
+    Rect rect; // from the middle of the borders beside it, and from the top of its upper one, to the next one
+    BlockId table;
+    std::uint32_t row = 0, rows = 1;       // in the table; `rows` of those merged into it
+    std::uint32_t column = 0, columns = 1; // of the grid
+    std::uint32_t around = noCell;         // the cell that the table is in, an index in Content::cells
+    Shading shading;
+    bool isClipped = false; // the row has an exact height, so what does not fit in it is not shown
+    bool isRepeated = false;
+    bool operator==(const CellBox&) const = default;
+};
+
+// A border of cells: a straight line whose thickness is that of the border.
+struct TableLine {
+    Rect rect;
+    bool isAcross = false; // from left to right, else from top to bottom
+    Border border;
+    Border corner; // of one across: the line that it meets at its right end; no style: none
+    bool operator==(const TableLine&) const = default;
+};
+
+// What is on a page, or in a part of one. Everything has its place here, however deep the tables are nested:
+// so painting, clicks and carets need no recursion.
+struct Content {
+    std::vector<PlacedFragment> items; // from top to bottom, and in a row cell by cell; no hidden paragraphs
+    std::vector<CellBox> cells;        // a cell comes before those of the tables in it
+    std::vector<TableLine> lines;
+};
+bool operator==(const Content&, const Content&); // deep
+
+// Puts `added` there with its corner at this point, in the cell `around`.
+void append(Content& to, const Content& added, Point at, std::uint32_t around = noCell);
+
 // One page. Immutable once shared.
-struct PageLayout {
+struct PageLayout : Content {
     Checkpoint start, end; // the end is the start of the next page
     Emu width = 0, height = 0;
     Region body;
-    std::vector<PlacedFragment> items; // in reading order, from top to bottom; without hidden paragraphs
 };
 bool operator==(const PageLayout&, const PageLayout&); // deep
 
@@ -47,7 +98,7 @@ bool operator==(const PageLayout&, const PageLayout&); // deep
 struct LayoutState {
     // How far a page goes, as indexes in `leaves`; one behind the last means the end of the document.
     struct Reach {
-        std::size_t end = 0;  // the leaf at its end, in which the next page begins
+        std::size_t end = 0;  // the leaf at its end, in which the next page begins; the first of a row
         std::size_t seen = 0; // the last leaf that had a say in where it ends: not before `end`
         bool hasText = false; // whether a paragraph is on it that is not hidden (see page_builder.h)
         bool operator==(const Reach&) const = default;
@@ -58,6 +109,9 @@ struct LayoutState {
     Ref<Leaves> leaves = emptyOf<Leaves>(); // of the document
     std::vector<Ref<PageLayout>> pages;
     std::vector<Reach> reach; // of each page
+    // The columns of each table in Leaves::tables that is laid out or was in an earlier version: where they
+    // begin, and the last one ends, from the left edge of the region and in the direction of the table.
+    std::vector<Ref<std::vector<Emu>>> columns;
 
     bool isComplete() const { return !pages.empty() && pages.back()->end.block == BlockId{}; }
 };

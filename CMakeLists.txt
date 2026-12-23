@@ -115,7 +115,9 @@ if(BUILD_TESTING)
         tests/unit/layout/offset_map_test.cpp
         tests/unit/layout/page_builder_test.cpp
         tests/unit/layout/page_golden_test.cpp
-        tests/unit/layout/page_random_test.cpp)
+        tests/unit/layout/page_random_test.cpp
+        tests/unit/layout/table_test.cpp
+        tests/unit/layout/table_widths_test.cpp)
     target_include_directories(de_layout_tests PRIVATE tests)
     target_link_libraries(de_layout_tests PRIVATE de_layout Catch2::Catch2)
     target_compile_definitions(de_layout_tests PRIVATE DE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
@@ -123,6 +125,7 @@ if(BUILD_TESTING)
     catch_discover_tests(de_layout_tests TEST_PREFIX "layout: " PROPERTIES TIMEOUT 120)
 
     add_executable(de_platform_tests tests/platform/geometry_test.cpp tests/platform/lines_test.cpp tests/platform/main.cpp tests/platform/page_painter_test.cpp
+        tests/platform/table_painter_test.cpp
         tests/platform/shaping_hostile_test.cpp tests/platform/shaping_paths_test.cpp
         tests/platform/shaping_test.cpp tests/support/golden.cpp)
     target_include_directories(de_platform_tests PRIVATE tests)

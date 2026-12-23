@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/model/properties.h"
+#include "layout/layout_state.h"
 #include "layout/paragraph_box.h"
 
 #include <QColor>
@@ -21,6 +22,10 @@ QColor colorOf(const Shading& shading);
 // origin. Shading that has no color draws nothing.
 void fillBox(QPainter& painter, const QRectF& rect, const QColor& color);
 void drawBorders(QPainter& painter, const QRectF& rect, const ParagraphBox& box);
+
+// Draws a border of cells. It begins at the top left corner of its place, and is as thick as those of a box.
+// One across reaches over the line at its right end.
+void drawTableLine(QPainter& painter, const TableLine& line);
 
 // Draws the lines from point to point. Line by line, with ends that fill the corners: Qt takes 60 times as
 // long for one line with hundreds of corners.

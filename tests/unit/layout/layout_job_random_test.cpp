@@ -4,6 +4,7 @@
 #include "property/start_document.h"
 #include "support/fake_shaper.h"
 #include "support/pages.h"
+#include "support/random_tables.h"
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_template_test_macros.hpp>
@@ -13,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <random>
 #include <variant>
@@ -94,9 +96,6 @@ public:
             each.run = ref(only(&RunProps::size, pt(part == TablePart::LastRow ? 24 : 16)));
             style_.parts.push_back(each);
         }
-        TableProps props = only(&TableProps::style, "Rows");
-        props.look = TableLook{false, true, false, true, true, false};
-        props_ = ref(props);
     }
 
     Document styled(Document document) {
@@ -112,7 +111,14 @@ public:
             const Block child = list.at(i);
             if (const auto* table = std::get_if<Ref<Table>>(&child)) {
                 Table copy = **table;
-                copy.props = props_;
+                Ref<TableProps>& styled = props_[copy.props]; // the same for the same ones, as for the sheet
+                if (!styled) {
+                    TableProps props = *copy.props;
+                    props.style = "Rows";
+                    props.look = TableLook{false, true, false, true, true, false};
+                    styled = ref(props);
+                }
+                copy.props = styled;
                 list = list.replace(i, ref(copy));
             }
         }
@@ -121,7 +127,7 @@ public:
 
 private:
     Style style_;
-    Ref<TableProps> props_;
+    std::map<Ref<TableProps>, Ref<TableProps>> props_; // with the style, by those without
     Ref<StyleSheet> from_, to_;
 };
 
@@ -129,7 +135,9 @@ private:
 // section, the rows of a table, or of what paragraphs show.
 Document varied(Document document, std::mt19937& random) {
     const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
-    const std::size_t kind = pick(10);
+    const std::size_t kind = pick(13);
+    if (kind > 9)
+        return withTableLooks(document, random, 1);
     if (kind > 4) {
         // One paragraph, or all but a few.
         const Paragraphs all = paragraphsOf(document); // those of other stories change nothing
@@ -210,7 +218,8 @@ TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random edits
         const auto seed = static_cast<std::uint32_t>(next);
         INFO("seed " << seed);
         std::mt19937 random(seed);
-        const Document start = withLayout(property::startDocument(seed), random);
+        const Document start =
+            withTableLooks(withLayout(property::startDocument(seed), random), random, 3, seed % 3 == 0);
         property::RandomEdits edits(seed);
         Editor editor(start, edits.clock(), edits.wallClock());
         Oracle oracle(seed);

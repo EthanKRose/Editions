@@ -145,6 +145,36 @@ public:
         return result;
     }
 
+    ContentWidths widths() {
+        ContentWidths result;
+        const Emu indent = startOf(1); // of all lines but the first
+        for (std::size_t first = 0; first < atoms_.size() || first == 0;) {
+            const Emu start = startOf(first);
+            result.least = std::max(result.least, start);
+            Ruler ruler(start, limit());
+            Emu word = start;
+            Emu visible = word;
+            for (; first < atoms_.size(); ++first) {
+                const Atom& atom = atoms_[first];
+                add(ruler, atom);
+                word += atom.advance;
+                if (!atom.isSpace)
+                    visible = word;
+                result.least = std::max(result.least, visible);
+                if (atom.breakAfter != LineBreak::None)
+                    word = visible = indent;
+                if (atom.endsLine())
+                    break;
+            }
+            result.most = std::max(result.most, ruler.visibleEnd());
+            ++first;
+        }
+        const Emu end = width_ - limit();
+        result.least = std::max<Emu>(result.least + end, 0);
+        result.most = std::max(result.most + end, result.least);
+        return result;
+    }
+
 private:
     // A soft hyphen or a cut ligature can be wider than it was measured. More steps than this are not worth
     // the time: what then reaches over the end is no wider than a hyphen.
@@ -648,6 +678,10 @@ private:
 ParagraphLayout breakLines(const ParagraphInput& input, TextShaper& shaper, Emu width,
                            std::uint32_t fromOffset) {
     return Breaker(input, shaper, width, fromOffset).run();
+}
+
+ContentWidths contentWidths(const ParagraphInput& input, TextShaper& shaper) {
+    return Breaker(input, shaper, maxLength, 0).widths();
 }
 
 TextEdges textEdges(const ParagraphProps& props, Emu width) {

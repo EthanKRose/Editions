@@ -156,7 +156,9 @@ std::string toJson(const LayoutState& state) {
             << points(body.y) << ", " << points(body.width) << ", " << points(body.height)
             << "], \"blocks\": [";
         for (std::size_t j = 0; j < page.items.size(); ++j) {
-            const auto& [origin, fragment] = page.items[j];
+            const PlacedFragment& placed = page.items[j];
+            const Point origin = placed.origin;
+            const Ref<Fragment>& fragment = placed.fragment;
             out << (j > 0 ? ",\n" : "\n") << "  {\"block\": \"" << fragment->block.value
                 << "\", \"x\": " << points(origin.x);
             if (const std::optional<ParagraphBox>& box = fragment->box) {
@@ -179,7 +181,31 @@ std::string toJson(const LayoutState& state) {
                               fragment->content.get(), "    ");
             out << "]}";
         }
-        out << "]}";
+        out << ']';
+        const auto rect = [&out](const Rect& each) {
+            out << '[' << points(each.x) << ", " << points(each.y) << ", " << points(each.width) << ", "
+                << points(each.height) << ']';
+        };
+        if (!page.cells.empty()) {
+            out << ",\n  \"cells\": [";
+            for (std::size_t j = 0; j < page.cells.size(); ++j) {
+                const CellBox& cell = page.cells[j];
+                out << (j > 0 ? ",\n" : "\n") << "    {\"table\": \"" << cell.table.value
+                    << "\", \"row\": " << cell.row << ", \"column\": " << cell.column << ", \"rect\": ";
+                rect(cell.rect);
+                out << (cell.shading == Shading() ? "" : ", \"shaded\": true") << '}';
+            }
+            out << ']';
+        }
+        if (!page.lines.empty()) {
+            out << ",\n  \"lines\": [";
+            for (std::size_t j = 0; j < page.lines.size(); ++j) {
+                out << (j > 0 ? ", " : "");
+                rect(page.lines[j].rect);
+            }
+            out << ']';
+        }
+        out << '}';
     }
     out << "\n]\n";
     return out.str();
