@@ -483,7 +483,8 @@ struct Cluster     { std::uint32_t begin; Emu advance; LineBreak breakAfter; }; 
 class ShapedText;    // opaque and immutable; plain data; may be used on any thread
 struct GlyphSpan   { FontId font; std::vector<std::uint32_t> glyphs; std::vector<Point> positions;
                      std::vector<std::uint32_t> clusters; bool rightToLeft; Emu advance; };
-struct LineGlyphs  { std::vector<GlyphSpan> visual; Emu width, ascent, descent; };  // left to right
+struct LineGlyphs  { std::vector<GlyphSpan> visual; Emu width, ascent, descent;     // left to right
+                     /* and `clusters`, the place of each cluster, for the caret */ };
 
 class TextShaper {                     // one instance per thread; not thread-safe
  public:
@@ -651,10 +652,10 @@ struct LayoutState { DocumentRef doc; std::vector<Ref<PageLayout>> pages; TableW
 - After a transaction, the UI thread lays out from the start page until layout stabilises, the end of the visible pages, or the budget. It shows that result at once. The rest goes to the worker as a job: snapshot, previous state, generation number.
 - A new edit raises the generation. The worker checks it after every paragraph and abandons old jobs. Shaping results are kept; they are pure functions of their key. The worker starts after 50 ms without an edit, so continuous typing does not waste work.
 - Results return as immutable `LayoutState` through a queued call. A result with an old generation is dropped.
-- **No provisional page.** If the budget ends before the edited page is reached, the UI thread goes on up to that page. Typing is then slower but correct. This is rare: lines of unchanged paragraphs come from the cache, and all 98 pages of the test document are filled again in under 1 ms. To be measured again when tables arrive (M3).
+- **No provisional page.** If the budget ends before the edited page is reached, the UI thread goes on up to that page. Typing is then slower but correct. This is rare: lines of unchanged paragraphs come from the shared store, so a key on the last pages right after one that moves all lines takes 3 ms on 99 pages. The known exception is a key far down within the first quarter of a second after a style change: 195 ms, because every line is new. To be measured again when tables arrive (M3).
 - If one paragraph needs more than the budget, the UI thread finishes that paragraph anyway. Typing is then slower but correct.
 - Pages not yet recomputed are shown in their old form. If the user acts on one (click, caret move), the UI thread lays out up to it with a wait cursor after 200 ms.
-- The shape cache is shared, protected by a mutex held only for lookup and insert, and limited to 64 MB, least recently used first out.
+- Each thread has its own shaper. The broken lines are shared, in a `LineStore` protected by a mutex held only for lookup and insert, limited to 48 MB and emptied when full.
 - Use `std::jthread`. Do not use `std::atomic<std::shared_ptr>`: the current Apple toolchain rejects it. Use a mutex.
 
 ## 8. Files (`src/io`)

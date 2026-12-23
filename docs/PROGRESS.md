@@ -1,15 +1,16 @@
 # Progress
 
 **Milestone:** M2, editing on a page, planned in `docs/plans/M2.md`. M1 is finished and tagged `m1`.
-**Current task:** M2.8, painting, and M2.9, layout controller and worker
+**Current task:** M2.10, the canvas, and M2.11, typing, caret and selection
 **Last verified commit:** 12434fe (M2.2; CI on three systems)
-**Next action:** review of M2.5 and M2.7 (with the fixes to M2.3 and M2.4) runs beside M2.8. Ethan asked on 2026-12-22 to go on through M2 without check-ins.
+**Next action:** review of M2.8 and M2.9 (with the fixes to M2.5 and M2.7) runs beside M2.10. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-22 to go on through M2 without check-ins.
 
 ## M2: editing on a page
 
 - [x] M2.1 Text shaping on three systems
 - [x] M2.2 Display text of a paragraph
-- [ ] M2.3 to M2.15, see `docs/plans/M2.md`
+- [x] M2.3 Lines, M2.4 pages
+- [ ] M2.5 to M2.15, see `docs/plans/M2.md`
 
 ## M1: document core
 
@@ -68,6 +69,7 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Notes for later milestones
 
+- **M3:** Not drawn yet: borders and shading of paragraphs, shading of runs, leaders behind list labels. No visible control may offer them before they are.
 - **M3:** Tables need `flowBlock`, `BreakState` and nested fragments (SPEC 7.3). Not shown yet: bar tabs, leaders of label tabs, restarts of note numbering. A paragraph that is all hidden still takes an empty line; Word shows none.
 - **M4, compare with Word:** the space between two paragraphs is the sum of both; rules of lines and pages that the spec did not give are listed in `docs/DECISIONS.md`, 2026-12-23.
 - **M3, moved from M2.6 (SPEC 7.8):** page number fields, together with headers and footers. Tests: `Page`, `NumPages`, `PageRef` with number formats; a missing target; a reference that grows from 9 to 10 and moves its own target; at most 5 passes; the shown numbers match the final pages; the document and `isModified()` are untouched. `computeDerivedData` does not carry `pageValues` over.
