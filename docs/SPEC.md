@@ -193,7 +193,7 @@ class FieldValues {                       // derived, immutable, replaced as a w
 - If only some markers of a group in a saved result go, the rest of that group goes and the outer field stays, with its text.
 - Displayed values are never written into the model by layout, so refreshing creates no undo step and no dirty flag. The exporter writes the current value as the cached result.
 - Updating a contents list is one ordinary transaction that replaces the children of its `FieldBlock`. A section break on the last paragraph moves to the new last paragraph. Headings get hidden `_Toc` bookmarks when missing, as docx does. A new name is never one that a bookmark, field or link in the document already uses, and the numbers start from the wall clock, so that two documents rarely share names.
-- A `Ref` or `PageRef` with no target shows its last cached text with an error style and a tooltip. It never shows blank.
+- A `Ref` or `PageRef` with no target shows its last cached text with an error style and a tooltip, or "Missing reference" if nothing of that is visible. It never shows blank. Refs, the outline and contents lists leave out hidden text; a Ref whose target is there but all hidden shows "Missing reference", not its cached text, which may be from before the text was hidden.
 - An inline field is atomic for the caret. A contents list is a block container, so its text can be selected, copied and edited; edits last until the next update.
 - A docx `HYPERLINK` field becomes a run link.
 
@@ -895,7 +895,7 @@ These are targets to test, not measurements. The shaping experiment gives the fi
 
 - **Opening:** import runs on the I/O worker; layout publishes the first page as soon as it exists. Images are decoded lazily, when a page becomes visible, on a worker, at screen size. Page count and scroll bar are estimates until layout completes.
 - **Scrolling:** paints from cached pixmaps. A page not yet painted is drawn directly within the frame; if its images are not decoded, a grey box is shown.
-- **Derived data** (labels, sequences, outline) is recomputed on every transaction; unchanged parts are reused where that is cheap. Labels are not: 1,000 list items take 0.24 ms.
+- **Derived data** (labels, sequences, outline) is recomputed on every transaction; unchanged parts are reused. Labels are kept if no paragraph properties, style or list changed.
 - **Benchmarks** in `tests/perf` use the generated 100-page document (seeded; images, tables, lists, from M5 notes and floats, from M6 revisions). They measure keystroke to painted frame at the beginning, middle and end of the document, opening, and scrolling. The owner's Mac gives the official numbers, stored in `docs/PROGRESS.md`. CI runs them for crashes and for gross regressions (over 3 times the stored CI value).
 
 ## 13. Testing
