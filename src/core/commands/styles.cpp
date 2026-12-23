@@ -31,17 +31,16 @@ Error refusal(const char* message, const StyleId& style) {
 
 // --- What a style may be
 
-// Whether one follows references of a kind from this style and comes to `end`. It ends in any circle.
-bool leadsTo(const StyleSheet& sheet, const std::optional<StyleId>& from, const StyleId& end,
-             std::optional<StyleId> Style::* reference) {
-    std::optional<StyleId> at = from;
-    for (std::size_t left = sheet.styles.size() + 1; at && left > 0; --left) {
-        if (*at == end)
-            return true;
-        const Ref<Style> style = sheet.find(*at);
-        at = style ? (*style).*reference : std::nullopt;
+// How many steps it is from a style to one that it is based on, 0 for itself. Nothing if it is not, or beyond
+// the limit for chains, which also ends any circle.
+std::optional<std::size_t> stepsTo(const StyleSheet& sheet, std::optional<StyleId> from, const StyleId& end) {
+    for (std::size_t steps = 0; from && steps <= DocumentLimits().styleChain; ++steps) {
+        if (*from == end)
+            return steps;
+        const Ref<Style> style = sheet.find(*from);
+        from = style ? style->basedOn : std::nullopt;
     }
-    return false;
+    return {};
 }
 
 std::size_t chainLength(const StyleSheet& sheet, const StyleId& from) {
@@ -69,17 +68,19 @@ Result<void> check(const StyleSheet& sheet, const Style& style, const Style* old
         const Ref<Style> base = sheet.find(*style.basedOn);
         if (!base || base->kind != style.kind)
             return refusal("there is no such style to be based on", *style.basedOn);
-        if (old && leadsTo(sheet, style.basedOn, style.id, &Style::basedOn))
+        if (old && stepsTo(sheet, style.basedOn, style.id))
             return refusal("a style cannot be based on itself", style.id);
-        if (chainLength(sheet, base->id) >= DocumentLimits().styleChain)
+        std::size_t below = 0; // the longest chain of styles that are based on this one
+        if (old)
+            for (const Ref<Style>& each : sheet.styles)
+                below = std::max(below, stepsTo(sheet, each->id, style.id).value_or(0));
+        if (chainLength(sheet, base->id) + below >= DocumentLimits().styleChain)
             return Error{ErrorCode::LimitExceeded, "styles based on one another: at most 64", base->id};
     }
     if (style.next && (!old || style.next != old->next)) {
         const Ref<Style> next = sheet.find(*style.next);
         if (style.kind != StyleKind::Paragraph || !next || next->kind != StyleKind::Paragraph)
             return refusal("there is no such style for the next paragraph", *style.next);
-        if (old && next->id != style.id && leadsTo(sheet, style.next, style.id, &Style::next))
-            return refusal("the next styles lead back to this one", style.id);
     }
     return {};
 }
@@ -330,6 +331,8 @@ Result<Transaction> deleteStyle(const EditContext& context, const StyleId& id) {
 
     Transaction result =
         withSheet(context, sheetWithout(*document.styles, id, replacement), UndoLabel::DeleteStyle);
+    if (context.typingProps)
+        result.typingProps = replacement.replaced(context.typingProps);
     Numbering numbering = numberingWithout(*document.numbering, id, replacement);
     if (numbering != *document.numbering)
         result.steps.emplace_back(SetPart{shared(std::move(numbering))});

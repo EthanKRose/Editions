@@ -10,9 +10,9 @@ namespace de {
 // the selection stays. See text.h for what holds for all commands.
 //
 // All refuse a name that is empty or that another style has, whatever its case; a style to be based on that
-// is not there, is of another kind or is based on this one; and a next style that is no paragraph style or
-// from which others lead back here. What one would refuse stays allowed where it is not changed: files have
-// it.
+// is not there, is of another kind or is based on this one, or with which a chain gets longer than
+// DocumentLimits allows; and a next style that is no paragraph style. Next styles may go in a circle. What
+// one would refuse stays allowed where it is not changed: files have it.
 
 // Adds a style with this kind, name, look and place among the others. It gets an ID of its own and counts as
 // made by the user. applyStyle() gives it to text: StyleSheet::styles has it as the last one.

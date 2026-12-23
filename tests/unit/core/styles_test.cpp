@@ -1,6 +1,7 @@
 #include "core/commands/styles.h"
 
 #include "core/commands/format.h"
+#include "core/commands/text.h"
 #include "core/model/validate.h"
 #include "support/build.h"
 #include "support/fields.h"
@@ -174,7 +175,7 @@ TEST_CASE("a built-in style can be changed but not renamed") {
     CHECK(isRefused(changeStyle(s.editor.context(), style)));
 }
 
-TEST_CASE("no style can come to be based on itself, or lead back to itself as the next one") {
+TEST_CASE("no style can come to be based on itself, but the next styles may go in a circle") {
     Style c = make("C", u"C", "B");
     c.next = "Normal";
     Style b = make("B", u"B", "A");
@@ -187,10 +188,44 @@ TEST_CASE("no style can come to be based on itself, or lead back to itself as th
     }
     a.basedOn = "Normal";
     s.change(a);
-    c.next = "B";
-    CHECK(isRefused(changeStyle(s.editor.context(), c)));
-    c.next = "C";
+    c.next = "B"; // which C follows
     s.change(c);
+    const BlockId first = blockId(s.editor.document().stories->body()->blocks.front());
+    REQUIRE(s.editor.setSelection({{first, 1}, {first, 1}}).ok());
+    REQUIRE(s.editor.run(applyStyle(s.editor.context(), "B").value()).ok());
+    for (const char* next : {"C", "B", "C"}) {
+        REQUIRE(s.editor.run(splitParagraph(s.editor.context())).ok());
+        const BlockId here = s.editor.selection().head.block;
+        eachNode(s.editor.document().stories->body()->blocks, [&]([[maybe_unused]] const auto& node) {
+            if constexpr (requires { node->text; })
+                if (node->id == here)
+                    CHECK(node->props->style == next);
+        });
+        REQUIRE(s.editor.run(insertText(s.editor.context(), u"x")).ok());
+    }
+    s.remove("C");
+    CHECK(s.style("B").next == "B"); // what C was based on
+}
+
+TEST_CASE("the limit for a chain of styles counts those below the changed one") {
+    std::vector<Style> styles;
+    for (const char* name : {"A", "B"})
+        for (int i = 0; i < 32; ++i) {
+            const std::string id = name + std::to_string(i);
+            styles.push_back(make(id, std::u16string(id.begin(), id.end()),
+                                  i == 0 ? std::nullopt : std::optional(name + std::to_string(i - 1))));
+        }
+    Session s(withStyles(builtIn(p(u"a")), styles));
+    Style top = s.style("A0");
+    top.basedOn = "B31";
+    s.change(top); // 64 in all
+    top.basedOn.reset();
+    s.change(top);
+    s.create(make({}, u"One more", "A31"));
+    top.basedOn = "B31";
+    const Result<Transaction> result = changeStyle(s.editor.context(), top);
+    REQUIRE_FALSE(result.ok());
+    CHECK(result.error().code == ErrorCode::LimitExceeded);
 }
 
 TEST_CASE("a circle or a missing base from a file does not stop other changes") {
@@ -274,6 +309,17 @@ TEST_CASE("deleting a character style changes text, paragraph ends, fields and o
     const Field& nested = *std::get<Ref<Field>>(std::get<Ref<Field>>(now.objects[0])->cached.objects[0]);
     CHECK(nested.props->style == "Base");
     CHECK(nested.cached.runs.size() == 1);
+}
+
+TEST_CASE("text typed after its chosen style was deleted has the base") {
+    Session s(withStyles(builtIn(p(u"a")), {make("Base", u"Base", {}, StyleKind::Character),
+                                            make("Own", u"Own", "Base", StyleKind::Character)}));
+    const BlockId first = blockId(s.editor.document().stories->body()->blocks.front());
+    REQUIRE(s.editor.setSelection({{first, 1}, {first, 1}}).ok());
+    REQUIRE(s.editor.run(applyStyle(s.editor.context(), "Own").value()).ok());
+    REQUIRE(s.editor.run(deleteStyle(s.editor.context(), "Own").value()).ok());
+    REQUIRE(s.editor.run(insertText(s.editor.context(), u"x")).ok());
+    CHECK(get<Paragraph>(s.editor.document().stories->body()->blocks, 0).runs.back().props->style == "Base");
 }
 
 TEST_CASE("text of a deleted style without a base has no style") {
