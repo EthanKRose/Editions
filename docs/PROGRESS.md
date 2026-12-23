@@ -1,16 +1,17 @@
 # Progress
 
 **Milestone:** M2, editing on a page, planned in `docs/plans/M2.md`. M1 is finished and tagged `m1`.
-**Current task:** M2.10, the canvas, and M2.11, typing, caret and selection
+**Current task:** M2.12, input methods, and M2.13, the clipboard
 **Last verified commit:** 12434fe (M2.2; CI on three systems)
-**Next action:** review of M2.8 and M2.9 (with the fixes to M2.5 and M2.7) runs beside M2.10. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-22 to go on through M2 without check-ins.
+**Next action:** review of M2.10 and M2.11 (with the fixes to M2.8 and M2.9) runs beside M2.12. M2.14 has to bring 400% zoom on a Retina screen within the budgets: a key takes 41 ms (p95), fast scrolling up to 85 ms a frame. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-22 to go on through M2 without check-ins.
 
 ## M2: editing on a page
 
 - [x] M2.1 Text shaping on three systems
 - [x] M2.2 Display text of a paragraph
 - [x] M2.3 Lines, M2.4 pages
-- [ ] M2.5 to M2.15, see `docs/plans/M2.md`
+- [x] M2.5 Incremental layout, M2.7 geometry
+- [ ] M2.8 to M2.15, see `docs/plans/M2.md`
 
 ## M1: document core
 
