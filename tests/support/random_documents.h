@@ -319,6 +319,9 @@ public:
     }
 
     StoryKind kind; // of the story with the blocks
+    // Of the text. One object each, so that they are two links.
+    std::array<Ref<Link>, 2> links{ref(Link{u"https://example.org", {}, {}}),
+                                   ref(Link{u"https://example.org", {}, {}})};
 
     std::size_t pick(std::size_t count) { return static_cast<std::size_t>(random_() % count); }
 
@@ -369,7 +372,7 @@ private:
         Run result;
         result.props = ref(pick(3) == 0 ? bold() : RunProps{});
         if (pick(4) == 0)
-            result.link = links_[pick(2)];
+            result.link = links[pick(2)];
         if (pick(4) == 0)
             result.marks = notation::insertedByAnn();
         return result;
@@ -511,8 +514,6 @@ private:
     std::mt19937 random_;
     std::uint64_t nextId_ = 1, nextPair_ = 1;
     char16_t nextLetter_;
-    std::array<Ref<Link>, 2> links_{ref(Link{u"https://example.org", {}, {}}),
-                                    ref(Link{u"https://example.org", {}, {}})};
 };
 
 // What the units of one story are, in reading order, and where: each letter is there once, and each object is

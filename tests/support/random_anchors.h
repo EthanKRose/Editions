@@ -42,7 +42,9 @@ private:
     Ref<AnchorPayload> payload(AnchorKind kind) {
         AnchorPayload result;
         const std::size_t number = pick(1000);
-        if (kind == AnchorKind::Bookmark)
+        if (kind == AnchorKind::Bookmark && number % 3 == 0) // hidden, and in many documents
+            result.name = u"_Toc00000000" + std::u16string(1, static_cast<char16_t>(u'1' + number / 3 % 4));
+        else if (kind == AnchorKind::Bookmark)
             // Often the same ones, also but for their case.
             result.name = std::u16string(1 + number % 9,
                                          static_cast<char16_t>((number % 5 < 2 ? u'A' : u'a') + number % 26));

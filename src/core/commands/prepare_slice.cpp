@@ -90,7 +90,7 @@ class Renewal {
 public:
     Renewal(const Document& source, const Document& target, IdSource& ids, BookmarkNames& newNames)
         : source_(source), target_(target), ids_(ids), isSame_(source.id == target.id),
-          definitions_(source, target, ids, dropped_), bookmarks_(source, *target.anchors, newNames) {
+          definitions_(source, target, ids, dropped_), bookmarks_(source, target, newNames) {
         for (std::size_t i = 0; i < source.anchors->size(); ++i)
             anchorsAt_[source.anchors->anchors()[i].start.block].push_back(i);
         for (const Comment& comment : source.comments->all())

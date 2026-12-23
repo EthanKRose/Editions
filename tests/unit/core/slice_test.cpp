@@ -1,5 +1,6 @@
 #include "core/commands/accept_changes.h"
 #include "core/commands/slice.h"
+#include "core/commands/text.h"
 #include "core/derived/field_values.h"
 
 #include "core/base/document_limits.h"
@@ -731,7 +732,9 @@ TEST_CASE("a hidden bookmark whose name is taken gets a new one, with what refer
     CHECK(now.spec.instruction == u"IF \\_ref000000001 x"); // the switch _ and a word
     CHECK(specOf(now.cached.objects.at(0)).target == name);
     CHECK(specOf(now.cached.objects.at(0)).instruction == u"REF  \"" + name + u"\"\\h ");
-    CHECK(specOf(text.objects.at(2)).target == u"_other");
+    const std::u16string missing = specOf(text.objects.at(2)).target; // it did not come along
+    CHECK(missing != u"_other");
+    CHECK(specOf(text.objects.at(2)).instruction == u"REF " + missing);
     std::vector<std::u16string> links;
     for (const Run& run : text.runs)
         if (run.link)
@@ -743,6 +746,100 @@ TEST_CASE("a hidden bookmark whose name is taken gets a new one, with what refer
     const Document twice = pasted(source, copyAll(source));
     CHECK(twice.anchors->size() == 4);
     CHECK(get<Paragraph>(body(twice), 0) == get<Paragraph>(body(source), 0));
+}
+
+TEST_CASE("a reference from another document whose hidden bookmark stays behind shows that it is missing") {
+    const auto field = [](FieldKind kind, std::u16string instruction, std::u16string bookmark) {
+        Field result;
+        result.spec = {kind, std::move(instruction), std::move(bookmark), false};
+        return obj(result);
+    };
+    const auto linkTo = [](std::u16string url, std::u16string bookmark) {
+        Piece result = r(u"link");
+        result.run.link = ref(Link{std::move(url), std::move(bookmark), {}, {}});
+        return result;
+    };
+    const std::u16string old = u"_Toc000000001";
+    FieldBlock list = contents(p({linkTo({}, old), field(FieldKind::PageRef, u"PAGEREF " + old, old)}));
+    list.field = ref(FieldSpec{FieldKind::Toc, u"TOC \\b _part \\t \"_Style,1\"", {}, false});
+    const Document source =
+        doc(list, p({field(FieldKind::Ref, u"REF _toc000000001 \\h", u"_toc000000001"), linkTo({}, u"_Ref5"),
+                     linkTo(u"https://example.org", old), field(FieldKind::Ref, u"REF visible", u"visible"),
+                     field(FieldKind::Seq, u"SEQ _number", u"_number"),
+                     field(FieldKind::Unknown, u"NOTEREF " + old + u" \\h", {}),
+                     field(FieldKind::Unknown, u"HYPERLINK \"x\" \\t \"_blank\"", {})}));
+    const auto check = [&](const Document& target, std::size_t at) {
+        const Document result = pasted(target, copyAll(source));
+        const Paragraph& entry = get<Paragraph>(get<FieldBlock>(body(result), at).children, 0);
+        const Paragraph& text = get<Paragraph>(body(result), at + 1);
+        const auto specOf = [](const Paragraph& paragraph, std::size_t index) {
+            return std::get<Ref<Field>>(paragraph.objects.at(index))->spec;
+        };
+        const std::u16string name = specOf(entry, 0).target;
+        CHECK(name.starts_with(u"_Toc"));
+        CHECK(name.size() == 13);
+        CHECK(name != old);
+        CHECK(specOf(entry, 0).instruction == u"PAGEREF " + name);
+        CHECK(entry.runs.at(0).link->anchor == name); // all of them the same
+        CHECK(specOf(text, 0).target == name);
+        CHECK(specOf(text, 0).instruction == u"REF " + name + u" \\h");
+        CHECK(specOf(text, 3).instruction == u"NOTEREF " + name + u" \\h");
+        std::vector<std::u16string> links;
+        for (const Run& run : text.runs)
+            if (run.link)
+                links.push_back(run.link->anchor);
+        REQUIRE(links.size() == 2);
+        CHECK(links.at(0) != u"_Ref5");
+        CHECK(links.at(0) != name);
+        CHECK(links.at(1) == old); // a place elsewhere
+        const std::u16string part = get<FieldBlock>(body(result), at).field->instruction;
+        CHECK(part.starts_with(u"TOC \\b _"));
+        CHECK(part.find(u"_part") == std::u16string::npos);
+        CHECK(part.ends_with(u" \\t \"_Style,1\""));
+        // No names of hidden bookmarks.
+        CHECK(specOf(text, 1).target == u"visible");
+        CHECK(specOf(text, 2) == FieldSpec{FieldKind::Seq, u"SEQ _number", u"_number", false});
+        CHECK(specOf(text, 4).instruction == u"HYPERLINK \"x\" \\t \"_blank\"");
+    };
+    check(doc(p()), 0);
+    check(withBookmark(parse(u"{Other} {}").document, 1, {{1}, 0}, {{1}, 5}, old), 1);
+
+    // Within one document they still lead to the same place.
+    const Document same = withBookmark(source, 1, {{3}, 0}, {{3}, 1}, old);
+    const Slice entries = copySlice(same, {{{2}, 0}, {{2}, 5}});
+    const Document twice = pasted(same, entries);
+    CHECK(twice.anchors->size() == 1);
+    const Paragraph& last = get<Paragraph>(body(twice), body(twice).size() - 1);
+    CHECK(std::get<Ref<Field>>(last.objects.back())->spec.target == old);
+}
+
+TEST_CASE("a hidden bookmark from another document does not capture what refers to its name") {
+    const std::u16string name = u"_Toc000000001";
+    const Document source = withBookmark(parse(u"{Heading} {}").document, 1, {{1}, 0}, {{1}, 7}, name);
+    Field entry;
+    entry.spec = {FieldKind::PageRef, u"PAGEREF _TOC000000001", u"_TOC000000001", false};
+    Piece linked = r(u"link");
+    linked.run.link = ref(Link{{}, name, {}, {}});
+    for (const Piece& reference : {obj(entry), linked}) {
+        const Document target = doc(p({reference}), p());
+        const Document result = pasted(target, copyAll(source));
+        REQUIRE(result.anchors->size() == 1);
+        CHECK(result.anchors->payload(0)->name.starts_with(u"_Toc"));
+        CHECK(result.anchors->payload(0)->name != name);
+        CHECK(get<Paragraph>(body(result), 0) == get<Paragraph>(body(target), 0));
+
+        // In one document, cut and paste keeps the reference.
+        const Document whole =
+            withBookmark(doc(p({reference}), p(u"Heading"), p()), 1, {{2}, 0}, {{2}, 7}, name);
+        Editor editor(whole);
+        REQUIRE(editor.setSelection({{{2}, 0}, {{3}, 0}}).ok());
+        const Slice cut = copySlice(whole, editor.selection());
+        REQUIRE(editor.run(deleteSelection(editor.context(), DeleteUnit::GraphemeAfter)).ok());
+        REQUIRE(editor.document().anchors->size() == 0);
+        const Document moved = pasted(editor.document(), cut);
+        REQUIRE(moved.anchors->size() == 1);
+        CHECK(moved.anchors->payload(0)->name == name);
+    }
 }
 
 // --- Styles

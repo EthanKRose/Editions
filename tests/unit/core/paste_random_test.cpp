@@ -357,7 +357,8 @@ std::optional<Anchor> addControl(Document& document, const BlockList& blocks) {
     return result;
 }
 
-// An anchor as what it is around: its kind, its name, and the letters in it.
+// An anchor as what it is around: its kind, its name, and the letters in it. A hidden bookmark may get
+// another name.
 using Range = std::tuple<AnchorKind, std::u16string, std::u16string>;
 
 std::optional<Range> rangeOf(const AnchorRecord& record, const Placed& story) {
@@ -368,7 +369,8 @@ std::optional<Range> rangeOf(const AnchorRecord& record, const Placed& story) {
     for (std::size_t i = story.indexOf(start); i < story.indexOf(end); ++i)
         if (story.units[i].first > 0x3000 && story.units[i].first != objectCharacter)
             inside += story.units[i].first;
-    return Range{kind, record.payload->name, inside};
+    const std::u16string& name = record.payload->name;
+    return Range{kind, name.starts_with(u'_') ? u"_" : name, inside};
 }
 
 } // namespace
@@ -494,7 +496,8 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
             if (kind == AnchorKind::CommentRange && random.kind != StoryKind::Body &&
                 random.kind != StoryKind::Footnote)
                 continue; // SPEC 6.2
-            if (kind == AnchorKind::Bookmark && names.contains(foldedName(record.payload->name)))
+            if (kind == AnchorKind::Bookmark && !record.payload->name.starts_with(u'_') &&
+                names.contains(foldedName(record.payload->name)))
                 continue;
             wantedRanges.insert(*std::move(range));
         }
@@ -506,9 +509,10 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
         REQUIRE(std::ranges::includes(wantedRanges, ranges));
         for (const Range& range : wantedRanges) {
             const auto& [kind, name, inside] = range;
-            const bool isNamedTwice = std::ranges::count_if(wantedRanges, [&](const Range& twin) {
-                                          return !name.empty() && equalIgnoringCase(std::get<1>(twin), name);
-                                      }) > 1;
+            const bool isNamedTwice =
+                std::ranges::count_if(wantedRanges, [&](const Range& twin) {
+                    return !name.empty() && name != u"_" && equalIgnoringCase(std::get<1>(twin), name);
+                }) > 1;
             INFO("anchor of kind " << static_cast<int>(kind) << " around " << inside.size() << " letters");
             REQUIRE((ranges.contains(range) || inside.empty() || isNamedTwice));
             seen["anchor"] += ranges.contains(range) && !inside.empty() ? 1 : 0;

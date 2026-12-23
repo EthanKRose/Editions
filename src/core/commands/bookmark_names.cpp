@@ -102,13 +102,28 @@ std::u16string_view prefixOf(std::u16string_view name) {
     return isPlain ? start : u"_Ref";
 }
 
+// Whether this is a name as Word generates them, such as `_Toc123456789` or `_Ref5`.
+bool isGenerated(std::u16string_view name) {
+    return name.starts_with(prefixOf(name)) &&
+           parseNumber(name.substr(std::min<std::size_t>(name.size(), 4)));
+}
+
 } // namespace
+
+void BookmarkNames::read() {
+    for (const Document* document : std::exchange(unread_, {}))
+        UsedNames(used_).add(*document);
+}
+
+bool BookmarkNames::isUsed(std::u16string_view name) {
+    read();
+    return used_.contains(foldedName(name));
+}
 
 std::u16string BookmarkNames::next(std::u16string_view prefix) {
     constexpr std::size_t digits = 9; // as many as Word writes
     constexpr std::int64_t numbers = 1'000'000'000;
-    for (const Document* document : std::exchange(unread_, {}))
-        UsedNames(used_).add(*document);
+    read();
     if (last_ == 0) {
         // In milliseconds, so that long lists that are made one after the other have their own numbers.
         const std::int64_t time =
@@ -125,13 +140,17 @@ std::u16string BookmarkNames::next(std::u16string_view prefix) {
     return name;
 }
 
-PastedBookmarks::PastedBookmarks(const Document& slice, const AnchorTable& target, BookmarkNames& names) {
+PastedBookmarks::PastedBookmarks(const Document& slice, const Document& target, BookmarkNames& names)
+    : names_(names), isSame_(slice.id == target.id) {
     const AnchorTable& anchors = *slice.anchors;
-    if (anchors.size() == 0)
-        return;
-    for (std::size_t i = 0; i < target.size(); ++i)
-        if (target.anchors()[i].kind == AnchorKind::Bookmark)
-            taken_.insert(foldedName(target.payload(i)->name));
+    for (std::size_t i = 0; anchors.size() > 0 && i < target.anchors->size(); ++i)
+        if (target.anchors->anchors()[i].kind == AnchorKind::Bookmark)
+            taken_.insert(foldedName(target.anchors->payload(i)->name));
+    // What refers to a name in another document means a bookmark that this one does not have.
+    for (std::size_t i = 0; !isSame_ && i < anchors.size(); ++i)
+        if (const Ref<AnchorPayload>& payload = anchors.payload(i);
+            payload && isHidden(payload->name) && names.isUsed(payload->name))
+            taken_.insert(foldedName(payload->name));
     names.avoid(slice);
     for (std::size_t i = 0; i < anchors.size(); ++i) {
         const Anchor& anchor = anchors.anchors()[i];
@@ -154,17 +173,35 @@ std::optional<std::u16string> PastedBookmarks::nameOf(const AnchorRecord& bookma
     return taken_.insert(foldedName(name)).second ? std::optional(name) : std::nullopt;
 }
 
-std::optional<std::u16string> PastedBookmarks::renamed(std::u16string_view name) const {
-    const auto found = isHidden(name) ? referred_.find(foldedName(name)) : referred_.end();
-    return found == referred_.end() ? std::nullopt : found->second;
+std::optional<std::u16string> PastedBookmarks::renamed(std::u16string_view name) {
+    if (!isHidden(name))
+        return {};
+    std::u16string folded = foldedName(name);
+    const auto found = referred_.find(folded);
+    if (found != referred_.end())
+        return found->second;
+    if (isSame_)
+        return {};
+    return referred_.emplace(std::move(folded), names_.next(prefixOf(name))).first->second;
 }
 
-void PastedBookmarks::renameIn(FieldSpec& spec) const {
-    if (referred_.empty() || spec.kind == FieldKind::Seq) // that has the name of a sequence
+void PastedBookmarks::renameIn(FieldSpec& spec) {
+    if (spec.kind == FieldKind::Seq) // that has the name of a sequence
         return;
+    // The part of the document that a contents list covers.
+    const FieldInstruction parsed = parseInstruction(spec.instruction, u"b");
+    const FieldSwitch* range = spec.kind == FieldKind::Toc ? parsed.find(u'b') : nullptr;
+    // A word may also be something else, such as the frame `_blank`.
+    const auto isName = [&](std::u16string_view word) {
+        return referred_.contains(foldedName(word)) || equalIgnoringCase(word, spec.target) ||
+               (range && range->value && equalIgnoringCase(word, *range->value)) || isGenerated(word);
+    };
+    std::u16string instruction =
+        withWords(spec.instruction, [&](std::u16string_view word) -> std::optional<std::u16string> {
+            return isName(word) ? renamed(word) : std::nullopt;
+        });
+    spec.instruction = std::move(instruction);
     spec.target = renamed(spec.target).value_or(spec.target);
-    spec.instruction =
-        withWords(spec.instruction, [this](std::u16string_view word) { return renamed(word); });
 }
 
 } // namespace de

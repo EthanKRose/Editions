@@ -331,6 +331,7 @@ Ref<StyleSheet> withOwnStyle(const StyleSheet& old, std::size_t number) {
 
 Document startDocument(std::uint32_t seed, bool hasRevisions) {
     random_documents::Random random(seed);
+    random.links[1] = ref(Link{{}, u"_Toc000000001", {}, {}}); // a name that many documents use
     Decorator decorator(seed);
     Document result = notation::emptyDocument();
     result.styles = withOwnStyle(*result.styles, decorator.pick(5));

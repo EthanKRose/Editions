@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <type_traits>
@@ -378,6 +379,37 @@ std::size_t countTwins(const Document& document) {
     return result;
 }
 
+// The fields and links that refer to each bookmark, also in saved results.
+using References = std::map<std::u16string, std::set<const void*>>;
+void addReferences(const std::vector<Run>& runs, const std::vector<InlineObject>& objects,
+                   References& references) {
+    for (const Run& run : runs)
+        if (run.link)
+            references[run.link->anchor].insert(run.link.get());
+    for (const InlineObject& object : objects)
+        if (const auto* field = std::get_if<Ref<Field>>(&object)) {
+            references[(*field)->spec.target].insert(field->get());
+            addReferences((*field)->cached.runs, (*field)->cached.objects, references);
+        }
+}
+References referencesIn(const Document& document) {
+    References result;
+    for (const StoryText& text : storyTexts(document))
+        for (const Paragraph* paragraph : text.paragraphs)
+            addReferences(paragraph->runs, paragraph->objects, result);
+    return result;
+}
+
+// The names of hidden bookmarks that `before`, an earlier version, does not have.
+std::vector<std::u16string> newHiddenNames(const Document& document, const Document& before) {
+    std::vector<std::u16string> result;
+    const AnchorTable& anchors = *document.anchors;
+    for (std::size_t i = 0; i < anchors.size(); ++i)
+        if (anchors.payload(i)->name.starts_with(u'_') && !before.anchors->find(anchors.anchors()[i].id))
+            result.push_back(anchors.payload(i)->name);
+    return result;
+}
+
 void paste(Session& session, const Slice& slice) {
     // Pasting copies of everything into itself would double the document each time.
     if (sizeOf(session.editor.document()) + sizeOf(slice.content) > largestDocument) {
@@ -393,7 +425,20 @@ void paste(Session& session, const Slice& slice) {
 
 void pasteHere(Session& session, const Choices& /*choices*/) { paste(session, session.copied); }
 void pasteFromElsewhere(Session& session, const Choices& /*choices*/) {
+    const Document before = session.editor.document();
     paste(session, session.copiedElsewhere);
+    if (session.problem())
+        return;
+    // What was here and what comes do not refer to each other's hidden bookmarks (SPEC 5.5).
+    References old = referencesIn(before);
+    for (const std::u16string& name : newHiddenNames(session.editor.document(), before))
+        if (old.contains(name))
+            session.fail("a pasted hidden bookmark has a name that was referred to already");
+    References now = referencesIn(session.editor.document());
+    for (std::size_t i = 0; i < before.anchors->size(); ++i)
+        if (const std::u16string& name = before.anchors->payload(i)->name;
+            name.starts_with(u'_') && now[name].size() > old[name].size())
+            session.fail("a pasted field or link leads to a hidden bookmark that was here");
 }
 
 // --- Tables
@@ -484,19 +529,6 @@ void putField(Session& session, const Choices& choices) {
                 replacing(session));
 }
 
-// The bookmarks that fields and links refer to, also in saved results.
-void addReferences(const std::vector<Run>& runs, const std::vector<InlineObject>& objects,
-                   std::set<std::u16string>& names) {
-    for (const Run& run : runs)
-        if (run.link)
-            names.insert(run.link->anchor);
-    for (const InlineObject& object : objects)
-        if (const auto* field = std::get_if<Ref<Field>>(&object)) {
-            names.insert((*field)->spec.target);
-            addReferences((*field)->cached.runs, (*field)->cached.objects, names);
-        }
-}
-
 void updateList(Session& session, const Choices& choices) {
     std::vector<BlockId> lists;
     for (const StoryText& text : storyTexts(session.editor.document()))
@@ -511,13 +543,9 @@ void updateList(Session& session, const Choices& choices) {
     const Document before = session.editor.document();
     session.run(updateContents(session.editor.context(), list));
     // No old reference may lead to a new bookmark (SPEC 4.6).
-    std::set<std::u16string> references;
-    for (const StoryText& text : storyTexts(before))
-        for (const Paragraph* paragraph : text.paragraphs)
-            addReferences(paragraph->runs, paragraph->objects, references);
-    const AnchorTable& anchors = *session.editor.document().anchors;
-    for (std::size_t i = 0; i < anchors.size(); ++i)
-        if (!before.anchors->find(anchors.anchors()[i].id) && references.contains(anchors.payload(i)->name))
+    const References references = referencesIn(before);
+    for (const std::u16string& name : newHiddenNames(session.editor.document(), before))
+        if (references.contains(name))
             session.fail("a new bookmark has a name that is referred to already");
 }
 
