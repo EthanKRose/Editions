@@ -11,7 +11,7 @@ Goals, in priority order:
 1. Never lose or damage a user's document.
 2. A code base that reads well: small modules, enforced dependencies, one mechanism per problem.
 3. The 1.0 feature list in section 2, on macOS, Windows and Linux.
-4. Performance targets: keystroke to painted frame p95 < 16 ms, first page < 2 s, no scroll frame > 33 ms (Release, M3 Pro, generated 100-page document with images and tables).
+4. Performance targets: keystroke to painted frame p95 < 16 ms, first page < 2 s, no scroll frame > 33 ms (Release, Ethan's Mac, generated 100-page document with images and tables). The brief names an M3 Pro; the Mac that is there, and gives the official numbers, is an M4 MacBook Air.
 
 Non-goals for 1.0:
 
@@ -618,7 +618,7 @@ struct LayoutState { DocumentRef doc; std::vector<Ref<PageLayout>> pages; TableW
 
 **Base.** The controller keeps the last **complete** state and, while the worker runs, a partial one. Dirty blocks are always computed against the document of the complete state, and only its pages may be reused after the stop point. A partial state is for display. In addition, its clean prefix (`cleanPages`) may be kept, up to the start page found by comparing its own document with the new one. Without this rule, a second edit made before the worker finishes would mix pages of two documents.
 
-**What is dirty.** Old and new trees are compared by pointer, chunk by chunk, so no command has to report what it touched. The comparison descends into tables and containers down to the row and paragraph. Also dirty:
+**What is dirty.** The lists of leaves (paragraphs and opaque blocks) of the old and the new version are compared by pointer from the front and from the back, so no command has to report what it touched. This takes time by the size of the document: 0.04 ms for 3,000 paragraphs, 1.5 ms for 100,000. Also dirty:
 
 | Change | Dirty |
 |---|---|

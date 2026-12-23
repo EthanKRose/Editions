@@ -86,3 +86,4 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-23 | A pasted text has at most 2 million characters, 200,000 in one paragraph, and 200,000 paragraphs | 4 million Chinese characters in one paragraph froze the window for 6 s, and again at each key |
 | 2026-12-23 | In pasted text, CR, LF, CRLF, NEL, FF and U+2029 end a paragraph; VT and U+2028 break a line; characters that are not allowed become U+FFFD | Nothing is dropped silently |
 | 2026-12-23 | The app sets `QT_MAX_CACHED_GLYPH_SIZE=256` on macOS | Qt draws letters over 64 pixels as outlines, which is slow at high zoom on Retina. The variable is not documented: check it at each Qt update |
+| 2026-12-23 | The official times come from the M4 MacBook Air on which Editions is built | The brief names an M3 Pro, which is not at hand. A slower Mac could miss the tightest row, Enter at 400% zoom (14.6 of 16 ms) |
