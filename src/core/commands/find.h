@@ -16,7 +16,8 @@ namespace de {
 // Find and replace (SPEC 10). It reads the text that a person sees: hidden text, tracked deleted text and
 // field markers are passed over, so a match can go across them, and a field shows its value. A match goes
 // across formatting, but not across paragraphs, nor pictures, notes and breaks. It begins and ends between
-// grapheme clusters. Time and memory are in proportion to the document.
+// grapheme clusters. Cells that a vertical merge hides are left out. Time and memory are in proportion to the
+// document.
 //
 // The order is that of reading: the body, its footnotes in the order of the references, and then section by
 // section the headers and footers that are shown and were not before. Comments are not searched.

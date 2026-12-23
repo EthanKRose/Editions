@@ -134,6 +134,24 @@ TEST_CASE("text between field markers and in contents lists is what a field show
     CHECK(found(u"F({cat}) {cat}", {u"cat"}) == "0:0-3! 1:0-3");
 }
 
+TEST_CASE("cells that a vertical merge hides are passed over, with the fields that end there") {
+    const auto merged = [](Paragraph text, VerticalMerge kind) {
+        Cell result = cell(std::move(text));
+        result.props = ref(only(&CellProps::verticalMerge, kind));
+        return result;
+    };
+    const auto marker = [](MarkerRole role) { return obj(OpaqueInline{emptyOf<OpaqueXml>(), role, {1}}); };
+    const Document document =
+        doc(table(row(merged(p({marker(MarkerRole::FieldBegin), r(u"cat")}), VerticalMerge::Start)),
+                  row(merged(p({r(u"cat"), marker(MarkerRole::FieldSeparate), marker(MarkerRole::FieldEnd)}),
+                             VerticalMerge::Continue))),
+            p(u"cat"));
+    CHECK(foundIn(document, {u"cat"}) == "0:1-4! 2:0-3");
+    Editor editor(document);
+    REQUIRE(editor.run(replaceAll(editor.context(), {u"cat"}, u"dog").value()).ok());
+    CHECK(get<Table>(body(editor.document()), 0) == get<Table>(body(document), 0));
+}
+
 // --- Stories and directions
 
 TEST_CASE("the stories are in the order of reading, and only those that are shown") {

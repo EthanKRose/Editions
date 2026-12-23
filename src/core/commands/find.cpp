@@ -1,6 +1,7 @@
 #include "core/commands/find.h"
 
 #include "core/commands/sections.h"
+#include "core/commands/table_grid.h"
 #include "core/commands/text_search.h"
 #include "core/derived/field_values.h"
 #include "core/derived/placed_walk.h"
@@ -55,6 +56,14 @@ public:
             ++open_;
         if (--left == 0)
             --open_;
+    }
+    void passAll(const BlockList& blocks) {
+        walk(blocks, [this](BlockId /*id*/, const Paragraph* paragraph) {
+            if (paragraph)
+                for (const InlineObject& object : paragraph->objects)
+                    if (const OpaqueInline* marker = fieldMarker(object))
+                        pass(*marker);
+        });
     }
     bool isInField() const { return open_ > 0; }
 
@@ -215,8 +224,15 @@ void eachMatch(const Document& document, const TextQuery& query, const VisitMatc
                     visit(*story, paragraph, seen, matches);
             },
             [&results](const auto& node) {
-                if constexpr (std::is_same_v<std::decay_t<decltype(node)>, FieldBlock>)
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, FieldBlock>) {
                     results.addList(node);
+                } else if constexpr (std::is_same_v<Node, Cell>) {
+                    if (continues(node)) { // the merge hides what is in it
+                        results.passAll(node.children);
+                        return false;
+                    }
+                }
                 return true;
             });
     }
