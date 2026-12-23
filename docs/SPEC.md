@@ -895,7 +895,7 @@ These are targets to test, not measurements. The shaping experiment gives the fi
 
 - **Opening:** import runs on the I/O worker; layout publishes the first page as soon as it exists. Images are decoded lazily, when a page becomes visible, on a worker, at screen size. Page count and scroll bar are estimates until layout completes.
 - **Scrolling:** paints from cached pixmaps. A page not yet painted is drawn directly within the frame; if its images are not decoded, a grey box is shown.
-- **Derived data** (labels, sequences, outline) is recomputed on every transaction that changes a list paragraph, heading or field, and skipped otherwise.
+- **Derived data** (labels, sequences, outline) is recomputed on every transaction; unchanged parts are reused where that is cheap. Labels are not: 1,000 list items take 0.24 ms.
 - **Benchmarks** in `tests/perf` use the generated 100-page document (seeded; images, tables, lists, from M5 notes and floats, from M6 revisions). They measure keystroke to painted frame at the beginning, middle and end of the document, opening, and scrolling. The owner's Mac gives the official numbers, stored in `docs/PROGRESS.md`. CI runs them for crashes and for gross regressions (over 3 times the stored CI value).
 
 ## 13. Testing
