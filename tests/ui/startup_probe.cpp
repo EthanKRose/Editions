@@ -1,5 +1,6 @@
 #include <QGenericPlugin>
 #include <QGuiApplication>
+#include <QLocale>
 #include <QTimer>
 #include <QWindow>
 
@@ -17,7 +18,8 @@ public:
                 if (!window->isExposed())
                     continue;
                 timer->stop();
-                qInfo("startup probe: window shown: %s", qUtf8Printable(window->title()));
+                qInfo("startup probe: locale %s, window shown: %s", qUtf8Printable(QLocale().name()),
+                      qUtf8Printable(window->title()));
                 window->close();
                 return;
             }

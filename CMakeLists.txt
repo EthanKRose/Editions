@@ -214,7 +214,7 @@ if(BUILD_TESTING)
     target_link_libraries(startup_probe PRIVATE Qt6::Gui)
     de_set_warnings(startup_probe)
     add_test(NAME ui_editions_starts
-        COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:editions> "-DEXPECT=window shown: Editions" -DEXIT=zero
+        COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:editions> "-DEXPECT=locale C, window shown: Editions" -DEXIT=zero
             -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
 
     set_tests_properties(${ui_tests} ui_editions_starts
@@ -225,7 +225,8 @@ if(BUILD_TESTING)
         set_tests_properties(ui_${name}_at_150
             PROPERTIES ENVIRONMENT "${ui_test_environment};QT_SCALE_FACTOR=1.5" RUN_SERIAL ON)
     endforeach()
-    set_property(TEST ui_editions_starts APPEND PROPERTY ENVIRONMENT
+    # In a foreign language, because the app must shape text the same in all. (macOS has its own setting.)
+    set_property(TEST ui_editions_starts APPEND PROPERTY ENVIRONMENT LC_ALL=de_DE.UTF-8 LANG=de_DE.UTF-8
         QT_PLUGIN_PATH=${PROJECT_BINARY_DIR}/test_plugins QT_QPA_GENERIC_PLUGINS=startup_probe)
 
     # What a person waits for, in Release. No test, because the times of a debug build say nothing; CI runs it.
