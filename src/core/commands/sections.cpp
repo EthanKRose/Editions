@@ -1,0 +1,362 @@
+#include "core/commands/sections.h"
+
+#include "core/commands/accept_changes.h"
+#include "core/commands/bookmark_names.h"
+#include "core/commands/draft.h"
+
+#include "core/commands/revisions.h"
+#include "core/commands/slice_renewal.h"
+#include "core/derived/field_instruction.h"
+#include "core/edit/block_path.h"
+#include "core/model/walk.h"
+#include "core/style/overlay.h"
+#include "core/style/stylesheet.h"
+
+#include <algorithm>
+#include <array>
+#include <memory>
+#include <string>
+#include <utility>
+#include <variant>
+
+namespace de {
+
+namespace {
+
+using StoryField = std::optional<StoryId> SectionProps::*;
+
+constexpr std::array<StoryField, 6> storyFields{&SectionProps::headerDefault, &SectionProps::headerFirst,
+                                                &SectionProps::headerEven,    &SectionProps::footerDefault,
+                                                &SectionProps::footerFirst,   &SectionProps::footerEven};
+
+template <class T> Ref<T> shared(T value) { return std::make_shared<const T>(std::move(value)); }
+
+// Null if the kind is none for headers and footers.
+StoryField fieldOf(StoryKind kind, PagePart part) {
+    if (kind != StoryKind::Header && kind != StoryKind::Footer)
+        return nullptr;
+    return storyFields.at(static_cast<std::size_t>(part) + (kind == StoryKind::Footer ? 3U : 0U));
+}
+
+bool names(const SectionProps& section, StoryId story) {
+    return std::ranges::any_of(storyFields,
+                               [&](StoryField field) { return section.*field == std::optional(story); });
+}
+
+// What a section shows, by its own properties and those of the sections before it.
+std::optional<StoryId> shownIn(const std::vector<SectionEnd>& sections, std::size_t index, StoryField field) {
+    for (std::size_t i = index + 1; i-- > 0;)
+        if ((*sections[i].props).*field)
+            return (*sections[i].props).*field;
+    return {};
+}
+
+bool isLinked(const std::vector<SectionEnd>& sections, std::size_t index, StoryField field) {
+    const std::optional<StoryId>& own = (*sections[index].props).*field;
+    return index > 0 && (!own || own == shownIn(sections, index - 1, field));
+}
+
+// The section with the changed properties as the policy says. Which headers there are is no part of a record.
+SectionProps recorded(Revisions& revisions, const SectionProps& old, SectionProps now) {
+    if (!revisions.isOn() || now == old)
+        return now;
+    SectionProps first = old.propsChange ? *old.propsChange->old : old;
+    first.propsChange = nullptr;
+    SectionProps rejected = first;
+    SectionProps plain = now;
+    plain.propsChange = nullptr;
+    for (const StoryField field : storyFields) {
+        first.*field = std::nullopt;
+        rejected.*field = now.*field;
+    }
+    now.propsChange = rejected == plain
+                          ? nullptr
+                          : shared(PropsChange<SectionProps>{revisions.info(), shared(std::move(first))});
+    return now;
+}
+
+Step stepFor(const Document& document, const SectionEnd& section, SectionProps now) {
+    if (section.paragraph == BlockId{})
+        return SetPart{shared(std::move(now))};
+    const Ref<Paragraph> paragraph = findParagraph(document, section.paragraph);
+    ParagraphMark mark = paragraph->mark;
+    mark.sectionBreak = shared(std::move(now));
+    return SetBlockAttrs{paragraph->id, ParagraphAttrs{paragraph->props, paragraph->propsChange, mark}};
+}
+
+// The numbers of the sections, from the first to behind the last.
+std::pair<std::size_t, std::size_t> touched(const EditContext& context, SectionScope scope,
+                                            std::size_t count) {
+    if (scope == SectionScope::Document)
+        return {0, count};
+    const std::size_t anchor = sectionAt(context.document, context.selection.anchor);
+    const std::size_t head = sectionAt(context.document, context.selection.head);
+    return {std::min(anchor, head), std::max(anchor, head) + 1};
+}
+
+// Whether the paragraph is directly in the body, but for content controls, and contents lists if `inList`.
+bool mayBreakAt(const Document& document, BlockId paragraph, bool inList) {
+    const std::optional<BlockPath> path = findNode(document, paragraph);
+    return path && path->story->kind == StoryKind::Body &&
+           std::ranges::none_of(path->levels, [inList](const auto& level) {
+               return std::holds_alternative<Ref<Cell>>(level.node) ||
+                      (!inList && std::holds_alternative<Ref<FieldBlock>>(level.node));
+           });
+}
+
+bool isEndDeleted(const Document& document, const SectionEnd& section) {
+    const Ref<RevisionMarks> marks = findParagraph(document, section.paragraph)->mark.marks;
+    return marks && marks->deleted;
+}
+
+Error refusal(const char* message, const char* action) {
+    return {ErrorCode::InvalidArgument, message, action};
+}
+
+Selection caretIn(const Story& story) {
+    std::optional<Position> start; // an opaque block has no place
+    for (std::size_t i = 0; !start && i < story.blocks.size(); ++i)
+        start = startOf(story.blocks.at(i));
+    return {start.value_or(Position{}), start.value_or(Position{})};
+}
+
+// An empty header or footer. Its paragraph has the style that Word has for it, if the document does.
+Ref<Story> emptyStory(const Document& document, StoryKind kind, IdSource& ids) {
+    Paragraph paragraph;
+    paragraph.id = ids.next<BlockId>();
+    for (const Ref<Style>& style : document.styles->styles) {
+        if (style->kind != StyleKind::Paragraph ||
+            foldedName(style->name) != (kind == StoryKind::Header ? u"header" : u"footer"))
+            continue;
+        ParagraphProps props;
+        props.style = style->id;
+        paragraph.props = shared(std::move(props));
+        break;
+    }
+    return shared(
+        Story{ids.next<StoryId>(), kind, BlockList(std::vector<Block>{shared(std::move(paragraph))}), {}});
+}
+
+} // namespace
+
+std::vector<SectionEnd> sectionsOf(const Document& document) {
+    std::vector<SectionEnd> result;
+    walk(document.stories->body()->blocks, [&result](BlockId id, const Paragraph* paragraph) {
+        if (paragraph && paragraph->mark.sectionBreak)
+            result.push_back({id, paragraph->mark.sectionBreak});
+    });
+    result.push_back({{}, document.finalSection});
+    return result;
+}
+
+std::size_t sectionAt(const Document& document, Position at) {
+    const std::optional<BlockPath> path = findNode(document, at.block);
+    const StoryId story = path ? path->story->id : StoryId{};
+    const auto isPlace = [&](BlockId id, const Paragraph& paragraph) {
+        return id == at.block || std::ranges::any_of(paragraph.objects, [story](const InlineObject& object) {
+                   const auto* note = std::get_if<Ref<NoteRef>>(&object);
+                   return note && (*note)->story == story;
+               });
+    };
+    std::size_t section = 0;
+    std::optional<std::size_t> result;
+    walk(document.stories->body()->blocks, [&](BlockId id, const Paragraph* paragraph) {
+        if (!paragraph || result)
+            return;
+        const Ref<SectionProps>& end = paragraph->mark.sectionBreak;
+        if (isPlace(id, *paragraph) || (end && names(*end, story)))
+            result = section;
+        section += end ? 1U : 0U;
+    });
+    return result.value_or(section);
+}
+
+// --- Properties
+
+Transaction applySectionProps(const EditContext& context, const SectionPropsPatch& patch,
+                              SectionScope scope) {
+    const std::vector<SectionEnd> sections = sectionsOf(context.document);
+    const auto [first, end] = touched(context, scope, sections.size());
+    Revisions revisions(context);
+    Transaction result{{}, context.selection, UndoLabel::SectionFormat};
+    for (std::size_t i = first; i < end; ++i) {
+        const SectionProps& old = *sections[i].props;
+        SectionProps now = patch.applied(old);
+        for (const StoryField field : storyFields)
+            now.*field = old.*field;
+        if (now != old)
+            result.steps.push_back(
+                stepFor(context.document, sections[i], recorded(revisions, old, std::move(now))));
+    }
+    return result.steps.empty() ? Transaction{} : result;
+}
+
+SectionProps sectionLookOf(const EditContext& context, SectionScope scope) {
+    const std::vector<SectionEnd> sections = sectionsOf(context.document);
+    const auto [first, end] = touched(context, scope, sections.size());
+    SectionProps result = *sections[first].props;
+    for (std::size_t i = first + 1; i < end; ++i)
+        keepCommon(result, *sections[i].props);
+    for (const StoryField field : storyFields)
+        result.*field = std::nullopt;
+    result.footnotes = {};
+    result.unknown = {};
+    result.propsChange = nullptr;
+    return result;
+}
+
+Transaction setEvenAndOddHeaders(const EditContext& context, bool areDifferent) {
+    DocSettings settings = *context.document.settings;
+    if (settings.evenAndOddHeaders == areDifferent)
+        return {};
+    settings.evenAndOddHeaders = areDifferent;
+    return {{SetPart{shared(std::move(settings))}}, context.selection, UndoLabel::HeaderFooter};
+}
+
+// --- Breaks
+
+Result<Transaction> insertPageBreak(const EditContext& context) {
+    const std::optional<Range> range =
+        rangeBetween(context.document, context.selection.anchor, context.selection.head);
+    if (!range)
+        return Transaction{};
+    const Draft draft = replacedBy(context, *range, true, [](const Ref<RunProps>& /*look*/) {
+        return InlineSlice{std::u16string(1, objectCharacter), {}, {shared(Break{BreakKind::Page})}};
+    });
+    if (!mayBreakAt(draft.document(), draft.caret().block, true))
+        return refusal("a page can only end in the text of the body, not in a table", "insert a page break");
+    return draft.finish(UndoLabel::InsertPageBreak);
+}
+
+Result<Transaction> insertSectionBreak(const EditContext& context) {
+    const std::optional<Range> range =
+        rangeBetween(context.document, context.selection.anchor, context.selection.head);
+    if (!range)
+        return Transaction{};
+    const Draft untracked = withoutRange(context.document, *range, true, context.tracking);
+    const Position caret = untracked.caret();
+    if (isInControl(untracked.document(), caret.block, caret.offset, caret.offset))
+        return refusal("a section cannot end inside an inline content control", "insert a section break");
+    Draft draft = paragraphEndedAt(context, *range, untracked);
+    const Ref<Paragraph> before = previousSibling(draft.document(), draft.caret().block);
+    if (!before || !mayBreakAt(draft.document(), before->id, false))
+        return refusal("a section can only end in the text of the body, not in a table or contents list",
+                       "insert a section break");
+
+    const std::vector<SectionEnd> sections = sectionsOf(draft.document());
+    std::size_t index = sectionAt(draft.document(), {before->id, 0});
+    // As without tracking, where the breaks in the selection are gone.
+    while (context.tracking && index + 1 < sections.size() && isEndDeleted(draft.document(), sections[index]))
+        ++index;
+    const SectionEnd& section = sections[index];
+    SectionProps next = *section.props;
+    if (next.start)
+        next.start = SectionStart::NextPage; // also what it is if nothing is said
+    next.pageNumberStart = std::nullopt;
+    Revisions revisions(context);
+    draft.add(stepFor(draft.document(), {before->id, {}}, *section.props));
+    if (next != *section.props)
+        draft.add(stepFor(draft.document(), section, recorded(revisions, *section.props, next)));
+    return draft.finish(UndoLabel::InsertSectionBreak);
+}
+
+// --- Headers and footers
+
+std::optional<StoryId> headerFooterOf(const Document& document, std::size_t section, StoryKind kind,
+                                      PagePart part) {
+    const std::vector<SectionEnd> sections = sectionsOf(document);
+    const StoryField field = fieldOf(kind, part);
+    return field && section < sections.size() ? shownIn(sections, section, field) : std::nullopt;
+}
+
+bool isLinkedToPrevious(const Document& document, std::size_t section, StoryKind kind, PagePart part) {
+    const std::vector<SectionEnd> sections = sectionsOf(document);
+    const StoryField field = fieldOf(kind, part);
+    return field && section < sections.size() && isLinked(sections, section, field);
+}
+
+Result<HeaderFooterEdit> editHeaderFooter(const EditContext& context, std::size_t section, StoryKind kind,
+                                          PagePart part) {
+    const Document& document = context.document;
+    const std::vector<SectionEnd> sections = sectionsOf(document);
+    const StoryField field = fieldOf(kind, part);
+    if (!field || section >= sections.size())
+        return refusal("there is no such header or footer", "edit a header or footer");
+    const std::optional<StoryId> shown = shownIn(sections, section, field);
+    const Ref<Story> old = shown ? document.stories->find(*shown) : nullptr;
+    if (old && (*sections[section].props).*field == shown && !isLinked(sections, section, field))
+        return HeaderFooterEdit{old->id, {{}, caretIn(*old)}};
+
+    Transaction result{{}, {}, UndoLabel::HeaderFooter};
+    std::vector<AnchorRecord> anchors;
+    Ref<Story> story;
+    if (old) {
+        Document source = document;
+        acceptChanges(source);
+        BookmarkNames names(document, context.wallClock);
+        PreparedSlice copy = renewSlice(source, *source.stories->find(old->id), document, Sections::Nowhere,
+                                        kind, context.ids, names);
+        result.steps = std::move(copy.definitions);
+        anchors = std::move(copy.anchors);
+        story = shared(Story{context.ids.next<StoryId>(), kind, BlockList(copy.blocks), {}});
+    } else {
+        story = emptyStory(document, kind, context.ids);
+    }
+    result.selectionAfter = caretIn(*story);
+    result.steps.emplace_back(SetPart{SetStory{story}});
+    // Sections that name the old story themselves are linked just as well, and go on being so.
+    for (std::size_t i = section; i < sections.size(); ++i) {
+        const std::optional<StoryId>& own = (*sections[i].props).*field;
+        if (i > section && own && own != shown)
+            break;
+        if (i > section && !own)
+            continue;
+        SectionProps now = *sections[i].props;
+        now.*field = story->id;
+        result.steps.push_back(stepFor(document, sections[i], std::move(now)));
+    }
+    for (AnchorRecord& record : anchors)
+        result.steps.emplace_back(SetAnchor{record.anchor.id, std::move(record)});
+    return HeaderFooterEdit{story->id, std::move(result)};
+}
+
+Result<Transaction> linkHeaderFooter(const EditContext& context, std::size_t section, StoryKind kind,
+                                     PagePart part) {
+    const Document& document = context.document;
+    std::vector<SectionEnd> sections = sectionsOf(document);
+    const StoryField field = fieldOf(kind, part);
+    if (!field || section >= sections.size())
+        return refusal("there is no such header or footer", "link a header or footer");
+    const std::optional<StoryId> own = (*sections[section].props).*field;
+    if (!own || isLinked(sections, section, field))
+        return Transaction{};
+
+    Transaction result{{}, context.selection, UndoLabel::HeaderFooter};
+    for (std::size_t i = section; i < sections.size(); ++i) {
+        const std::optional<StoryId>& each = (*sections[i].props).*field;
+        if (each && each != own)
+            break;
+        if (!each)
+            continue;
+        SectionProps now = *sections[i].props;
+        now.*field = std::nullopt;
+        result.steps.push_back(stepFor(document, sections[i], now));
+        sections[i].props = shared(std::move(now));
+    }
+    const bool isUsed = std::ranges::any_of(sections, [&own](const SectionEnd& each) {
+        return names(*each.props, *own) ||
+               (each.props->propsChange && names(*each.props->propsChange->old, *own));
+    });
+    if (isUsed)
+        return result;
+    const std::optional<BlockPath> caret = findNode(document, context.selection.head.block);
+    if (caret && caret->story->id == *own) {
+        const std::optional<StoryId> shown = shownIn(sections, section, field);
+        const Ref<Story> next = shown ? document.stories->find(*shown) : nullptr;
+        result.selectionAfter = caretIn(next ? *next : *document.stories->body());
+    }
+    result.steps.emplace_back(SetPart{RemoveStory{*own}});
+    return result;
+}
+
+} // namespace de

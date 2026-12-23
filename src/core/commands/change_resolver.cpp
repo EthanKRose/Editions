@@ -61,9 +61,17 @@ bool startsWithParagraph(const Block& block) {
 }
 
 Ref<SectionProps> resolvedSection(const SectionProps& section, bool isReject) {
-    if (isReject)
-        return section.propsChange->old;
     SectionProps result = section;
+    if (isReject) {
+        result = *section.propsChange->old;
+        // Which headers and footers there are is not tracked (SPEC 6.4).
+        result.headerDefault = section.headerDefault;
+        result.headerFirst = section.headerFirst;
+        result.headerEven = section.headerEven;
+        result.footerDefault = section.footerDefault;
+        result.footerFirst = section.footerFirst;
+        result.footerEven = section.footerEven;
+    }
     result.propsChange = nullptr;
     return std::make_shared<const SectionProps>(std::move(result));
 }

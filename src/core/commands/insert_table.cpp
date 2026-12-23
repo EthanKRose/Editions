@@ -1,14 +1,13 @@
 #include "core/base/document_limits.h"
 #include "core/commands/draft.h"
 #include "core/commands/revisions.h"
+#include "core/commands/sections.h"
 #include "core/commands/table_grid.h"
 #include "core/commands/tables.h"
 #include "core/edit/block_path.h"
-#include "core/model/walk.h"
 #include "core/style/resolver.h"
 
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -39,35 +38,6 @@ Emu textWidth(const SectionProps& section) {
     return result > 0 ? sane(result, 0) : wordsTextWidth;
 }
 
-bool refersTo(const Paragraph& paragraph, StoryId note) {
-    return std::ranges::any_of(paragraph.objects, [note](const InlineObject& object) {
-        const auto* reference = std::get_if<Ref<NoteRef>>(&object);
-        return reference && (*reference)->story == note;
-    });
-}
-
-bool shows(const SectionProps& section, StoryId headerOrFooter) {
-    const std::array all{section.headerDefault, section.headerFirst, section.headerEven,
-                         section.footerDefault, section.footerFirst, section.footerEven};
-    return std::ranges::find(all, std::optional(headerOrFooter)) != all.end();
-}
-
-// The section with the paragraph; for one in a note the section with the reference to that, and for one in a
-// header or footer the first that names it. If nothing does, the last section.
-const SectionProps& sectionOf(const Document& document, BlockId paragraph, StoryId story) {
-    const SectionProps* result = nullptr;
-    bool isInside = false; // whether the current section has the paragraph or the reference
-    walk(document.stories->body()->blocks, [&](BlockId id, const Paragraph* each) {
-        if (!each || result)
-            return;
-        isInside = isInside || id == paragraph || refersTo(*each, story);
-        const Ref<SectionProps>& section = each->mark.sectionBreak;
-        if (section && (isInside || shows(*section, story)))
-            result = section.get();
-    });
-    return result ? *result : *document.finalSection;
-}
-
 } // namespace
 
 TablePlace tablePlace(const BlockPath& path, std::size_t level) {
@@ -87,7 +57,7 @@ Emu availableWidth(const Document& document, const BlockPath& path, BlockId bloc
     while (level < path.levels.size() && !std::holds_alternative<Ref<Cell>>(path.levels[level].node))
         ++level;
     if (level == path.levels.size())
-        return textWidth(sectionOf(document, block, path.story->id));
+        return textWidth(*sectionsOf(document)[sectionAt(document, {block, 0})].props);
 
     const Cell& cell = *std::get<Ref<Cell>>(path.levels[level].node);
     const Row& row = *std::get<Ref<Row>>(path.levels[level + 1].node);

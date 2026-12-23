@@ -47,6 +47,10 @@ enum class UndoLabel : std::uint8_t {
     DeleteColumns,
     ColumnWidths,
     TableFormat, // also of rows and cells
+    SectionFormat,
+    InsertPageBreak,
+    InsertSectionBreak,
+    HeaderFooter,
     AcceptChanges,
     RejectChanges,
     InsertField,

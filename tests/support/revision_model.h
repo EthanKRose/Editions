@@ -34,6 +34,7 @@ public:
             story.blocks = list(story.blocks, false);
             document = withStory(std::move(document), std::move(story));
         }
+        document.finalSection = section(document.finalSection);
         return random_documents::withoutAnchors(std::move(document));
     }
 
@@ -158,6 +159,21 @@ private:
         return isReject_ ? isInserted(marks) : isDeleted(marks);
     }
 
+    // Which headers and footers it has stays.
+    Ref<SectionProps> section(const Ref<SectionProps>& now) const {
+        if (!now || !now->propsChange)
+            return now;
+        SectionProps result = isReject_ ? *now->propsChange->old : *now;
+        result.headerDefault = now->headerDefault;
+        result.headerFirst = now->headerFirst;
+        result.headerEven = now->headerEven;
+        result.footerDefault = now->footerDefault;
+        result.footerFirst = now->footerFirst;
+        result.footerEven = now->footerEven;
+        result.propsChange = nullptr;
+        return ref(std::move(result));
+    }
+
     static void widen(Ref<Cell>& cell, std::uint32_t by) {
         Cell result = *cell;
         CellProps props = *result.props;
@@ -241,6 +257,7 @@ private:
         if (isReject_ && paragraph.propsChange)
             paragraph.props = paragraph.propsChange->old;
         paragraph.propsChange = nullptr;
+        paragraph.mark.sectionBreak = section(paragraph.mark.sectionBreak);
         const Ref<RevisionMarks> marks = std::exchange(paragraph.mark.marks, nullptr);
         if (isReject_ && marks && marks->formatted)
             paragraph.mark.props = marks->formatted->old;

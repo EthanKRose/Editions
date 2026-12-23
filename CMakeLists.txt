@@ -61,6 +61,7 @@ if(BUILD_TESTING)
         tests/unit/core/revisions_sequences_random_test.cpp
         tests/unit/core/revisions_tables_test.cpp
         tests/unit/core/revisions_test.cpp
+        tests/unit/core/sections_test.cpp
         tests/unit/core/slice_test.cpp
         tests/unit/core/step_blocks_test.cpp
         tests/unit/core/step_random_test.cpp

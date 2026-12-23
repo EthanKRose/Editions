@@ -1,3 +1,4 @@
+#include "core/commands/sections.h"
 #include "core/commands/table_format.h"
 #include "core/commands/tables.h"
 #include "property/command_tools.h"
@@ -67,14 +68,129 @@ void dragColumns(Session& session, const Choices& choices) {
     session.run(setColumnWidths(context, widths));
 }
 
+// --- Sections
+
+void formatSections(Session& session, const Choices& choices) {
+    static const std::vector<std::pair<std::string, SectionPropsPatch>> patches{
+        {"width", SectionPropsPatch().set(&SectionProps::pageWidth, fromPoints(400))},
+        {"no width", SectionPropsPatch().clear(&SectionProps::pageWidth)},
+        {"first page", SectionPropsPatch().set(&SectionProps::differentFirstPage, true)},
+        {"other story", SectionPropsPatch() // which this does not change
+                            .set(&SectionProps::columnCount, 2U)
+                            .set(&SectionProps::headerDefault, StoryId{1})}};
+    if (choices.pick(1, 2) == 1)
+        selectNearby(session, choices);
+    const auto& [name, patch] = patches.at(choices.pick(0, patches.size()));
+    const bool isAll = choices.pick(0, 3) == 2;
+    session.note(name + (isAll ? " of all" : ""));
+    session.run(applySectionProps(session.editor.context(), patch,
+                                  isAll ? SectionScope::Document : SectionScope::Selected));
+}
+
+// Often in the body, where alone it works.
+template <class Command>
+void breakAt(Session& session, const Choices& choices, const Command& command, std::string_view error) {
+    if (choices.pick(0, 3) > 0)
+        moveCaret(session, choices);
+    const Selection& selection = session.editor.selection();
+    session.run(command(session.editor.context()), // a page break can replace one like it
+                {{error, "a section cannot end inside an inline content control"},
+                 selection.anchor != selection.head});
+}
+void breakPage(Session& session, const Choices& choices) {
+    breakAt(session, choices, insertPageBreak, "a page can only end in the text of the body, not in a table");
+}
+void breakSection(Session& session, const Choices& choices) {
+    breakAt(session, choices, insertSectionBreak,
+            "a section can only end in the text of the body, not in a table or contents list");
+}
+
+// --- Headers and footers
+
+struct Place {
+    std::size_t section = 0;
+    StoryKind kind = StoryKind::Header;
+    PagePart part = PagePart::Default;
+};
+// Mostly the header of all pages.
+Place choosePlace(Session& session, const Choices& choices) {
+    Place result;
+    result.section = choices.pick(0, sectionsOf(session.editor.document()).size());
+    if (choices.pick(1, 3) == 2)
+        result.kind = StoryKind::Footer;
+    if (choices.pick(1, 3) == 2)
+        result.part = choices.pick(1, 2) == 0 ? PagePart::First : PagePart::Even;
+    session.note("section " + std::to_string(result.section) +
+                 (result.kind == StoryKind::Header ? " header " : " footer ") +
+                 std::to_string(static_cast<int>(result.part)));
+    return result;
+}
+
+void editHeader(Session& session, const Choices& choices) {
+    if (sizeOf(session.editor.document()) > largestDocument) {
+        session.note("too large");
+        return;
+    }
+    const auto [section, kind, part] = choosePlace(session, choices);
+    const Result<HeaderFooterEdit> result = editHeaderFooter(session.editor.context(), section, kind, part);
+    if (!result) {
+        session.fail(result.error().message);
+        return;
+    }
+    const std::optional<StoryId> before = headerFooterOf(session.editor.document(), section, kind, part);
+    const std::size_t count = sectionsOf(session.editor.document()).size();
+    std::vector<bool> linked;
+    for (std::size_t i = section + 1; i < count; ++i)
+        linked.push_back(isLinkedToPrevious(session.editor.document(), i, kind, part));
+    if (result.value().transaction.steps.empty()) // the section has its own story
+        session.select(result.value().transaction.selectionAfter.value_or(Selection{}));
+    else
+        session.run(result.value().transaction);
+    const Document& after = session.editor.document();
+    if (headerFooterOf(after, section, kind, part) != result.value().story ||
+        isLinkedToPrevious(after, section, kind, part))
+        session.fail("the section does not have a story of its own");
+    if (section > 0 && !linked.empty() && before && !after.stories->find(*before))
+        session.fail("the story of the section before is gone");
+    for (std::size_t i = section + 1; i < count; ++i)
+        if (isLinkedToPrevious(after, i, kind, part) != linked.at(i - section - 1))
+            session.fail("another section is linked, or is not any more");
+}
+
+// Mostly one that the section has itself.
+void linkHeader(Session& session, const Choices& choices) {
+    std::vector<Place> own;
+    const Document& before = session.editor.document();
+    for (std::size_t i = 0; i < sectionsOf(before).size(); ++i)
+        for (const StoryKind kind : {StoryKind::Header, StoryKind::Footer})
+            for (const PagePart part : {PagePart::Default, PagePart::First, PagePart::Even})
+                if (headerFooterOf(before, i, kind, part) && !isLinkedToPrevious(before, i, kind, part))
+                    own.push_back({i, kind, part});
+    const bool isOwn = !own.empty() && choices.pick(2, 5) > 0;
+    const auto [section, kind, part] =
+        isOwn ? own.at(choices.pick(0, own.size())) : choosePlace(session, choices);
+    session.run(linkHeaderFooter(session.editor.context(), section, kind, part));
+    const Document& after = session.editor.document();
+    const std::optional<StoryId> wanted =
+        section == 0 ? std::nullopt : headerFooterOf(after, section - 1, kind, part);
+    if (!session.problem() && headerFooterOf(after, section, kind, part) != wanted)
+        session.fail("the section does not show what the one before it does");
+}
+
+void switchEvenPages(Session& session, const Choices& /*choices*/) {
+    session.run(setEvenAndOddHeaders(session.editor.context(),
+                                     !session.editor.document().settings->evenAndOddHeaders));
+}
+
 } // namespace
 
 std::vector<EditCommand> layoutCommands() {
-    return {{"format a table", 3, formatTable},
-            {"format rows", 3, formatRows},
-            {"format cells", 3, formatCells},
-            {"table width", 3, resizeTable},
-            {"column widths", 3, dragColumns}};
+    return {{"format a table", 3, formatTable}, {"format rows", 3, formatRows},
+            {"format cells", 3, formatCells},   {"table width", 3, resizeTable},
+            {"column widths", 3, dragColumns},  {"format sections", 3, formatSections},
+            {"page break", 3, breakPage},       {"section break", 3, breakSection},
+            {"edit a header", 3, editHeader},   {"link a header", 4, linkHeader},
+            {"even pages", 2, switchEvenPages}};
 }
 
 } // namespace de::test::property

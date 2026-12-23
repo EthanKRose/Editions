@@ -329,29 +329,15 @@ Transaction deleteSelection(const EditContext& context, DeleteUnit unit) {
     return draft.finish(UndoLabel::Deletion);
 }
 
-Transaction splitParagraph(const EditContext& context) {
-    const std::optional<Range> range =
-        rangeBetween(context.document, context.selection.anchor, context.selection.head);
-    if (!range)
-        return {};
+Draft paragraphEndedAt(const EditContext& context, const Range& range, const Draft& untracked) {
     Revisions revisions(context);
-    const Draft untracked = withoutRange(context.document, *range, true, revisions.isOn());
     const Position caret = untracked.caret();
-    const Ref<Paragraph> paragraph = findParagraph(untracked.document(), caret.block);
-    Draft draft = untracked;
-    if (range->isEmpty() && revisions.isEmpty(*paragraph)) {
-        if (const std::optional<ParagraphProps> props = outdented(context.document, *paragraph)) {
-            draft.add(SetBlockAttrs{paragraph->id,
-                                    revisions.formatted(context.document, *paragraph,
-                                                        std::make_shared<const ParagraphProps>(*props))});
-            return draft.finish(UndoLabel::ParagraphSplit);
-        }
-    }
-    if (revisions.isOn() && !range->isEmpty())
-        draft = revisions.withMarks(*range, true, untracked);
+    Draft draft =
+        revisions.isOn() && !range.isEmpty() ? revisions.withMarks(range, true, untracked) : untracked;
     const Ref<RunProps> look =
-        context.typingProps ? context.typingProps : firstLook(context.document, *range, revisions.isOn());
+        context.typingProps ? context.typingProps : firstLook(context.document, range, revisions.isOn());
     if (isInControl(untracked.document(), caret.block, caret.offset, caret.offset)) {
+        const Ref<Paragraph> paragraph = findParagraph(untracked.document(), caret.block);
         Run run = newRunAt(*paragraph, caret.offset, caret.offset, revisions.isOn());
         if (look)
             run.props = look;
@@ -363,7 +349,26 @@ Transaction splitParagraph(const EditContext& context) {
             leaveControls(draft);
         split(draft, untracked, context.ids, revisions, look);
     }
-    return draft.finish(UndoLabel::ParagraphSplit);
+    return draft;
+}
+
+Transaction splitParagraph(const EditContext& context) {
+    const std::optional<Range> range =
+        rangeBetween(context.document, context.selection.anchor, context.selection.head);
+    if (!range)
+        return {};
+    Revisions revisions(context);
+    Draft untracked = withoutRange(context.document, *range, true, revisions.isOn());
+    const Ref<Paragraph> paragraph = findParagraph(untracked.document(), untracked.caret().block);
+    if (range->isEmpty() && revisions.isEmpty(*paragraph)) {
+        if (const std::optional<ParagraphProps> props = outdented(context.document, *paragraph)) {
+            untracked.add(SetBlockAttrs{paragraph->id,
+                                        revisions.formatted(context.document, *paragraph,
+                                                            std::make_shared<const ParagraphProps>(*props))});
+            return untracked.finish(UndoLabel::ParagraphSplit);
+        }
+    }
+    return paragraphEndedAt(context, *range, untracked).finish(UndoLabel::ParagraphSplit);
 }
 
 } // namespace de

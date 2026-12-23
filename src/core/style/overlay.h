@@ -16,5 +16,6 @@ void keepCommon(RunProps& base, const RunProps& other);
 void keepCommon(ParagraphProps& base, const ParagraphProps& other);
 void keepCommon(RowProps& base, const RowProps& other);
 void keepCommon(CellProps& base, const CellProps& other);
+void keepCommon(SectionProps& base, const SectionProps& other); // but not headers, footers, notes
 
 } // namespace de

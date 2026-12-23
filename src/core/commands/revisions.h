@@ -163,6 +163,11 @@ using MakeContent = std::function<InlineSlice(const Ref<RunProps>& look)>;
 Draft replacedBy(const EditContext& context, const Range& range, bool isSelection,
                  const MakeContent& content);
 
+// The document after Enter in the place of the range, tracked if that is on, with the caret in the second
+// half: a line break inside an inline content control, else a new paragraph. `untracked` is what
+// withoutRange() gives.
+Draft paragraphEndedAt(const EditContext& context, const Range& range, const Draft& untracked);
+
 // Takes away a paragraph mark that somebody inserted, as rejecting that does (SPEC 6.5): the next paragraph
 // gets back the formatting, with older records, that Enter changed in the same action, and
 // removeParagraphMark() joins the two. A first paragraph with nothing but deleted text counts as empty.

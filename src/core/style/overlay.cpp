@@ -111,5 +111,15 @@ void keepCommon(ParagraphProps& base, const ParagraphProps& other) {
 }
 void keepCommon(RowProps& base, const RowProps& other) { keep(rowMembers(base), rowMembers(other)); }
 void keepCommon(CellProps& base, const CellProps& other) { keep(cellMembers(base), cellMembers(other)); }
+void keepCommon(SectionProps& base, const SectionProps& other) {
+    const auto members = [](auto& props) {
+        return std::tie(props.start, props.pageWidth, props.pageHeight, props.landscape, props.marginTop,
+                        props.marginBottom, props.marginLeft, props.marginRight, props.marginHeader,
+                        props.marginFooter, props.gutter, props.columnCount, props.columnSpacing,
+                        props.columnSeparator, props.unequalColumns, props.differentFirstPage,
+                        props.pageNumberFormat, props.pageNumberStart);
+    };
+    keep(members(base), members(other));
+}
 
 } // namespace de
