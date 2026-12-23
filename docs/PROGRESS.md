@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M2, editing on a page, planned in `docs/plans/M2.md`. M1 is finished and tagged `m1`.
-**Current task:** M2.5, incremental layout, and M2.7, geometry
+**Current task:** M2.8, painting, and M2.9, layout controller and worker
 **Last verified commit:** 12434fe (M2.2; CI on three systems)
-**Next action:** review of M2.3 and M2.4 runs beside M2.5. Ethan asked on 2026-12-22 to go on through M2 without check-ins.
+**Next action:** review of M2.5 and M2.7 (with the fixes to M2.3 and M2.4) runs beside M2.8. Ethan asked on 2026-12-22 to go on through M2 without check-ins.
 
 ## M2: editing on a page
 
