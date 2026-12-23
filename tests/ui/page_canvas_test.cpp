@@ -76,6 +76,66 @@ bool showsPage(const PageCanvas& canvas, const LayoutState& state, std::size_t p
     return true;
 }
 
+// Whether the viewport shows this page about where it is, though not sharp: the average gray of each square
+// of 32 pixels is right. Only the part of the view that is `reach` times smaller must have text; beyond that
+// there may be white paper.
+bool looksLikePage(const PageCanvas& canvas, const LayoutState& state, std::size_t page, double reach) {
+    static constexpr int side = 32;
+    const QImage view = shown(canvas).convertToFormat(QImage::Format_RGB32);
+    const double pixels = view.devicePixelRatio();
+    QImage expected(view.size(), QImage::Format_RGB32);
+    expected.fill(Qt::white);
+    QPainter painter(&expected);
+    painter.scale(pixels, pixels);
+    painter.translate(canvas.pageRect(page).topLeft());
+    painter.scale(canvas.zoom() * 96 / 72, canvas.zoom() * 96 / 72);
+    PagePainter().paint(painter, *state.pages.at(page));
+    painter.end();
+    const QRect paper =
+        QRectF(canvas.pageRect(page).topLeft() * pixels, canvas.pageRect(page).size() * pixels)
+            .toAlignedRect()
+            .adjusted(2, 2, -2, -2) &
+        view.rect();
+    const auto average = [](const QImage& image, int left, int top) {
+        int sum = 0;
+        for (int y = top; y < top + side; ++y)
+            for (int x = left; x < left + side; ++x)
+                sum += qGray(image.pixel(x, y));
+        return sum / (side * side);
+    };
+    int squares = 0, dark = 0;
+    for (int y = paper.top(); y + side <= paper.bottom(); y += side)
+        for (int x = paper.left(); x + side <= paper.right(); x += side) {
+            const int is = average(view, x, y), wanted = average(expected, x, y);
+            const bool isBeyond = (x + side) * reach > view.width() || (y + side) * reach > view.height();
+            if (std::abs(is - wanted) > 24 && !(isBeyond && is >= wanted))
+                return false;
+            ++squares;
+            dark += wanted < 230 && !isBeyond ? 1 : 0;
+        }
+    return squares > 100 && dark > 10;
+}
+
+// On a screen with a pixel ratio of the test's choice.
+class RatioCanvas : public PageCanvas {
+public:
+    using PageCanvas::PageCanvas;
+    double ratio = 1;
+
+protected:
+    int metric(PaintDeviceMetric asked) const override {
+        if (asked == PdmDevicePixelRatio)
+            return qRound(ratio);
+        if (asked == PdmDevicePixelRatioScaled)
+            return qRound(ratio * devicePixelRatioFScale());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+        if (asked == PdmDevicePixelRatioF_EncodedA || asked == PdmDevicePixelRatioF_EncodedB)
+            return encodeMetricF(asked, ratio);
+#endif
+        return PageCanvas::metric(asked);
+    }
+};
+
 void turnWheel(const PageCanvas& canvas, QPointF at, int angle, Qt::KeyboardModifiers modifiers) {
     QWheelEvent event(at, canvas.viewport()->mapToGlobal(at), {}, {0, angle}, Qt::NoButton, modifiers,
                       Qt::NoScrollPhase, false);
@@ -242,6 +302,77 @@ private slots:
             QVERIFY(std::abs(canvas.zoom() - std::min(before * (1 + by), 4.0)) < 1e-9);
             QVERIFY(isClose(onPage(canvas, page, place), point, 0.5));
         }
+    }
+
+    // A trackpad sends hundreds of events, each of which moves the view by less than a pixel.
+    void manySmallZoomsKeepThePointUnderThePointer() {
+        MainWindow window(largePage());
+        QVERIFY(isReady(window));
+        PageCanvas& canvas = window.canvas();
+        window.resize(500, 500);
+        canvas.setZoom(2);
+        canvas.verticalScrollBar()->setValue(canvas.verticalScrollBar()->maximum() / 2);
+        canvas.horizontalScrollBar()->setValue(canvas.horizontalScrollBar()->maximum() / 2);
+        const QPointF place(130, 90);
+        const auto pinchOften = [&](int times, double by) {
+            const QPointF point = onPage(canvas, 0, place);
+            for (int i = 0; i < times; ++i) {
+                pinch(canvas, place, by);
+                QVERIFY(isClose(onPage(canvas, 0, place), point, 0.5));
+            }
+        };
+        pinchOften(300, 0.002);
+        // What scrolls in between puts another point there.
+        canvas.verticalScrollBar()->setValue(canvas.verticalScrollBar()->value() + 60);
+        pinchOften(300, -0.002);
+        // As does the edge of the document, where the view cannot follow, from the next gesture on.
+        canvas.verticalScrollBar()->setValue(0);
+        canvas.horizontalScrollBar()->setValue(0);
+        const QPointF before = onPage(canvas, 0, place);
+        pinch(canvas, place, -0.4);
+        QVERIFY(!isClose(onPage(canvas, 0, place), before, 10));
+        QTest::qWait(400); // the gesture is over
+        pinchOften(100, 0.005);
+    }
+
+    void aZoomGestureShowsScaledPicturesUntilItEnds() {
+        MainWindow window(largePage());
+        QVERIFY(isReady(window));
+        window.resize(700, 500);
+        PageCanvas& canvas = window.canvas();
+        canvas.clearFocus();
+        const LayoutState& state = window.session().layout().state();
+        for (const double zoom : {1.0, 4.0}) { // with a picture of the page, and of a part of it
+            canvas.setZoom(zoom);
+            canvas.verticalScrollBar()->setValue(zoom > 1 ? 350 : 0); // to the text
+            QVERIFY(showsPage(canvas, state, 0, 8));
+            const std::size_t bytes = canvas.pictureBytes();
+            pinch(canvas, {0, 0}, -0.1);
+            QVERIFY(looksLikePage(canvas, state, 0, zoom > 1 ? 1 / 0.9 : 1));
+            QCOMPARE(canvas.pictureBytes(), bytes); // not drawn again
+            QVERIFY(!showsPage(canvas, state, 0, 8));
+            QTRY_VERIFY(showsPage(canvas, state, 0, 8)); // sharp, without another event
+        }
+    }
+
+    void anotherPixelRatioMakesNewPictures() {
+        DocumentSession session(largePage(), {});
+        RatioCanvas canvas(session);
+        canvas.resize(500, 400);
+        canvas.setZoom(0.331); // 441 pixels wide, and then 1324
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QTRY_VERIFY(canvas.pictureBytes() > 0);
+        PaintWatcher watcher;
+        canvas.viewport()->installEventFilter(&watcher);
+        canvas.ratio = 3;
+        QEvent changed(QEvent::DevicePixelRatioChange);
+        QCoreApplication::sendEvent(canvas.viewport(), &changed);
+        const QSizeF page = canvas.pageRect(0).size() * 3; // whole pixels of the new screen
+        QVERIFY(std::abs(page.width() - 1324) < 1e-6);
+        QTRY_COMPARE(canvas.pictureBytes(), static_cast<std::size_t>(std::lround(page.width())) *
+                                                static_cast<std::size_t>(std::lround(page.height())) * 4);
+        QCOMPARE(watcher.painted.boundingRect(), canvas.viewport()->rect());
     }
 
     void zoomHasLimitsAndNeverChangesALine() {

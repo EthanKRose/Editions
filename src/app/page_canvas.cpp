@@ -52,7 +52,10 @@ PageCanvas::PageCanvas(DocumentSession& session, QWidget* parent)
     });
     gesture_.setSingleShot(true);
     gesture_.setInterval(std::chrono::milliseconds{150});
-    connect(&gesture_, &QTimer::timeout, viewport(), qOverload<>(&QWidget::update));
+    connect(&gesture_, &QTimer::timeout, this, [this] {
+        held_.reset();
+        viewport()->update();
+    });
     connect(&session_.layout(), &LayoutController::layoutChanged, this, &PageCanvas::showLayout);
     connect(&blink_, &QTimer::timeout, this, [this] {
         isCaretOn_ = !isCaretOn_;
@@ -92,6 +95,7 @@ bool PageCanvas::arrange() {
         width = std::max(width, size.width());
     }
     const bool isNew = places != places_;
+    held_.reset();
     places_ = std::move(places);
 
     const auto setUp = [](QScrollBar& bar, double content, int view) {
@@ -138,6 +142,8 @@ PageCanvas::Place PageCanvas::placeAt(QPointF at) const {
     return {page, {fromPoints(point.x()), fromPoints(point.y())}};
 }
 
+QPoint PageCanvas::scrolled() const { return {horizontalScrollBar()->value(), verticalScrollBar()->value()}; }
+
 std::size_t PageCanvas::currentPage() const {
     const QRectF view = viewport()->rect().toRectF();
     const auto [first, last] = visiblePages();
@@ -169,12 +175,15 @@ void PageCanvas::showLayout(std::size_t first, std::size_t last) {
 // ---- Zoom ----
 
 void PageCanvas::setZoom(double zoom, QPointF fixed) {
-    const Place place = placeAt(fixed);
+    const bool isHeld = held_ && held_->at == fixed && held_->scrolled == scrolled();
+    const Place place = isHeld ? held_->place : placeAt(fixed);
     zoom_ = std::clamp(zoom, minZoom, maxZoom);
     arrange();
     const QPointF moved = toViewport(place.page, {place.point.x, place.point.y, 0, 0}).topLeft() - fixed;
     horizontalScrollBar()->setValue(horizontalScrollBar()->value() + qRound(moved.x()));
     verticalScrollBar()->setValue(verticalScrollBar()->value() + qRound(moved.y()));
+    if (gesture_.isActive())
+        held_ = Held{fixed, place, scrolled()};
     viewport()->update();
     viewMoved();
 }

@@ -125,6 +125,11 @@ private:
         std::size_t page = 0;
         Point point;
     };
+    struct Held { // a place that a zoom gesture keeps where it is in the viewport
+        QPointF at;
+        Place place;
+        QPoint scrolled; // what the scroll bars had then
+    };
     struct PageRange { // up to but not including `last`
         std::size_t first = 0, last = 0;
     };
@@ -133,6 +138,7 @@ private:
     double snapped(double length) const;             // to whole device pixels
     PageRange visiblePages() const;
     Place placeAt(QPointF at) const; // there must be a page
+    QPoint scrolled() const;         // the values of the scroll bars
     QRectF toViewport(std::size_t page, const Rect& rect) const;
 
     bool arrange(); // the pages and the scroll bars; false if all pages are where they were
@@ -196,6 +202,9 @@ private:
     std::map<std::size_t, Picture> pictures_;
     QTimer neighbours_; // draws the pages beside the visible ones when there is time
     QTimer gesture_;    // runs while the user zooms: pictures are scaled, and drawn again when it ends
+    // Kept from one event to the next, because the scroll bars have whole pixels, and what is lost would add
+    // up. Empty when the gesture ends and when the pages are arranged anew.
+    std::optional<Held> held_;
     Subscription changes_;
 };
 
