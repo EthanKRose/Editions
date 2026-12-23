@@ -139,13 +139,15 @@ inline void redressTable(Table& table, std::mt19937& random) {
 }
 
 // A table that goes over several pages, with text of different heights, often with a header and often with a
-// column of merged cells. Its blocks have numbers from two millions on.
-inline Table longTable(std::mt19937& random) {
+// column of merged cells. Some cells have a table of the same kind, up to four levels deep. The blocks get
+// numbers from `id` on.
+inline Table longTable(std::mt19937& random, std::uint64_t& id, int depth = 0) {
     const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
-    std::uint64_t id = 2'000'000;
     Table result;
     result.id = {id++};
-    const std::size_t rows = 3 + pick(12), columns = 1 + pick(3), headers = pick(3);
+    // redressTable() makes fitted columns of some: then a key can move all of the table.
+    result.props = ref(only(&TableProps::fixedLayout, true));
+    const std::size_t rows = depth > 0 ? 1 + pick(4) : 3 + pick(12), columns = 1 + pick(3), headers = pick(3);
     const std::size_t merged = pick(2) == 0 ? pick(columns) : columns, length = 2 + pick(3);
     result.grid.assign(columns, pt(30));
     for (std::size_t i = 0; i < rows; ++i) {
@@ -164,7 +166,11 @@ inline Table longTable(std::mt19937& random) {
                 text += u"ab\n";
             Paragraph inside = p(text + u"c d");
             inside.id = {id++};
-            cell.children = blocks(std::move(inside));
+            if (depth < 3 && pick(8) == 0)
+                cell.children = BlockList(
+                    std::vector<Block>{block(longTable(random, id, depth + 1)), block(std::move(inside))});
+            else
+                cell.children = blocks(std::move(inside));
             row.cells.push_back(ref(std::move(cell)));
         }
         result.rows.push_back(ref(std::move(row)));
@@ -177,9 +183,11 @@ inline Document withTableLooks(Document document, std::mt19937& random, std::siz
                                bool isLong = false) {
     if (isLong) {
         Paragraph behind = p();
-        behind.id = {1'999'999};
-        document = withBody(document, body(document).insert(0, std::vector<Block>{block(longTable(random)),
-                                                                                  block(std::move(behind))}));
+        std::uint64_t id = 2'000'000; // more than any other block has
+        behind.id = {id++};
+        document =
+            withBody(document, body(document).insert(0, std::vector<Block>{block(longTable(random, id)),
+                                                                           block(std::move(behind))}));
     }
     return withBody(document, withTables(body(document), [&](Table& table) {
                         for (std::size_t i = 0; i < changes && !table.rows.empty(); ++i)

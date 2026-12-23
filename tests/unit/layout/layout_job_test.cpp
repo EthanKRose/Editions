@@ -2,6 +2,7 @@
 
 #include "support/fake_shaper.h"
 #include "support/pages.h"
+#include "support/tables.h"
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -9,7 +10,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -362,6 +365,58 @@ TEST_CASE("labels, field values, notes and styles that change without an edit th
     other.settings = ref(settings);
     editing.to(withText(other, 2, u"a\tb"));
     editing.to(withText(document, 2, u"a\tb"));
+}
+
+TEST_CASE("a key in a cell shapes its paragraph and lays out its row") {
+    // 100 rows of three cells, four rows on a page; the blocks count from the table, 1, on.
+    for (const bool isFixed : {true, false}) {
+        INFO("fixed " << isFixed);
+        TableProps props = bare();
+        props.fixedLayout = isFixed;
+        props.borderInsideH = thick(1);
+        Table table = tableOf(props, {30, 30, 30});
+        for (int i = 0; i < 100; ++i)
+            table.rows.push_back(
+                ref(row(cell(p(u"aaaa")), cell(p(u"b\nb")), cell(p(i == 7 ? u"cccc" : u"c")))));
+        const Document document = pages(table, p());
+        Editing editing(document);
+        REQUIRE(editing.state.pages.size() > 20);
+        const auto fragments = [&editing] {
+            std::set<const Fragment*> result;
+            for (const Ref<PageLayout>& page : editing.state.pages)
+                for (const PlacedFragment& item : page->items)
+                    result.insert(item.fragment.get());
+            return result;
+        };
+        const auto newOnes = [&](const Document& next, std::size_t mostPages) {
+            const LayoutState held = editing.state; // so that no address is used again
+            const std::set<const Fragment*> before = fragments();
+            const std::size_t shapings = editing.shaper.shapings;
+            CHECK(editing.to(next) <= mostPages);
+            const std::set<const Fragment*> after = fragments();
+            std::vector<const Fragment*> added;
+            std::ranges::set_difference(after, before, std::back_inserter(added));
+            return std::pair{added.size(), editing.shaper.shapings - shapings};
+        };
+        for (const std::size_t row : {0U, 1U, 50U, 99U}) {
+            INFO("row " << row);
+            const Block& child = body(editing.state.document).at(0);
+            const Table& now = *std::get<Ref<Table>>(child);
+            const auto typed = std::get<Ref<Paragraph>>(now.rows[row]->cells[2]->children.at(0))->id;
+            // The three cells of its row and the paragraph behind the table, if the last page has it.
+            const auto [added, shaped] = newOnes(withText(editing.state.document, typed.value, u"cc"), 2);
+            CHECK(added >= 3);
+            CHECK(added <= 4);
+            CHECK(shaped == (isFixed ? 1 : 2)); // once more for the width it asks for
+        }
+        // A wider column is one for all rows.
+        const Table& now = *std::get<Ref<Table>>(body(editing.state.document).at(0));
+        const auto typed = std::get<Ref<Paragraph>>(now.rows[50]->cells[2]->children.at(0))->id;
+        const auto [added, shaped] = newOnes(withText(editing.state.document, typed.value, u"ccccc"),
+                                             isFixed ? 2 : editing.state.pages.size());
+        CHECK((isFixed ? added <= 4 : added >= 300));
+        CHECK((isFixed ? shaped == 1 : shaped >= 100));
+    }
 }
 
 TEST_CASE("the place of a paragraph in a table counts") {

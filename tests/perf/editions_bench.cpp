@@ -76,7 +76,7 @@ public:
             }
             list.push_back(block(paragraph()));
             if (chapter % 3 == 0)
-                list.push_back(block(table(row(small(), small(), small()), row(small(), small(), small()))));
+                list.push_back(block(ruledTable(8, chapter % 2 == 0)));
             if (chapter % 3 == 1) {
                 Image image;
                 image.width = fromPoints(300);
@@ -93,6 +93,11 @@ public:
         numbering.instances.push_back({{1}, {0}, {}});
         result.numbering = ref(std::move(numbering));
         return result;
+    }
+
+    // One table of three columns.
+    Document longTable(std::size_t rows, bool isFixed) {
+        return withBody(defaultA4(), Numberer(1).list(blocks(ruledTable(rows, isFixed), p())));
     }
 
     // One paragraph of 100,000 letters and spaces.
@@ -164,6 +169,28 @@ private:
         pieces.push_back(r(words(4), only(&RunProps::underline, Underline())));
         pieces.push_back(r(words(4), only(&RunProps::fontAscii, u"Noto Serif")));
         return p(pieces);
+    }
+
+    // Three columns with borders and a shaded header row that repeats.
+    Table ruledTable(std::size_t rows, bool isFixed) {
+        Table result = table(row(small(), small(), small()));
+        Row header = *result.rows.front();
+        header.props = ref(only(&RowProps::repeatAsHeader, true));
+        for (Ref<Cell>& each : header.cells) {
+            Cell shaded = *each;
+            shaded.props =
+                ref(only(&CellProps::shading, Shading{ShadingPattern::Clear, 0, {}, {false, 0x1F3864}}));
+            each = ref(std::move(shaded));
+        }
+        result.rows = {ref(std::move(header))};
+        while (result.rows.size() < rows)
+            result.rows.push_back(ref(row(small(), cell(p(words(3 + pick(12)))), small())));
+        result.grid.assign(3, fromPoints(150));
+        TableProps props = only(&TableProps::fixedLayout, isFixed);
+        props.borderTop = props.borderBottom = props.borderStart = props.borderEnd = props.borderInsideH =
+            props.borderInsideV = Border{BorderStyle::Single, 4, 0, {}};
+        result.props = ref(std::move(props));
+        return result;
     }
 
     Cell small() { return cell(p(words(3))); }
@@ -304,6 +331,18 @@ public:
         waitForLayout();
     }
 
+    // Into the middle cell of a row of the table that the document begins with.
+    void goToRow(double part) {
+        const Document document = window_.session().editor().document();
+        const auto& rows = std::get<Ref<Table>>(body(document).at(0))->rows;
+        const Row& row = *rows[static_cast<std::size_t>(part * static_cast<double>(rows.size() - 1))];
+        const Position place{std::get<Ref<Paragraph>>(row.cells[1]->children.at(0))->id, 0};
+        if (!window_.session().editor().setSelection({place, place}).ok())
+            fail("no such cell");
+        press(Qt::Key_X, QStringLiteral("x"));
+        waitForLayout();
+    }
+
     std::vector<double> type(int count) {
         const QString text = QStringLiteral("typing some words here ");
         std::vector<double> result;
@@ -354,6 +393,7 @@ public:
     // All that is in the window at a sharp zoom, drawn from nothing.
     std::vector<double> redraw(int count) {
         std::vector<double> result;
+        result.reserve(static_cast<std::size_t>(count));
         for (int i = 0; i < count; ++i) // another zoom each time, so no picture is left
             result.push_back(frame([&] { canvas().setZoom(i % 2 == 0 ? 2 : 1.99); }));
         return result;
@@ -435,6 +475,18 @@ int main(int argc, char** argv) try {
     bench.add("borders, 200%, drawn again", bordered.redraw(20));
     bordered.goTo(0);
     bench.add("borders, 200%, key", bordered.type(20));
+
+    for (const bool isFixed : {true, false}) {
+        // With more cells, the columns are those of the grid.
+        View cells(documents.longTable(isFixed ? 2000 : 1600, isFixed));
+        cells.waitForLayout();
+        const std::string name = isFixed ? "2,000 rows, " : "1,600 rows, fitted, ";
+        for (const auto& [place, part] : {std::pair{"beginning", 0.0}, {"middle", 0.5}, {"end", 1.0}}) {
+            cells.goToRow(part);
+            bench.add(name + "key, " + place, cells.type(50));
+        }
+        bench.add(name + "scroll", cells.scroll());
+    }
 
     View longest(documents.longParagraph());
     longest.goTo(0);
