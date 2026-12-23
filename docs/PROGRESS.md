@@ -1,7 +1,7 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, planned in `docs/plans/M3.md`. M2 is finished and tagged `m2`.
-**Current task:** M3.1, the missing commands
+**Current task:** M3.2, looks that are not drawn yet. M3.1, the missing commands, is written; its review is running
 **Last verified commit:** a244ada (end of M2; CI run 51338550660, all six jobs)
 **Next action:** go on with `docs/plans/M3.md` on the branch `m3-everyday-formatting`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
 
@@ -99,7 +99,7 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Known problems
 
-- With tracking on, text that an input method puts beside a selection, which it replaces as well, can be in another paragraph or look different once accepted than without tracking. Cause: `insertComposed` joins two edits, and the second does not see what the paragraphs will be. Tracking cannot be turned on before M6; fix it there. Until then the accept law leaves out the generator command "input method beside a selection" (seeds 20261612 and 20261415).
+- With tracking on, text that an input method puts beside a selection, which it replaces as well, can be in another paragraph or look different once accepted than without tracking. Cause: `insertComposed` joins two edits, and the second does not see what the paragraphs will be. Tracking cannot be turned on before M6; fix it there. Until then the accept law leaves out the generator command "input method beside a selection" (seeds 20261612 and 20261415). The command "input method" can meet it too, rarely (seeds 106005154 and 107017438).
 - Beyond about 500 pages, an edit that moves all lines shapes again, on the worker, what does not fit in the line store: 0.5 s on 902 pages.
 - Undo that gives back a selection out of sight does not scroll there. To do in M3.6.
 - After a command over a long selection, seen far down in the document, the highlight is missing until the worker is done: 0.25 s on 82 pages, 1.3 s on 443. To do in M3.6.
@@ -124,7 +124,7 @@ The milestone review confirmed 8 minor findings. All are fixed.
 - **M4:** `validate` does not check how deep blocks and fields nest; paste and new tables do. The importer must check both while it reads, before it builds the tree: only freeing 1,000 nested fields overflows the 1 MB stack of Windows. To test with such a stack here: `bash -c 'ulimit -s 1024; ctest --preset debug'` (it has no effect from zsh).
 - **M7:** A command that puts a new contents list into a document; and the number of a numbered heading in its entry ("1.1 Title"), as Word shows it.
 - **M7:** Check in Word what a `Ref` to the number of a paragraph without a number shows. We show `0`, from memory.
-- **Known problem, rare:** with tracking on, text typed before a deleted field marker that has a combining accent or a zero-width joiner right behind it can come out in another order after accepting than without tracking (property seeds 720475, 798172, 30041045, 70008685, 81040018, 81051421 and 81094340 of the accept law, about 1 in 50,000). It needs a rule for the caret there.
+- **Known problem, rare:** with tracking on, text typed before a deleted field marker that has a combining accent or a zero-width joiner right behind it can come out in another order after accepting than without tracking (property seeds 720475, 798172, 30041045, 70008685, 81040018, 81051421, 81094340 and 106000645 of the accept law, about 1 in 50,000). It needs a rule for the caret there.
 - **M4:** `w14:paraId` and `w14:textId` on ordinary paragraphs have no place in the model. Decide whether the importer drops them, as it does `w:rsid*`, and say so in SPEC 8.2.
 - **M4:** SPEC 6.3 lets the importer merge equal author and date into one pointer. Two separate actions can then become one after a save, and `==` sees the difference.
 - **M4:** The importer checks `DocumentLimits::tableColumns` before it calls `repairTable`, which allocates the width a row claims.

@@ -87,3 +87,7 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-23 | In pasted text, CR, LF, CRLF, NEL, FF and U+2029 end a paragraph; VT and U+2028 break a line; characters that are not allowed become U+FFFD | Nothing is dropped silently |
 | 2026-12-23 | The app sets `QT_MAX_CACHED_GLYPH_SIZE=256` on macOS | Qt draws letters over 64 pixels as outlines, which is slow at high zoom on Retina. The variable is not documented: check it at each Qt update |
 | 2026-12-23 | The official times come from the M4 MacBook Air on which Editions is built | The brief names an M3 Pro, which is not at hand. A slower Mac could miss the tightest row, Enter at 400% zoom (14.6 of 16 ms) |
+| 2026-12-23 | Find ignores case by the full folding of Unicode, without rules for a language: `ß` finds `ss`, Turkish dotted and dotless i stay different | One result everywhere. With case ignored, a match that already reads like the new text is left alone |
+| 2026-12-23 | A new section starts on a new page, with the same properties and headers, and its page numbers go on | As Word does for "Next page", its most common break |
+| 2026-12-23 | Styles may follow each other in a circle through `next`; only `basedOn` may not | Word allows it, so its files can have it, and nothing walks along `next` |
+| 2026-12-23 | Limits: 64 styles based on one another, 20,000,000 characters put in by one Replace All | Opened files and replacements must not take all memory |
