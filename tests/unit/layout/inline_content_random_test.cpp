@@ -3,6 +3,7 @@
 #include "layout/inline_content_cache.h"
 #include "property/start_document.h"
 #include "support/fields.h"
+#include "support/notation.h"
 #include "support/random_steps.h"
 
 #include <catch2/catch_message.hpp>
@@ -32,55 +33,91 @@ namespace {
 class Walk {
 public:
     Walk(const Document& document, const Paragraph& paragraph, const DerivedData& derived, RevisionView view)
-        : document_(document), paragraph_(paragraph), derived_(derived), view_(view) {
+        : document_(document), paragraph_(paragraph), view_(view) {
         const Units units = unitsOf(paragraph.text, paragraph.runs, paragraph.objects);
         for (std::size_t i = 0; i < units.size(); ++i) {
             places.push_back(static_cast<std::uint32_t>(text.size()));
-            const auto* field = std::get_if<Ref<Field>>(&units[i].object);
-            const FieldValue* value = units[i].character == objectCharacter && field && isShown(units[i])
-                                          ? derived_.value(paragraph.id, static_cast<std::uint32_t>(i))
+            const auto* field =
+                units[i].character == objectCharacter ? std::get_if<Ref<Field>>(&units[i].object) : nullptr;
+            const FieldValue* value = field && isShown(units[i], view)
+                                          ? derived.value(paragraph.id, static_cast<std::uint32_t>(i))
                                           : nullptr;
+            const std::size_t before = text.size();
             if (value && !value->missingTarget) {
+                SpanLook look = lookOf(units[i], {}, false);
+                look.props = lookOfValue(**field, look.props);
                 text += value->text;
-            } else {
-                const std::size_t before = text.size();
-                add(units[i]);
-                if (value && text.size() == before)
-                    text += u"Missing reference";
+                looks.resize(text.size(), look);
+                continue;
+            }
+            add(units[i], {}, value != nullptr);
+            if (value && text.size() == before) {
+                text += u"Missing reference";
+                looks.resize(text.size(), lookOf(units[i], {}, true));
             }
         }
         places.push_back(static_cast<std::uint32_t>(text.size()));
     }
 
     std::u16string text;
+    std::vector<SpanLook> looks;       // of each unit of the text
     std::vector<std::uint32_t> places; // of each model offset in the text
 
 private:
-    bool isShown(const Unit& unit) {
-        const Run& run = unit.attributes;
-        return !resolver_.run(document_, paragraph_.props, run.props)->hidden.value_or(false) &&
-               !(view_ == RevisionView::Final && run.marks && run.marks->deleted);
+    using AllMarks = std::vector<Ref<RevisionMarks>>; // around something, the outermost first
+
+    Ref<RunProps> propsOf(const Unit& unit) {
+        return resolver_.run(document_, paragraph_.props, unit.attributes.props);
     }
 
-    void add(const Unit& unit) {
-        if (!isShown(unit))
+    bool isShown(const Unit& unit, RevisionView view) {
+        const Run& run = unit.attributes;
+        return !propsOf(unit)->hidden.value_or(false) &&
+               !(view == RevisionView::Final && run.marks && run.marks->deleted);
+    }
+
+    SpanLook lookOf(const Unit& unit, AllMarks around, bool isMissing) {
+        SpanLook look{propsOf(unit), nullptr, isMissing};
+        around.push_back(unit.attributes.marks);
+        RevisionMarks all;
+        for (auto marks = around.rbegin(); marks != around.rend(); ++marks) { // the outermost wins
+            if (!*marks)
+                continue;
+            all.inserted = (*marks)->inserted ? (*marks)->inserted : all.inserted;
+            all.deleted = (*marks)->deleted ? (*marks)->deleted : all.deleted;
+            all.formatted = (*marks)->formatted ? (*marks)->formatted : all.formatted;
+        }
+        if (view_ == RevisionView::AllMarkup && (all.inserted || all.deleted || all.formatted))
+            look.marks = ref(std::move(all));
+        return look;
+    }
+
+    // Of the first unit of the saved result that is neither hidden nor deleted.
+    Ref<RunProps> lookOfValue(const Field& field, const Ref<RunProps>& own) {
+        for (const Unit& unit : unitsOf(field.cached.text, field.cached.runs, field.cached.objects))
+            if (isShown(unit, RevisionView::Final))
+                return propsOf(unit);
+        return own;
+    }
+
+    void add(const Unit& unit, AllMarks around, bool isMissing) {
+        if (!isShown(unit, view_))
             return;
-        if (unit.character != objectCharacter) {
-            text += unit.character;
-        } else if (const auto* field = std::get_if<Ref<Field>>(&unit.object)) {
+        const auto* field = std::get_if<Ref<Field>>(&unit.object);
+        const auto* opaque = std::get_if<Ref<OpaqueInline>>(&unit.object);
+        if (unit.character == objectCharacter && field) {
+            around.push_back(unit.attributes.marks);
             const InlineSlice& saved = (*field)->cached;
             for (const Unit& inner : unitsOf(saved.text, saved.runs, saved.objects))
-                add(inner);
-        } else {
-            const auto* opaque = std::get_if<Ref<OpaqueInline>>(&unit.object);
-            if (!opaque || (*opaque)->role == MarkerRole::None)
-                text += objectCharacter;
+                add(inner, around, isMissing);
+        } else if (unit.character != objectCharacter || !opaque || (*opaque)->role == MarkerRole::None) {
+            text += unit.character;
+            looks.push_back(lookOf(unit, around, isMissing));
         }
     }
 
     const Document& document_;
     const Paragraph& paragraph_;
-    const DerivedData& derived_;
     RevisionView view_;
     StyleResolver resolver_;
 };
@@ -120,8 +157,12 @@ void hideSome(Paragraph& paragraph, std::mt19937& random) {
             }
             if (pick(3) == 0)
                 piece.run.props = ref(only(&RunProps::hidden, true));
+            else if (pick(3) == 0)
+                piece.run.props = ref(bold());
             if (pick(6) == 0)
                 piece = deleted(piece);
+            else if (pick(4) == 0)
+                piece.run.marks = notation::insertedByAnn();
             pieces.push_back(std::move(piece));
         }
         const InlineSlice added = slice(pieces);
@@ -271,14 +312,15 @@ void checkMap(const OffsetMap& map, const std::u16string& model, const Walk& wal
     }
 }
 
-void checkSpans(const InlineContent& content) {
+void checkSpans(const InlineContent& content, const Walk& walk) {
     REQUIRE(content.spans.size() == content.looks.size());
     std::uint32_t at = 0;
     for (std::size_t i = 0; i < content.spans.size(); ++i) {
         const StyledSpan& span = content.spans[i];
         REQUIRE(span.begin == at);
         REQUIRE(span.end > at);
-        at = span.end;
+        for (; at < span.end; ++at)
+            REQUIRE(content.looks[i] == walk.looks[at]);
         if (i == 0)
             continue;
         const StyledSpan& last = content.spans[i - 1];
@@ -346,7 +388,7 @@ TEST_CASE("the display text of random documents agrees with a plain walk") {
                 const Ref<InlineContent> content = cache.get(document, paragraph, derived, view, resolver);
                 REQUIRE(content->text == walk.text);
                 checkMap(content->map, paragraph->text, walk);
-                checkSpans(*content);
+                checkSpans(*content, walk);
                 checkItems(*content);
                 fields += content->fields.size();
                 hidden += walk.text.size() < paragraph->text.size() ? 1 : 0;
