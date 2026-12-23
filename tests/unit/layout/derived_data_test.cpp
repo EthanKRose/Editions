@@ -57,6 +57,24 @@ TEST_CASE("the value of a field from the pages goes before that from the text") 
     CHECK(derived.value({1}, 7)->text == u"other");
 }
 
+TEST_CASE("labels that differ in their suffix or alignment only are new") {
+    const Document before = sample();
+    const DerivedData old = computeDerivedData(before);
+    const auto changed = [&before](const auto& change) {
+        Document document = before;
+        Numbering numbering = *before.numbering;
+        change(numbering.abstracts[0].levels[0]);
+        document.numbering = ref(numbering);
+        return document;
+    };
+    const Document spaced = changed([](NumberingLevel& level) { level.suffix = LabelSuffix::Space; });
+    REQUIRE(computeDerivedData(spaced, old).label({2}));
+    CHECK(computeDerivedData(spaced, old).label({2})->suffix == LabelSuffix::Space);
+    const Document centred = changed([](NumberingLevel& level) { level.alignment = Alignment::Center; });
+    REQUIRE(computeDerivedData(centred, old).label({2}));
+    CHECK(computeDerivedData(centred, old).label({2})->alignment == Alignment::Center);
+}
+
 TEST_CASE("derived data of an earlier version changes nothing but the time") {
     const Document before = sample();
     const DerivedData old = computeDerivedData(before);

@@ -110,6 +110,19 @@ TEST_CASE("another view, style sheet, numbering or place in a table counts") {
     CHECK_FALSE(asked.get()->spans.at(0).font.italic);
 }
 
+TEST_CASE("each number of a place in a table counts") {
+    Asked asked(doc(p(u"a")));
+    const TablePlace start{ref(TableProps{}), 1, 5, 1, 5};
+    for (std::uint32_t TablePlace::* const number :
+         {&TablePlace::row, &TablePlace::rows, &TablePlace::column, &TablePlace::columns}) {
+        const Ref<InlineContent> before = asked.get(AllMarkup, start);
+        CHECK(asked.get(AllMarkup, start) == before);
+        TablePlace other = start;
+        ++(other.*number);
+        CHECK(asked.get(AllMarkup, other) != before);
+    }
+}
+
 TEST_CASE("the cache stays within its size, and the results outlive it") {
     constexpr std::size_t limit = 200'000;
     Asked asked(doc(p(u"a")), limit);

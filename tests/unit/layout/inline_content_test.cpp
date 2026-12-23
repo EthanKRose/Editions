@@ -176,6 +176,19 @@ TEST_CASE("each script gets its own font, and marks and joiners that of the text
     CHECK(fonts(u"a1\u6F22") == u"CCC");
 }
 
+TEST_CASE("text in one font but another language is a span of its own") {
+    RunProps props;
+    props.fontAscii = props.fontEastAsia = u"Same";
+    props.language = "en";
+    props.languageEastAsia = "ja";
+    const InlineContent content = shown({r(u"a\u6F22", props)});
+    REQUIRE(ends(content) == Ends{1, 2});
+    CHECK(content.spans[0].font == content.spans[1].font);
+    CHECK(content.spans[1].language == "ja");
+    props.languageEastAsia = "en";
+    CHECK(ends(shown({r(u"a\u6F22", props)})) == Ends{2});
+}
+
 TEST_CASE("a mark in a run of its own keeps the script of its letter") {
     RunProps props;
     props.fontAscii = u"A";
@@ -432,6 +445,20 @@ TEST_CASE("the tracked changes of a field go before those in its saved result") 
     CHECK(author(content.looks[1].marks->inserted) == u"Cy");
     CHECK(author(content.looks[1].marks->deleted) == u"Ann");
     CHECK(shown(document, Final).text == u"ab");
+}
+
+TEST_CASE("a tracked change of formatting in a saved result stays beside those of the field") {
+    const auto change = [](std::u16string who) {
+        return ref(PropsChange<RunProps>{ref(RevisionInfo{std::move(who), "2026"}), emptyOf<RunProps>()});
+    };
+    const Field changed = saved(FieldKind::Unknown, {marked(r(u"a"), {{}, {}, change(u"Ann")})});
+    const InlineContent content =
+        shown({inserted(obj(changed)), marked(obj(changed), {{}, {}, change(u"Bo")})});
+    REQUIRE(ends(content) == Ends{1, 2});
+    CHECK(content.looks[0].marks->inserted);
+    REQUIRE(content.looks[0].marks->formatted);
+    CHECK(content.looks[0].marks->formatted->info->author == u"Ann");
+    CHECK(content.looks[1].marks->formatted->info->author == u"Bo");
 }
 
 TEST_CASE("a hidden or deleted field shows nothing") {
