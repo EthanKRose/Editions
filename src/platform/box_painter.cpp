@@ -97,7 +97,7 @@ public:
             const double period = std::accumulate(pattern.begin(), pattern.end(), 0.0);
             const double begun = std::fmod((from - start) / thick, period);
             pen.setDashPattern(pattern);
-            pen.setDashOffset(begun < 0 ? begun + period : begun);
+            pen.setDashOffset(begun);
             painter_.setPen(pen);
             const double middle = at + thick / 2.0;
             painter_.drawLine(QLineF(point(from, middle), point(to, middle)));

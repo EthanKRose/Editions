@@ -379,6 +379,33 @@ TEST_CASE("paint: the styles of borders") {
     }
 }
 
+TEST_CASE("paint: patterns of borders count from the corner of the page, wherever a border begins") {
+    // So lines below one another fit, and so do two halves of one that are drawn one after the other.
+    for (const BorderStyle style : {BorderStyle::Dotted, BorderStyle::Dashed, BorderStyle::DotDash}) {
+        INFO("style " << static_cast<int>(style));
+        const auto topped = [style](double indent) {
+            ParagraphProps props = only(&ParagraphProps::borderTop, line(style));
+            props.indentStart = pt(indent);
+            return with(props, p(u"H"));
+        };
+        const LayoutState state = laidOut(doc(topped(0), topped(7), topped(-25))); // the last from x = -15
+        const QImage image = painted(*state.pages.at(0));
+        const auto rowOf = [&](std::size_t index) {
+            const Rect box = found(item(state, index).fragment->box).rect;
+            return static_cast<int>((toPoints(item(state, index).origin.y + box.y) + 1) * zoom);
+        };
+        int differences = 0, gaps = 0;
+        for (int x = 20 * zoom; x < 200 * zoom; ++x) {
+            const QRgb first = image.pixel(x, rowOf(0));
+            gaps += isClose(first, white) ? 1 : 0;
+            for (const std::size_t other : {1U, 2U})
+                differences += isClose(first, image.pixel(x, rowOf(other))) ? 0 : 1;
+        }
+        CHECK(gaps > 100);
+        CHECK(differences == 0);
+    }
+}
+
 TEST_CASE("paint: borders are whole pixels thick on each side at any zoom") {
     ParagraphProps props;
     props.borderTop = props.borderBottom = props.borderStart = props.borderEnd =
@@ -821,6 +848,17 @@ TEST_CASE("paint: the changed area of a page is enough to bring its picture up t
     CHECK(area.y + area.height >= before.items.at(2).origin.y);
     CHECK(area.y + area.height < before.items.at(3).origin.y + before.items.at(3).fragment->lines[0].y +
                                      2 * before.items.at(3).fragment->lines[0].line->height);
+
+    // A border far above its text, which is all that changes.
+    const auto topped = [](bool isRed) {
+        Border high{BorderStyle::Single, 16, pt(31), isRed ? redText : Color{}};
+        return *laidOut(doc(p(u"One"), with(only(&ParagraphProps::borderTop, high),
+                                            p({r(u"Two", only(&RunProps::size, pt(8)))}))))
+                    .pages.at(0);
+    };
+    const Rect redrawn = found(changedArea(topped(false), topped(true)));
+    const PlacedFragment bordered = topped(true).items.at(1);
+    CHECK(redrawn.y <= bordered.origin.y + found(bordered.fragment->box).rect.y);
 
     const auto framed = [](std::optional<Shading> shading) { // the box of the first two, or of the second
         ParagraphProps props = boxed();
