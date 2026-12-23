@@ -1,3 +1,5 @@
+#include "platform/shaping_locale.h"
+
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -14,6 +16,7 @@ int main(int argc, char** argv) {
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen"); // also while CTest only asks for the names of the tests
     const QGuiApplication app(argc, argv);
+    de::useSameShapingEverywhere();
 
     for (const char* file :
          {"NotoSans-Regular", "NotoSans-Italic", "NotoSerif-Regular", "NotoSansArabic-Regular",

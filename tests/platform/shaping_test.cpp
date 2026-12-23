@@ -1,4 +1,7 @@
 #include "platform/qt_text_shaper.h"
+#include "platform/shaping_locale.h"
+
+#include <QLocale>
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -600,6 +603,24 @@ TEST_CASE("a face has one ID, however its family is written in the document") {
     CHECK(id(u"noto sans") == id(u"Noto Sans"));
     CHECK(id(u"NOTO SANS") == id(u"Noto Sans"));
     CHECK(id(u"Editions Missing Font") == id(u"Noto Serif"));
+}
+
+TEST_CASE("the user's language settings do not change the shape of text") {
+    struct RestoreLocale {
+        QLocale before;
+        ~RestoreLocale() { QLocale::setDefault(before); }
+    };
+    const RestoreLocale restore;
+    const auto width = [] {
+        const auto shaper = makeQtTextShaper();
+        return shaper->line(*shaper->shape(u"\u0431\u0433", all(font(u"Noto Sans")), ltr), 0, 2).width;
+    };
+    // Serbian has another form of the first letter.
+    QLocale::setDefault(QLocale(QLocale::Serbian));
+    CHECK(closeTo(width(), fromUnits(1042)));
+    CHECK(width() != fromUnits(1035));
+    useSameShapingEverywhere();
+    CHECK(width() == fromUnits(1035));
 }
 
 TEST_CASE("two shapers on two threads agree, and each reads the text of the other") {

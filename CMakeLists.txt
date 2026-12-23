@@ -17,8 +17,8 @@ de_add_library(de_layout DIR src/layout ALLOWED de_core)
 target_link_libraries(de_layout INTERFACE de_core)  # PUBLIC once src/layout holds a .cpp file
 de_add_library(de_platform DIR src/platform ALLOWED de_core de_layout Qt6::Gui QT_ALLOWED)
 target_link_libraries(de_platform PUBLIC de_layout PRIVATE Qt6::Gui)
-de_add_library(de_app DIR src/app ALLOWED Qt6::Widgets QT_ALLOWED)
-target_link_libraries(de_app PRIVATE Qt6::Widgets)
+de_add_library(de_app DIR src/app ALLOWED de_platform Qt6::Widgets QT_ALLOWED)
+target_link_libraries(de_app PRIVATE de_platform Qt6::Widgets)
 
 qt_add_executable(editions WIN32 MACOSX_BUNDLE src/app/main.cpp)
 target_link_libraries(editions PRIVATE de_app Qt6::Widgets)
