@@ -13,6 +13,8 @@ include(cmake/AddLibrary.cmake)
 
 de_add_library(de_core DIR src/core ALLOWED utf8proc)
 target_link_libraries(de_core PRIVATE utf8proc)
+de_add_library(de_layout DIR src/layout ALLOWED de_core)
+target_link_libraries(de_layout INTERFACE de_core)  # PUBLIC once src/layout holds a .cpp file
 de_add_library(de_app DIR src/app ALLOWED Qt6::Widgets QT_ALLOWED)
 target_link_libraries(de_app PRIVATE Qt6::Widgets)
 
@@ -76,6 +78,12 @@ if(BUILD_TESTING)
     de_set_warnings(de_core_tests)
     # one token: a list arrives joined by ";". The timeout catches a grapheme walk that turns quadratic.
     catch_discover_tests(de_core_tests EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
+
+    add_executable(de_layout_tests tests/unit/layout/fake_shaper_test.cpp)
+    target_include_directories(de_layout_tests PRIVATE tests)
+    target_link_libraries(de_layout_tests PRIVATE de_layout Catch2::Catch2WithMain)
+    de_set_warnings(de_layout_tests)
+    catch_discover_tests(de_layout_tests TEST_PREFIX "layout: " PROPERTIES TIMEOUT 120)
 
     # Random edits. The sequences are shared out among several test cases, so that CTest runs them in parallel.
     add_executable(de_property_tests
