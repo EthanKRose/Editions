@@ -298,13 +298,14 @@ std::size_t Draft::placeNewSections(const Document& before, bool hasTextBefore) 
         for (std::size_t j = 0; j < storyFields.size(); ++j) {
             const StoryField field = storyFields.at(j);
             std::optional<StoryId>& own = props.*field;
-            if (!((*old[number].props).*field)) {
+            const std::optional<StoryId> shown = shownIn(old, number, field);
+            // One that the text shows here anyway may stay named: that changes nothing.
+            if (!((*old[number].props).*field) && own != shown) {
                 isLosing = isLosing || own;
                 own.reset();
             }
             if (i == first) {
-                const std::optional<StoryId> shown = shownIn(old, number, field);
-                if (own && !hasTextBefore)
+                if (own && (!hasTextBefore || own == shown))
                     continue;
                 moved.at(j) = std::exchange(own, std::nullopt);
                 if (shown && (first == 0 || shown != shownIn(sections, first - 1, field)))
