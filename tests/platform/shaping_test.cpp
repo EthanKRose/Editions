@@ -296,6 +296,25 @@ TEST_CASE("a line that cuts a ligature shows its letters") {
               {{u"Noto Sans", false, {{2, 301, {{1654}}}, {3, 301}, {4, 480, {{70}}}, {5, 564, {{72}}}}}});
 }
 
+TEST_CASE("each cluster has its place on the line, also in a ligature, at a hyphen and without a glyph") {
+    const auto shaper = makeQtTextShaper();
+    const auto placed = [&](std::u16string_view text, std::uint32_t end) {
+        std::string result;
+        const LineGlyphs line = shaper->line(*shaper->shape(text, all(font(u"Noto Sans")), ltr), 0, end);
+        for (std::size_t i = 0; i < line.clusters.size(); ++i) {
+            const PlacedCluster& each = line.clusters[i];
+            const Emu right = i + 1 < line.clusters.size() ? line.clusters[i + 1].x : line.width;
+            result += std::to_string(each.begin) + (each.rightToLeft ? "<" : ">") +
+                      std::to_string((right - each.x) * 1000 / tenPoints) + " ";
+        }
+        return result;
+    };
+    CHECK(placed(u"office", toEnd) == "0>605 1>315 2>315 3>315 4>480 5>564 ");
+    CHECK(placed(u"ab\u00ADc", toEnd) == "0>561 1>615 2>0 3>480 ");
+    CHECK(placed(u"ab\u00ADc", 3) == "0>561 1>615 2>322 ");
+    CHECK(placed(u"a\u05D0\u05D1b", toEnd) == "0>561 2<572 1<632 3>615 ");
+}
+
 TEST_CASE("combining marks belong to the cluster of their letter") {
     check(u"e\u0301x\u0301\u0323a", all(font(u"Noto Sans")), ltr,
           {{u"Noto Sans",
@@ -400,6 +419,16 @@ TEST_CASE("every range of clusters gives exactly its clusters") {
                 seen.erase(std::unique(seen.begin(), seen.end()), seen.end());
                 INFO("clusters " << from << " to " << to << ' ' << print(line));
                 REQUIRE(seen == expected);
+                std::vector<Emu> widths(clusters.size(), -1);
+                REQUIRE(line.clusters.size() == to - from);
+                for (std::size_t i = 0; i < line.clusters.size(); ++i) {
+                    const PlacedCluster& placed = line.clusters[i];
+                    const auto at = std::ranges::lower_bound(clusters, placed.begin, {}, &Cluster::begin);
+                    const Emu right = i + 1 < line.clusters.size() ? line.clusters[i + 1].x : line.width;
+                    widths[static_cast<std::size_t>(at - clusters.begin())] = right - placed.x;
+                }
+                for (std::size_t i = from; i < to; ++i)
+                    REQUIRE(widths[i] == clusters[i].advance);
                 REQUIRE(line.width == width);
                 REQUIRE(advance == width);
             }

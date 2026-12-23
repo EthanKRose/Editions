@@ -396,8 +396,7 @@ private:
                     continue;
                 }
                 add(ruler, atom);
-                if (endsLine(*atom.item) ||
-                    (atom.item->kind == ItemKind::Note && !atom.item->isNumberedNote()))
+                if (endsLine(*atom.item))
                     continue;
                 part.kind = LinePart::Kind::Object;
                 if (atom.item->kind == ItemKind::Image)
@@ -420,13 +419,19 @@ private:
         isBrokenTooLong_ =
             isBroken && last > first + 1 && tooWide > 0 && ruler.visibleEnd() + tooWide > ruler.limit();
         setHeight(line, endsParagraph(last, line));
+        line.start = start;
         align(line, first, last, ruler.limit() - ruler.visibleEnd() - tooWide);
         return line;
     }
 
-    // Raises the glyphs of a part and gives them the offsets of the display text.
+    // Raises the glyphs of a part and gives them the offsets of the display text. Those that an item shows
+    // all get its offset.
     void place(LineGlyphs& glyphs, std::uint32_t begin, bool isShown) {
         std::size_t& span = glyphSpan_;
+        if (isShown)
+            glyphs.clusters.clear(); // they are none of the paragraph
+        for (PlacedCluster& each : glyphs.clusters)
+            each.begin += begin;
         for (GlyphSpan& each : glyphs.visual)
             for (std::size_t i = 0; i < each.glyphs.size(); ++i) {
                 each.clusters[i] = isShown ? begin : begin + each.clusters[i];
@@ -510,6 +515,9 @@ private:
             shift = std::max<Emu>(alignment == Alignment::End ? room : room / 2, 0);
         else if (alignment == Alignment::Distribute || (alignment == Alignment::Justify && !isLast))
             justify(line, first, last, room);
+        line.start += shift;
+        if (isRight_)
+            line.start = width_ - line.start;
         for (LinePart& part : line.parts) {
             part.x += shift;
             if (isRight_)
@@ -539,19 +547,28 @@ private:
             part.x += moved;
             if (part.kind != LinePart::Kind::Text)
                 continue;
-            Emu inside = 0; // how far the glyphs of this part have moved
-            for (GlyphSpan& span : part.glyphs.visual) {
-                const Emu before = inside;
-                for (std::size_t i = 0; i < span.glyphs.size(); ++i) {
-                    span.positions[i].x += inside;
-                    const std::uint32_t at = span.clusters[i];
-                    const bool isOnlyGlyph = i + 1 == span.glyphs.size() || span.clusters[i + 1] != at;
-                    if (at >= to || content_.text[at] != u' ' || !isOnlyGlyph)
-                        continue;
-                    ++done; // the units that do not divide go one by one to the last spaces
-                    inside += room * done / count - room * (done - 1) / count;
+            Emu inside = 0; // how far what comes next in this part has moved
+            std::size_t span = 0, glyph = 0;
+            for (PlacedCluster& cluster : part.glyphs.clusters) {
+                cluster.x += inside;
+                std::vector<GlyphSpan>& spans = part.glyphs.visual;
+                while (span < spans.size() &&
+                       (glyph == spans[span].glyphs.size() || spans[span].clusters[glyph] == cluster.begin)) {
+                    if (glyph == spans[span].glyphs.size()) {
+                        ++span;
+                        glyph = 0;
+                    } else {
+                        spans[span].positions[glyph++].x += inside;
+                    }
                 }
-                span.advance += inside - before;
+                const auto atom = std::ranges::lower_bound(atoms_, cluster.begin, {}, &Atom::begin);
+                if (cluster.begin >= to || !isWidened(*atom))
+                    continue;
+                ++done; // the units that do not divide go one by one to the last spaces
+                const Emu more = room * done / count - room * (done - 1) / count;
+                inside += more;
+                if (span < spans.size())
+                    spans[span].advance += more; // a space has a glyph, the last one there
             }
             part.glyphs.width += inside;
             part.width += inside;

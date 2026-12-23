@@ -48,6 +48,15 @@ std::vector<Box> boxes(const Broken& shown, std::size_t line = 0) {
 }
 using Boxes = std::vector<Box>;
 
+// The left end of each cluster of a part, in points from its own left end.
+std::vector<double> placesOf(const LinePart& part) {
+    std::vector<double> result;
+    result.reserve(part.glyphs.clusters.size());
+    for (const PlacedCluster& cluster : part.glyphs.clusters)
+        result.push_back(toPoints(cluster.x));
+    return result;
+}
+
 ParagraphProps tabs(std::vector<TabStop> stops) { return only(&ParagraphProps::tabs, std::move(stops)); }
 ParagraphProps aligned(Alignment alignment) { return only(&ParagraphProps::alignment, alignment); }
 
@@ -326,6 +335,7 @@ TEST_CASE("justified text widens its spaces but for the last line") {
     for (const Point& point : glyphs.visual.at(0).positions)
         xs.push_back(toPoints(point.x));
     CHECK(xs == std::vector<double>{0, 5, 13.5, 18.5, 27, 32});
+    CHECK(placesOf(shown.layout.lines[0]->parts.at(0)) == xs);
     CHECK(boxes(shown, 1) == Boxes{{0, 30}}); // nothing to widen
     CHECK(boxes(shown, 2) == Boxes{{0, 15}});
 
@@ -344,6 +354,48 @@ TEST_CASE("justified text widens its spaces but for the last line") {
     right.rightToLeft = true;
     const Broken hebrew = lines(with(right, p(u"\u05D0 \u05D1 \u05D2 \u05D3\u05D3\u05D3\u05D3\u05D3")), 32);
     CHECK(boxes(hebrew) == Boxes{{-5, 37}});
+}
+
+TEST_CASE("a space with an accent is not widened, and takes nothing from the others") {
+    const Broken shown = lines(with(aligned(Alignment::Justify), p(u"a b \u0301c ddddd")),
+                               32); // 4 clusters, a space, 25 points
+    REQUIRE(startsOf(shown.layout).at(1) == 7);
+    const LinePart& part = shown.layout.lines[0]->parts.at(0);
+    CHECK(placesOf(part) == std::vector<double>{0, 5, 17, 22, 27, 32});
+    CHECK(part.width == pt(37));
+}
+
+TEST_CASE("clusters are offsets of the paragraph, and every character but a break has a part") {
+    const Broken shown = lines(p({r(u"ab\tcd"), obj(NoteRef{{2}, true}), r(u"e\n")}), 200);
+    const Line& line = *shown.layout.lines.at(0);
+    REQUIRE(line.parts.size() == 5);
+    CHECK(line.parts[2].glyphs.clusters == std::vector<PlacedCluster>{{3, 0, false}, {4, pt(5), false}});
+    CHECK(line.parts[3].kind == Kind::Object); // the mark of the note is in the text, so this shows nothing
+    CHECK(line.parts[3].width == 0);
+    CHECK(line.parts[3].glyphs.clusters.empty());
+    CHECK(line.parts[4].begin == 6);
+}
+
+TEST_CASE("a line tells where its text starts, also if it has none") {
+    const auto start = [](const ParagraphProps& props, std::size_t line = 0,
+                          const std::u16string& text = {}) {
+        return toPoints(lines(with(props, p(text)), 100).layout.lines.at(line)->start);
+    };
+    ParagraphProps props;
+    props.indentStart = pt(20);
+    props.indentFirstLine = pt(10);
+    CHECK(start(props) == 30);
+    CHECK(start(props, 1, u"a\n") == 20);
+    CHECK(start(props, 0, u"a") == 30);
+    props.alignment = Alignment::End;
+    CHECK(start(props) == 100);
+    CHECK(start(props, 0, u"aa") == 90);
+    props.alignment = Alignment::Center;
+    CHECK(start(props) == 65);
+    props.rightToLeft = true; // the right end
+    CHECK(start(props) == 35);
+    props.alignment = Alignment::Start;
+    CHECK(start(props) == 70);
 }
 
 TEST_CASE("images, opaque objects and notes in a line") {
@@ -367,9 +419,10 @@ TEST_CASE("images, opaque objects and notes in a line") {
     const Broken noted = lines(p({obj(note), r(u"aaa bbb"), obj(own), obj(note), r(u" c")}), 30);
     CHECK(startsOf(noted.layout) == Starts{0, 5, 12});
     const Line& second = *noted.layout.lines[1];
-    CHECK(boxes(second) == Boxes{{0, 15}, {15, 5}, {20, 10}});
-    CHECK(second.parts[1].glyphs.visual.at(0).glyphs == Starts{u'2'});
-    CHECK(second.parts[1].glyphs.visual.at(0).clusters == Starts{9});
+    CHECK(boxes(second) == Boxes{{0, 15}, {15, 0}, {15, 5}, {20, 10}});
+    CHECK(second.parts[1].glyphs.visual.empty());
+    CHECK(second.parts[2].glyphs.visual.at(0).glyphs == Starts{u'2'});
+    CHECK(second.parts[2].glyphs.visual.at(0).clusters == Starts{9});
 
     OpaqueInline chart;
     chart.xml = ref(OpaqueXml{"<x/>", {}, {}, u"Chart", {}});

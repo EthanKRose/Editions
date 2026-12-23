@@ -87,9 +87,10 @@ public:
             const Glyph& glyph = shaped.glyphs[i];
             result.ascent = std::max(result.ascent, glyph.font.size * 4 / 5);
             result.descent = std::max(result.descent, glyph.font.size / 5);
+            const bool rightToLeft = levels[i - first] % 2 != 0;
+            result.clusters.push_back({shaped.clusters[i].begin, result.width, rightToLeft});
             if (silent(glyph.code))
                 continue;
-            const bool rightToLeft = levels[i - first] % 2 != 0;
             if (result.visual.empty() || result.visual.back().font != glyph.font ||
                 result.visual.back().rightToLeft != rightToLeft) {
                 result.visual.emplace_back();

@@ -16,11 +16,13 @@ std::size_t sizeOf(const ParagraphLayout& layout) {
     std::size_t result = 1000;
     for (const Ref<Line>& line : layout.lines) {
         result += sizeof(Line) + sizeof(Ref<Line>) + line->parts.size() * sizeof(LinePart);
-        for (const LinePart& part : line->parts)
+        for (const LinePart& part : line->parts) {
+            result += part.glyphs.clusters.size() * sizeof(PlacedCluster);
             for (const GlyphSpan& span : part.glyphs.visual)
                 result += sizeof(GlyphSpan) +
                           span.glyphs.size() * (sizeof(Point) + 2 * sizeof(std::uint32_t)) +
                           (span.font.family.size() + span.font.style.size()) * sizeof(char16_t);
+        }
     }
     return result;
 }

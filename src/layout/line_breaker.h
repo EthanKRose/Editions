@@ -19,8 +19,10 @@ struct LinePart {
     enum class Kind : std::uint8_t {
         Text,
         Tab,
-        Object, // an image, or a note mark or opaque object, of which `glyphs` are the text to show
-        Label,  // of the list; it has no text in the paragraph
+        // An image, or a note mark or opaque object, of which `glyphs` are the text to show, without
+        // clusters. A note whose mark is in the text shows nothing.
+        Object,
+        Label, // of the list; it has no text in the paragraph
     };
 
     Kind kind = Kind::Text;
@@ -39,8 +41,11 @@ struct Line {
     // In the display text, with the spaces and the break at its end. The next line begins at `end`.
     std::uint32_t begin = 0, end = 0;
     Emu height = 0, baseline = 0; // the baseline from the top of the line
-    std::vector<LinePart> parts;  // from left to right
+    std::vector<LinePart> parts;  // from left to right; they have all of the text but breaks
     bool endsPage = false;        // a page or column break is its last character
+    // From the left edge of the region: the end of the text where the paragraph starts, which is on the right
+    // in right-to-left text. If there is no text, where it would be, for the caret.
+    Emu start = 0;
     bool operator==(const Line&) const = default;
 };
 

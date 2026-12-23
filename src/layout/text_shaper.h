@@ -80,9 +80,19 @@ struct GlyphSpan {
     bool operator==(const GlyphSpan&) const = default;
 };
 
-// One line of text, its spans from left to right.
+// Where a cluster is on a line. It ends where the next one to the right begins, or at the end of the line.
+// The glyphs do not tell this for the parts of a ligature and for what is invisible.
+struct PlacedCluster {
+    std::uint32_t begin = 0; // in the text
+    Emu x = 0;               // its left end
+    bool rightToLeft = false;
+    bool operator==(const PlacedCluster&) const = default;
+};
+
+// One line of text, its spans and its clusters from left to right.
 struct LineGlyphs {
     std::vector<GlyphSpan> visual;
+    std::vector<PlacedCluster> clusters; // all of them
     Emu width = 0, ascent = 0, descent = 0;
     bool operator==(const LineGlyphs&) const = default;
 };

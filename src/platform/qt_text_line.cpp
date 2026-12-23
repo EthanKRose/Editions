@@ -160,6 +160,7 @@ LineGlyphs QtTextShaper::line(const ShapedText& text, std::uint32_t begin, std::
             span.clusters.push_back(
                 static_cast<std::uint32_t>(offset + source->clusters[details.ligature].begin));
         }
+        result.clusters.push_back({shaped.clusters[placed.cluster].begin, result.width, placed.rightToLeft});
         result.width += cluster.advance;
     }
     return result;
