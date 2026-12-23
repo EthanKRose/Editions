@@ -103,16 +103,17 @@ void pasteBlocks(Draft& draft, PreparedSlice& slice, IdSource& ids) {
     }
 }
 
-// pasteSlice(), with new names for bookmarks that `named` does not have either.
-Result<Transaction> pasteAtSelection(const EditContext& context, const Document& named, const Slice& slice,
-                                     DropReport* dropped) {
+} // namespace
+
+Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, DropReport* dropped) {
     const std::optional<Range> range =
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range)
         return Transaction{};
     const auto& [from, to] = *range;
     Revisions revisions(context);
-    Draft draft = withoutRange(context.document, *range, true, revisions.isOn());
+    const std::optional<Draft> cleared = withoutCells(context, false);
+    Draft draft = cleared ? *cleared : withoutRange(context.document, *range, true, revisions.isOn());
 
     // The document after the deletion decides, so that a bookmark can take the place of itself. But that has
     // lost a control of which all text was selected.
@@ -124,12 +125,13 @@ Result<Transaction> pasteAtSelection(const EditContext& context, const Document&
     std::optional<Draft> marked;
     std::optional<BlockPath> place;
     if (revisions.isOn()) {
-        marked = revisions.withMarks(*range, true, draft);
-        place = findNode(marked->document(), marked->caret().block);
+        marked = cleared ? withoutCells(context, true) : revisions.withMarks(*range, true, draft);
+        if (marked)
+            place = findNode(marked->document(), marked->caret().block);
         // Deleted bookmarks stay for now, and with them their names.
         target.anchors = context.document.anchors;
     }
-    BookmarkNames names(named, context.wallClock);
+    BookmarkNames names(context.document, context.wallClock);
     Result<PreparedSlice> result =
         prepareSlice(slice, target, caret, asLine, context.ids, names, place ? &*place : nullptr);
     if (!result)
@@ -181,17 +183,6 @@ Result<Transaction> pasteAtSelection(const EditContext& context, const Document&
     for (AnchorRecord& record : prepared.anchors)
         transaction.steps.emplace_back(SetAnchor{record.anchor.id, std::move(record)});
     return transaction;
-}
-
-} // namespace
-
-Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, DropReport* dropped) {
-    // The cells are empty by then, but a name that was in them is not free.
-    if (std::optional<Result<Transaction>> result = inPlaceOfCells(context, [&](const EditContext& first) {
-            return pasteAtSelection(first, context.document, slice, dropped);
-        }))
-        return *std::move(result);
-    return pasteAtSelection(context, context.document, slice, dropped);
 }
 
 } // namespace de

@@ -69,15 +69,14 @@ Ref<Table> tableOf(const SelectedCells& selected) {
     return repairTable(std::make_shared<const Table>(std::move(result)));
 }
 
-std::optional<Draft> withoutCells(const EditContext& context, bool caretBehind) {
+std::optional<Draft> withoutCells(const EditContext& context, bool isTracking, bool caretBehind) {
     const std::optional<SelectedCells> selected = selectedCells(context.document, context.selection);
     if (!selected)
         return {};
     const auto [from, to] = contentOf(*selected->cells.front());
-    Revisions revisions(context);
-    Draft result(context.document, revisions.isOn() && caretBehind ? to : from);
-    if (revisions.isOn()) {
-        revisions.deleteCells(result, *selected);
+    Draft result(context.document, isTracking && caretBehind ? to : from);
+    if (isTracking) {
+        Revisions(context).deleteCells(result, *selected);
         return result;
     }
     const std::unordered_set<Ref<Cell>> going(selected->cells.begin(), selected->cells.end());

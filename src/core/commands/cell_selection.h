@@ -23,10 +23,10 @@ std::unordered_set<BlockId> paragraphsOf(const SelectedCells& selected);
 // A table with nothing but these cells. One that reaches into the area from above starts in its first row.
 Ref<Table> tableOf(const SelectedCells& selected);
 
-// The document with these cells empty, or their content marked as deleted, and the caret in the first one:
-// at its start, or with `caretBehind` behind what is only marked. Rows, columns and cells stay. Nothing if
-// the selection is not one over several cells.
-std::optional<Draft> withoutCells(const EditContext& context, bool caretBehind);
+// The document with these cells empty, or with `isTracking` their content marked as deleted, and the caret in
+// the first one: at its start, or with `caretBehind` behind what is only marked. Rows, columns and cells
+// stay. Nothing if the selection is not one over several cells.
+std::optional<Draft> withoutCells(const EditContext& context, bool isTracking, bool caretBehind = true);
 // How text looks that is put in their place: like the first character in the first of them, or null.
 Ref<RunProps> lookOfCells(const EditContext& context);
 
@@ -36,7 +36,7 @@ Ref<RunProps> lookOfCells(const EditContext& context);
 template <class Command>
 std::optional<std::invoke_result_t<Command, const EditContext&>> inPlaceOfCells(const EditContext& context,
                                                                                 const Command& command) {
-    const std::optional<Draft> cleared = withoutCells(context, true);
+    const std::optional<Draft> cleared = withoutCells(context, context.tracking);
     if (!cleared)
         return {};
     const Selection caret{cleared->caret(), cleared->caret()};

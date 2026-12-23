@@ -249,7 +249,7 @@ Transaction insertText(const EditContext& context, std::u16string_view text,
                        std::optional<TextRange> replace) {
     const bool isSelection = !replace;
     if (isSelection && text.empty())
-        if (const std::optional<Draft> cleared = withoutCells(context, false))
+        if (const std::optional<Draft> cleared = withoutCells(context, context.tracking, false))
             return cleared->finish(UndoLabel::Typing);
     if (isSelection)
         if (std::optional<Transaction> result = inPlaceOfCells(
@@ -309,7 +309,7 @@ Transaction insertComposed(const EditContext& context, std::u16string_view text,
 Transaction deleteSelection(const EditContext& context, DeleteUnit unit) {
     const Document& document = context.document;
     const bool isBackwards = unit == DeleteUnit::GraphemeBefore || unit == DeleteUnit::WordBefore;
-    if (const std::optional<Draft> cleared = withoutCells(context, !isBackwards))
+    if (const std::optional<Draft> cleared = withoutCells(context, context.tracking, !isBackwards))
         return cleared->finish(UndoLabel::Deletion);
     const std::optional<Range> range =
         rangeBetween(document, context.selection.anchor, context.selection.head);

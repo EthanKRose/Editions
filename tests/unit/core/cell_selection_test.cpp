@@ -148,6 +148,8 @@ TEST_CASE("tracked: the text of selected cells is marked as deleted") {
     checkTracked(corners[2], forward, u"{x} T({a}|{-bb-^}|{-cc-} / {d}|{-ee-}|{-ff-} / {g}|{h}|{i}) {y}");
     checkTracked(corners[2], type(u"n"),
                  u"{x} T({a}|{-bb-+n+^}|{-cc-} / {d}|{-ee-}|{-ff-} / {g}|{h}|{i}) {y}");
+    // A whole paragraph brings its look into what is empty without tracking.
+    checkTracked(u"T({[a} {b}|{c]}) {}", paste(u"H{[x]}"), u"T({-a-}- H{-b-+x^+}p|{-c-}) {}");
     checkTracked(u"T({a[} {b}|T({x}) {y]}|{k}) {}", backspace, u"T({^-a-}- {-b-}|T(-{-x-}-) {-y-}|{k}) {}");
 }
 
