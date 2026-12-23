@@ -422,12 +422,14 @@ private:
         if (first == last)
             return;
         const Known::Font& font = known_.font(span.font);
+        // The scale across the letters is that of a stretched font too. The positions count it already.
+        const double stretch = span.font.stretch / 100.0, across = font.scale * stretch;
         QList<quint32> glyphs;
         QList<QPointF> positions;
         for (std::size_t i = first; i < last; ++i) {
             glyphs.push_back(span.glyphs[i]);
-            positions.push_back(QPointF(toPoints(span.positions[i].x), toPoints(span.positions[i].y)) /
-                                font.scale);
+            positions.push_back(
+                {toPoints(span.positions[i].x) / across, toPoints(span.positions[i].y) / font.scale});
         }
         QGlyphRun run;
         run.setRawFont(font.font);
@@ -435,10 +437,13 @@ private:
         run.setPositions(positions);
         painter_.setPen(color);
         const QTransform before = painter_.transform();
-        painter_.scale(font.scale, font.scale);
-        painter_.drawGlyphRun(origin / font.scale, run);
-        if (font.boldShift > 0 && font.font.pixelSize() * font.scale >= outlinesFrom() * pixel_)
-            painter_.drawGlyphRun(origin / font.scale + QPointF(font.boldShift, 0), run);
+        painter_.scale(across, font.scale);
+        const QPointF place(origin.x() / across, origin.y() / font.scale);
+        painter_.drawGlyphRun(place, run);
+        // Qt goes by the area of a letter.
+        if (font.boldShift > 0 &&
+            font.font.pixelSize() * font.scale * std::sqrt(stretch) >= outlinesFrom() * pixel_)
+            painter_.drawGlyphRun(place + QPointF(font.boldShift, 0), run);
         painter_.setTransform(before);
     }
 
@@ -524,8 +529,9 @@ private:
         const FontId& font = part.glyphs.visual.front().font;
         std::u16string_view text = part.shown;
         LabelText label;
-        std::vector<StyledSpan> spans{
-            {0, static_cast<std::uint32_t>(text.size()), {font.family, font.size, font.weight, font.italic}}};
+        std::vector<StyledSpan> spans{{0,
+                                       static_cast<std::uint32_t>(text.size()),
+                                       {font.family, font.size, font.weight, font.italic, font.stretch}}};
         if (isText) {
             // With the character behind it, so that a soft hyphen at the end of the line shows.
             text = std::u16string_view(content->text).substr(part.begin, part.end + 1 - part.begin);

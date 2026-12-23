@@ -37,21 +37,25 @@ bool alwaysHasGlyph(char16_t c) {
     return (c >= 0x20 && c < 0x590 && c != u'\u034F' && c != softHyphen) || (c >= 0x2010 && c < 0x2028);
 }
 
+Emu acrossOf(const FontRequest& font) { return font.size * std::clamp(font.stretch, 1, 600) / 100; }
+
 } // namespace
 
-// Reads the glyphs and widths of all clusters from Qt.
+// Reads the glyphs and widths of all clusters from Qt. Stretching only changes what is measured, not how it
+// is shaped, so all lengths along the line are scaled by acrossOf().
 void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
     const std::size_t count = shaped.clusters.size();
     if (count == 0)
         return;
     std::vector<double> widths(count, 0.0); // in pixels, of a whole ligature at its first cluster
-    std::map<std::tuple<std::size_t, Emu, int, bool>, std::uint32_t> faces; // by loaded face and request
+    std::map<std::tuple<std::size_t, Emu, int, bool, int>, std::uint32_t> faces; // by loaded face and request
     const auto faceFor = [&](std::size_t loaded, const FontRequest& font) {
-        const auto [face, added] = faces.try_emplace({loaded, font.size, font.weight, font.italic},
-                                                     static_cast<std::uint32_t>(shaped.faces.size()));
+        const auto [face, added] =
+            faces.try_emplace({loaded, font.size, font.weight, font.italic, font.stretch},
+                              static_cast<std::uint32_t>(shaped.faces.size()));
         if (added)
             shaped.faces.push_back({{loaded_[loaded].family, loaded_[loaded].style, font.size,
-                                     loaded_[loaded].headChecksum, font.weight, font.italic},
+                                     loaded_[loaded].headChecksum, font.weight, font.italic, font.stretch},
                                     scaled(loaded_[loaded], font.size)});
         return face->second;
     };
@@ -79,7 +83,7 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
     const auto read = [&](const QTextLine& line, std::size_t from, std::size_t to, const FontRequest& request,
                           double pen, bool& cut) {
         cut = false;
-        const Emu size = request.size;
+        const Emu size = request.size, across = acrossOf(request);
         const auto runs =
             line.glyphRuns(static_cast<int>(from), static_cast<int>(to - from),
                            QTextLayout::RetrieveGlyphIndexes | QTextLayout::RetrieveGlyphPositions);
@@ -111,10 +115,10 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
                 shaped.glyphs.push_back(
                     {ids[i],
                      face,
-                     {scaled(positions[i].x(), size), scaled(positions[i].y() - line.ascent(), size)}});
+                     {scaled(positions[i].x(), across), scaled(positions[i].y() - line.ascent(), size)}});
         }
         for (std::size_t i = firstGlyph; i < shaped.glyphs.size(); ++i)
-            shaped.glyphs[i].offset.x += scaled(pen, size) - scaled(left, size);
+            shaped.glyphs[i].offset.x += scaled(pen, across) - scaled(left, across);
         return right - left;
     };
 
@@ -190,6 +194,7 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
 
         const FontRequest& font = shaped.styles[shaped.details[first].style].font;
         const std::uint32_t face = faceFor(load(rawFont), font);
+        const Emu across = acrossOf(font);
         for (std::size_t k = 0; k + 1 < parts.size(); ++k) {
             const Part& part = parts[k];
             ClusterDetails& details = shaped.details[part.cluster];
@@ -201,7 +206,7 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
             for (qsizetype g = part.glyph; g < parts[k + 1].glyph; ++g)
                 shaped.glyphs.push_back({ids[g],
                                          face,
-                                         {scaled(positions[g].x(), font.size) - scaled(part.left, font.size),
+                                         {scaled(positions[g].x(), across) - scaled(part.left, across),
                                           scaled(positions[g].y() - line.ascent(), font.size)}});
             details.glyphCount = static_cast<std::uint32_t>(shaped.glyphs.size()) - details.firstGlyph;
             widths[part.cluster] = parts[k + 1].left - part.left;
@@ -318,7 +323,7 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
         Emu parts = 0, part = 0;
         for (std::size_t k = first; k < end; ++k)
             parts += visible(k) ? 1 : 0;
-        const Emu width = scaled(widths[first], style.font.size);
+        const Emu width = scaled(widths[first], acrossOf(style.font));
         const Emu spacing = details.glyphCount > 0 ? style.letterSpacing : 0;
         for (std::size_t k = first; k < end; ++k) {
             if (!visible(k))

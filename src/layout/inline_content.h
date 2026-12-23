@@ -72,7 +72,6 @@ struct InlineField {
 //
 // Capitals. Text in `caps` or `smallCaps`, that of fields too, is here in upper case. Of small capitals, the
 // letters that were none are spans of their own in a smaller font. `caps` goes before `smallCaps`.
-// Not shown yet: `scalePercent` and `kerningFrom`. The looks have them.
 struct InlineContent {
     std::u16string text;
     // They cover the text without gaps; neighbours differ in the span or in the look. None if it is empty.

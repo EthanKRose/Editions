@@ -35,11 +35,12 @@ public:
             glyph.code = text[at];
             if (!spans.empty()) {
                 glyph.font = {spans[span].font.family, u"Fake", spans[span].font.size, 0};
+                glyph.font.stretch = spans[span].font.stretch;
                 glyph.spacing = spans[span].letterSpacing;
             }
             Cluster cluster{static_cast<std::uint32_t>(at)};
             if (!silent(glyph.code))
-                cluster.advance = glyph.font.size / 2 + glyph.spacing;
+                cluster.advance = glyph.font.size / 2 * glyph.font.stretch / 100 + glyph.spacing;
             if (glyph.code == u'\n')
                 cluster.breakAfter = LineBreak::Mandatory;
             else if (glyph.code == u' ' && (next == text.size() || text[next] != u' '))

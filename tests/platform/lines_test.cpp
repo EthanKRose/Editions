@@ -20,7 +20,7 @@ namespace {
 
 constexpr Emu tolerance = emuPerPoint / 4;
 
-// The paragraph in 11 point Noto Sans.
+// The paragraph in 11 point Noto Sans, kerned: without a limit for it a document has none.
 Document inNoto(Paragraph paragraph) {
     Document result = doc(std::move(paragraph));
     StyleSheet sheet;
@@ -28,6 +28,7 @@ Document inNoto(Paragraph paragraph) {
     run.fontAscii = run.fontHighAnsi = run.fontEastAsia = u"Noto Sans";
     run.fontComplex = u"Noto Sans Hebrew";
     run.size = run.sizeComplex = pt(11);
+    run.kerningFrom = pt(1);
     sheet.defaultRun = ref(run);
     result.styles = ref(sheet);
     return result;

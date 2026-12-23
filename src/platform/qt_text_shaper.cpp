@@ -113,6 +113,7 @@ QFont toFont(const FontRequest& request, bool ligatures) {
     font.setWeight(static_cast<QFont::Weight>(std::clamp(request.weight, 1, 1000)));
     font.setItalic(request.italic);
     font.setHintingPreference(QFont::PreferNoHinting);
+    font.setKerning(request.kerning);
     if (!ligatures) {
         font.setFeature("liga", 0);
         font.setFeature("clig", 0);

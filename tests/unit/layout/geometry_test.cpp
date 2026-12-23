@@ -333,6 +333,18 @@ TEST_CASE("a letter that becomes two capitals has no caret inside and is selecte
     checkClicks(state);
 }
 
+TEST_CASE("carets, clicks and justified lines follow stretched letters") {
+    const RunProps wide = only(&RunProps::scalePercent, 200u);
+    const LayoutState state =
+        laidOut(pages(p({r(u"ab", wide), r(u"c")}), with(only(&ParagraphProps::alignment, Alignment::Justify),
+                                                         p({r(u"aa bb ccccccccc", wide)}))));
+    CHECK(spot(state, at(1, 2)) == Spot{0, 20, 0});
+    CHECK(click(state, 14, 5) == at(1, 1));
+    CHECK(selected(state, {{1}, 1}, {{1}, 3}) == std::vector<Box>{{10, 0, 15, 10}});
+    CHECK(spot(state, at(2, 5)) == Spot{0, 100, 10}); // "aa" and "bb" take 40, and the space the rest
+    checkClicks(state);
+}
+
 TEST_CASE("images, tabs, notes and boxes") {
     Image image;
     image.width = pt(30);

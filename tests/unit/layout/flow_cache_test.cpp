@@ -84,6 +84,36 @@ TEST_CASE("lines are made again only if something changed that they depend on") 
     CHECK(asked.makes(document));
 }
 
+TEST_CASE("the width of letters and kerning count for the lines") {
+    Asked asked;
+    const auto in = [](RunProps props) { return doc(p({r(u"AV", props)})); };
+    CHECK(asked.makes(in({})));
+    CHECK(asked.makes(in(only(&RunProps::scalePercent, 150u))));
+    CHECK(asked.makes(in(only(&RunProps::kerningFrom, pt(1)))));
+    CHECK(asked.makes(in(only(&RunProps::caps, true))));
+}
+
+TEST_CASE("a style that stretches text or kerns it costs new lines, and one that does neither does not") {
+    Asked asked;
+    Document document = doc(p({r(u"AV", only(&RunProps::style, "Wide"))}));
+    const auto with = [&document](const RunProps& props) {
+        Style style;
+        style.id = "Wide";
+        style.kind = StyleKind::Character;
+        style.run = ref(props);
+        StyleSheet sheet;
+        sheet.styles.push_back(ref(style));
+        document.styles = ref(sheet);
+        return document;
+    };
+    CHECK(asked.makes(with({})));
+    CHECK_FALSE(asked.makes(with({})));
+    CHECK(asked.makes(with(only(&RunProps::scalePercent, 150u))));
+    CHECK(asked.makes(with(only(&RunProps::kerningFrom, pt(1)))));
+    CHECK_FALSE(asked.makes(with(only(&RunProps::kerningFrom, pt(1)))));
+    CHECK(asked.makes(with(only(&RunProps::kerningFrom, pt(100)))));
+}
+
 TEST_CASE("the numbers of notes, list labels and the paragraph mark count for the lines") {
     Asked asked;
     const Document note = doc(p({obj(NoteRef{{2}, false})}));

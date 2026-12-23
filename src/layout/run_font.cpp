@@ -76,6 +76,10 @@ StyledSpan spanFor(const RunProps& run, FontSlot slot, bool isSmall) {
                                  : slot == FontSlot::HighAnsi ? run.fontHighAnsi
                                                               : run.fontAscii);
     result.font.size = valueOf(isComplex ? run.sizeComplex : run.size);
+    const Emu kerningFrom = valueOf(run.kerningFrom); // 0 is never
+    result.font.kerning = kerningFrom > 0 && result.font.size >= kerningFrom;
+    if (const std::uint32_t percent = valueOf(run.scalePercent); percent > 0)
+        result.font.stretch = static_cast<int>(std::min(percent, 600U)); // as far as Word goes
     // The usual size where the font does not say one. Divided first: the size may be any number.
     if (run.verticalPosition.value_or(VerticalPosition::Baseline) != VerticalPosition::Baseline)
         result.font.size = result.font.size / 3 * 2;

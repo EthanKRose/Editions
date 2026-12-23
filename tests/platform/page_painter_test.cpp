@@ -519,6 +519,29 @@ TEST_CASE("paint: small capitals are lower than capitals and stand on the same l
     CHECK(first.bottom == last.bottom);
 }
 
+TEST_CASE("paint: stretched letters have another width and the same height at any size") {
+    // A face, and one of which bold and italic are imitated. Qt takes outlines from 64 pixels on.
+    for (const bool isImitated : {false, true})
+        for (const double size : {10.5, 14.0, 20.0, 30.0}) {
+            RunProps props = only(&RunProps::size, pt(size));
+            props.bold = props.italic = isImitated;
+            const auto inkOf = [&](std::uint32_t percent) {
+                props.scalePercent = percent;
+                return found(ink(painted(*laidOut(doc(p({r(u"HH", props)}))).pages.at(0))));
+            };
+            CAPTURE(isImitated, size);
+            const Box plain = inkOf(100);
+            for (const std::uint32_t percent : {50U, 200U, 300U}) {
+                CAPTURE(percent);
+                const Box seen = inkOf(percent);
+                CHECK(std::abs((seen.right - seen.left) - (plain.right - plain.left) * percent / 100) <
+                      0.5 + percent / 100.0); // the edges are soft
+                CHECK(std::abs(seen.top - plain.top) <= 0.75);
+                CHECK(std::abs(seen.bottom - plain.bottom) <= 0.75);
+            }
+        }
+}
+
 TEST_CASE("paint: text whose font is another one here is shaped again") {
     NumberingLevel level;
     level.text = u"%1Ab.";
@@ -533,6 +556,7 @@ TEST_CASE("paint: text whose font is another one here is shaped again") {
     props.alignment = Alignment::Justify;
     Document document =
         doc(with(props, p({r(u"office "), r(u"Ab", only(&RunProps::smallCaps, true)),
+                           r(u"i", only(&RunProps::scalePercent, 150U)),
                            r(u"2", only(&RunProps::verticalPosition, VerticalPosition::Superscript)),
                            r(u" \u0645\u0631\u062D\u0628\u0627 so ex\u00ADtra\u00ADordi\u00ADnary")})));
     document.numbering = ref(numbering);

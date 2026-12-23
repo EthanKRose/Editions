@@ -27,6 +27,8 @@ struct FontRequest {
     Emu size = 0;
     int weight = 400; // 100 to 900, as in OpenType
     bool italic = false;
+    int stretch = 100; // the width of glyphs in percent of the usual one, from 1 to 600; not that of spacing
+    bool kerning = true;
     bool operator==(const FontRequest&) const = default;
 };
 
@@ -60,6 +62,7 @@ struct FontId {
     std::uint32_t headChecksum = 0; // of the head table; tells two versions of a face apart
     int weight = 400;
     bool italic = false;
+    int stretch = 100; // as in FontRequest: the positions count it already, the glyphs are drawn with it
     bool operator==(const FontId&) const = default;
 };
 

@@ -359,6 +359,66 @@ TEST_CASE("kerning counts in the widths, and a break in a kerned pair keeps them
     checkLine(shaper->line(*shaped, 1, 2), {{u"Noto Sans", false, {{1, 600, {{57}}}}}});
 }
 
+TEST_CASE("without kerning, a pair is as wide as its letters") {
+    const auto shaper = makeQtTextShaper();
+    const auto widthOf = [&](std::u16string_view text, bool isKerned) {
+        FontRequest request = font(u"Noto Sans");
+        request.kerning = isKerned;
+        return shaper->line(*shaper->shape(text, all(request), ltr), 0, toEnd).width;
+    };
+    const Emu apart = widthOf(u"A", true) + widthOf(u"V", true);
+    CHECK(widthOf(u"AV", true) < apart - tolerance);
+    CHECK(std::abs(widthOf(u"AV", false) - apart) <= 2);
+    // Two spans that differ only in this are not shaped as one.
+    FontRequest off = font(u"Noto Sans");
+    off.kerning = false;
+    const auto pairs =
+        shaper->shape(u"AVAV", std::vector<StyledSpan>{{0, 2, off}, {2, 4, font(u"Noto Sans")}}, ltr);
+    CHECK(closeTo(shaper->line(*pairs, 0, 2).width, apart));
+    CHECK(closeTo(shaper->line(*pairs, 2, 4).width, widthOf(u"AV", true)));
+}
+
+TEST_CASE("stretched text is wider in proportion and as high, and its spacing stays") {
+    const auto shaper = makeQtTextShaper();
+    // Kerning, a ligature, a mark, a cut ligature with a hyphen, and right to left.
+    const std::u16string text = u"AV office e\u0301 of\u00ADfice \u05E9\u05DC\u05D5\u05DD";
+    const auto shapedWith = [&](int stretch, Emu spacing) {
+        FontRequest request = font(u"Noto Sans");
+        request.stretch = stretch;
+        return shaper->shape(text, std::vector<StyledSpan>{{0, toEnd, request, spacing}}, ltr);
+    };
+    for (const int stretch : {50, 200}) {
+        CAPTURE(stretch);
+        const auto spaced = shapedWith(100, emuPerPoint), wideSpaced = shapedWith(stretch, emuPerPoint);
+        const auto before = shaper->clusters(*spaced), after = shaper->clusters(*wideSpaced);
+        REQUIRE(before.size() == after.size());
+        for (std::size_t i = 0; i < before.size(); ++i) {
+            const Emu spacing = before[i].advance > 0 ? emuPerPoint : 0; // not behind what is invisible
+            CHECK(std::abs(after[i].advance - ((before[i].advance - spacing) * stretch / 100 + spacing)) < 5);
+        }
+
+        const auto plain = shapedWith(100, 0), wide = shapedWith(stretch, 0);
+        for (const std::uint32_t end : {toEnd, 16U}) { // behind the soft hyphen
+            const LineGlyphs a = shaper->line(*plain, 0, end), b = shaper->line(*wide, 0, end);
+            const auto isGrown = [&](Emu x, Emu grown) { return std::abs(grown - x * stretch / 100) < 100; };
+            REQUIRE(a.clusters.size() == b.clusters.size());
+            for (std::size_t i = 0; i < a.clusters.size(); ++i)
+                CHECK(isGrown(a.clusters[i].x, b.clusters[i].x));
+            CHECK(b.ascent == a.ascent);
+            CHECK(b.descent == a.descent);
+            REQUIRE(a.visual.size() == b.visual.size());
+            for (std::size_t i = 0; i < a.visual.size(); ++i) {
+                CHECK(b.visual[i].font.stretch == stretch);
+                CHECK(b.visual[i].glyphs == a.visual[i].glyphs);
+                for (std::size_t k = 0; k < a.visual[i].positions.size(); ++k) {
+                    CHECK(isGrown(a.visual[i].positions[k].x, b.visual[i].positions[k].x));
+                    CHECK(b.visual[i].positions[k].y == a.visual[i].positions[k].y);
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("a missing font is replaced, and the text stays visible") {
     // main.cpp names the replacement for this family.
     check(u"abc", all(font(u"Editions Missing Font")), ltr,

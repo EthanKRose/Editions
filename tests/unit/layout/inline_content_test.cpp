@@ -93,8 +93,8 @@ TEST_CASE("a span has the font of the resolved run, and the look all of its prop
     const InlineContent content = shown({r(u"plain "), r(u"styled", props)});
     CHECK(content.text == u"plain styled");
     REQUIRE(ends(content) == Ends{6, 12});
-    CHECK(content.spans[0].font == FontRequest{u"Times New Roman", fromPoints(10), 400, false});
-    CHECK(content.spans[1].font == FontRequest{u"Noto Serif", fromPoints(18), 700, true});
+    CHECK(content.spans[0].font == FontRequest{u"Times New Roman", fromPoints(10), 400, false, 100, false});
+    CHECK(content.spans[1].font == FontRequest{u"Noto Serif", fromPoints(18), 700, true, 100, false});
     CHECK(content.spans[1].letterSpacing == 1000);
     CHECK(content.spans[1].language == "de-DE");
     CHECK(content.looks[1].props->color == Color{false, 0xFF0000});
@@ -167,9 +167,9 @@ TEST_CASE("each script gets its own font, and marks and joiners that of the text
 
     const InlineContent content = shown({r(u"\u6F22\u05E9", props)});
     REQUIRE(ends(content) == Ends{1, 2});
-    CHECK(content.spans[0].font == FontRequest{u"E", fromPoints(10), 700, false});
+    CHECK(content.spans[0].font == FontRequest{u"E", fromPoints(10), 700, false, 100, false});
     CHECK(content.spans[0].language == "ja");
-    CHECK(content.spans[1].font == FontRequest{u"C", fromPoints(12), 400, true});
+    CHECK(content.spans[1].font == FontRequest{u"C", fromPoints(12), 400, true, 100, false});
     CHECK(content.spans[1].language == "he");
 
     props.rightToLeft = true;
@@ -242,6 +242,26 @@ TEST_CASE("the value of a field is in capitals too, and is still one unit") {
     CHECK(content.fields.at(0) == InlineField{1, 1, 5, false, false});
     CHECK(content.map.toDisplay(2) == 5);
     CHECK(content.map.toModel(3) == 1);
+}
+
+TEST_CASE("the shaper is told how wide letters are, and whether they are kerned") {
+    const auto fontOf = [](const RunProps& props) { return shown({r(u"a", props)}).spans.at(0).font; };
+    CHECK(fontOf({}).stretch == 100);
+    CHECK_FALSE(fontOf({}).kerning); // a document that names no limit has none, as in Word
+    const auto scaled = [&](std::uint32_t percent) {
+        return fontOf(only(&RunProps::scalePercent, percent)).stretch;
+    };
+    CHECK(scaled(33) == 33);
+    CHECK(scaled(0) == 100); // makes no sense
+    CHECK(scaled(4'000'000'000) == 600);
+
+    RunProps props = only(&RunProps::size, fromPoints(12));
+    props.kerningFrom = fromPoints(12);
+    CHECK(fontOf(props).kerning);
+    props.verticalPosition = VerticalPosition::Superscript; // the size of the run counts
+    CHECK(fontOf(props).kerning);
+    props.kerningFrom = fromPoints(12.5);
+    CHECK_FALSE(fontOf(props).kerning);
 }
 
 TEST_CASE("superscript and subscript are two thirds as large") {
