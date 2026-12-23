@@ -92,6 +92,8 @@ TEST_CASE("a match begins and ends between grapheme clusters") {
     CHECK(found(u"{e\u0301 e}", {u"e"}) == "0:3-4");
     CHECK(found(u"{\U0001F469\u200D\U0001F467 \U0001F467}", {u"\U0001F467"}) == "0:6-8");
     CHECK(found(u"{\U0001F467}", {u"\xDC67"}).empty());
+    // What is seen begins with an accent, but its deleted letter is still in the paragraph.
+    CHECK(found(u"{-e-\u0301x}", {u"\u0301x"}).empty());
 }
 
 TEST_CASE("whole words follow the word rules of core") {
@@ -198,6 +200,7 @@ TEST_CASE("the next match is behind the place, the one before it ends there, and
 TEST_CASE("replaced text looks like the first character that it replaces") {
     check(u"{a c*at* *c*at ^b}", replacing({u"cat"}, u"doggy"), u"{a doggy *doggy* ^b}");
     check(u"{ca_t_ _cat_ ^}", replacing({u"cat"}, u"dog"), u"{dog _dog_ ^}");
+    check(u"{_ca_t ^}", replacing({u"cat"}, u"dog"), u"{dog ^}"); // not all of it was the link
     check(u"{cat} {cat^} {x}", replacing({u"cat"}, u""), u"{} {^} {x}");
     check(u"{c^at}", replacing({u"dog"}, u"x"), u"{c^at}");
     check(u"{^a}", replacing({u"a"}, u"aa"), u"{^aa}"); // what is put in is not searched

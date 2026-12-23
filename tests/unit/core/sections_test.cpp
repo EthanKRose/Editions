@@ -394,6 +394,17 @@ TEST_CASE("a section that is linked again shows the header before, and its own g
     CHECK(s.editor->selection().head.block == blockId(body(s.document()).front()));
 }
 
+TEST_CASE("an own header leaves another one of a later section alone") {
+    Session s(u"{a^}S {b}S {c}S {d}");
+    for (const std::size_t section : {0U, 2U, 1U}) {
+        s.edit(section);
+        s.type(section == 0 ? u"x" : section == 1 ? u"y" : u"z");
+    }
+    CHECK(s.headers() == u"x yx zx zx");
+    s.link(1);
+    CHECK(s.headers() == u"x x zx zx");
+}
+
 TEST_CASE("sections that name the same story as the one before are linked to it") {
     Session s(u"{a^b}");
     s.edit(0);
