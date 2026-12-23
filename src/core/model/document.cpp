@@ -23,12 +23,12 @@ DocumentId newDocumentId() {
 StoryMap::StoryMap(std::vector<Ref<Story>> stories) {
     if (!std::ranges::is_sorted(stories, {}, storyId)) // for a change in one of thousands of notes
         std::ranges::stable_sort(stories, {}, storyId);
-    const auto body = std::ranges::find_if(
+    const auto found = std::ranges::find_if(
         stories, [](const Ref<Story>& story) { return story && story->kind == StoryKind::Body; });
-    if (body != stories.end()) {
-        body_ = *body;
-        bodyIndex_ = static_cast<std::size_t>(body - stories.begin());
-        stories.erase(body);
+    if (found != stories.end()) {
+        body_ = *found;
+        bodyIndex_ = static_cast<std::size_t>(found - stories.begin());
+        stories.erase(found);
     }
     rest_ = std::make_shared<const std::vector<Ref<Story>>>(std::move(stories));
 }

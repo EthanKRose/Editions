@@ -99,15 +99,15 @@ TEST_CASE("a story map with one story changed is like a new one, and shares the 
         CHECK(std::ranges::is_sorted(map.all(), {}, &Story::id));
         CHECK(std::ranges::count(map.all(), map.body()) == 1);
 
-        const Ref<Story> body = make(bodyId, StoryKind::Body);
-        const StoryMap typed = map.with({bodyId}, body);
-        CHECK(typed.body() == body);
-        CHECK(typed.find({bodyId}) == body);
+        const Ref<Story> newer = make(bodyId, StoryKind::Body);
+        const StoryMap typed = map.with({bodyId}, newer);
+        CHECK(typed.body() == newer);
+        CHECK(typed.find({bodyId}) == newer);
         CHECK(typed.find({4}) == map.find({4}));
         CHECK(typed.differsOnlyInBody(map));
         CHECK(map.differsOnlyInBody(map));
-        CHECK(map.body() != body); // which stays as it is
-        CHECK(typed == StoryMap({stories.at(1), body, stories.at(2)}));
+        CHECK(map.body() != newer); // which stays as it is
+        CHECK(typed == StoryMap({stories.at(1), newer, stories.at(2)}));
 
         const Ref<Story> note = ref(Story{{2}, StoryKind::Footnote, {}, "changed"});
         const StoryMap noted = map.with({2}, note);
@@ -122,7 +122,7 @@ TEST_CASE("a story map with one story changed is like a new one, and shares the 
         CHECK(map.with({8}, nullptr) == map);
         CHECK(map.with({bodyId}, nullptr).body() == nullptr);
         CHECK(map.with({bodyId}, make(bodyId, StoryKind::Header)).body() == nullptr);
-        CHECK(less.with({bodyId}, nullptr).with({bodyId}, body).body() == body);
+        CHECK(less.with({bodyId}, nullptr).with({bodyId}, newer).body() == newer);
     }
 }
 

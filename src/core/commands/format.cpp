@@ -5,6 +5,7 @@
 #include "core/edit/block_path.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -37,6 +38,26 @@ public:
 private:
     const RunPropsPatch& patch_;
     std::unordered_map<const RunProps*, Ref<RunProps>> known_;
+};
+
+// Gives equal paragraph properties one object, by which StyleResolver knows them.
+// shortcut: looks only at the last few different ones; look them up by a hash if documents turn up whose
+// paragraphs alternate between more.
+class SharedProps {
+public:
+    const Ref<ParagraphProps>& operator()(ParagraphProps props) {
+        const auto found = std::ranges::find_if(
+            recent_, [&props](const Ref<ParagraphProps>& each) { return each && *each == props; });
+        if (found != recent_.end())
+            return *found;
+        Ref<ParagraphProps>& result = recent_.at(next_++ % recent_.size());
+        result = std::make_shared<const ParagraphProps>(std::move(props));
+        return result;
+    }
+
+private:
+    std::array<Ref<ParagraphProps>, 16> recent_;
+    std::size_t next_ = 0;
 };
 
 std::optional<SetRuns> formatText(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to,
@@ -230,6 +251,7 @@ Transaction changeParagraphs(const EditContext& context, UndoLabel label, const 
     const bool isEndLeftOut = range->to.offset == 0 && range->from.block != range->to.block &&
                               !reachesEmptyEnd(context.document, *range);
     Revisions revisions(context);
+    SharedProps withOneObject;
     FormatSteps all;
     for (const Paragraph* paragraph : paragraphsIn(context.document, *range)) {
         if (isEndLeftOut && paragraph->id == range->to.block)
@@ -237,8 +259,9 @@ Transaction changeParagraphs(const EditContext& context, UndoLabel label, const 
         std::optional<ParagraphProps> now = change(*paragraph);
         if (!now || *now == *paragraph->props)
             continue;
-        all.add(*paragraph, {SetBlockAttrs{paragraph->id, revisions.formatted(context.document, *paragraph,
-                                                                              std::move(*now))}});
+        all.add(*paragraph,
+                {SetBlockAttrs{paragraph->id, revisions.formatted(context.document, *paragraph,
+                                                                  withOneObject(*std::move(now)))}});
     }
     return withSelection(context, std::move(all).all(context.document), label);
 }

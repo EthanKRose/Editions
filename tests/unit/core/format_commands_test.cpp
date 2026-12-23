@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -120,9 +121,9 @@ TEST_CASE("one patch is one step per paragraph for the text, and one for each se
 
 TEST_CASE("formatting takes one step for each outermost table, however many cells it has") {
     // Paragraphs before, between and after; tables in tables, in a content control and in a contents list.
-    const std::u16string small = u"{[a} T({b}) {c} W(T({d}) {}) F({e} T({f}) {g}) {h]}";
-    const std::u16string large = u"{[a} T({b}{i}|{j}T({k}|{l}){m} / {n}|{o}) {c} "
-                                 u"W(T({d}|{p} / {q}|{r} / {s}|{t}) {}) F({e} T({f}|{u}) {g}) {h]}";
+    const std::u16string fewCells = u"{[a} T({b}) {c} W(T({d}) {}) F({e} T({f}) {g}) {h]}";
+    const std::u16string manyCells = u"{[a} T({b}{i}|{j}T({k}|{l}){m} / {n}|{o}) {c} "
+                                     u"W(T({d}|{p} / {q}|{r} / {s}|{t}) {}) F({e} T({f}|{u}) {g}) {h]}";
     const auto withStyles = [](const Document& document) {
         StyleSheet styles = *document.styles;
         Style strong;
@@ -140,7 +141,7 @@ TEST_CASE("formatting takes one step for each outermost table, however many cell
                                         numbers,  deeper(1), list(0)};
     for (const bool tracking : {false, true}) {
         std::vector<std::vector<std::size_t>> counts;
-        for (const std::u16string& text : {small, large}) {
+        for (const std::u16string& text : {fewCells, manyCells}) {
             Marked marked = parse(text);
             marked.document = withStyles(marked.document);
             Session s(marked);
@@ -165,6 +166,29 @@ TEST_CASE("formatting takes one step for each outermost table, however many cell
         }
         CHECK(counts.at(0) == counts.at(1));
     }
+}
+
+TEST_CASE("paragraphs that get equal properties from a command share them") {
+    // As a file has them: an object of its own for each paragraph, also with equal ones apart from each
+    // other.
+    Marked marked = parse(u"{[a} {b} {c} T({d}|{e}) {f]}");
+    std::size_t number = 0;
+    for (const auto& [id, old] : paragraphsOf(marked.document)) {
+        const ParagraphProps props = only(&ParagraphProps::spaceBefore, Emu{number++ % 2 == 0 ? 0 : 5});
+        marked.document = withBody(
+            marked.document, withParagraph(body(marked.document), id,
+                                           [&props](Paragraph& paragraph) { paragraph.props = ref(props); }));
+    }
+    for (const bool tracking : {false, true})
+        for (const Command& command : {Command(center), Command(numbers), Command(bullets)}) {
+            Session s(marked);
+            s.editor.setTracking(tracking);
+            s.run(command);
+            std::set<const ParagraphProps*> objects;
+            for (const auto& [id, paragraph] : paragraphsOf(s.editor.document()))
+                objects.insert(paragraph->props.get());
+            CHECK(objects.size() == 2);
+        }
 }
 
 TEST_CASE("formatting in a table changes what is selected and nothing else") {

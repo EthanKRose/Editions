@@ -98,7 +98,8 @@ public:
     ParagraphAttrs formattedByEnter(ParagraphAttrs attrs, const Ref<ParagraphProps>& now);
     // The same for a paragraph of the document, or its end. What Enter changed in it stays one change with
     // the paragraph end that it inserted.
-    ParagraphAttrs formatted(const Document& document, const Paragraph& paragraph, ParagraphProps now);
+    ParagraphAttrs formatted(const Document& document, const Paragraph& paragraph,
+                             const Ref<ParagraphProps>& now);
     ParagraphMark formatted(const Document& document, const Paragraph& paragraph, const Ref<RunProps>& now);
 
 private:

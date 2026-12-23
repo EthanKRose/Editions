@@ -251,9 +251,8 @@ bool Revisions::isFromInsertedEnd(const Document& document, const Paragraph& par
 }
 
 ParagraphAttrs Revisions::formatted(const Document& document, const Paragraph& paragraph,
-                                    ParagraphProps now) {
-    ParagraphAttrs result =
-        formatted(attrsOf(paragraph), std::make_shared<const ParagraphProps>(std::move(now)));
+                                    const Ref<ParagraphProps>& now) {
+    ParagraphAttrs result = formatted(attrsOf(paragraph), now);
     const Ref<PropsChange<ParagraphProps>>& old = paragraph.propsChange;
     if (isOn() && result.propsChange && old && isFromInsertedEnd(document, paragraph, old->info))
         result.propsChange = old; // with the first old properties, as in the new record

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <utility>
 #include <variant>
@@ -280,7 +281,9 @@ Transaction deleteSelection(const EditContext& context, DeleteUnit unit) {
     if (!deleteText(draft, revisions, *paragraph, range->from.offset, isBackwards, isWord)) {
         const auto plain = isBackwards ? withoutList(document, *paragraph) : std::nullopt;
         if (plain)
-            draft.add(SetBlockAttrs{paragraph->id, revisions.formatted(document, *paragraph, *plain)});
+            draft.add(SetBlockAttrs{
+                paragraph->id,
+                revisions.formatted(document, *paragraph, std::make_shared<const ParagraphProps>(*plain))});
         else
             deleteAtEdge(draft, revisions, *paragraph, isBackwards);
     }
@@ -299,8 +302,9 @@ Transaction splitParagraph(const EditContext& context) {
     Draft draft = untracked;
     if (range->isEmpty() && revisions.isEmpty(*paragraph)) {
         if (const std::optional<ParagraphProps> props = outdented(context.document, *paragraph)) {
-            draft.add(
-                SetBlockAttrs{paragraph->id, revisions.formatted(context.document, *paragraph, *props)});
+            draft.add(SetBlockAttrs{paragraph->id,
+                                    revisions.formatted(context.document, *paragraph,
+                                                        std::make_shared<const ParagraphProps>(*props))});
             return draft.finish(UndoLabel::ParagraphSplit);
         }
     }
