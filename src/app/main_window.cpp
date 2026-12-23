@@ -33,10 +33,11 @@ MainWindow::MainWindow(Document document, LayoutTools tools)
     connect(canvas_, &PageCanvas::viewChanged, this, &MainWindow::showView);
     connect(canvas_, &PageCanvas::message, statusBar(),
             [this](const QString& text) { statusBar()->showMessage(text); });
+    const QString failure = tr("Not all pages can be shown. The text is safe.");
     connect(&session_.layout(), &LayoutController::layoutFailed, this,
-            [this] { statusBar()->showMessage(tr("Not all pages can be shown. The text is safe.")); });
-    connect(&session_.layout(), &LayoutController::layoutChanged, this, [this] {
-        if (session_.layout().state().isComplete())
+            [this, failure] { statusBar()->showMessage(failure); });
+    connect(&session_.layout(), &LayoutController::layoutChanged, this, [this, failure] {
+        if (session_.layout().state().isComplete() && statusBar()->currentMessage() == failure)
             statusBar()->clearMessage();
     });
     showView();

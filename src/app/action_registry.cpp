@@ -1,13 +1,16 @@
 #include "app/action_registry.h"
 
+#include "app/clipboard.h"
 #include "app/document_session.h"
 #include "app/page_canvas.h"
 #include "core/commands/format.h"
 
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
 #include <QKeySequence>
 #include <QList>
+#include <QMimeData>
 
 #include <utility>
 
@@ -43,6 +46,21 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
     add(
         "redo", edit, tr("&Redo"), QKeySequence::keyBindings(QKeySequence::Redo),
         [&canvas] { canvas.redo(); }, [&session] { return session.editor().redoLabel().has_value(); });
+    const auto addForSelection = [&](const char* id, const QString& text, QKeySequence::StandardKey key,
+                                     const std::function<void()>& run) {
+        add(id, edit, text, QKeySequence::keyBindings(key), run, [&canvas, &session] {
+            const Selection& selection = session.editor().selection();
+            return selection.anchor != selection.head && !canvas.isComposing(); // that text replaces it
+        });
+    };
+    addForSelection("cut", tr("Cu&t"), QKeySequence::Cut, [&canvas] { canvas.cut(); });
+    addForSelection("copy", tr("&Copy"), QKeySequence::Copy, [&canvas] { canvas.copy(); });
+    add(
+        "paste", edit, tr("&Paste"), QKeySequence::keyBindings(QKeySequence::Paste),
+        [&canvas] { canvas.paste(); }, [this] { return canPaste_; });
+    add(
+        "pastePlain", edit, tr("Paste as P&lain Text"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V)},
+        [&canvas] { canvas.pastePlain(); }, [this] { return canPastePlain_; });
     add("selectAll", edit, tr("Select &All"), QKeySequence::keyBindings(QKeySequence::SelectAll),
         [&canvas] { canvas.selectAll(); });
 
@@ -115,6 +133,14 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
     addOther("alignCenter", tr("Align &Center"), Qt::Key_E, Alignment::Center);
     addSide("alignRight", tr("Align &Right"), Qt::Key_R, PageSide::Right);
     addOther("justify", tr("&Justify"), Qt::Key_J, Alignment::Justify);
+    connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &ActionRegistry::readClipboard);
+    readClipboard();
+}
+
+void ActionRegistry::readClipboard() {
+    const QMimeData* data = QGuiApplication::clipboard()->mimeData();
+    canPastePlain_ = data && data->hasText(); // asks for no content, for which macOS may ask the user
+    canPaste_ = canPastePlain_ || copiedSlice();
     refresh();
 }
 

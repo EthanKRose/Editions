@@ -35,7 +35,10 @@ public:
     void refresh(); // asks which actions can be used now, and which are switched on
 
 private:
+    void readClipboard(); // what it has, only when that changes: on X11 another app has to answer
+
     DocumentSession& session_;
+    bool canPaste_ = false, canPastePlain_ = false;
     std::vector<Entry> entries_;
 };
 

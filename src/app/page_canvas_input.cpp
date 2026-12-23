@@ -1,4 +1,5 @@
 // The part of PageCanvas that turns keys and the mouse into commands and selections.
+#include "app/clipboard.h"
 #include "app/page_canvas.h"
 #include "app/selection_look.h"
 #include "core/commands/text.h"
@@ -10,13 +11,16 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QScrollBar>
 #include <QStyleHints>
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <new>
+#include <string>
 
 namespace de {
 
@@ -84,7 +88,8 @@ bool PageCanvas::run(const Command& command, Affinity caret) {
     Editor& editor = session_.editor();
     QString reason;
     try {
-        if (const Result<void> result = editor.run(command(editor.context())); !result.ok())
+        const Result<Transaction> made = command(editor.context());
+        if (const Result<void> result = made.ok() ? editor.run(made.value()) : made.error(); !result.ok())
             reason = QString::fromStdString(result.error().message);
     } catch (const std::bad_alloc&) {
         reason = tr("out of memory");
@@ -116,6 +121,48 @@ void PageCanvas::travel(bool isUndo) {
     wantedX_.reset();
     Q_EMIT message({});
     showCaret(true);
+}
+
+// ---- The clipboard ----
+
+bool PageCanvas::copy() {
+    endComposition();
+    const Editor& editor = session_.editor();
+    if (editor.selection().anchor == editor.selection().head)
+        return false;
+    try {
+        copyToClipboard(copySlice(editor.document(), editor.selection()));
+    } catch (const std::bad_alloc&) {
+        Q_EMIT message(tr("Nothing was copied: out of memory."));
+        return false;
+    }
+    return true;
+}
+
+void PageCanvas::cut() {
+    if (copy())
+        run([](const EditContext& context) { return deleteSelection(context, DeleteUnit::GraphemeBefore); });
+}
+
+void PageCanvas::paste() {
+    const std::shared_ptr<const Slice> slice = copiedSlice();
+    if (!slice) {
+        pastePlain();
+        return;
+    }
+    DropReport dropped;
+    const bool isDone = run([&](const EditContext& context) { return pasteSlice(context, *slice, &dropped); },
+                            Affinity::Before);
+    if (isDone && !dropped.empty())
+        Q_EMIT message(tr("Left out: %1.").arg(describe(dropped)));
+}
+
+void PageCanvas::pastePlain(QClipboard::Mode from) {
+    const QMimeData* data = QGuiApplication::clipboard()->mimeData(from);
+    if (!data || !data->hasText())
+        return;
+    const std::u16string text = data->text().toStdU16String();
+    run([&text](const EditContext& context) { return pasteText(context, text); }, Affinity::Before);
 }
 
 // ---- Moving and selecting ----
@@ -290,6 +337,12 @@ void PageCanvas::drag(QPointF to) {
 }
 
 void PageCanvas::mousePressEvent(QMouseEvent* event) {
+    if (event->button() == Qt::MiddleButton && QGuiApplication::clipboard()->supportsSelection()) { // X11
+        press(event->position(), Unit::Character);
+        dragged_.reset();
+        pastePlain(QClipboard::Selection);
+        return;
+    }
     if (event->button() != Qt::LeftButton) {
         event->ignore();
         return;

@@ -237,7 +237,9 @@ TEST_CASE("paint: an italic and a bold that are imitated keep their look at any 
             const Stem plain = stemOf(letter(size, isRaised, false, false));
             CHECK(std::abs(plain.slant) < 0.08);
             CHECK(stemOf(letter(size, isRaised, true, false)).slant > 0.1);
-            CHECK(stemOf(letter(size, isRaised, false, true)).weight > plain.weight * 1.05);
+            const double bold = stemOf(letter(size, isRaised, false, true)).weight;
+            CHECK(bold > plain.weight * 1.05);
+            CHECK(bold < plain.weight * 1.5); // not imitated twice
         }
 }
 

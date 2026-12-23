@@ -50,6 +50,7 @@ if(BUILD_TESTING)
         tests/unit/core/outline_test.cpp
         tests/unit/core/paste_random_test.cpp
         tests/unit/core/paste_test.cpp
+        tests/unit/core/plain_text_test.cpp
         tests/unit/core/resolve_ranges_test.cpp
         tests/unit/core/resolve_tables_test.cpp
         tests/unit/core/resolve_test.cpp
@@ -187,7 +188,7 @@ if(BUILD_TESTING)
     de_set_warnings(layout_controller_test)
     catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
 
-    foreach(name IN ITEMS main_window page_canvas editing input_method)
+    foreach(name IN ITEMS main_window page_canvas editing input_method clipboard)
         add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h tests/ui/editing.h)
         target_include_directories(${name}_test PRIVATE tests)
         target_link_libraries(${name}_test PRIVATE de_app de_platform Qt6::Widgets Qt6::Test)

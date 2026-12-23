@@ -1,0 +1,280 @@
+#include "app/clipboard.h"
+#include "core/base/document_limits.h"
+#include "ui/editing.h"
+
+#include <QApplication>
+#include <QByteArray>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QMimeData>
+#include <QStatusBar>
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <memory>
+#include <string>
+
+using namespace de;
+using namespace de::test;
+
+namespace {
+
+QClipboard& clipboard() { return *QGuiApplication::clipboard(); }
+
+bool isEnabled(MainWindow& window, const char* id) {
+    for (const ActionRegistry::Entry& entry : window.registry().entries())
+        if (entry.id == QLatin1String(id))
+            return entry.action->isEnabled();
+    return false;
+}
+
+void select(MainWindow& window, Position from, Position to) {
+    QVERIFY(window.session().editor().setSelection({from, to}).ok());
+    window.canvas().run([](const EditContext&) { return Transaction(); }); // tells the menus
+}
+
+bool isBold(MainWindow& window, std::size_t index, std::uint32_t offset) {
+    const Paragraph& found = *paragraph(window, index);
+    const auto run = std::ranges::upper_bound(found.runs, offset, {}, &Run::end);
+    return run != found.runs.end() && run->props->bold.value_or(false);
+}
+
+QString status(MainWindow& window) { return window.statusBar()->currentMessage(); }
+
+} // namespace
+
+class ClipboardTest : public WindowTest {
+    Q_OBJECT
+
+private slots:
+    void cleanup() { clipboard().clear(); }
+
+    void copiedTextKeepsItsLookAndIsPlainForOthers() {
+        MainWindow window(text({u"one two", u"three"}), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 4), at(1, 7));
+        press(window, "bold");
+        select(window, at(1, 3), at(2, 1));
+        press(window, "copy");
+        QCOMPARE(clipboard().text(), QString(" two\nt"));
+        QCOMPARE(textOf(window), QString("one two|three"));
+        QCOMPARE(selection(window), (Selection{at(1, 3), at(2, 1)}));
+        select(window, at(2, 5), at(2, 5));
+        press(window, "paste");
+        QCOMPARE(textOf(window), QString("one two|three two|t"));
+        QVERIFY(!isBold(window, 1, 5) && isBold(window, 1, 6) && isBold(window, 1, 8));
+        QCOMPARE(head(window).offset, 1U);
+        QCOMPARE(head(window), selection(window).anchor);
+        QCOMPARE(head(window).block, paragraph(window, 2)->id);
+        press(window, "undo");
+        QCOMPARE(textOf(window), QString("one two|three"));
+    }
+
+    void cutIsOneStep() {
+        MainWindow window(text({u"one", u"two"}), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 1), at(2, 1));
+        press(window, "cut");
+        QCOMPARE(textOf(window), QString("owo"));
+        QCOMPARE(clipboard().text(), QString("ne\nt"));
+        press(window, "paste");
+        QCOMPARE(textOf(window), QString("one|two"));
+        press(window, "undo");
+        press(window, "undo");
+        QCOMPARE(textOf(window), QString("one|two"));
+        QCOMPARE(selection(window), (Selection{at(1, 1), at(2, 1)}));
+    }
+
+    void pasteTakesThePlaceOfTheSelection() {
+        MainWindow window(text({u"one two"}), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 0), at(1, 3));
+        press(window, "copy");
+        select(window, at(1, 4), at(1, 7));
+        press(window, "paste");
+        QCOMPARE(textOf(window), QString("one one"));
+        QCOMPARE(selection(window), (Selection{at(1, 7), at(1, 7)}));
+    }
+
+    void betweenTwoWindows() {
+        auto first = std::make_unique<MainWindow>(text({u"one"}), fakeTools());
+        QVERIFY(isReady(*first));
+        press(*first, "selectAll");
+        press(*first, "bold");
+        press(*first, "copy");
+        MainWindow second(text({u"two"}), fakeTools());
+        first.reset(); // the copy stays
+        QVERIFY(isReady(second));
+        press(second, "paste");
+        QCOMPARE(textOf(second), QString("onetwo"));
+        QVERIFY(isBold(second, 0, 2) && !isBold(second, 0, 3));
+    }
+
+    void pasteAsPlainTextHasTheLookOfItsPlace() {
+        MainWindow window(text({u"one two"}), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 0), at(1, 3));
+        press(window, "bold");
+        press(window, "copy");
+        select(window, at(1, 7), at(1, 7));
+        press(window, "pastePlain");
+        QCOMPARE(textOf(window), QString("one twoone"));
+        QVERIFY(isBold(window, 0, 2) && !isBold(window, 0, 7));
+        QCOMPARE(head(window), at(1, 10));
+        press(window, "undo");
+        QCOMPARE(textOf(window), QString("one two"));
+    }
+
+    void whatAnotherAppCopiesWins() {
+        MainWindow window(text({u"one two"}), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 0), at(1, 3));
+        press(window, "copy");
+        const std::weak_ptr<const Slice> older = copiedSlice();
+        QVERIFY(!older.expired());
+        select(window, at(1, 4), at(1, 7));
+        press(window, "copy");
+        QVERIFY(older.expired()); // only the newest is kept
+        const std::weak_ptr<const Slice> newer = copiedSlice();
+        QVERIFY(!newer.expired());
+        clipboard().setText("other");
+        QVERIFY(newer.expired());
+        QVERIFY(!copiedSlice());
+        press(window, "paste");
+        QCOMPARE(textOf(window), QString("one other"));
+    }
+
+    // Data as another run of the app has left it, with a number of its own.
+    void aNumberOfAnotherRunFindsNothing() {
+        MainWindow window(text({u"one two"}), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 0), at(1, 3));
+        press(window, "copy");
+        auto* data = new QMimeData;
+        bool hasNumber = false;
+        for (const QString& format : clipboard().mimeData()->formats()) {
+            QByteArray content = clipboard().mimeData()->data(format);
+            if (format != "text/plain") {
+                hasNumber = true;
+                content.back() = static_cast<char>(content.back() ^ 1);
+            }
+            data->setData(format, content);
+        }
+        QVERIFY(hasNumber);
+        data->setText("theirs");
+        clipboard().setMimeData(data);
+        QVERIFY(!copiedSlice());
+        press(window, "paste");
+        QCOMPARE(textOf(window), QString("theirs two"));
+    }
+
+    void textOfOtherAppsIsMadeSafe() {
+        MainWindow window(text({u""}), fakeTools());
+        QVERIFY(isReady(window));
+        const char16_t hostile[] = {u'a', u'\r', u'\n', u'b', u'\r',  u'c',      u'\n',
+                                    u'd', 0,     7,     u'e', 0xD800, u'\u2028', u'f'};
+        clipboard().setText(QString::fromUtf16(hostile, static_cast<qsizetype>(std::size(hostile))));
+        press(window, "paste");
+        QCOMPARE(textOf(window), QString::fromUtf16(u"a|b|c|d\uFFFD\uFFFDe\uFFFD\nf"));
+        QCOMPARE(head(window).offset, 7U);
+        press(window, "undo");
+        QCOMPARE(textOf(window), QString(""));
+    }
+
+    void aPasteBeyondTheLimitSaysWhy() {
+        MainWindow window(text({u"one"}), fakeTools());
+        QVERIFY(isReady(window));
+        clipboard().setText(QString(static_cast<qsizetype>(DocumentLimits().pastedText) + 1, 'x'));
+        press(window, "paste");
+        QCOMPARE(textOf(window), QString("one"));
+        QVERIFY(!window.session().editor().undoLabel());
+        QCOMPARE(status(window), QString("Nothing was changed: the text has more than 4000000 characters."));
+    }
+
+    void whatIsLeftOutIsInTheStatusBar() {
+        Document document = doc(p(u"one"), opaque(), opaque(), p(u"two"));
+        document.finalSection = ref(section());
+        MainWindow source(document, fakeTools());
+        QVERIFY(isReady(source));
+        press(source, "selectAll");
+        press(source, "copy");
+
+        LayoutTools tools = fakeTools();
+        std::chrono::steady_clock::time_point now;
+        tools.clock = [&now] { return now += std::chrono::milliseconds{3}; }; // leaves work for the worker
+        MainWindow window(manyPages(30), tools);
+        QVERIFY(isReady(window));
+        press(window, "paste");
+        QVERIFY(textOf(window).startsWith("one|"));
+        const QString expected = "Left out: content that Editions does not know (2).";
+        QCOMPARE(status(window), expected);
+        QVERIFY(!window.session().layout().state().isComplete());
+        QTRY_VERIFY(window.session().layout().state().isComplete());
+        QCOMPARE(status(window), expected); // also when the pages are done
+        type(window, "x");
+        QCOMPARE(status(window), QString(""));
+    }
+
+    void onlyWhatDoesSomethingIsEnabled() {
+        MainWindow window(text({u"one"}), fakeTools());
+        MainWindow other(text({u"one"}), fakeTools());
+        QVERIFY(isReady(window));
+        const auto check = [&window](const QString& expected) {
+            QStringList enabled;
+            for (const char* id : {"cut", "copy", "paste", "pastePlain"})
+                if (isEnabled(window, id))
+                    enabled += id;
+            QCOMPARE(enabled.join(' '), expected);
+        };
+        check("");
+        select(window, at(1, 0), at(1, 2));
+        check("cut copy");
+        press(window, "copy");
+        check("cut copy paste pastePlain");
+        QVERIFY(isEnabled(other, "paste") && !isEnabled(other, "copy"));
+        clipboard().clear();
+        check("cut copy");
+        auto* picture = new QMimeData;
+        picture->setImageData(QImage(2, 2, QImage::Format_RGB32));
+        clipboard().setMimeData(picture);
+        check("cut copy");
+        clipboard().setText("x");
+        select(window, at(1, 1), at(1, 1));
+        check("paste pastePlain");
+        QVERIFY(isEnabled(other, "pastePlain"));
+    }
+
+    void aPictureAloneHasNoText() {
+        MainWindow window(pages(p({r(u"a"), obj(Image()), r(u"b")})), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 1), at(1, 2));
+        press(window, "copy");
+        QVERIFY(!clipboard().mimeData()->hasText());
+        QVERIFY(isEnabled(window, "paste") && !isEnabled(window, "pastePlain"));
+        select(window, at(1, 3), at(1, 3));
+        press(window, "paste");
+        QCOMPARE(paragraph(window, 0)->objects.size(), std::size_t{2});
+    }
+
+    void theMiddleButtonNeedsAPrimarySelection() {
+        MainWindow window(text({u"one"}), fakeTools());
+        QVERIFY(isReady(window));
+        if (clipboard().supportsSelection())
+            QSKIP("only X11 has one");
+        clipboard().setText("x");
+        QTest::mouseClick(window.canvas().viewport(), Qt::MiddleButton, {}, pointAt(window, at(1, 2)));
+        QCOMPARE(textOf(window), QString("one"));
+        QCOMPARE(head(window), at(1, 0));
+    }
+};
+
+int main(int argc, char** argv) {
+    qputenv("QT_QPA_PLATFORM", "offscreen"); // never the clipboard of the person at this computer
+    const QApplication app(argc, argv);
+    ClipboardTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+#include "clipboard_test.moc"

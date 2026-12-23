@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/document_session.h"
+#include "core/base/result.h"
 #include "core/commands/text.h"
 #include "core/edit/editor.h"
 #include "layout/geometry.h"
@@ -8,6 +9,7 @@
 #include "platform/page_painter.h"
 
 #include <QAbstractScrollArea>
+#include <QClipboard>
 #include <QColor>
 #include <QPixmap>
 #include <QPointF>
@@ -74,11 +76,16 @@ public:
 
     // Changes the document, as one undo step or as a part of the typing before, and shows the caret, which
     // then stands beside that character. If that is refused, it says so in message().
-    using Command = std::function<Transaction(const EditContext&)>;
+    using Command = std::function<Result<Transaction>(const EditContext&)>;
     bool run(const Command& command, Affinity caret = Affinity::After); // false if it is refused
     void undo();
     void redo();
     void selectAll(); // without scrolling
+    // With the clipboard of the system. What a paste has to leave out is in message().
+    void cut();
+    bool copy();  // false if nothing is selected or there is no memory
+    void paste(); // with the formatting, if this app has copied it
+    void pastePlain(QClipboard::Mode from = QClipboard::Clipboard);
     Caret caret() const { return {session_.editor().selection().head, affinity_}; }
     // Whether an input method has text that is not in the document yet.
     bool isComposing() const { return composition_.has_value(); }
