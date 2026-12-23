@@ -45,6 +45,8 @@ enum class UndoLabel : std::uint8_t {
     DeleteRows,
     InsertColumns,
     DeleteColumns,
+    ColumnWidths,
+    TableFormat, // also of rows and cells
     AcceptChanges,
     RejectChanges,
     InsertField,

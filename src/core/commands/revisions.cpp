@@ -1,5 +1,6 @@
 #include "core/commands/revisions.h"
 
+#include "core/commands/change_resolver.h"
 #include "core/edit/block_path.h"
 #include "core/model/walk.h"
 
@@ -228,6 +229,33 @@ ParagraphAttrs Revisions::formatted(ParagraphAttrs attrs, const Ref<ParagraphPro
         attrs.propsChange = recordOf(attrs.propsChange, attrs.props, *now, info());
     attrs.props = now;
     return attrs;
+}
+
+template <class Node, class Props> Node Revisions::formattedNode(Node node, const Ref<Props>& now) {
+    const Ref<PropsChange<Props>> older = node.propsChange;
+    const auto record = [this](const Ref<Props>& old) {
+        return std::make_shared<const PropsChange<Props>>(PropsChange<Props>{info(), old});
+    };
+    const Ref<Props> before = std::exchange(node.props, now);
+    if (!isOn())
+        return node;
+    node.propsChange = record(before);
+    if (*oldProps(node) == *now) { // nothing changed that a rejection gives back
+        node.propsChange = older;
+        return node;
+    }
+    if (older)
+        node.propsChange = record(older->old);
+    if (*oldProps(node) == *now)
+        node.propsChange = nullptr;
+    return node;
+}
+Table Revisions::formatted(Table table, const Ref<TableProps>& now) {
+    return formattedNode(std::move(table), now);
+}
+Row Revisions::formatted(Row row, const Ref<RowProps>& now) { return formattedNode(std::move(row), now); }
+Cell Revisions::formatted(Cell cell, const Ref<CellProps>& now) {
+    return formattedNode(std::move(cell), now);
 }
 
 bool Revisions::isFromInsertedEnd(const Document& document, const Paragraph& paragraph,

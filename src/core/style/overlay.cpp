@@ -64,6 +64,12 @@ template <class Into, class From> void take(Into into, From from) {
     }(std::make_index_sequence<std::tuple_size_v<Into>>{});
 }
 
+template <class Into, class From> void keep(Into base, From other) {
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+        ((std::get<I>(base) == std::get<I>(other) ? void() : std::get<I>(base).reset()), ...);
+    }(std::make_index_sequence<std::tuple_size_v<Into>>{});
+}
+
 void mergeTabs(std::optional<std::vector<TabStop>>& base, const std::optional<std::vector<TabStop>>& top) {
     if (!top)
         return;
@@ -96,5 +102,14 @@ void overlay(ParagraphProps& base, const ParagraphProps& top) {
 void overlay(TableProps& base, const TableProps& top) { take(tableMembers(base), tableMembers(top)); }
 void overlay(RowProps& base, const RowProps& top) { take(rowMembers(base), rowMembers(top)); }
 void overlay(CellProps& base, const CellProps& top) { take(cellMembers(base), cellMembers(top)); }
+
+void keepCommon(RunProps& base, const RunProps& other) { keep(runMembers(base), runMembers(other)); }
+void keepCommon(ParagraphProps& base, const ParagraphProps& other) {
+    keep(paragraphMembers(base), paragraphMembers(other));
+    if (base.tabs != other.tabs)
+        base.tabs.reset();
+}
+void keepCommon(RowProps& base, const RowProps& other) { keep(rowMembers(base), rowMembers(other)); }
+void keepCommon(CellProps& base, const CellProps& other) { keep(cellMembers(base), cellMembers(other)); }
 
 } // namespace de

@@ -11,4 +11,10 @@ void overlay(TableProps& base, const TableProps& top);
 void overlay(RowProps& base, const RowProps& top);
 void overlay(CellProps& base, const CellProps& top);
 
+// Empties every value of `base` in which `other` differs. `unknown` is left alone.
+void keepCommon(RunProps& base, const RunProps& other);
+void keepCommon(ParagraphProps& base, const ParagraphProps& other);
+void keepCommon(RowProps& base, const RowProps& other);
+void keepCommon(CellProps& base, const CellProps& other);
+
 } // namespace de

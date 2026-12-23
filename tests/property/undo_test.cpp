@@ -21,7 +21,7 @@ namespace {
 
 constexpr std::uint32_t firstSeed = 20261222;
 
-std::size_t lengthOf(std::uint32_t seed) { return 20 + std::mt19937(seed)() % 181; }
+std::size_t lengthOf(std::uint32_t seed) { return 20 + std::mt19937(seed)() % 281; }
 
 // Whether both give the same value to every place where one could be.
 bool haveSameValues(const Document& document, const FieldValues& a, const FieldValues& b) {

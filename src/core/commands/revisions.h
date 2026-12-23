@@ -96,6 +96,10 @@ public:
     // even if it gives back what was there before an older change: taking Enter back looks for it.
     ParagraphMark formattedByEnter(ParagraphMark mark, const Ref<RunProps>& now);
     ParagraphAttrs formattedByEnter(ParagraphAttrs attrs, const Ref<ParagraphProps>& now);
+    // The same for a table, row or cell. There is a record only of what rejecting it gives back.
+    Table formatted(Table table, const Ref<TableProps>& now);
+    Row formatted(Row row, const Ref<RowProps>& now);
+    Cell formatted(Cell cell, const Ref<CellProps>& now);
     // The same for a paragraph of the document, or its end. What Enter changed in it stays one change with
     // the paragraph end that it inserted.
     ParagraphAttrs formatted(const Document& document, const Paragraph& paragraph,
@@ -106,6 +110,7 @@ private:
     // Whether I made this change in the action that inserted the end of the paragraph before this one.
     bool isFromInsertedEnd(const Document& document, const Paragraph& paragraph,
                            const Ref<RevisionInfo>& info);
+    template <class Node, class Props> Node formattedNode(Node node, const Ref<Props>& now);
     Ref<RevisionMarks> formattedMarks(const Ref<RevisionMarks>& marks, const RunProps& now,
                                       const Ref<RunProps>& before);
     Ref<RevisionMarks> deletedMarks(const Ref<RevisionMarks>& marks);

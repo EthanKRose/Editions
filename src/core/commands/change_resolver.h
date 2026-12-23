@@ -32,6 +32,12 @@ struct TableLeft {
 // the mark of one that is open. `ids` is not used up.
 TableLeft resolvedTable(const Ref<Table>& table, const ChangeScope& scope, IdSource& ids);
 
+// The properties after rejecting the change that is recorded here: the old ones, but with the structure and
+// the widths that there are now.
+Ref<TableProps> oldProps(const Table& table);
+Ref<RowProps> oldProps(const Row& row);
+Ref<CellProps> oldProps(const Cell& cell);
+
 // Takes the resolved changes out of marks, and with a change of formatting that is rejected gives `props` the
 // old value. Returns whether what has the marks goes; then the mark for that stays.
 bool resolveMarks(Ref<RevisionMarks>& marks, Ref<RunProps>& props, const ChangeScope::Taken& taken,

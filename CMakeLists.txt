@@ -67,6 +67,7 @@ if(BUILD_TESTING)
         tests/unit/core/step_test.cpp
         tests/unit/core/table_commands_random_test.cpp
         tests/unit/core/table_commands_test.cpp
+        tests/unit/core/table_format_test.cpp
         tests/unit/core/table_repair_test.cpp
         tests/unit/core/table_style_test.cpp
         tests/unit/core/text_commands_test.cpp
@@ -89,6 +90,7 @@ if(BUILD_TESTING)
     add_executable(de_layout_tests
         tests/property/edit_commands.cpp
         tests/property/generator.cpp
+        tests/property/layout_commands.cpp
         tests/property/start_document.cpp
         tests/support/golden.cpp
         tests/unit/layout/derived_data_test.cpp
@@ -144,6 +146,7 @@ if(BUILD_TESTING)
     add_executable(de_property_tests
         tests/property/edit_commands.cpp
         tests/property/generator.cpp
+        tests/property/layout_commands.cpp
         tests/property/generator_test.cpp
         tests/property/revision_laws_test.cpp
         tests/property/start_document.cpp

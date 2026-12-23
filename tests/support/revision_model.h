@@ -80,7 +80,11 @@ public:
         std::vector<std::pair<std::size_t, std::size_t>> lost;
         for (const Ref<Row>& old : table.rows) {
             Row row = *old;
-            RowProps props = *row.props;
+            RowProps props = isReject_ && row.propsChange ? *row.propsChange->old : *row.props;
+            props.gridBefore = row.props->gridBefore;
+            props.gridAfter = row.props->gridAfter;
+            props.widthBefore = row.props->widthBefore;
+            props.widthAfter = row.props->widthAfter;
             std::size_t column = 0;
             const auto left = [&](std::size_t span) {
                 std::size_t count = 0;
@@ -103,7 +107,10 @@ public:
             std::uint32_t spare = 0; // of cells that went before the first one left
             for (const Ref<Cell>& each : old->cells) {
                 Cell cell = *each;
-                CellProps look = *cell.props;
+                CellProps look = isReject_ && cell.propsChange ? *cell.propsChange->old : *cell.props;
+                look.gridSpan = cell.props->gridSpan;
+                look.verticalMerge = cell.props->verticalMerge;
+                look.width = cell.props->width;
                 const std::pair place(column, column + look.gridSpan.value_or(1));
                 std::uint32_t span = left(look.gridSpan.value_or(1));
                 const bool isLost = look.verticalMerge == VerticalMerge::Continue &&
@@ -134,6 +141,11 @@ public:
             row.marks = nullptr;
             row.propsChange = nullptr;
             result.rows.push_back(ref(std::move(row)));
+        }
+        if (isReject_ && result.propsChange) {
+            TableProps props = *result.propsChange->old;
+            props.width = result.props->width;
+            result.props = ref(std::move(props));
         }
         result.propsChange = nullptr;
         if (result.rows.empty() && !table.rows.empty())

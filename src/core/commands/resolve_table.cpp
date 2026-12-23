@@ -20,6 +20,8 @@ namespace {
 
 template <class T> Ref<T> shared(T value) { return std::make_shared<const T>(std::move(value)); }
 
+} // namespace
+
 // --- Properties. The structure and the widths stay as they are now.
 
 Ref<TableProps> oldProps(const Table& table) {
@@ -42,6 +44,8 @@ Ref<CellProps> oldProps(const Cell& cell) {
     result.width = cell.props->width;
     return shared(std::move(result));
 }
+
+namespace {
 
 // Returns whether there was a record to resolve.
 template <class Node> bool resolveRecord(Node& node, const ChangeScope& scope) {

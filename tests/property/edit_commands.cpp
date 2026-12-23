@@ -1,4 +1,4 @@
-#include "property/generator.h"
+#include "property/command_tools.h"
 
 #include "core/commands/comments.h"
 #include "core/commands/draft.h"
@@ -13,6 +13,7 @@
 #include "support/build.h"
 
 #include <algorithm>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <set>
@@ -76,11 +77,15 @@ Chosen nearby(Chosen from, std::size_t most, const Choices& choices, std::size_t
 
 // --- Caret and selection
 
+} // namespace
+
 void moveCaret(Session& session, const Choices& choices) {
     const Position to =
         placeIn(chooseParagraph(session.editor.document(), choices, 0).paragraph(), choices, 1);
     session.select({to, to});
 }
+
+namespace {
 
 void moveByCluster(Session& session, const Choices& choices) {
     const Position head = session.editor.selection().head;
@@ -97,12 +102,15 @@ void selectInParagraph(Session& session, const Choices& choices) {
     session.select({placeIn(chosen.paragraph(), choices, 1), placeIn(chosen.paragraph(), choices, 2)});
 }
 
-// Both ends anywhere near each other, so often in different containers, and backwards as often as forwards.
+} // namespace
+
 void selectNearby(Session& session, const Choices& choices) {
     const Chosen anchor = chooseParagraph(session.editor.document(), choices, 0);
     const Chosen head = nearby(anchor, 4, choices, 2);
     session.select({placeIn(anchor.paragraph(), choices, 1), placeIn(head.paragraph(), choices, 2)});
 }
+
+namespace {
 
 void selectFar(Session& session, const Choices& choices) {
     const Chosen anchor = chooseParagraph(session.editor.document(), choices, 0);
@@ -285,11 +293,14 @@ void enter(Session& session, const Choices& /*choices*/) {
 
 // --- Formatting
 
-// As a user would, who selects first.
+} // namespace
+
 void selectIfNothingIs(Session& session, const Choices& choices) {
     if (session.editor.selection().anchor == session.editor.selection().head)
         selectNearby(session, choices);
 }
+
+namespace {
 
 void formatText(Session& session, const Choices& choices) {
     static const std::vector<std::pair<std::string, RunPropsPatch>> patches{
@@ -378,7 +389,7 @@ void copyElsewhere(Session& session, const Choices& choices) {
         session.noteEffect();
 }
 
-constexpr std::size_t largestDocument = 400; // as sizeOf() counts it
+} // namespace
 
 std::size_t sizeOf(const Document& document) {
     std::size_t result = 0;
@@ -387,6 +398,8 @@ std::size_t sizeOf(const Document& document) {
             result += 1 + paragraph->text.size() / 16;
     return result;
 }
+
+namespace {
 
 // How many bookmarks have a name that another one has too, but for the case of A to Z.
 std::size_t countTwins(const Document& document) {
@@ -484,7 +497,8 @@ void makeTable(Session& session, const Choices& choices) {
                  false});
 }
 
-// A caret or a selection in a table, half of the time in a merged cell.
+} // namespace
+
 void selectInTable(Session& session, const Choices& choices) {
     const Document& document = session.editor.document();
     std::vector<BlockId> paragraphs;
@@ -502,6 +516,8 @@ void selectInTable(Session& session, const Choices& choices) {
     const Position at{paragraphs.at(choices.pick(0, paragraphs.size())), 0};
     session.select({at, at});
 }
+
+namespace {
 
 // Twice as many rows or columns each time would soon be too large as well.
 template <class Command>
@@ -667,53 +683,58 @@ Call call(std::string_view name, const std::array<std::uint32_t, 3>& arguments) 
 }
 
 const std::vector<EditCommand>& editCommands() {
-    static const std::vector<EditCommand> commands{
-        {"move the caret", 12, moveCaret},
-        {"move by a cluster", 4, moveByCluster},
-        {"select in a paragraph", 8, selectInParagraph},
-        {"select nearby", 10, selectNearby},
-        {"select far", 2, selectFar},
-        {"select everything", 2, selectEverything},
-        {"move into an inline control", 5, moveIntoControl},
-        {"type", 8, type},
-        {"type keys", 5, typeKeys},
-        {"input method", 2, replaceByInputMethod},
-        {"input method beside a selection", 2, composeBesideSelection},
-        {"backspace", 5, erase<DeleteUnit::GraphemeBefore>},
-        {"delete", 3, erase<DeleteUnit::GraphemeAfter>},
-        {"delete the word before", 2, erase<DeleteUnit::WordBefore>},
-        {"delete the word after", 2, erase<DeleteUnit::WordAfter>},
-        {"delete over a merged row", 7, deleteOverMergedRow},
-        {"enter", 7, enter},
-        {"format text", 5, formatText},
-        {"format paragraphs", 4, formatParagraphs},
-        {"style", 4, style},
-        {"set list", 3, list},
-        {"start list", 3, startNewList},
-        {"list level", 7, changeLevel},
-        {"copy", 5, copy},
-        {"paste", 6, pasteHere},
-        {"copy from another document", 5, copyElsewhere},
-        {"paste from another document", 6, pasteFromElsewhere},
-        {"insert a table", 3, makeTable},
-        {"insert rows", 3, addRows},
-        {"delete rows", 3, removeRows},
-        {"insert columns", 3, addColumns},
-        {"delete columns", 3, removeColumns},
-        {"insert a field", 5, putField},
-        {"update contents", 4, updateList},
-        {"add a comment", 4, comment},
-        {"reply to a comment", 4, reply},
-        {"resolve a comment", 4, resolveThread},
-        {"delete a comment", 4, removeComment},
-        {"track changes", 3, switchTracking},
-        {"change the author", 3, changeAuthor},
-        {"undo", 5, undoSome},
-        {"redo", 5, redoSome},
-        {"save snapshot", 3, [](Session& session, const Choices& /*choices*/) { session.takeSnapshot(); }},
-        {"mark saved", 4, [](Session& session, const Choices& /*choices*/) { session.markSaved(); }},
-        {"wait", 2, pause},
-    };
+    static const std::vector<EditCommand> commands = [] {
+        std::vector<EditCommand> result{
+            {"move the caret", 12, moveCaret},
+            {"move by a cluster", 4, moveByCluster},
+            {"select in a paragraph", 8, selectInParagraph},
+            {"select nearby", 10, selectNearby},
+            {"select far", 2, selectFar},
+            {"select everything", 2, selectEverything},
+            {"move into an inline control", 5, moveIntoControl},
+            {"type", 8, type},
+            {"type keys", 5, typeKeys},
+            {"input method", 2, replaceByInputMethod},
+            {"input method beside a selection", 2, composeBesideSelection},
+            {"backspace", 5, erase<DeleteUnit::GraphemeBefore>},
+            {"delete", 3, erase<DeleteUnit::GraphemeAfter>},
+            {"delete the word before", 2, erase<DeleteUnit::WordBefore>},
+            {"delete the word after", 2, erase<DeleteUnit::WordAfter>},
+            {"delete over a merged row", 7, deleteOverMergedRow},
+            {"enter", 7, enter},
+            {"format text", 5, formatText},
+            {"format paragraphs", 4, formatParagraphs},
+            {"style", 4, style},
+            {"set list", 3, list},
+            {"start list", 3, startNewList},
+            {"list level", 7, changeLevel},
+            {"copy", 5, copy},
+            {"paste", 6, pasteHere},
+            {"copy from another document", 5, copyElsewhere},
+            {"paste from another document", 6, pasteFromElsewhere},
+            {"insert a table", 3, makeTable},
+            {"insert rows", 3, addRows},
+            {"delete rows", 3, removeRows},
+            {"insert columns", 3, addColumns},
+            {"delete columns", 3, removeColumns},
+            {"insert a field", 5, putField},
+            {"update contents", 4, updateList},
+            {"add a comment", 4, comment},
+            {"reply to a comment", 4, reply},
+            {"resolve a comment", 4, resolveThread},
+            {"delete a comment", 4, removeComment},
+            {"track changes", 3, switchTracking},
+            {"change the author", 3, changeAuthor},
+            {"undo", 5, undoSome},
+            {"redo", 5, redoSome},
+            {"save snapshot", 3,
+             [](Session& session, const Choices& /*choices*/) { session.takeSnapshot(); }},
+            {"mark saved", 4, [](Session& session, const Choices& /*choices*/) { session.markSaved(); }},
+            {"wait", 2, pause},
+        };
+        std::ranges::move(layoutCommands(), std::back_inserter(result));
+        return result;
+    }();
     return commands;
 }
 

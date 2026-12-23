@@ -418,6 +418,33 @@ EditCommand compared(const EditCommand& edit) {
     return result;
 }
 
+// For what is not tracked (SPEC 6.4), so that rejecting cannot take it back: with tracking on the command
+// does the very same as without, and leaves no more to reject. It works on copies only.
+EditCommand untracked(const EditCommand& edit) {
+    EditCommand result = edit;
+    result.act = [act = edit.act](Session& session, const Choices& choices) {
+        const auto resultOf = [&](bool isTracking) {
+            Session::Time now;
+            const auto clock = [&now] { return now; };
+            Editor editor(session.editor.document(), clock, [&now] { return wallTime(now); });
+            editor.setTracking(isTracking);
+            editor.setAuthor(u"Ann");
+            Session own(editor, session.other, now);
+            own.select(session.editor.selection());
+            act(own, Choices(choices));
+            if (own.problem())
+                session.fail(*own.problem());
+            return editor.document();
+        };
+        const Document plain = resultOf(false);
+        if (plain != session.editor.document())
+            session.noteEffect();
+        if (resultOf(true) != plain)
+            session.fail("tracking changes what an untracked command does");
+    };
+    return result;
+}
+
 // --- Resolving in parts
 
 // Calls visit(author, kind, node) for every tracked change; the section at the end has no node.
@@ -753,8 +780,12 @@ TEST_CASE("the laws see every difference between two documents") {
 TEMPLATE_TEST_CASE_SIG("rejecting all tracked edits gives the document from before", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
     const auto effects = runSequences(part, false, true, 40, [](const Document& start) {
+        static constexpr std::array<std::string_view, 2> notTracked{"table width", "column widths"};
         Commands result =
             editsWithout({"track changes", "update contents", "delete a comment"}); // not tracked
+        for (EditCommand& command : result)
+            if (std::ranges::find(notTracked, command.name) != notTracked.end())
+                command = untracked(command);
         result.push_back({"reject all", 12, [start](Session& session, const Choices& /*choices*/) {
                               rejectAll(session, start);
                           }});
