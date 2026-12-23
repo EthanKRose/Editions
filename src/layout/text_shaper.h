@@ -39,14 +39,14 @@ struct StyledSpan {
 };
 
 // Whether a line may or must end behind a cluster.
-enum class BreakKind : std::uint8_t { None, Allowed, Mandatory };
+enum class LineBreak : std::uint8_t { None, Allowed, Mandatory };
 
 // One grapheme cluster, the unit of caret movement and of line breaks. It ends where the next one begins.
 // A ligature of several graphemes is several clusters that share its width evenly.
 struct Cluster {
     std::uint32_t begin = 0;
     Emu advance = 0;
-    BreakKind breakAfter = BreakKind::None;
+    LineBreak breakAfter = LineBreak::None;
     bool operator==(const Cluster&) const = default;
 };
 

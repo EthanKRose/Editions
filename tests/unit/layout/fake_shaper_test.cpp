@@ -34,10 +34,10 @@ TEST_CASE("fake shaper: every grapheme is half the font size wide, and lines bre
     const std::vector<StyledSpan> spans{{0, 3, {u"Any", 10 * pt}}, {3, 9, {u"Any", 20 * pt}, pt}};
     const auto shaped = shaper.shape(u"e\u0301  b\n\tc", spans, Direction::LeftToRight);
     const auto clusters = shaper.clusters(*shaped);
-    const std::vector<Cluster> expected{{0, 5 * pt, BreakKind::None},     {2, 5 * pt, BreakKind::None},
-                                        {3, 11 * pt, BreakKind::Allowed}, {4, 11 * pt, BreakKind::None},
-                                        {5, 0, BreakKind::Mandatory},     {6, 0, BreakKind::None},
-                                        {7, 11 * pt, BreakKind::None}};
+    const std::vector<Cluster> expected{{0, 5 * pt, LineBreak::None},     {2, 5 * pt, LineBreak::None},
+                                        {3, 11 * pt, LineBreak::Allowed}, {4, 11 * pt, LineBreak::None},
+                                        {5, 0, LineBreak::Mandatory},     {6, 0, LineBreak::None},
+                                        {7, 11 * pt, LineBreak::None}};
     CHECK(std::vector<Cluster>(clusters.begin(), clusters.end()) == expected);
 
     const LineGlyphs line = shaper.line(*shaped, 2, 5);

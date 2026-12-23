@@ -205,8 +205,8 @@ void QtTextShaper::addBreaks(ShapedParagraph& shaped) {
             finder.toNextBoundary();
         if (finder.position() == end)
             shaped.clusters[i].breakAfter = finder.boundaryReasons() & QTextBoundaryFinder::MandatoryBreak
-                                                ? BreakKind::Mandatory
-                                                : BreakKind::Allowed;
+                                                ? LineBreak::Mandatory
+                                                : LineBreak::Allowed;
     }
 }
 

@@ -40,9 +40,9 @@ public:
             if (!silent(glyph.code))
                 cluster.advance = glyph.font.size / 2 + glyph.spacing;
             if (glyph.code == u'\n')
-                cluster.breakAfter = BreakKind::Mandatory;
+                cluster.breakAfter = LineBreak::Mandatory;
             else if (glyph.code == u' ' && (next == text.size() || text[next] != u' '))
-                cluster.breakAfter = BreakKind::Allowed;
+                cluster.breakAfter = LineBreak::Allowed;
             shaped->clusters.push_back(cluster);
             shaped->glyphs.push_back(std::move(glyph));
             at = next;

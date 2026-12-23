@@ -153,9 +153,9 @@ std::pair<Offsets, Offsets> breaks(std::u16string_view text) {
     for (std::size_t i = 0; i < clusters.size(); ++i) {
         const auto end =
             i + 1 < clusters.size() ? clusters[i + 1].begin : static_cast<std::uint32_t>(text.size());
-        if (clusters[i].breakAfter == BreakKind::Allowed)
+        if (clusters[i].breakAfter == LineBreak::Allowed)
             result.first.push_back(end);
-        else if (clusters[i].breakAfter == BreakKind::Mandatory)
+        else if (clusters[i].breakAfter == LineBreak::Mandatory)
             result.second.push_back(end);
     }
     return result;
