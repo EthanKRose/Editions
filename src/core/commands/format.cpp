@@ -152,37 +152,79 @@ Ref<Paragraph> changedBy(const Paragraph& paragraph, const std::vector<Step>& st
     return std::make_shared<const Paragraph>(std::move(result));
 }
 
-// The steps for paragraphs of one story. Those in a table become one step for the outermost table, since each
-// step in it copies its row list.
+struct Selected {
+    const Paragraph* paragraph; // held by the document, as the table is
+    const Ref<Table>* table;    // the outermost one around it, or null
+};
+
+// As paragraphsIn(), with the tables. Recurses with the nesting of blocks, which importers and commands cap
+// (SPEC 5.5, 8.6).
+class SelectedParagraphs {
+public:
+    SelectedParagraphs(const Document& document, const Range& range) : range_(range) {
+        if (const std::optional<BlockPath> path = findNode(document, range.from.block))
+            add(path->story->blocks, nullptr);
+    }
+    const std::vector<Selected>& all() const { return result_; }
+
+private:
+    void add(const BlockList& blocks, const Ref<Table>* table) {
+        for (const Block& block : blocks) {
+            if (isPast_)
+                return;
+            std::visit([&](const auto& node) { add(node, table); }, block);
+        }
+    }
+    void add(const Ref<Paragraph>& paragraph, const Ref<Table>* table) {
+        if (result_.empty() && paragraph->id != range_.from.block)
+            return;
+        result_.push_back({paragraph.get(), table});
+        isPast_ = paragraph->id == range_.to.block;
+    }
+    void add(const Ref<Table>& node, const Ref<Table>* table) {
+        for (const Ref<Row>& row : node->rows)
+            for (const Ref<Cell>& cell : row->cells)
+                add(cell->children, table ? table : &node);
+    }
+    void add(const Ref<Wrapper>& node, const Ref<Table>* table) { add(node->children, table); }
+    void add(const Ref<FieldBlock>& node, const Ref<Table>* table) { add(node->children, table); }
+    void add(const Ref<OpaqueBlock>& /*node*/, const Ref<Table>* /*table*/) {}
+
+    Range range_;
+    std::vector<Selected> result_;
+    bool isPast_ = false;
+};
+
+// The steps for paragraphs in reading order. Those in a table become one step for the outermost table, since
+// each step in it copies its row list.
 class FormatSteps {
 public:
-    void add(const Paragraph& paragraph, std::vector<Step> steps) {
-        if (!steps.empty())
-            changes_.push_back({&paragraph, std::move(steps)});
+    void add(const Selected& selected, std::vector<Step> steps) {
+        if (selected.table != table_)
+            finishTable();
+        table_ = selected.table;
+        if (steps.empty())
+            return;
+        if (table_)
+            changed_.emplace(selected.paragraph->id, changedBy(*selected.paragraph, steps));
+        else
+            std::ranges::move(steps, std::back_inserter(steps_));
     }
 
-    std::vector<Step> all(const Document& document) && {
-        if (changes_.empty())
-            return {};
-        std::map<BlockId, Ref<Paragraph>> changed;
-        for (const auto& [paragraph, steps] : changes_)
-            changed.emplace(paragraph->id, changedBy(*paragraph, steps));
-        Draft draft(document, {});
-        if (const std::optional<BlockPath> path = findNode(document, changes_.front().paragraph->id))
-            formatInTables(draft, *path->story, changed);
-        std::vector<Step> result = draft.finish(UndoLabel::CharacterFormat).steps;
-        for (auto& [paragraph, steps] : changes_)
-            if (changed.contains(paragraph->id)) // it is in no table
-                std::ranges::move(steps, std::back_inserter(result));
-        return result;
+    std::vector<Step> all() && {
+        finishTable();
+        return std::move(steps_);
     }
 
 private:
-    struct Change {
-        const Paragraph* paragraph; // held by the document
-        std::vector<Step> steps;
-    };
-    std::vector<Change> changes_;
+    void finishTable() {
+        if (!changed_.empty())
+            formatInTable(steps_, *table_, changed_);
+    }
+
+    std::vector<Step> steps_;
+    const Ref<Table>* table_ = nullptr; // whose paragraphs come now
+    std::map<BlockId, Ref<Paragraph>> changed_;
 };
 
 Transaction withSelection(const EditContext& context, std::vector<Step> steps, UndoLabel label) {
@@ -226,7 +268,9 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
 
     const bool isEndIncluded = reachesEmptyEnd(context.document, *range);
     FormatSteps all;
-    for (const Paragraph* paragraph : paragraphsIn(context.document, *range)) {
+    const SelectedParagraphs selection(context.document, *range);
+    for (const Selected& selected : selection.all()) {
+        const Paragraph* paragraph = selected.paragraph;
         std::vector<Step> steps;
         const bool isLast = paragraph->id == to.block;
         const std::uint32_t start = paragraph->id == from.block ? from.offset : 0;
@@ -238,9 +282,9 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
             if (const std::optional<SetBlockAttrs> step =
                     formatMark(context.document, *paragraph, patched, revisions))
                 steps.emplace_back(*step);
-        all.add(*paragraph, std::move(steps));
+        all.add(selected, std::move(steps));
     }
-    return withSelection(context, std::move(all).all(context.document), UndoLabel::CharacterFormat);
+    return withSelection(context, std::move(all).all(), UndoLabel::CharacterFormat);
 }
 
 Transaction changeParagraphs(const EditContext& context, UndoLabel label, const ChangeParagraph& change) {
@@ -253,17 +297,19 @@ Transaction changeParagraphs(const EditContext& context, UndoLabel label, const 
     Revisions revisions(context);
     SharedProps withOneObject;
     FormatSteps all;
-    for (const Paragraph* paragraph : paragraphsIn(context.document, *range)) {
+    const SelectedParagraphs selection(context.document, *range);
+    for (const Selected& selected : selection.all()) {
+        const Paragraph* paragraph = selected.paragraph;
         if (isEndLeftOut && paragraph->id == range->to.block)
             continue;
         std::optional<ParagraphProps> now = change(*paragraph);
         if (!now || *now == *paragraph->props)
             continue;
-        all.add(*paragraph,
+        all.add(selected,
                 {SetBlockAttrs{paragraph->id, revisions.formatted(context.document, *paragraph,
                                                                   withOneObject(*std::move(now)))}});
     }
-    return withSelection(context, std::move(all).all(context.document), label);
+    return withSelection(context, std::move(all).all(), label);
 }
 
 Transaction applyParagraphProps(const EditContext& context, const ParagraphPropsPatch& patch) {

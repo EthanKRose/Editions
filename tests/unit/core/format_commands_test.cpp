@@ -168,6 +168,20 @@ TEST_CASE("formatting takes one step for each outermost table, however many cell
     }
 }
 
+TEST_CASE("the steps of formatting are in reading order, and only for what is selected") {
+    const auto tablesAmongSteps = [](std::u16string_view text) {
+        Session s(text);
+        const Transaction transaction = center(s.editor.context());
+        std::string result;
+        for (const Step& step : transaction.steps)
+            result += std::holds_alternative<ReplaceChildren>(step) ? 'T' : 'p';
+        return result;
+    };
+    CHECK(tablesAmongSteps(u"T({a}) {[b} T({c}|{T}) {d} T({e} T({f})) T({g}) {h]} T({i}) {}") == "pTpTTp");
+    CHECK(tablesAmongSteps(u"T({a}) {[b]} T({c}) {}") == "p");
+    CHECK(tablesAmongSteps(u"{a} T({b}|T({c}) {[d}|{e]f}) {}") == "T");
+}
+
 TEST_CASE("paragraphs that get equal properties from a command share them") {
     // As a file has them: an object of its own for each paragraph, also with equal ones apart from each
     // other.

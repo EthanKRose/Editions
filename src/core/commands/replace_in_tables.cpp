@@ -20,6 +20,8 @@ using Changed = std::map<BlockId, Ref<Paragraph>>;
 // Puts the changed paragraphs into nodes, which stay the very same without one, and takes them out of the
 // map. Recurses with the nesting of blocks, which importers and commands cap (SPEC 5.5, 8.6).
 template <class Node> Ref<Node> replaced(const Ref<Node>& node, Changed& changed) {
+    if (changed.empty())
+        return node;
     if constexpr (std::is_same_v<Node, Paragraph>) {
         const auto found = changed.find(node->id);
         return found == changed.end() ? node : changed.extract(found).mapped();
@@ -90,8 +92,10 @@ void replaceInTables(Draft& draft, const Story& story, Changed& changed) {
     changed.merge(waiting);
 }
 
-void formatInTables(Draft& draft, const Story& story, Changed& changed) {
-    replaceIn(draft, story.blocks, changed);
+void formatInTable(std::vector<Step>& steps, const Ref<Table>& table, Changed& changed) {
+    if (auto step =
+            stepForChanged(table->id, 0, table->rows, replaced(table, changed)->rows, std::equal_to<>()))
+        steps.emplace_back(*std::move(step));
 }
 
 } // namespace de

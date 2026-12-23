@@ -74,7 +74,7 @@ std::optional<Range> rangeBetween(const Document& document, Position a, Position
 std::vector<const Paragraph*> paragraphsIn(const Document& document, const Range& range);
 
 // Builds one step for each paragraph that applyParagraphProps() is for and to which `change` gives new
-// properties, but for tables as formatInTables() does. Nothing, or equal ones, leave it alone. The selection
+// properties, but for tables as formatInTable() does. Nothing, or equal ones, leave it alone. The selection
 // stays.
 using ChangeParagraph = std::function<std::optional<ParagraphProps>(const Paragraph&)>;
 Transaction changeParagraphs(const EditContext& context, UndoLabel label, const ChangeParagraph& change);
@@ -141,19 +141,26 @@ Emu availableWidth(const Document& document, const BlockPath& path, BlockId bloc
 // The place at the start of the first paragraph in the block, or nothing if it has none.
 std::optional<Position> startOf(const Block& block);
 
-// Replaces the old children from `first` on, but only those between the first and the last that changed.
+// The step that replaces the old children from `first` on, but only those between the first and the last that
+// changed. Nothing if none did.
 template <class Nodes, class Same>
-void replaceChanged(Draft& draft, const ParentId& parent, std::size_t first, const Nodes& old,
-                    const Nodes& now, const Same& same) {
+std::optional<ReplaceChildren> stepForChanged(const ParentId& parent, std::size_t first, const Nodes& old,
+                                              const Nodes& now, const Same& same) {
     const auto [oldFrom, nowFrom] = std::ranges::mismatch(old, now, same);
     const auto [oldTo, nowTo] =
         std::ranges::mismatch(std::ranges::subrange(oldFrom, old.end()) | std::views::reverse,
                               std::ranges::subrange(nowFrom, now.end()) | std::views::reverse, same);
     const Nodes added(nowFrom, nowTo.base());
     const auto count = static_cast<std::size_t>(oldTo.base() - oldFrom);
-    if (count > 0 || !added.empty())
-        draft.add(
-            ReplaceChildren{parent, first + static_cast<std::size_t>(oldFrom - old.begin()), count, added});
+    if (count == 0 && added.empty())
+        return {};
+    return ReplaceChildren{parent, first + static_cast<std::size_t>(oldFrom - old.begin()), count, added};
+}
+template <class Nodes, class Same>
+void replaceChanged(Draft& draft, const ParentId& parent, std::size_t first, const Nodes& old,
+                    const Nodes& now, const Same& same) {
+    if (const std::optional<ReplaceChildren> step = stepForChanged(parent, first, old, now, same))
+        draft.add(*step);
 }
 
 // Puts blocks at the caret. What is before it in its paragraph stays there, and what is behind it comes after
@@ -184,8 +191,10 @@ std::set<BlockId> blocksWithPlaces(const Draft& draft);
 // the map. The others are left: those that are in no table, and those with a place in them and text of
 // another length.
 void replaceInTables(Draft& draft, const Story& story, std::map<BlockId, Ref<Paragraph>>& changed);
-// The same if all have their old text, so that only those in no table are left.
-void formatInTables(Draft& draft, const Story& story, std::map<BlockId, Ref<Paragraph>>& changed);
+// The same for paragraphs of one table that is no part of another and in which all have their old text. Adds
+// the step, and empties the map.
+void formatInTable(std::vector<Step>& steps, const Ref<Table>& table,
+                   std::map<BlockId, Ref<Paragraph>>& changed);
 
 // An empty paragraph with this ID.
 Ref<Paragraph> emptyWith(BlockId id);
