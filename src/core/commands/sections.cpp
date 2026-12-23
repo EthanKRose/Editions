@@ -113,12 +113,6 @@ bool isEndDeleted(const Document& document, const SectionEnd& section) {
     return paragraph && paragraph->mark.marks && paragraph->mark.marks->deleted;
 }
 
-// Whether the draft, made from the document `before`, has marked the end of the section as deleted.
-bool deletesEnd(const Draft& draft, const Document& before, const SectionEnd& section) {
-    const std::optional<BlockId> end = draft.sectionEndOf(section.paragraph);
-    return isEndDeleted(draft.document(), section) && !(end && isEndDeleted(before, {*end, {}}));
-}
-
 Error refusal(const char* message, const char* action) {
     return {ErrorCode::InvalidArgument, message, action};
 }
@@ -271,7 +265,15 @@ void Draft::keepHeaders(bool isRejecting) {
     losesSection_ = false;
 }
 
-std::size_t Draft::placeNewSections(const Document& before, bool hasTextBefore) {
+std::size_t sectionLeft(const Draft& draft, const Document& before) {
+    const std::vector<SectionEnd> sections = sectionsOf(draft.document());
+    const SectionEnd& section = sections[sectionAt(draft.document(), draft.caret())];
+    const std::vector<SectionEnd> old = sectionsOf(before);
+    const auto found = std::ranges::find(old, draft.sectionEndOf(section.paragraph), &SectionEnd::paragraph);
+    return static_cast<std::size_t>(std::min(found, old.end() - 1) - old.begin());
+}
+
+std::size_t Draft::placeNewSections(const Document& before, bool hasTextBefore, std::size_t behind) {
     const std::vector<SectionEnd> old = sectionsOf(before);
     const std::vector<SectionEnd> sections = sectionsOf(document_);
     const auto oldOf = [&](const SectionEnd& section) {
@@ -287,10 +289,6 @@ std::size_t Draft::placeNewSections(const Document& before, bool hasTextBefore) 
         ++end;
     if (first == end)
         return losing;
-    std::size_t behind = end; // and the breaks that the edit marks as deleted, as without tracking
-    while (behind + 1 < sections.size() && deletesEnd(*this, before, sections[behind]))
-        ++behind;
-    const auto number = static_cast<std::size_t>(oldOf(sections[behind]) - old.begin());
 
     std::array<std::optional<StoryId>, storyFields.size()> moved; // from the first new one to the second
     for (std::size_t i = first; i < end; ++i) {
@@ -299,9 +297,9 @@ std::size_t Draft::placeNewSections(const Document& before, bool hasTextBefore) 
         for (std::size_t j = 0; j < storyFields.size(); ++j) {
             const StoryField field = storyFields.at(j);
             std::optional<StoryId>& own = props.*field;
-            const std::optional<StoryId> shown = shownIn(old, number, field);
+            const std::optional<StoryId> shown = shownIn(old, behind, field);
             // One that the text shows here anyway may stay named: that changes nothing.
-            if (!((*old[number].props).*field) && own != shown) {
+            if (!((*old[behind].props).*field) && own != shown) {
                 isLosing = isLosing || own;
                 own.reset();
             }
@@ -410,11 +408,12 @@ Result<Transaction> insertSectionBreak(const EditContext& context) {
                        "insert a section break");
 
     const std::vector<SectionEnd> sections = sectionsOf(draft.document());
-    std::size_t index = sectionAt(draft.document(), {before->id, 0});
-    // As without tracking, where the breaks in the selection are gone.
-    while (index + 1 < sections.size() && deletesEnd(draft, context.document, sections[index]))
-        ++index;
-    const SectionEnd& section = sections[index];
+    // The one that holds the place without tracking, where breaks in the selection are gone.
+    const std::size_t behind = sectionLeft(untracked, context.document);
+    const std::optional<BlockId> end = sectionsOf(context.document)[behind].paragraph;
+    const auto found = std::ranges::find_if(
+        sections, [&](const SectionEnd& each) { return draft.sectionEndOf(each.paragraph) == end; });
+    const SectionEnd& section = found == sections.end() ? sections.back() : *found;
     SectionProps next = *section.props;
     if (next.start)
         next.start = SectionStart::NextPage; // also what it is if nothing is said
@@ -423,7 +422,7 @@ Result<Transaction> insertSectionBreak(const EditContext& context) {
     draft.add(stepFor(draft.document(), {before->id, {}}, *section.props));
     if (next != *section.props)
         draft.add(stepFor(draft.document(), section, recorded(revisions, *section.props, next)));
-    draft.placeNewSections(context.document, true);
+    draft.placeNewSections(context.document, true, behind);
     return draft.finish(UndoLabel::InsertSectionBreak);
 }
 

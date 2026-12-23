@@ -56,11 +56,11 @@ public:
     void keepHeaders(bool isRejecting = false);
 
     // For an edit that puts new sections into the document `before`: the text around them shows the headers
-    // and footers that it did. The section behind them is not changed. So the new ones can name headers only
-    // where it does so itself; else they lose them, and the number of such sections is given back. The first
-    // of them shows what that section does if it names none or has text of it, from before the edit. Call it
-    // before keepHeaders(). In sections.cpp.
-    std::size_t placeNewSections(const Document& before, bool hasTextBefore);
+    // and footers that it did. The section behind them, number `behind` of `before`, is not changed. So the
+    // new ones can name headers only where it does so itself; else they lose them, and the number of such
+    // sections is given back. The first of them shows what that section does if it names none or has text of
+    // it, from before the edit. Call it before keepHeaders(). In sections.cpp.
+    std::size_t placeNewSections(const Document& before, bool hasTextBefore, std::size_t behind);
 
     // The caret ends as the selection, at the end of the grapheme cluster if it came to lie inside one.
     Transaction finish(UndoLabel label, CoalesceKey coalesce = CoalesceKey::None) const;
@@ -75,6 +75,9 @@ private:
     std::vector<Step> steps_;
     bool touchesMarkers_ = false;
 };
+
+// Which section of `before` the caret of the draft is in, that was made from it without tracking.
+std::size_t sectionLeft(const Draft& draft, const Document& before);
 
 // Whether nothing of a section of the body is before the place. In sections.cpp.
 bool startsSection(const Document& document, Position at);

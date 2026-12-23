@@ -149,6 +149,7 @@ Result<Transaction> pasteAtSelection(const EditContext& context, const Document&
         return Transaction{};
 
     const bool hasTextBefore = !startsSection(draft.document(), caret);
+    const std::size_t behind = isText ? 0 : sectionLeft(draft, context.document); // text has no sections
     if (isText && isInOne &&
         revisions.isReplaceable(*findParagraph(context.document, from.block), from.offset, to.offset)) {
         // In one step, so that anchors at its edges stay around the new text.
@@ -172,7 +173,8 @@ Result<Transaction> pasteAtSelection(const EditContext& context, const Document&
     } else {
         pasteBlocks(draft, prepared, context.ids);
     }
-    if (const std::size_t losing = draft.placeNewSections(context.document, hasTextBefore); losing && dropped)
+    if (const std::size_t losing = draft.placeNewSections(context.document, hasTextBefore, behind);
+        losing && dropped)
         (*dropped)[Dropped::HeadersAndFooters] += losing;
     Transaction transaction = draft.finish(UndoLabel::Paste);
     // Last, and not in the draft, where nothing needs them: each costs a walk through the document.

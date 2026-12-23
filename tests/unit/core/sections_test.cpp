@@ -388,6 +388,15 @@ TEST_CASE("a new break takes the header of its section, also if the end of that 
     }
 }
 
+TEST_CASE("a new break takes the page of its section, whose own break stays for want of a next paragraph") {
+    for (const bool isTracking : {false, true}) {
+        Session s(u"W(W({[a}) {b}S) T({c]}) {d}", u"Ann");
+        s.editor->setTracking(isTracking);
+        s.run(sectionBreak(s.editor->context()));
+        CHECK(widthOf(sectionsOf(s.document()).front().props) == 1);
+    }
+}
+
 TEST_CASE("the section that stays when a break goes shows the header it did before") {
     const auto caretIn = [](Session& s, std::size_t paragraph) {
         const Position place{blockId(body(s.document()).at(paragraph)), 0};
