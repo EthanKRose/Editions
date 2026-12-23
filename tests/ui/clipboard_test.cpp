@@ -159,7 +159,7 @@ private slots:
             QByteArray content = clipboard().mimeData()->data(format);
             if (format != "text/plain") {
                 hasNumber = true;
-                content.back() = static_cast<char>(content.back() ^ 1);
+                content.back() = content.back() == 'a' ? 'b' : 'a'; // another number
             }
             data->setData(format, content);
         }

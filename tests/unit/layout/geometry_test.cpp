@@ -379,9 +379,9 @@ TEST_CASE("the rectangles of a selection") {
 }
 
 TEST_CASE("the rectangles of a selection on some of the pages") {
-    std::mt19937 random(7);
-    for (int round = 0; round < 60; ++round) {
-        const LayoutState state = laidOut(property::startDocument(static_cast<unsigned>(round), true));
+    for (unsigned round = 0; round < 60; ++round) {
+        std::mt19937 random(round);
+        const LayoutState state = laidOut(property::startDocument(round, true));
         std::vector<Position> places;
         for (const Leaf& leaf : state.leaves->all)
             if (leaf.paragraph)

@@ -64,7 +64,7 @@ template <class Value> Value ask(MainWindow& window, Qt::InputMethodQuery query)
 // Stands in for the input method of a platform. They differ in what they do when they are told to stop.
 class Platform : public QPlatformInputContext {
 public:
-    enum class Kind {
+    enum class Kind : std::uint8_t {
         Silent,         // sends nothing; the text field has the text
         CommitsAtOnce,  // when told to commit, as on macOS
         CommitsAtReset, // only then, as on Windows
