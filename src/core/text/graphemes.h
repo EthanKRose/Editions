@@ -1,7 +1,10 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace de {
 
@@ -27,5 +30,23 @@ WordRange wordAt(std::u16string_view text, std::size_t offset);
 // The spaces between it and offset belong to it; an object or a newline ends them and is a word of its own.
 std::size_t prevWord(std::u16string_view text, std::size_t offset);
 std::size_t nextWord(std::u16string_view text, std::size_t offset);
+
+// Text as capitals show it (SPEC 4.4), which the document never holds.
+struct UpperText {
+    // Some of the text and what it becomes, as an OffsetMap takes it: the lengths are the same, or `length`
+    // is 1. If any letter changes, all do, but for the marks on them; only such parts are small in small
+    // capitals.
+    struct Part {
+        std::uint32_t length = 0, upperLength = 0;
+        bool isChanged = false;
+
+        friend bool operator==(const Part&, const Part&) = default;
+    };
+    std::u16string text;
+    std::vector<Part> parts; // in order, none empty
+};
+// In upper case, without the rules of any language: an i has no dot in Turkish either. A letter that has no
+// capital becomes several, such as U+00DF, which becomes SS.
+UpperText upperCase(std::u16string_view text);
 
 } // namespace de

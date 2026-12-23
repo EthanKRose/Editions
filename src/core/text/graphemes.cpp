@@ -3,6 +3,7 @@
 #include <utf8proc.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 
 namespace de {
@@ -154,6 +155,39 @@ Run runUpTo(std::u16string_view text, std::size_t from, std::size_t offset) {
     return run;
 }
 
+void append(std::u16string& text, utf8proc_int32_t codePoint) {
+    if (codePoint < 0x10000) {
+        text += static_cast<char16_t>(codePoint);
+        return;
+    }
+    text += static_cast<char16_t>(0xD7C0 + codePoint / 0x400);
+    text += static_cast<char16_t>(0xDC00 + codePoint % 0x400);
+}
+
+// The full case folding. utf8proc has no full upper-casing, but this gives it for the letters without a
+// capital: they fold to those that they are written with.
+void appendUpper(std::u16string& text, utf8proc_int32_t codePoint) {
+    std::array<utf8proc_int32_t, 8> folded{};
+    int state = 0;
+    const utf8proc_ssize_t count =
+        codePoint < 0x80
+            ? 1
+            : utf8proc_decompose_char(codePoint, folded.data(), folded.size(), UTF8PROC_CASEFOLD, &state);
+    if (count < 2 || utf8proc_category(codePoint) == UTF8PROC_CATEGORY_LU) {
+        append(text, utf8proc_toupper(codePoint));
+        return;
+    }
+    for (std::size_t i = 0; i < static_cast<std::size_t>(count); ++i)
+        append(text, utf8proc_toupper(folded.at(i)));
+}
+
+// Marks and joiners, which are drawn with the letter before them.
+bool isOnLetter(utf8proc_int32_t codePoint) {
+    const utf8proc_category_t category = utf8proc_category(codePoint);
+    return (category >= UTF8PROC_CATEGORY_MN && category <= UTF8PROC_CATEGORY_ME) ||
+           category == UTF8PROC_CATEGORY_CF;
+}
+
 CharClass classAt(std::u16string_view text, std::size_t offset) {
     return baseClass(codePointAt(text, offset).value);
 }
@@ -231,6 +265,32 @@ std::size_t nextWord(std::u16string_view text, std::size_t offset) {
         classAt(text, word.end) == CharClass::Single)
         return word.end;
     return wordAt(text, word.end).end;
+}
+
+UpperText upperCase(std::u16string_view text) {
+    UpperText result;
+    for (std::size_t offset = 0; offset < text.size();) {
+        const CodePoint each = codePointAt(text, offset);
+        const std::size_t before = result.text.size();
+        appendUpper(result.text, each.value);
+        const auto length = static_cast<std::uint32_t>(each.length);
+        const auto upperLength = static_cast<std::uint32_t>(result.text.size() - before);
+        const bool hasOwnSize = !isOnLetter(each.value) || result.parts.empty();
+        const bool isChanged = hasOwnSize
+                                   ? result.text.compare(before, upperLength, text, offset, length) != 0
+                                   : result.parts.back().isChanged;
+        const auto isPlain = [](const UpperText::Part& part) { return part.length == part.upperLength; };
+        const UpperText::Part part{length, upperLength, isChanged};
+        if (!result.parts.empty() && isPlain(part) && isPlain(result.parts.back()) &&
+            result.parts.back().isChanged == isChanged) {
+            result.parts.back().length += length;
+            result.parts.back().upperLength += upperLength;
+        } else {
+            result.parts.push_back(part);
+        }
+        offset += each.length;
+    }
+    return result;
 }
 
 } // namespace de

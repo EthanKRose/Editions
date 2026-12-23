@@ -44,6 +44,7 @@ if(BUILD_TESTING)
         tests/unit/core/fields_test.cpp
         tests/unit/core/format_commands_test.cpp
         tests/unit/core/graphemes_test.cpp
+        tests/unit/core/letter_case_test.cpp
         tests/unit/core/legal_text_test.cpp
         tests/unit/core/list_labels_test.cpp
         tests/unit/core/mapping_test.cpp
