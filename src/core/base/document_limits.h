@@ -12,8 +12,10 @@ struct DocumentLimits {
     std::size_t fieldNesting = 32; // fields in the saved results of others
     std::size_t tableColumns = 1024;
     std::uint64_t imagePixels = 100'000'000; // width times height
-    // Plain text from the clipboard, which no file limit holds back: units and paragraphs.
-    std::size_t pastedText = 4'000'000;
+    // Plain text from the clipboard, which no file limit holds back: units, those of one paragraph, and
+    // paragraphs.
+    std::size_t pastedText = 2'000'000;
+    std::size_t pastedParagraph = 200'000;
     std::size_t pastedParagraphs = 200'000;
 };
 

@@ -386,6 +386,7 @@ TEST_CASE("the look of a selection is that of all of its text and of its first p
     CHECK(lookAt(document, 4, 1, 1, 0).alignment == Alignment::Center);
     CHECK_FALSE(lookAt(document, 2, 0, 2, 0).isRightToLeft);
     CHECK(lookAt(document, 3, 0, 3, 0).isRightToLeft);
+    CHECK(lookAt(doc(p({r(u"ab", isBold)}), p()), 0, 0, 1, 0).bold); // of the last one nothing is selected
 
     Editor editor(document); // what is chosen for the next text
     REQUIRE(editor.run(applyRunProps(editor.context(), RunPropsPatch().set(&RunProps::italic, true))).ok());

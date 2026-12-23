@@ -12,6 +12,8 @@ Things only Ethan can check. Each entry says what to do and what should happen. 
 | M2 | With Japanese, type `watashihagakusei`, press Space, then the Right arrow | The part that is being converted has a color behind it and a thicker line; the arrow moves on to the next part | |
 | M2 | Add Pinyin (Simplified). Select a word, type `nihao`, press Space. Again, but press Esc instead of Space | The two characters take the place of the word. With Esc the word is back | |
 | M2 | With Pinyin type `nihao` and, before Space, click in another paragraph. Again, but switch to another app instead | The letters stay in the text once, where they were typed | |
+| M2 | System Settings, Keyboard, Text Replacements: replace `omw` with `On my way!`. Type `say omw` and a space. On a new line type `say omw`, press Shift+Left twice, then type a space | First `say On my way! `. The second time, either the space takes the place of `mw`, or `On my way!` that of all of `omw`; never a mix such as `say oOn my way!` | |
+| M2 | Windows, Japanese input: type and commit a word, put the caret behind it, press the conversion key (Henkan, or Win+/), choose another reading | The new text takes the place of the word; it is not added behind it | |
 | M2 | Select text with a bold word, Cmd+C. Paste into TextEdit. Then Cmd+V in Editions, and Cmd+Shift+V | TextEdit gets the plain text, line by line. Cmd+V keeps the bold, Cmd+Shift+V does not | |
 | M2 | Copy in Editions, then copy a paragraph with a heading in a browser, go back and press Cmd+V | The text from the browser, without formatting, not what was copied before | |
 | M2 | Copy in Editions, quit it, open it again, press Cmd+V | The plain text | |

@@ -29,6 +29,10 @@ struct TextRange {
 // SPEC 5.5 says for new text. It counts as typing. Tracked, it comes behind the old text.
 Transaction insertText(const EditContext& context, std::u16string_view text,
                        std::optional<TextRange> replace = {});
+// The same for an input method, for which the selection goes first: `replace` takes it along, or it goes as
+// well. Both are places in the document as it is.
+Transaction insertComposed(const EditContext& context, std::u16string_view text,
+                           std::optional<TextRange> replace);
 
 // What goes when nothing is selected.
 enum class DeleteUnit : std::uint8_t {

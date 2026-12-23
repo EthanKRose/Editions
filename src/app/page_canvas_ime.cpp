@@ -41,6 +41,7 @@ const Leaf* findLeaf(const Leaves& leaves, BlockId block) {
 struct Surroundings {
     std::u16string text;
     std::size_t caret = 0, anchor = 0;
+    std::size_t begin = 0; // of the text in the paragraph
 };
 
 // `length` units from the caret on are being composed.
@@ -55,7 +56,7 @@ Surroundings surroundingsOf(std::u16string_view paragraph, std::size_t caret, st
     if (insideSurrogatePair(after, end))
         --end;
     after = after.substr(0, end);
-    Surroundings result{std::u16string(before), before.size(), 0};
+    Surroundings result{std::u16string(before), before.size(), 0, cut};
     result.text += after;
     result.anchor = std::min(anchor - std::min(anchor, cut), result.text.size());
     return result;
@@ -78,25 +79,51 @@ void PageCanvas::inputMethodEvent(QInputMethodEvent* event) {
         commit(event->commitString(), replaced);
         replaced.reset();
     }
+    for (const QInputMethodEvent::Attribute& each : event->attributes())
+        if (each.type == QInputMethodEvent::Selection) {
+            dropComposition();
+            replaced.reset();
+            selectAround(each.start, each.length);
+        }
     if (isComposed)
         compose(*event, replaced);
     else
         dropComposition();
 }
 
-// Counts from the caret. While text is composed, the caret is where that is, in the place of what it
-// replaces.
+// Windows does this before it sends other text for a word. The places count in Qt::ImSurroundingText.
+void PageCanvas::selectAround(std::int64_t start, std::int64_t length) {
+    const Position head = session_.editor().selection().head;
+    const Leaves leaves(session_.editor().document());
+    const Leaf* leaf = findLeaf(leaves, head.block);
+    if (!leaf)
+        return;
+    const std::u16string& text = (*leaf->paragraph)->text;
+    const auto begin = static_cast<std::int64_t>(surroundingsOf(text, head.offset, head.offset, 0).begin);
+    const auto place = [&](std::int64_t offset) {
+        const auto last = static_cast<std::int64_t>(text.size());
+        return Position{head.block, static_cast<std::uint32_t>(std::clamp<std::int64_t>(offset, 0, last))};
+    };
+    select(place(begin + start), {place(begin + start + length), Affinity::Before});
+}
+
+// Counts from the caret, or from where the selection was, which goes first (QInputMethodEvent). While text is
+// composed, that is where this is, in the place of what it replaces.
 // shortcut: a range beside that is joined with it, together with what is between; no platform asks for that.
 TextRange PageCanvas::rangeOf(const QInputMethodEvent& event) const {
     const Selection& selection = session_.editor().selection();
     const Leaves leaves(session_.editor().document());
-    Position from = selection.head, to = selection.head;
+    auto [from, to] = endsOf(leaves, selection);
     std::int64_t first = event.replacementStart(), last = first + event.replacementLength();
     if (composition_) {
-        const auto& old = composition_->replaced;
-        std::tie(from, to) = old ? std::pair(old->from, old->to) : endsOf(leaves, selection);
+        if (const auto& old = composition_->replaced)
+            std::tie(from, to) = std::pair(old->from, old->to);
         first = std::min<std::int64_t>(first, 0);
         last = std::max<std::int64_t>(last, 0);
+    } else if (last < 0) { // beside the selection
+        to = from;
+    } else if (first > 0) {
+        from = to;
     }
     const auto moved = [&leaves](Position place, std::int64_t by) {
         const Leaf* leaf = findLeaf(leaves, place.block);
@@ -114,7 +141,7 @@ void PageCanvas::commit(const QString& text, std::optional<TextRange> replaced) 
     const std::u16string committed = text.toStdU16String();
     run(
         [&](const EditContext& context) {
-            Transaction result = insertText(context, committed, replaced);
+            Transaction result = insertComposed(context, committed, replaced);
             if (wasComposing)
                 result.coalesce = CoalesceKey::None; // an undo step of its own
             return result;
@@ -148,7 +175,7 @@ void PageCanvas::compose(const QInputMethodEvent& event, std::optional<TextRange
     Editor& editor = session_.editor();
     std::optional<Document> copy;
     try {
-        const Transaction typed = insertText(editor.context(), text, replaced);
+        const Transaction typed = insertComposed(editor.context(), text, replaced);
         Result<Document> made = applyToCopy(editor.document(), typed);
         if (made.ok() && typed.selectionAfter) {
             // The caret is behind the text, or behind marks that combine with its end.

@@ -14,9 +14,12 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QScrollBar>
+#include <QString>
+#include <QStringView>
 #include <QStyleHints>
 
 #include <algorithm>
+#include <cstddef>
 #include <limits>
 #include <memory>
 #include <new>
@@ -138,7 +141,10 @@ bool PageCanvas::copy() {
     if (editor.selection().anchor == editor.selection().head)
         return false;
     try {
-        copyToClipboard(copySlice(editor.document(), editor.selection()));
+        if (!copyToClipboard(copySlice(editor.document(), editor.selection()))) {
+            Q_EMIT message(tr("Nothing was copied: another program is using the clipboard."));
+            return false;
+        }
     } catch (const std::bad_alloc&) {
         Q_EMIT message(tr("Nothing was copied: out of memory."));
         return false;
@@ -168,8 +174,12 @@ void PageCanvas::pastePlain(QClipboard::Mode from) {
     const QMimeData* data = QGuiApplication::clipboard()->mimeData(from);
     if (!data || !data->hasText())
         return;
-    const std::u16string text = data->text().toStdU16String();
-    run([&text](const EditContext& context) { return pasteText(context, text); }, Affinity::Before);
+    run(
+        [data](const EditContext& context) {
+            const QString text = data->text(); // not copied again, as it may be very long
+            return pasteText(context, {QStringView(text).utf16(), static_cast<std::size_t>(text.size())});
+        },
+        Affinity::Before);
 }
 
 // ---- Moving and selecting ----

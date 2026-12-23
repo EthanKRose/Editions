@@ -93,15 +93,22 @@ TEST_CASE("a paste is an undo step of its own") {
 TEST_CASE("text beyond the limits is refused with a reason") {
     constexpr DocumentLimits limits;
     Editor editor(doc(p()));
+    const std::u16string line(limits.pastedParagraph, u'a');
+    std::u16string most;
+    while (most.size() + line.size() < limits.pastedText)
+        most += line + u"\n";
+    most.resize(limits.pastedText, u'b');
+    const std::u16string lines(limits.pastedParagraphs, u'\n');
     for (const std::u16string& text :
-         {std::u16string(limits.pastedText + 1, u'a'), std::u16string(limits.pastedParagraphs, u'\n')}) {
+         {most + u"b", line + u"a", u"x\n" + line + u"a\n", line + u"\u2028", lines + u"b", lines + u"\n"}) {
         const Result<Transaction> result = pasteText(editor.context(), text);
         REQUIRE_FALSE(result.ok());
         CHECK(result.error().code == ErrorCode::LimitExceeded);
         CHECK(result.error().message.starts_with("the text"));
     }
-    const std::u16string most(limits.pastedText, u'a');
-    CHECK(pasteText(editor.context(), most).ok());
+    // The last line end begins no paragraph.
+    for (const std::u16string& text : {most, line, u"x\n" + line + u"\r\n", lines, lines.substr(1) + u"\r\n"})
+        CHECK(pasteText(editor.context(), text).ok());
 }
 
 TEST_CASE("the plain text of a slice") {

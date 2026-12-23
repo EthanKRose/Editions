@@ -36,7 +36,8 @@ void compose(MainWindow& window, const QString& text, const Attributes& attribut
     QInputMethodEvent event(text, attributes);
     QCoreApplication::sendEvent(&window.canvas(), &event);
 }
-// Commits text in the place of a range that counts from the caret, and may go on composing.
+// Commits text in the place of a range that counts from the caret, or from where the selection was, and may
+// go on composing.
 void commit(MainWindow& window, const QString& text, int from = 0, int length = 0,
             const QString& composing = {}) {
     QInputMethodEvent event(composing, {});
@@ -249,19 +250,23 @@ private slots:
         QCOMPARE(textOf(window), QString("xe"));
     }
 
-    void aRangeCountsFromTheCaretAlsoOverASelection_data() {
+    // QInputMethodEvent says that the selection is removed first, and Qt's plugin for macOS counts so.
+    void aRangeCountsFromWhereTheSelectionWas_data() {
         QTest::addColumn<bool>("isBackwards");
         QTest::addColumn<int>("from");
         QTest::addColumn<int>("length");
         QTest::addColumn<QString>("expected");
-        QTest::newRow("over it") << false << -5 << 6 << "onXthree";
-        QTest::newRow("inside") << false << -2 << 1 << "one tXo three";
-        QTest::newRow("before it") << false << -7 << 3 << "X two three";
+        QTest::newRow("over it") << false << -2 << 3 << "onXthree";
+        QTest::newRow("further over it") << false << -5 << 6 << "Xthree";
+        QTest::newRow("up to it") << false << -2 << 2 << "onX three";
+        QTest::newRow("shortly before it") << false << -2 << 1 << "onX  three";
+        QTest::newRow("behind it") << false << 1 << 2 << "one  Xree";
+        QTest::newRow("before it") << false << -4 << 3 << "X  three";
         QTest::newRow("from its start") << true << 0 << 9 << "one X";
         QTest::newRow("too far") << false << -50 << 100 << "X";
-        QTest::newRow("only a place") << false << -7 << 0 << "Xone two three";
+        QTest::newRow("only a place") << false << -4 << 0 << "Xone  three";
     }
-    void aRangeCountsFromTheCaretAlsoOverASelection() {
+    void aRangeCountsFromWhereTheSelectionWas() {
         QFETCH(bool, isBackwards);
         QFETCH(int, from);
         QFETCH(int, length);
@@ -269,10 +274,53 @@ private slots:
         MainWindow window(text({u"one two three", u"last"}), fakeTools());
         QVERIFY(isReady(window));
         select(window, at(1, isBackwards ? 7 : 4), at(1, isBackwards ? 4 : 7));
+        commit(window, "", from, length, "X");
+        QCOMPARE(shownText(window), expected + "|last");
+        QCOMPARE(textOf(window), QString("one two three|last"));
+        compose(window, "");
+        QCOMPARE(shownText(window), QString("one two three|last"));
         commit(window, "X", from, length);
         QCOMPARE(textOf(window), expected + "|last");
+        QCOMPARE(head(window), at(1, static_cast<std::uint32_t>(expected.indexOf('X')) + 1));
         press(window, "undo");
         QCOMPARE(textOf(window), QString("one two three|last"));
+    }
+
+    void aRangeBesideASelectionOfSeveralParagraphs() {
+        for (const bool isBehind : {false, true}) {
+            MainWindow window(text({u"one", u"two", u"three"}), fakeTools());
+            QVERIFY(isReady(window));
+            select(window, at(1, 2), at(3, 2)); // leaves "onree"
+            commit(window, "X", isBehind ? 1 : -2, 1);
+            QCOMPARE(textOf(window), QString(isBehind ? "onrXe" : "Xnree"));
+            QCOMPARE(head(window), at(1, isBehind ? 4 : 1));
+            press(window, "undo");
+            QCOMPARE(textOf(window), QString("one|two|three"));
+        }
+    }
+
+    // Windows selects the word before it sends the text for it.
+    void anInputMethodCanSelect() {
+        MainWindow window(text({u"one two"}), fakeTools());
+        QVERIFY(isReady(window));
+        click(window, at(1, 7));
+        compose(window, "", {{QInputMethodEvent::Selection, 4, 3}});
+        QCOMPARE(selection(window), (Selection{at(1, 4), at(1, 7)}));
+        compose(window, "zw");
+        QCOMPARE(shownText(window), QString("one zw"));
+        commit(window, "zwei");
+        QCOMPARE(textOf(window), QString("one zwei"));
+        press(window, "undo");
+        QCOMPARE(textOf(window), QString("one two"));
+        compose(window, "", {{QInputMethodEvent::Selection, 5, -99}}); // backwards, as far as there is text
+        QCOMPARE(selection(window), (Selection{at(1, 5), at(1, 0)}));
+        // Behind the text of the same event, and before what it goes on composing.
+        click(window, at(1, 7));
+        QInputMethodEvent event("X", {{QInputMethodEvent::Selection, 0, 3}});
+        event.setCommitString("!");
+        QCoreApplication::sendEvent(&window.canvas(), &event);
+        QCOMPARE(textOf(window), QString("one two!"));
+        QCOMPARE(shownText(window), QString("X two!"));
     }
 
     void aRangeIsKeptWhileComposing() {
@@ -447,6 +495,9 @@ private slots:
             QVERIFY(near.isValidUtf16());
             QCOMPARE(ask<int>(window, Qt::ImAnchorPosition), 0);
             QCOMPARE(ask<QString>(window, Qt::ImCurrentSelection), near.left(offset));
+            // What is selected counts in this part of the text.
+            compose(window, "", {{QInputMethodEvent::Selection, offset, 0}});
+            QCOMPARE(selection(window), (Selection{at(1, caret), at(1, caret)}));
         }
     }
 

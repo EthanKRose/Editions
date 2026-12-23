@@ -12,7 +12,9 @@ namespace de {
 // get plain text. This process keeps the slice that was copied last, and finds it by a random number that is
 // on the clipboard with the text, so never one of another run of the app. It lets go of the slice when
 // something else comes to the clipboard. For the thread of the user interface.
-void copyToClipboard(Slice slice);
+//
+// False if the slice is not there afterwards, because another program is using the clipboard.
+bool copyToClipboard(Slice slice);
 
 // The slice that is on the clipboard now; null if that is from elsewhere.
 std::shared_ptr<const Slice> copiedSlice();

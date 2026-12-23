@@ -83,7 +83,7 @@ public:
     void selectAll(); // without scrolling
     // With the clipboard of the system. What a paste has to leave out is in message().
     void cut();
-    bool copy();  // false if nothing is selected or there is no memory
+    bool copy();  // false if nothing is selected, or if that did not work
     void paste(); // with the formatting, if this app has copied it
     void pastePlain(QClipboard::Mode from = QClipboard::Clipboard);
     Caret caret() const { return {session_.editor().selection().head, affinity_}; }
@@ -156,6 +156,7 @@ private:
     void dropComposition(); // and show the document
     void resetInputMethod();
     TextRange rangeOf(const QInputMethodEvent& event) const; // that it replaces
+    void selectAround(std::int64_t start, std::int64_t length);
     void drawComposition(QPainter& painter, std::size_t page);
 
     // What is selected at once: with the mouse, by one, two or three clicks.

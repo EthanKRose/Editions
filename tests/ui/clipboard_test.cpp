@@ -16,6 +16,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <utility>
 
 using namespace de;
 using namespace de::test;
@@ -86,6 +87,27 @@ private slots:
         press(window, "undo");
         QCOMPARE(textOf(window), QString("one|two"));
         QCOMPARE(selection(window), (Selection{at(1, 1), at(2, 1)}));
+    }
+
+    // On Windows, only one program at a time can have the clipboard.
+    void cutDeletesNothingThatIsNotOnTheClipboard() {
+        MainWindow window(text({u"one two"}), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 0), at(1, 3));
+        bool isTaken = false;
+        const auto thief = connect(&clipboard(), &QClipboard::dataChanged, [&isTaken] {
+            if (!std::exchange(isTaken, true))
+                clipboard().setText("theirs");
+        });
+        press(window, "cut");
+        disconnect(thief);
+        QVERIFY(isTaken);
+        QCOMPARE(textOf(window), QString("one two"));
+        QCOMPARE(status(window), QString("Nothing was copied: another program is using the clipboard."));
+        QVERIFY(!window.session().editor().undoLabel());
+        press(window, "cut");
+        QCOMPARE(textOf(window), QString(" two"));
+        QCOMPARE(status(window), QString(""));
     }
 
     void pasteTakesThePlaceOfTheSelection() {
@@ -191,7 +213,12 @@ private slots:
         press(window, "paste");
         QCOMPARE(textOf(window), QString("one"));
         QVERIFY(!window.session().editor().undoLabel());
-        QCOMPARE(status(window), QString("Nothing was changed: the text has more than 4000000 characters."));
+        QCOMPARE(status(window), QString("Nothing was changed: the text has more than 2000000 characters."));
+        clipboard().setText(QString(static_cast<qsizetype>(DocumentLimits().pastedParagraph) + 1, 'x'));
+        press(window, "paste");
+        QCOMPARE(textOf(window), QString("one"));
+        QCOMPARE(status(window),
+                 QString("Nothing was changed: the text has a paragraph of more than 200000 characters."));
     }
 
     void whatIsLeftOutIsInTheStatusBar() {

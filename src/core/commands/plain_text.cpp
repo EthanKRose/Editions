@@ -37,9 +37,13 @@ void appendPlain(std::u16string& result, const std::u16string& text,
     }
 }
 
-// The paragraphs of a text, each legal. The last one is empty if the text ends with a paragraph end. Nothing
-// if there are too many.
-std::optional<std::vector<std::u16string>> paragraphsOf(std::u16string_view text) {
+Error tooLong(const std::string& what, std::size_t most, const std::string& unit) {
+    return {ErrorCode::LimitExceeded, what + " more than " + std::to_string(most) + " " + unit, "paste"};
+}
+
+// The paragraphs of a text, each legal. The last one is empty if the text ends with a paragraph end, and then
+// does not count for the limit.
+Result<std::vector<std::u16string>> paragraphsOf(std::u16string_view text) {
     std::vector<std::u16string> result(1);
     for (std::size_t i = 0; i < text.size(); ++i) {
         switch (text[i]) {
@@ -51,8 +55,8 @@ std::optional<std::vector<std::u16string>> paragraphsOf(std::u16string_view text
         case u'\f':
         case u'\u0085':
         case u'\u2029':
-            if (result.size() == limits.pastedParagraphs)
-                return {};
+            if (result.size() == limits.pastedParagraphs && i + 1 < text.size())
+                return tooLong("the text has", limits.pastedParagraphs, "paragraphs");
             result.emplace_back();
             break;
         case u'\v':
@@ -62,14 +66,12 @@ std::optional<std::vector<std::u16string>> paragraphsOf(std::u16string_view text
         default:
             result.back() += text[i];
         }
+        if (result.back().size() > limits.pastedParagraph)
+            return tooLong("the text has a paragraph of", limits.pastedParagraph, "characters");
     }
     for (std::u16string& each : result)
         each = typed(each);
     return result;
-}
-
-Error tooLong(std::size_t most, const std::string& unit) {
-    return {ErrorCode::LimitExceeded, "the text has more than " + std::to_string(most) + " " + unit, "paste"};
 }
 
 } // namespace
@@ -90,18 +92,19 @@ std::u16string plainText(const Slice& slice) {
 
 Result<Transaction> pasteText(const EditContext& context, std::u16string_view text) {
     if (text.size() > limits.pastedText)
-        return tooLong(limits.pastedText, "characters");
-    std::optional<std::vector<std::u16string>> lines = paragraphsOf(text);
-    if (!lines)
-        return tooLong(limits.pastedParagraphs, "paragraphs");
+        return tooLong("the text has", limits.pastedText, "characters");
+    Result<std::vector<std::u16string>> made = paragraphsOf(text);
+    if (!made)
+        return made.error();
+    std::vector<std::u16string>& lines = made.value();
     const std::optional<Range> range =
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range || text.empty())
         return Transaction{};
-    if (lines->size() == 1)
+    if (lines.size() == 1)
         return replacedBy(context, *range, true,
                           [&](const Ref<RunProps>& /*look*/) {
-                              return InlineSlice{std::move(lines->front()), {}, {}};
+                              return InlineSlice{std::move(lines.front()), {}, {}};
                           })
             .finish(UndoLabel::Paste);
 
@@ -112,12 +115,12 @@ Result<Transaction> pasteText(const EditContext& context, std::u16string_view te
         return InlineSlice{u"x", {}, {}};
     });
     Slice slice;
-    slice.openEnd = !lines->back().empty();
+    slice.openEnd = !lines.back().empty();
     if (!slice.openEnd)
-        lines->pop_back();
+        lines.pop_back();
     std::vector<Block> blocks;
-    blocks.reserve(lines->size());
-    for (std::u16string& line : *lines) {
+    blocks.reserve(lines.size());
+    for (std::u16string& line : lines) {
         Paragraph each = like;
         each.id = {blocks.size() + 1};
         if (!line.empty()) {

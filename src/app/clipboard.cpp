@@ -30,7 +30,7 @@ Copied& lastCopied() {
 
 } // namespace
 
-void copyToClipboard(Slice slice) {
+bool copyToClipboard(Slice slice) {
     static const QMetaObject::Connection watching =
         QObject::connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, [] {
             if (!copiedSlice())
@@ -42,8 +42,14 @@ void copyToClipboard(Slice slice) {
     data->setData(sliceFormat(), next.number);
     if (!text.isEmpty())
         data->setText(text);
-    lastCopied() = std::move(next);
+    const Copied before = std::exchange(lastCopied(), std::move(next));
     QGuiApplication::clipboard()->setMimeData(data.release());
+    if (copiedSlice())
+        return true;
+    lastCopied() = before; // that may still be there
+    if (!copiedSlice())
+        lastCopied() = {};
+    return false;
 }
 
 std::shared_ptr<const Slice> copiedSlice() {
