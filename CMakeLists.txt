@@ -82,8 +82,11 @@ if(BUILD_TESTING)
     catch_discover_tests(de_core_tests EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
 
     add_executable(de_layout_tests
+        tests/property/start_document.cpp
         tests/unit/layout/derived_data_test.cpp
         tests/unit/layout/fake_shaper_test.cpp
+        tests/unit/layout/inline_content_cache_test.cpp
+        tests/unit/layout/inline_content_random_test.cpp
         tests/unit/layout/inline_content_test.cpp
         tests/unit/layout/offset_map_test.cpp)
     target_include_directories(de_layout_tests PRIVATE tests)
