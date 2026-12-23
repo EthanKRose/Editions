@@ -6,6 +6,7 @@
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -327,8 +328,18 @@ TEST_CASE("sections") {
 
 TEST_CASE("labels, field values, notes and styles that change without an edit there") {
     const ParagraphProps listed = only(&ParagraphProps::numbering, NumId{1});
-    Document document = pages(rows(1, listed), rows(12), rows(1, listed), rows(12),
-                              p({r(u"see "), refTo(u"mark")}), rows(12), p({obj(NoteRef{{2}, false})}));
+    const auto field = [] { return p({r(u"see "), refTo(u"mark")}); };
+    const auto note = [] { return p({obj(NoteRef{{2}, false})}); };
+    const bool isInTable = GENERATE(false, true); // where only rows with one of them may change
+    INFO("in a table " << isInTable);
+    Document document =
+        isInTable
+            ? pages(rows(1, listed),
+                    fixedTable({100}, row(cell(rows(12))), row(cell(rows(1, listed))), row(cell(rows(12))),
+                               row(cell(field())), row(cell(rows(12))), row(cell(note()))),
+                    p())
+            : pages(rows(1, listed), rows(12), rows(1, listed), rows(12), field(), rows(12), note());
+    const std::uint64_t second = isInTable ? 5 : 2; // behind the numbers of a table, a row and a cell
     NumberingLevel level;
     level.text = u"%1.";
     Numbering numbering;
@@ -363,8 +374,8 @@ TEST_CASE("labels, field values, notes and styles that change without an edit th
     DocSettings settings;
     settings.defaultTabStop = pt(10);
     other.settings = ref(settings);
-    editing.to(withText(other, 2, u"a\tb"));
-    editing.to(withText(document, 2, u"a\tb"));
+    editing.to(withText(other, second, u"a\tb"));
+    editing.to(withText(document, second, u"a\tb"));
 }
 
 TEST_CASE("a key in a cell shapes its paragraph and lays out its row") {
@@ -416,6 +427,35 @@ TEST_CASE("a key in a cell shapes its paragraph and lays out its row") {
                                              isFixed ? 2 : editing.state.pages.size());
         CHECK((isFixed ? added <= 4 : added >= 300));
         CHECK((isFixed ? shaped == 1 : shaped >= 100));
+    }
+}
+
+TEST_CASE("an edit in a header, or of a border at the end of a page, reaches the pages behind it") {
+    // Blocks: the table is 1, and a row, its cell and the paragraph in it follow one another. The header and
+    // four rows are on each page.
+    Table table = fixedTable({40}, with(headerRow(), row(cell(p(u"h")))));
+    for (int i = 0; i < 20; ++i)
+        table.rows.push_back(ref(row(cell(p(u"a")))));
+    const Document document = pages(table, p());
+    Editing editing(document);
+    REQUIRE(editing.state.pages.size() == 6);
+    CHECK(editing.to(withText(document, 4, u"k")) == 5);
+    CHECK(editing.state.pages[4]->items.at(0).fragment->content->text == u"k");
+    editing.to(document);
+
+    const auto withBorder = [&](std::size_t index) {
+        Table other = get<Table>(body(document), 0);
+        Row row = *other.rows[index];
+        Cell changed = *row.cells[0];
+        changed.props = ref(only(&CellProps::borderBottom, thick(1)));
+        row.cells = {ref(changed)};
+        other.rows[index] = ref(row);
+        return withBody(document, body(document).replace(0, ref(other)));
+    };
+    for (const std::size_t row : {3U, 4U, 5U, 8U}) {
+        INFO("row " << row);
+        editing.to(withBorder(row));
+        editing.to(document);
     }
 }
 

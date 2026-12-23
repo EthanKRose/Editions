@@ -16,7 +16,7 @@ namespace de {
 Geometry::Regions::Regions(const LayoutState& state, std::size_t page)
     : page_(*state.pages[page]), index_(page), hasText_(page_.cells.size(), false) {
     for (const PlacedFragment& item : page_.items)
-        if (item.fragment->content && !item.isRepeated)
+        if (item.fragment->content)
             for (std::uint32_t cell = item.cell; cell != noCell; cell = page_.cells[cell].around)
                 hasText_[cell] = true;
 }
@@ -25,7 +25,7 @@ std::vector<Geometry::Regions::Piece> Geometry::Regions::piecesOf(std::uint32_t 
     std::vector<Piece> result;
     for (std::size_t i = 0; i < page_.items.size(); ++i) {
         const PlacedFragment& item = page_.items[i];
-        if (item.cell != region || !item.fragment->content || item.isRepeated)
+        if (item.cell != region || !item.fragment->content)
             continue;
         for (std::size_t j = 0; j < item.fragment->lines.size(); ++j) {
             const PlacedLine& line = item.fragment->lines[j];
@@ -86,16 +86,6 @@ Geometry::Regions::beyond(std::uint32_t region, std::optional<Emu> from, bool is
         }
     }
     return best;
-}
-
-std::optional<std::uint32_t> Geometry::Regions::same(const CellBox& cell) const {
-    const auto found = std::ranges::find_if(page_.cells, [&cell](const CellBox& each) {
-        return !each.isRepeated && each.table == cell.table && each.row == cell.row &&
-               each.column == cell.column;
-    });
-    return found == page_.cells.end()
-               ? std::nullopt
-               : std::optional(static_cast<std::uint32_t>(found - page_.cells.begin()));
 }
 
 // ---- Questions ----
@@ -204,23 +194,14 @@ std::optional<Geometry::LineAt> Geometry::lineBeyond(LineAt at, bool isDown, Emu
             from.reset();
             continue;
         }
-        const bool hasPage = isDown ? page + 1 < state_.pages.size() : page > 0;
-        const std::size_t other = isDown ? page + 1 : page - 1;
-        if (region == noCell) {
-            if (!hasPage)
+        if (region == noCell) { // a cell that goes on is closest to the place there too
+            if (isDown ? page + 1 == state_.pages.size() : page == 0)
                 return std::nullopt;
-            page = other;
+            page = isDown ? page + 1 : page - 1;
             from.reset();
             continue;
         }
         const CellBox& cell = state_.pages[page]->cells[region];
-        const auto rest = hasPage ? Regions(state_, other).same(cell) : std::nullopt;
-        if (rest) { // the cell goes on there
-            page = other;
-            region = *rest;
-            from.reset();
-            continue;
-        }
         from = isDown ? cell.rect.y + cell.rect.height : cell.rect.y;
         region = cell.around;
     }

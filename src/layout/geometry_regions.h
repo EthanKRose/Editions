@@ -27,8 +27,6 @@ public:
     // The next piece of the region below or above `from`, or its first or last one. Of those beside one
     // another the closest to `x`.
     std::optional<Piece> beyond(std::uint32_t region, std::optional<Emu> from, bool isDown, Emu x) const;
-    // Where the cell of another page goes on here.
-    std::optional<std::uint32_t> same(const CellBox& cell) const;
 
 private:
     std::vector<Piece> piecesOf(std::uint32_t region) const;
