@@ -45,6 +45,8 @@ public:
     // Says that this paragraph now ends the section that another one did, which only add() can tell for
     // itself when it joins or splits.
     void moveSectionEnd(BlockId now, BlockId old) { sectionEnds_[now] = sectionEndOf(old); }
+    // Which paragraph ended before the section that this one does now; nothing if none did.
+    std::optional<BlockId> sectionEndOf(BlockId now) const;
     // Lets each section show the headers and footers that it did although others before it went: it names
     // them itself. A new section in the place of those shows what they did. Headers of the sections that went
     // are removed if nothing names them any more. finish() does this too. In sections.cpp.
@@ -64,8 +66,6 @@ public:
     Transaction finish(UndoLabel label, CoalesceKey coalesce = CoalesceKey::None) const;
 
 private:
-    std::optional<BlockId> sectionEndOf(BlockId now) const;
-
     Document document_;
     Position caret_;
     Document before_; // since the last keepHeaders()

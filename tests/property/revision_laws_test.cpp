@@ -2,6 +2,7 @@
 #include "core/commands/resolve_revisions.h"
 #include "core/commands/sections.h"
 #include "core/edit/block_path.h"
+#include "core/model/walk.h"
 #include "core/text/graphemes.h"
 #include "property/generator.h"
 #include "property/marked_blocks.h"
@@ -447,6 +448,114 @@ EditCommand untracked(const EditCommand& edit) {
     return result;
 }
 
+// --- Headers
+
+using ShownHeaders = std::array<std::optional<StoryId>, 6>;
+
+// A section with a page width that no other one has, by which it can be found again after an edit.
+struct TaggedSection {
+    Emu tag = 0;
+    ShownHeaders shown;
+};
+std::vector<TaggedSection> taggedSections(const Document& document) {
+    static constexpr std::array pages{PagePart::Default, PagePart::First, PagePart::Even};
+    std::vector<TaggedSection> result;
+    for (const SectionEnd& section : sectionsOf(document)) {
+        TaggedSection& now = result.emplace_back();
+        now.tag = section.props->pageWidth.value_or(0);
+        for (std::size_t i = 0; i < now.shown.size(); ++i)
+            now.shown.at(i) = headerFooterOf(document, result.size() - 1,
+                                             i < 3 ? StoryKind::Header : StoryKind::Footer, pages.at(i % 3));
+    }
+    return result;
+}
+std::string listed(const std::vector<TaggedSection>& sections) {
+    std::string result;
+    for (const auto& [tag, shown] : sections) {
+        result += " " + std::to_string(tag % 1'000'000'000) + ":";
+        for (const std::optional<StoryId>& each : shown)
+            result += each ? " " + std::to_string(each->value) : " -";
+        result += ";";
+    }
+    return result;
+}
+Document withTags(Document document) {
+    Emu tag = 1'000'000'000;
+    for (const SectionEnd& section : sectionsOf(document)) {
+        SectionProps props = *section.props;
+        props.pageWidth = ++tag;
+        if (section.paragraph == BlockId{})
+            document.finalSection = ref(std::move(props));
+        else
+            document = withBody(document,
+                                withParagraph(body(document), section.paragraph, [&](Paragraph& paragraph) {
+                                    paragraph.mark.sectionBreak = ref(props);
+                                }));
+    }
+    return document;
+}
+
+// The paragraphs of the body with the numbers of their sections.
+std::map<BlockId, std::pair<const Paragraph*, std::size_t>> sectionNumbers(const Document& document) {
+    std::map<BlockId, std::pair<const Paragraph*, std::size_t>> result;
+    std::size_t number = 0;
+    walk(document.stories->body()->blocks, [&](BlockId id, const Paragraph* paragraph) {
+        if (!paragraph)
+            return;
+        result.emplace(id, std::pair(paragraph, number));
+        number += paragraph->mark.sectionBreak ? 1U : 0U;
+    });
+    return result;
+}
+
+// Whether text that an edit did not touch shows other headers than before, and what about it. If the break at
+// the end of its section went, it shows what the section did that it now belongs to (SPEC 6.4).
+std::string movedHeaders(const Document& before, const Document& after) {
+    const std::vector<TaggedSection> old = taggedSections(before);
+    const std::vector<TaggedSection> now = taggedSections(after);
+    const auto oldParagraphs = sectionNumbers(before);
+    for (const auto& [id, place] : sectionNumbers(after)) {
+        const auto found = oldParagraphs.find(id);
+        if (found == oldParagraphs.end() || found->second.first->text.empty() ||
+            found->second.first->text != place.first->text)
+            continue;
+        const TaggedSection* wanted = &old.at(found->second.second);
+        if (std::ranges::find(now, wanted->tag, &TaggedSection::tag) == now.end())
+            for (std::size_t i = place.second; i < now.size(); ++i) { // a new one can be in between
+                const auto stays = std::ranges::find(old, now[i].tag, &TaggedSection::tag);
+                if (stays != old.end()) {
+                    wanted = &*stays;
+                    break;
+                }
+            }
+        if (now.at(place.second).shown != wanted->shown)
+            return "paragraph " + std::to_string(id.value) + " in section " + std::to_string(place.second) +
+                   "\nbefore" + listed(old) + "\nafter " + listed(now);
+    }
+    return {};
+}
+
+// Before the command does its work, it does it without tracking on a copy.
+EditCommand leavingHeaders(const EditCommand& edit) {
+    EditCommand result = edit;
+    result.act = [act = edit.act](Session& session, const Choices& choices) {
+        Session::Time now;
+        const Document before = withTags(session.editor.document());
+        Editor editor(before, [&now] { return now; }, [&now] { return wallTime(now); });
+        editor.setAuthor(u"Ann");
+        Session own(editor, session.other, now);
+        own.copied = session.copied;
+        own.copiedElsewhere = session.copiedElsewhere;
+        own.select(session.editor.selection());
+        act(own, Choices(choices));
+        const std::string moved = movedHeaders(before, editor.document());
+        act(session, choices);
+        if (!moved.empty())
+            session.fail("the headers changed for " + moved);
+    };
+    return result;
+}
+
 // --- Resolving in parts
 
 // Calls visit(author, kind, node) for every tracked change; the section at the end has no node.
@@ -841,6 +950,26 @@ TEMPLATE_TEST_CASE_SIG("resolving in parts ends without revisions and takes only
         return result;
     });
     for (const char* command : {"insert marked blocks", "resolve some", "resolve in parts", "resolve all"})
+        CHECK(effects.contains(command));
+}
+
+TEMPLATE_TEST_CASE_SIG("random edits leave the headers of the text that they do not touch", "",
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
+    const auto effects = runSequences(part, true, true, 40, [](const Document& /*start*/) {
+        static constexpr std::array<std::string_view, 3> settingHeaders{"edit a header", "link a header",
+                                                                        "format sections"};
+        Commands result = editCommands();
+        result.push_back({"accept all", 6, [](Session& session, const Choices& /*choices*/) {
+                              resolve(session, {}, Resolution::Accept);
+                          }});
+        for (EditCommand& command : result)
+            if (std::ranges::find(settingHeaders, command.name) == settingHeaders.end())
+                command = leavingHeaders(command);
+            else
+                command.weight = 8; // else there are few that could change
+        return result;
+    });
+    for (const char* command : {"section break", "paste", "accept all"})
         CHECK(effects.contains(command));
 }
 

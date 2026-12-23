@@ -113,6 +113,12 @@ bool isEndDeleted(const Document& document, const SectionEnd& section) {
     return paragraph && paragraph->mark.marks && paragraph->mark.marks->deleted;
 }
 
+// Whether the draft, made from the document `before`, has marked the end of the section as deleted.
+bool deletesEnd(const Draft& draft, const Document& before, const SectionEnd& section) {
+    const std::optional<BlockId> end = draft.sectionEndOf(section.paragraph);
+    return isEndDeleted(draft.document(), section) && !(end && isEndDeleted(before, {*end, {}}));
+}
+
 Error refusal(const char* message, const char* action) {
     return {ErrorCode::InvalidArgument, message, action};
 }
@@ -280,8 +286,8 @@ std::size_t Draft::placeNewSections(const Document& before, bool hasTextBefore) 
         ++end;
     if (first == end)
         return losing;
-    std::size_t behind = end; // and the breaks marked as deleted, as without tracking
-    while (behind + 1 < sections.size() && isEndDeleted(document_, sections[behind]))
+    std::size_t behind = end; // and the breaks that the edit marks as deleted, as without tracking
+    while (behind + 1 < sections.size() && deletesEnd(*this, before, sections[behind]))
         ++behind;
     const auto number = static_cast<std::size_t>(oldOf(sections[behind]) - old.begin());
 
@@ -404,7 +410,7 @@ Result<Transaction> insertSectionBreak(const EditContext& context) {
     const std::vector<SectionEnd> sections = sectionsOf(draft.document());
     std::size_t index = sectionAt(draft.document(), {before->id, 0});
     // As without tracking, where the breaks in the selection are gone.
-    while (context.tracking && index + 1 < sections.size() && isEndDeleted(draft.document(), sections[index]))
+    while (index + 1 < sections.size() && deletesEnd(draft, context.document, sections[index]))
         ++index;
     const SectionEnd& section = sections[index];
     SectionProps next = *section.props;

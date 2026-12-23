@@ -371,6 +371,23 @@ TEST_CASE("text or a break put in before a deleted break leaves the header of th
     }
 }
 
+TEST_CASE("a new break takes the header of its section, also if the end of that is marked as deleted") {
+    for (const bool isTracking : {false, true}) {
+        Session s(u"{aa}S {^b}S {c}", u"Ann");
+        const Selection selection = s.editor->selection();
+        s.edit(1);
+        REQUIRE(s.editor->setSelection(selection).ok());
+        s.run(deleteSelection(s.editor->context(), DeleteUnit::GraphemeBefore));
+        s.editor->setTracking(isTracking);
+        const Position place{blockId(body(s.document()).front()), 1};
+        REQUIRE(s.editor->setSelection({place, place}).ok());
+        CHECK(s.headers() == u"-  "); // the first has none, the others an empty one
+        s.run(sectionBreak(s.editor->context()));
+        CHECK(s.headers() == u"- -  ");
+        CHECK(widthOf(sectionsOf(s.document()).front().props) == 1);
+    }
+}
+
 TEST_CASE("the section that stays when a break goes shows the header it did before") {
     const auto caretIn = [](Session& s, std::size_t paragraph) {
         const Position place{blockId(body(s.document()).at(paragraph)), 0};
