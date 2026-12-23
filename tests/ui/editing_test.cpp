@@ -786,6 +786,36 @@ private slots:
         QCOMPARE(alignment(0), Alignment::Start);
     }
 
+    void leftAndRightAreSidesOfThePage() {
+        Document document = text({u"\u05D0\u05D1", u"two"});
+        document = withBody(document, withParagraph(body(document), {1}, [](Paragraph& each) {
+                                each.props = ref(only(&ParagraphProps::rightToLeft, true));
+                            }));
+        MainWindow window(document, fakeTools());
+        QVERIFY(isReady(window));
+        const auto checked = [&window] {
+            QStringList result;
+            for (const ActionRegistry::Entry& entry : window.registry().entries())
+                if (entry.action->isChecked())
+                    result += entry.id;
+            return result;
+        };
+        const double left = placeOf(window, {at(2, 0), Affinity::After}).x(), right = left + 100 * 96 / 72.0;
+        const auto start = [&] { return placeOf(window, {at(1, 0), Affinity::After}).x(); }; // of the text
+        QCOMPARE(checked(), QStringList("alignRight"));
+        QVERIFY(std::abs(start() - right) < 1);
+        press(window, "alignLeft");
+        QCOMPARE(checked(), QStringList("alignLeft"));
+        QVERIFY(start() < left + 20);
+        press(window, "alignRight");
+        QCOMPARE(checked(), QStringList("alignRight"));
+        QVERIFY(std::abs(start() - right) < 1);
+        press(window, "selectAll");
+        press(window, "alignLeft"); // both, whatever their direction
+        QVERIFY(start() < left + 20);
+        QCOMPARE(placeOf(window, {at(2, 0), Affinity::After}).x(), left);
+    }
+
     void onlyWhatIsPossibleIsEnabled() {
         MainWindow window(text({u""}), fakeTools());
         QVERIFY(isReady(window));

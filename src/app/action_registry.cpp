@@ -85,24 +85,35 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
                                    {isOn ? UnderlineStyle::Single : UnderlineStyle::None, {}});
     });
 
-    const auto addAlignment = [&](const char* id, const QString& text, Qt::Key key, Alignment alignment) {
-        QAction* action = add(id, format, text, {QKeySequence(Qt::CTRL | key)}, [&canvas, alignment] {
-            canvas.run(
-                [alignment](const EditContext& context) {
-                    return applyParagraphProps(
-                        context, ParagraphPropsPatch().set(&ParagraphProps::alignment, alignment));
-                },
-                canvas.caret().affinity);
-        });
+    const auto addAlignment = [&](const char* id, const QString& text, Qt::Key key,
+                                  const PageCanvas::Command& command,
+                                  std::function<bool(const SelectionLook&)> isChecked) {
+        QAction* action = add(id, format, text, {QKeySequence(Qt::CTRL | key)},
+                              [&canvas, command] { canvas.run(command, canvas.caret().affinity); });
         action->setCheckable(true);
-        entries_.back().isChecked = [alignment](const SelectionLook& look) {
-            return look.alignment == alignment;
-        };
+        entries_.back().isChecked = std::move(isChecked);
     };
-    addAlignment("alignLeft", tr("Align &Left"), Qt::Key_L, Alignment::Start);
-    addAlignment("alignCenter", tr("Align &Center"), Qt::Key_E, Alignment::Center);
-    addAlignment("alignRight", tr("Align &Right"), Qt::Key_R, Alignment::End);
-    addAlignment("justify", tr("&Justify"), Qt::Key_J, Alignment::Justify);
+    const auto addSide = [&](const char* id, const QString& text, Qt::Key key, PageSide side) {
+        addAlignment(
+            id, text, key, [side](const EditContext& context) { return alignTo(context, side); },
+            [side](const SelectionLook& look) {
+                const bool isEnd = (side == PageSide::Right) != look.isRightToLeft;
+                return look.alignment == (isEnd ? Alignment::End : Alignment::Start);
+            });
+    };
+    const auto addOther = [&](const char* id, const QString& text, Qt::Key key, Alignment alignment) {
+        addAlignment(
+            id, text, key,
+            [alignment](const EditContext& context) {
+                return applyParagraphProps(context,
+                                           ParagraphPropsPatch().set(&ParagraphProps::alignment, alignment));
+            },
+            [alignment](const SelectionLook& look) { return look.alignment == alignment; });
+    };
+    addSide("alignLeft", tr("Align &Left"), Qt::Key_L, PageSide::Left);
+    addOther("alignCenter", tr("Align &Center"), Qt::Key_E, Alignment::Center);
+    addSide("alignRight", tr("Align &Right"), Qt::Key_R, PageSide::Right);
+    addOther("justify", tr("&Justify"), Qt::Key_J, Alignment::Justify);
     refresh();
 }
 

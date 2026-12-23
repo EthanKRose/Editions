@@ -27,17 +27,17 @@ SelectionLook lookOf(const EditContext& context, const Leaves& leaves) {
         return {};
 
     StyleResolver resolver;
-    SelectionLook result{true, true, true, {}};
     const Paragraph& first = **leaf->paragraph;
-    result.alignment =
-        resolver.paragraph(context.document, first.props, leaf->place)->alignment.value_or(Alignment::Start);
+    const Ref<ParagraphProps> props = resolver.paragraph(context.document, first.props, leaf->place);
+    SelectionLook result{true, true, true, props->alignment.value_or(Alignment::Start),
+                         props->rightToLeft.value_or(false)};
     bool isEmpty = true;
     const auto count = [&](const Paragraph& paragraph, const Ref<RunProps>& direct) {
-        const Ref<RunProps> props = resolver.run(context.document, paragraph.props, direct, leaf->place);
-        result.bold = result.bold && props->bold.value_or(false);
-        result.italic = result.italic && props->italic.value_or(false);
+        const Ref<RunProps> run = resolver.run(context.document, paragraph.props, direct, leaf->place);
+        result.bold = result.bold && run->bold.value_or(false);
+        result.italic = result.italic && run->italic.value_or(false);
         result.underline =
-            result.underline && props->underline && props->underline->style != UnderlineStyle::None;
+            result.underline && run->underline && run->underline->style != UnderlineStyle::None;
         isEmpty = false;
     };
 

@@ -76,8 +76,8 @@ std::vector<const Paragraph*> paragraphsIn(const Document& document, const Range
 
 // Builds one step for each paragraph that applyParagraphProps() is for and to which `change` gives new
 // properties, but for tables as formatInTable() does. Nothing, or equal ones, leave it alone. The selection
-// stays.
-using ChangeParagraph = std::function<std::optional<ParagraphProps>(const Paragraph&)>;
+// stays. The place is that in the innermost table around it.
+using ChangeParagraph = std::function<std::optional<ParagraphProps>(const Paragraph&, const TablePlace&)>;
 Transaction changeParagraphs(const EditContext& context, UndoLabel label, const ChangeParagraph& change);
 
 // The paragraph directly before this one under the same parent, or null.

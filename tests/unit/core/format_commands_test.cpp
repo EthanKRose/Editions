@@ -341,6 +341,44 @@ TEST_CASE("paragraph formatting changes each paragraph that the selection touche
     check(u"Hc{^a}Sb", paragraphProps(ParagraphPropsPatch().clear(&ParagraphProps::alignment)), u"H{^a}Sb");
 }
 
+TEST_CASE("aligning to a side of the page counts the direction of each paragraph") {
+    // By its own properties, by its style and by the style of the table around it.
+    StyleSheet sheet;
+    Style right, grid;
+    right.id = "Right";
+    right.paragraph = ref(only(&ParagraphProps::rightToLeft, true));
+    grid.id = "Grid";
+    grid.kind = StyleKind::Table;
+    grid.paragraph = right.paragraph;
+    sheet.styles = {ref(right), ref(grid)};
+    Paragraph direct = p(u"b"), styled = p(u"c");
+    direct.props = right.paragraph;
+    styled.props = ref(only(&ParagraphProps::style, "Right"));
+    Table table = test::table(row(cell(p(u"d"))));
+    table.props = ref(only(&TableProps::style, "Grid"));
+    Document document = doc(p(u"a"), direct, styled, table, p(u"e"));
+    document.styles = ref(sheet);
+
+    Editor editor(document);
+    std::vector<BlockId> ids;
+    for (const auto& [id, paragraph] : paragraphsOf(document))
+        ids.push_back(id);
+    REQUIRE(ids.size() == 5);
+    REQUIRE(editor.setSelection({{ids.front(), 0}, {ids.back(), 1}}).ok());
+    const auto alignments = [&] {
+        std::vector<Alignment> result;
+        for (const auto& [id, paragraph] : paragraphsOf(editor.document()))
+            result.push_back(paragraph->props->alignment.value_or(Alignment::Distribute));
+        return result;
+    };
+    constexpr Alignment start = Alignment::Start, end = Alignment::End;
+    REQUIRE(editor.run(alignTo(editor.context(), PageSide::Left)).ok());
+    CHECK(alignments() == std::vector{start, end, end, end, start});
+    CHECK(editor.undoLabel() == UndoLabel::ParagraphFormat);
+    REQUIRE(editor.run(alignTo(editor.context(), PageSide::Right)).ok());
+    CHECK(alignments() == std::vector{end, start, start, start, end});
+}
+
 TEST_CASE("paragraph formatting keeps a tracked change of the paragraph") {
     Marked m = parse(u"{^a}");
     const auto change =

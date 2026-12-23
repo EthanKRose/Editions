@@ -126,6 +126,9 @@ if(BUILD_TESTING)
     if(APPLE)  # offscreen draws with CoreText there; Linux and offscreen on Windows with FreeType
         add_test(NAME platform_freetype COMMAND de_platform_tests "paint: *")
         set_tests_properties(platform_freetype PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=cocoa:fontengine=freetype)
+        # as in main.cpp: large letters from images
+        add_test(NAME platform_large_glyphs COMMAND de_platform_tests "paint: *")
+        set_tests_properties(platform_large_glyphs PROPERTIES ENVIRONMENT QT_MAX_CACHED_GLYPH_SIZE=256)
     endif()
     if(WIN32)  # offscreen shapes with FreeType there, but the app with DirectWrite
         foreach(part RANGE 3)

@@ -11,6 +11,7 @@
 #include <QLineF>
 #include <QList>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPen>
 #include <QPointF>
 #include <QPolygonF>
@@ -18,6 +19,7 @@
 #include <QRectF>
 #include <QString>
 #include <QTransform>
+#include <QtEnvironmentVariables>
 
 #include <algorithm>
 #include <cmath>
@@ -83,6 +85,12 @@ QColor colorOf(Highlight highlight) {
     return {};
 }
 
+// The size in device pixels from which on Qt draws letters as outlines instead of images.
+double outlinesFrom() {
+    static const int size = qEnvironmentVariableIntValue(largestGlyphImage);
+    return size > 0 ? size : 64;
+}
+
 bool isDark(const QColor& color) {
     constexpr int middle = 100;
     return color.isValid() && qGray(color.rgb()) < middle;
@@ -110,6 +118,9 @@ struct PagePainter::Known {
         FontId id;
         QRawFont font;    // not valid: this thread does not have it
         double scale = 1; // to draw it with
+        // An imitated bold that is missing in outlines: how far to the right they are drawn once more. In
+        // the unit of the font.
+        double boldShift = 0;
     };
     std::vector<Font> fonts;
     std::vector<std::u16string> authors;           // in the order of their colors
@@ -157,7 +168,21 @@ private:
         exact.setPixelSize(toPoints(id.size));
         if (!isImitated(id, made) && drawsLarge(exact))
             return {id, exact};
-        return {id, made, toPoints(id.size) / made.pixelSize()};
+        return {id, made, toPoints(id.size) / made.pixelSize(), missingBold(id, made)};
+    }
+
+    // CoreText imitates bold by drawing the image of a letter twice, half a line apart, but Qt's outlines of
+    // it are the regular ones. With FreeType they are bold.
+    static double missingBold(const FontId& id, const QRawFont& made) {
+        if (id.weight < QFont::DemiBold)
+            return 0;
+        QFont regular = shaping::toFont({id.family, id.size, QFont::Normal, id.italic});
+        regular.setPixelSize(static_cast<int>(made.pixelSize()));
+        const QList<quint32> glyphs = made.glyphIndexesForString(QStringLiteral("n"));
+        const bool isRegular =
+            !glyphs.empty() &&
+            made.pathForGlyph(glyphs.front()) == QRawFont::fromFont(regular).pathForGlyph(glyphs.front());
+        return isRegular ? made.lineThickness() / 2 : 0;
     }
 
     // Whether the face itself lacks the look that was asked for, by the style bits of its header.
@@ -408,6 +433,8 @@ private:
         const QTransform before = painter_.transform();
         painter_.scale(font.scale, font.scale);
         painter_.drawGlyphRun(origin / font.scale, run);
+        if (font.boldShift > 0 && font.font.pixelSize() * font.scale >= outlinesFrom() * pixel_)
+            painter_.drawGlyphRun(origin / font.scale + QPointF(font.boldShift, 0), run);
         painter_.setTransform(before);
     }
 

@@ -9,6 +9,12 @@ class QPainter;
 
 namespace de {
 
+// The variable of the environment with the size in device pixels up to which Qt draws letters from images
+// that it keeps. Larger ones are outlines, which take 100 times as long. Without it that is 64, which 12
+// points reach at 200% on a Retina screen. Qt reads it once, so set it before the first text is drawn. Only
+// for CoreText: FreeType draws nothing above 64 then. Qt does not document it.
+inline constexpr const char* largestGlyphImage = "QT_MAX_CACHED_GLYPH_SIZE";
+
 struct PaintOptions {
     std::optional<Rect> area = {}; // of the page: draw only the lines that can show in it, and clip to it
 };

@@ -211,7 +211,6 @@ TEST_CASE("paint: an italic and a bold that are imitated keep their look at any 
         return painted(*laidOut(doc(p({r(u"l", props)})), 40, 40).pages.at(0));
     };
     // The stem, without the serifs: how far it leans, and how much ink a row of it has, both of its height.
-    // shortcut: below 64 pixels only. Above, where Qt takes outlines, CoreText shows no imitated bold at all.
     struct Stem {
         double slant = 0, weight = 0;
     };
@@ -232,7 +231,7 @@ TEST_CASE("paint: an italic and a bold that are imitated keep their look at any 
         const auto [lower, lowerInk] = middleAt(0.65);
         return Stem{(upper - lower) / (0.3 * height), (upperInk + lowerInk) / 2 / height};
     };
-    for (const double size : {10.0, 10.5, 11.0, 11.5, 13.5})
+    for (const double size : {10.0, 10.5, 11.0, 11.5, 13.5, 16.5, 30.0}) // Qt takes outlines from 16 on
         for (const bool isRaised : {false, true}) {
             CAPTURE(size, isRaised);
             const Stem plain = stemOf(letter(size, isRaised, false, false));
