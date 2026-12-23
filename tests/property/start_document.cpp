@@ -321,6 +321,7 @@ Ref<StyleSheet> withOwnStyle(const StyleSheet& old, std::size_t number) {
     own.name = u"Own " + std::u16string(1, static_cast<char16_t>(u'0' + number));
     own.basedOn = "Heading";
     own.next = "ListItem";
+    own.custom = true;
     own.paragraph = ref(only(&ParagraphProps::numbering, NumId{2}));
     own.run = ref(only(&RunProps::italic, true));
     result.styles.push_back(ref(std::move(own)));

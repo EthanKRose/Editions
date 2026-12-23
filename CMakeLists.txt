@@ -69,6 +69,7 @@ if(BUILD_TESTING)
         tests/unit/core/step_test.cpp
         tests/unit/core/table_commands_random_test.cpp
         tests/unit/core/table_commands_test.cpp
+        tests/unit/core/styles_test.cpp
         tests/unit/core/table_format_test.cpp
         tests/unit/core/table_repair_test.cpp
         tests/unit/core/table_style_test.cpp

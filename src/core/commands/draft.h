@@ -195,8 +195,11 @@ std::set<BlockId> blocksWithPlaces(const Draft& draft);
 // the map. The others are left: those that are in no table, and those with a place in them and text of
 // another length.
 void replaceInTables(Draft& draft, const Story& story, std::map<BlockId, Ref<Paragraph>>& changed);
-// The same for paragraphs of one table that is no part of another and in which all have their old text. Adds
-// the step, and empties the map.
+// The blocks with changed versions of paragraphs, at any depth, in their place, or nothing if none is there.
+// Takes them out of the map. All other nodes stay shared.
+std::optional<BlockList> withParagraphs(const BlockList& blocks, std::map<BlockId, Ref<Paragraph>>& changed);
+// As replaceInTables() for paragraphs of one table that is no part of another and in which all have their old
+// text. Adds the step, and empties the map.
 void formatInTable(std::vector<Step>& steps, const Ref<Table>& table,
                    std::map<BlockId, Ref<Paragraph>>& changed);
 

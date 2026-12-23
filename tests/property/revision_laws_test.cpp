@@ -781,8 +781,9 @@ TEST_CASE("the laws see every difference between two documents") {
 TEMPLATE_TEST_CASE_SIG("rejecting all tracked edits gives the document from before", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
     const auto effects = runSequences(part, false, true, 40, [](const Document& start) {
-        static constexpr std::array<std::string_view, 5> notTracked{
-            "table width", "column widths", "edit a header", "link a header", "even pages"};
+        static constexpr std::array<std::string_view, 8> notTracked{
+            "table width", "column widths",  "edit a header",  "link a header",
+            "even pages",  "create a style", "change a style", "delete a style"};
         Commands result =
             editsWithout({"track changes", "update contents", "delete a comment"}); // not tracked
         for (EditCommand& command : result)

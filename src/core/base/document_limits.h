@@ -10,6 +10,7 @@ namespace de {
 struct DocumentLimits {
     std::size_t blockNesting = 32; // tables, content controls and contents lists inside one another
     std::size_t fieldNesting = 32; // fields in the saved results of others
+    std::size_t styleChain = 64;   // styles that are based on one another
     std::size_t tableColumns = 1024;
     std::uint64_t imagePixels = 100'000'000; // width times height
     // Plain text from the clipboard, which no file limit holds back: units, those of one paragraph, and

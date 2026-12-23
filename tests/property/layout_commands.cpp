@@ -1,7 +1,9 @@
 #include "core/commands/sections.h"
+#include "core/commands/styles.h"
 #include "core/commands/table_format.h"
 #include "core/commands/tables.h"
 #include "property/command_tools.h"
+#include "support/build.h"
 
 #include <algorithm>
 #include <array>
@@ -182,6 +184,70 @@ void switchEvenPages(Session& session, const Choices& /*choices*/) {
                                      !session.editor.document().settings->evenAndOddHeaders));
 }
 
+// --- Styles
+
+// A look, and relations to styles of the document, or to one that is not there.
+void giveChanges(Style& style, const Document& document, const Choices& choices) {
+    const std::vector<Ref<Style>>& styles = document.styles->styles;
+    const auto choose = [&]() -> std::optional<StyleId> {
+        const std::size_t chosen = choices.pick(1, styles.size() + 2);
+        if (chosen == styles.size())
+            return "NoSuchStyle";
+        return chosen > styles.size() ? std::nullopt : std::optional(styles[chosen]->id);
+    };
+    style.run = ref(only(&RunProps::size, fromPoints(static_cast<double>(8 + choices.pick(2, 5)))));
+    if (choices.pick(2, 2) == 1)
+        style.basedOn = choose();
+    if (choices.pick(2, 4) == 3)
+        style.next = choose();
+}
+Allowed unlessWrong() {
+    return {{"there is another style with this name", "there is no such style to be based on",
+             "a style cannot be based on itself", "there is no such style for the next paragraph",
+             "the next styles lead back to this one", "a built-in style keeps its name"},
+            false};
+}
+
+void addStyle(Session& session, const Choices& choices) {
+    Style style;
+    style.kind = choices.pick(0, 3) == 2 ? StyleKind::Character : StyleKind::Paragraph;
+    style.name = u"New " + std::u16string(1, static_cast<char16_t>(u'a' + choices.pick(0, 6)));
+    giveChanges(style, session.editor.document(), choices);
+    session.run(createStyle(session.editor.context(), style), unlessWrong());
+}
+
+void alterStyle(Session& session, const Choices& choices) {
+    const std::vector<Ref<Style>>& styles = session.editor.document().styles->styles;
+    Style style = *styles.at(choices.pick(0, styles.size()));
+    session.note(style.id);
+    giveChanges(style, session.editor.document(), choices);
+    if (choices.pick(0, 3) == 2)
+        style.name += u'x';
+    session.run(changeStyle(session.editor.context(), style), unlessWrong());
+}
+
+// Mostly one that can be deleted.
+void removeStyle(Session& session, const Choices& choices) {
+    const std::vector<Ref<Style>>& styles = session.editor.document().styles->styles;
+    std::vector<StyleId> custom;
+    for (const Ref<Style>& each : styles)
+        if (each->custom)
+            custom.push_back(each->id);
+    const StyleId id = custom.empty() || choices.pick(1, 5) == 4
+                           ? styles.at(choices.pick(0, styles.size()))->id
+                           : custom.at(choices.pick(0, custom.size()));
+    session.note(id);
+    session.run(deleteStyle(session.editor.context(), id), {{"a built-in style cannot be deleted"}, false});
+    if (session.problem() || !(std::ranges::find(custom, id) != custom.end()))
+        return;
+    for (const StoryText& text : storyTexts(session.editor.document()))
+        for (const Paragraph* paragraph : text.paragraphs)
+            if (paragraph->props->style == id || std::ranges::any_of(paragraph->runs, [&id](const Run& run) {
+                    return run.props->style == id;
+                }))
+                session.fail("a deleted style is still used");
+}
+
 } // namespace
 
 std::vector<EditCommand> layoutCommands() {
@@ -190,7 +256,8 @@ std::vector<EditCommand> layoutCommands() {
             {"column widths", 3, dragColumns},  {"format sections", 3, formatSections},
             {"page break", 3, breakPage},       {"section break", 3, breakSection},
             {"edit a header", 3, editHeader},   {"link a header", 4, linkHeader},
-            {"even pages", 2, switchEvenPages}};
+            {"even pages", 2, switchEvenPages}, {"create a style", 3, addStyle},
+            {"change a style", 3, alterStyle},  {"delete a style", 4, removeStyle}};
 }
 
 } // namespace de::test::property

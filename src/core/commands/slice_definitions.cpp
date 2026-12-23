@@ -1,5 +1,6 @@
 #include "core/commands/slice_definitions.h"
 
+#include "core/base/document_limits.h"
 #include "core/commands/unknown_xml.h"
 
 #include <algorithm>
@@ -12,7 +13,6 @@ namespace de {
 namespace {
 
 // As the style resolver, which looks no further (SPEC 8.6).
-constexpr std::size_t maxChain = 64;
 
 // The name by which a style is the same in two documents.
 std::u16string nameOf(const Style& style) {
@@ -191,7 +191,7 @@ void SliceDefinitions::cutChains(std::vector<Style>& added) {
     for (Style& style : added) {
         std::size_t length = 0;
         for (std::optional<StyleId> next = style.basedOn; next;) {
-            if (++length > maxChain) { // a cycle has no end
+            if (++length > DocumentLimits().styleChain) { // a cycle has no end
                 style.basedOn.reset();
                 ++dropped_[Dropped::UnknownFormatting];
                 break;

@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <type_traits>
 #include <utility>
@@ -28,17 +29,11 @@ template <class Node> Ref<Node> replaced(const Ref<Node>& node, Changed& changed
     } else if constexpr (std::is_same_v<Node, OpaqueBlock>) {
         return node;
     } else if constexpr (holdsBlocks<Node>) {
-        std::vector<Block> children;
-        bool isChanged = false;
-        for (const Block& block : node->children) {
-            children.push_back(
-                std::visit([&changed](const auto& child) { return Block(replaced(child, changed)); }, block));
-            isChanged = isChanged || !sameNode(children.back(), block);
-        }
-        if (!isChanged)
+        std::optional<BlockList> children = withParagraphs(node->children, changed);
+        if (!children)
             return node;
         Node result = *node;
-        result.children = BlockList(children);
+        result.children = *std::move(children);
         return std::make_shared<const Node>(std::move(result));
     } else {
         auto children = childrenOf(*node);
@@ -54,6 +49,21 @@ template <class Node> Ref<Node> replaced(const Ref<Node>& node, Changed& changed
         return std::make_shared<const Node>(std::move(result));
     }
 }
+
+} // namespace
+
+std::optional<BlockList> withParagraphs(const BlockList& blocks, Changed& changed) {
+    std::vector<Block> children;
+    bool isChanged = false;
+    for (const Block& block : blocks) {
+        children.push_back(
+            std::visit([&changed](const auto& child) { return Block(replaced(child, changed)); }, block));
+        isChanged = isChanged || !sameNode(children.back(), block);
+    }
+    return isChanged ? std::optional(BlockList(children)) : std::nullopt;
+}
+
+namespace {
 
 void replaceIn(Draft& draft, const BlockList& blocks, Changed& changed) {
     for (const Block& block : blocks) {
