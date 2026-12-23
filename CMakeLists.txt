@@ -99,7 +99,8 @@ if(BUILD_TESTING)
     target_link_libraries(de_platform_tests PRIVATE de_platform Qt6::Gui Catch2::Catch2)
     target_compile_definitions(de_platform_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
     de_set_warnings(de_platform_tests)
-    catch_discover_tests(de_platform_tests TEST_PREFIX "platform: " PROPERTIES TIMEOUT 120)
+    # The debug run on Windows takes up to 110 s for 100,000 letters that change direction; quadratic time takes hours.
+    catch_discover_tests(de_platform_tests TEST_PREFIX "platform: " PROPERTIES TIMEOUT 400)
     if(WIN32)  # offscreen shapes with FreeType there, but the app with DirectWrite
         foreach(part RANGE 3)
             add_test(NAME platform_directwrite_${part}

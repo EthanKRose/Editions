@@ -67,6 +67,7 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Notes for later milestones
 
+- **M3:** Capitals, small capitals, horizontal scaling and the kerning limit are resolved but not shown yet (`inline_content.h`). Capitals need an upper-case function in core. The commands that set them come with the font dialog.
 - **M3:** The first command that changes properties of a table, row, cell or section must record them when tracking is on (SPEC 6.4). No such command exists yet; accepting and rejecting such records works.
 - **M6:** SPEC 6.4 lets the status bar say when a tracked deletion leaves a content control or unknown block in place. `deleteSelection` does not report that yet.
 - **M4:** `validate` does not check how deep blocks and fields nest; paste and new tables do. The importer must check both while it reads, before it builds the tree: only freeing 1,000 nested fields overflows the 1 MB stack of Windows. To test with such a stack here: `bash -c 'ulimit -s 1024; ctest --preset debug'` (it has no effect from zsh).

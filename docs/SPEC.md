@@ -471,14 +471,14 @@ Document snapshot + derived data (labels, field values) + RevisionView
 
 Everything is in EMU and independent of zoom. Zoom only scales painting, so zooming never moves a line break. Font hinting is off for this reason.
 
-**Display text.** Fields are expanded to their value, list labels are separate, and hidden text (and deleted text in `Final` view) is left out. `OffsetMap` converts between display and model offsets. Caret stops exist only at model grapheme boundaries. When one glyph covers several graphemes (a ligature), caret positions divide its width evenly.
+**Display text.** Fields are expanded to their value, list labels are separate, and hidden text (and deleted text in `Final` view) is left out. A field value takes the look of the first run of its saved result that is neither hidden nor deleted. `inlineContent(document, paragraph, derived, view, resolver, place)` builds it. `OffsetMap` converts between display and model offsets; where several caret stops share a display place, `Side::Before` (the default) gives the first and `Side::After` the last. Caret stops exist only at model grapheme boundaries. When one glyph covers several graphemes (a ligature), caret positions divide its width evenly.
 
 ### 7.2 TextShaper
 
 ```cpp
 struct FontRequest { std::u16string family; Emu size; int weight; bool italic; };
 struct StyledSpan  { std::uint32_t begin, end; FontRequest font; Emu letterSpacing; std::string language; };
-struct Cluster     { std::uint32_t begin; Emu advance; BreakKind breakAfter; };  // None, Allowed, Mandatory
+struct Cluster     { std::uint32_t begin; Emu advance; LineBreak breakAfter; };  // None, Allowed, Mandatory
 
 class ShapedText;    // opaque and immutable; plain data; may be used on any thread
 struct GlyphSpan   { FontId font; std::vector<std::uint32_t> glyphs; std::vector<Point> positions;
