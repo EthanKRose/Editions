@@ -3,6 +3,7 @@
 #include "core/commands/draft.h"
 #include "core/commands/revisions.h"
 #include "core/edit/block_path.h"
+#include "core/style/overlay.h"
 #include "core/style/resolver.h"
 
 #include <algorithm>
@@ -253,6 +254,11 @@ bool reachesEmptyEnd(const Document& document, const Range& range) {
            !placeAfter(document, range.to.block);
 }
 
+// Whether the last paragraph is not formatted, since the range only reaches its start.
+bool leavesOutEnd(const Document& document, const Range& range) {
+    return range.to.offset == 0 && range.from.block != range.to.block && !reachesEmptyEnd(document, range);
+}
+
 } // namespace
 
 Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch) {
@@ -305,8 +311,7 @@ Transaction changeParagraphs(const EditContext& context, UndoLabel label, const 
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range)
         return {};
-    const bool isEndLeftOut = range->to.offset == 0 && range->from.block != range->to.block &&
-                              !reachesEmptyEnd(context.document, *range);
+    const bool isEndLeftOut = leavesOutEnd(context.document, *range);
     Revisions revisions(context);
     SharedProps withOneObject;
     FormatSteps all;
@@ -344,35 +349,20 @@ Transaction alignTo(const EditContext& context, PageSide side) {
         });
 }
 
-SelectionLook lookOf(const EditContext& context) {
-    const std::optional<Range> range =
-        rangeBetween(context.document, context.selection.anchor, context.selection.head);
-    if (!range)
-        return {};
-    const auto& [from, to] = *range;
-    const SelectedParagraphs selection(context.document, *range);
-    const Selected& first = selection.all().front();
-    StyleResolver resolver;
-    const Ref<ParagraphProps> props =
-        resolver.paragraph(context.document, first.paragraph->props, first.place);
-    SelectionLook result{true, true, true, props->alignment.value_or(Alignment::Start),
-                         props->rightToLeft.value_or(false)};
-    bool isEmpty = true;
-    const auto count = [&](const Selected& selected, const Ref<RunProps>& direct) {
-        const Ref<RunProps> run =
-            resolver.run(context.document, selected.paragraph->props, direct, selected.place);
-        result.bold = result.bold && run->bold.value_or(false);
-        result.italic = result.italic && run->italic.value_or(false);
-        result.underline =
-            result.underline && run->underline && run->underline->style != UnderlineStyle::None;
-        isEmpty = false;
-    };
+namespace {
 
-    if (range->isEmpty()) {
-        count(first, context.typingProps
-                         ? context.typingProps
-                         : newRunAt(*first.paragraph, from.offset, from.offset, context.tracking).props);
-        return result;
+// Calls visit(paragraph, direct properties) for the selected text, or for what is typed next at a caret,
+// until it returns false.
+template <class Visit>
+void eachLook(const EditContext& context, const Range& range, const SelectedParagraphs& selection,
+              const Visit& visit) {
+    const auto& [from, to] = range;
+    if (range.isEmpty()) {
+        const Selected& only = selection.all().front();
+        visit(only, context.typingProps
+                        ? context.typingProps
+                        : newRunAt(*only.paragraph, from.offset, from.offset, context.tracking).props);
+        return;
     }
     for (const Selected& selected : selection.all()) {
         const Paragraph& paragraph = *selected.paragraph;
@@ -381,18 +371,79 @@ SelectionLook lookOf(const EditContext& context) {
         const auto end = isLast ? to.offset : static_cast<std::uint32_t>(paragraph.text.size());
         std::uint32_t start = 0;
         for (const Run& run : paragraph.runs) {
-            if (start < end && run.end > begin)
-                count(selected, run.props);
+            if (start < end && run.end > begin && !visit(selected, run.props))
+                return;
             start = run.end;
         }
-        if (paragraph.text.empty() && !isLast) // only its end is selected
-            count(selected, paragraph.mark.props);
-        if (!(result.bold || result.italic || result.underline))
-            break;
+        if (paragraph.text.empty() && !isLast && // only its end is selected
+            !visit(selected, paragraph.mark.props))
+            return;
     }
+}
+
+} // namespace
+
+SelectionLook lookOf(const EditContext& context) {
+    const std::optional<Range> range =
+        rangeBetween(context.document, context.selection.anchor, context.selection.head);
+    if (!range)
+        return {};
+    const SelectedParagraphs selection(context.document, *range);
+    const Selected& first = selection.all().front();
+    StyleResolver resolver;
+    const Ref<ParagraphProps> props =
+        resolver.paragraph(context.document, first.paragraph->props, first.place);
+    SelectionLook result{true, true, true, props->alignment.value_or(Alignment::Start),
+                         props->rightToLeft.value_or(false)};
+    bool isEmpty = true;
+    eachLook(context, *range, selection, [&](const Selected& selected, const Ref<RunProps>& direct) {
+        const Ref<RunProps> run =
+            resolver.run(context.document, selected.paragraph->props, direct, selected.place);
+        result.bold = result.bold && run->bold.value_or(false);
+        result.italic = result.italic && run->italic.value_or(false);
+        result.underline =
+            result.underline && run->underline && run->underline->style != UnderlineStyle::None;
+        isEmpty = false;
+        return result.bold || result.italic || result.underline;
+    });
     if (isEmpty)
         result.bold = result.italic = result.underline = false;
     return result;
+}
+
+TextLook textLookOf(const EditContext& context) {
+    const std::optional<Range> range =
+        rangeBetween(context.document, context.selection.anchor, context.selection.head);
+    if (!range)
+        return {};
+    const SelectedParagraphs selection(context.document, *range);
+    StyleResolver resolver;
+    // What all have in common. Equal properties are mostly the same object.
+    const auto add = []<class Props>(std::optional<Props>& common, Ref<Props>& last, const Ref<Props>& now) {
+        if (!common)
+            common = *now;
+        else if (now != last)
+            keepCommon(*common, *now);
+        last = now;
+    };
+    std::optional<RunProps> text;
+    Ref<RunProps> lastRun;
+    const auto addText = [&](const Selected& selected, const Ref<RunProps>& direct) {
+        add(text, lastRun, resolver.run(context.document, selected.paragraph->props, direct, selected.place));
+        return true;
+    };
+    eachLook(context, *range, selection, addText);
+    if (!text)
+        eachLook(context, {range->from, range->from}, selection, addText);
+
+    std::optional<ParagraphProps> paragraph;
+    Ref<ParagraphProps> lastParagraph;
+    const bool isEndLeftOut = leavesOutEnd(context.document, *range);
+    for (const Selected& selected : selection.all())
+        if (!isEndLeftOut || selected.paragraph->id != range->to.block)
+            add(paragraph, lastParagraph,
+                resolver.paragraph(context.document, selected.paragraph->props, selected.place));
+    return {text.value_or(RunProps{}), paragraph.value_or(ParagraphProps{})};
 }
 
 Result<Transaction> applyStyle(const EditContext& context, const StyleId& id) {

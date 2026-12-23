@@ -557,4 +557,45 @@ TEST_CASE("each kind of formatting command has its own undo label") {
     }
 }
 
+TEST_CASE("the look of text and paragraphs is empty where the selection is mixed") {
+    const auto lookAt = [](std::u16string_view text) {
+        const Marked marked = parse(text);
+        Editor editor(marked.document);
+        REQUIRE(editor.setSelection(marked.selection).ok());
+        return textLookOf(editor.context());
+    };
+    using enum Alignment;
+    const TextLook same = lookAt(u"{a*[bc]*d}");
+    CHECK(same.text.bold == true);
+    CHECK(same.text.italic == false);
+    CHECK(same.text.size.has_value());
+    CHECK(same.paragraph.alignment == Start);
+
+    const TextLook mixed = lookAt(u"{a[b*c]*}");
+    CHECK_FALSE(mixed.text.bold.has_value());
+    CHECK(mixed.text.italic == false);
+
+    CHECK(lookAt(u"{*a^*b}").text.bold == true); // what is typed next
+    CHECK(lookAt(u"c{^}").paragraph.alignment == Center);
+
+    const TextLook several = lookAt(u"Hc{a[b} T(c{*x*}) {]*c*}");
+    CHECK_FALSE(several.text.bold.has_value());
+    CHECK(several.paragraph.alignment == Center); // the last one is only reached
+    CHECK_FALSE(several.paragraph.style.has_value());
+    CHECK_FALSE(lookAt(u"c{a[b} {c]d}").paragraph.alignment.has_value());
+
+    const TextLook list = lookAt(u"n1{a^}");
+    CHECK(list.paragraph.numbering == NumId{1});
+
+    const TextLook ends = lookAt(u"{*a*[} {]b}"); // only the end of a paragraph
+    CHECK(ends.text.bold == true);
+}
+
+TEST_CASE("the look of text takes in what is set for typing") {
+    Editor editor(parse(u"{a}").document);
+    REQUIRE(editor.setSelection({{{1}, 1}, {{1}, 1}}).ok());
+    REQUIRE(editor.run(applyRunProps(editor.context(), RunPropsPatch().set(&RunProps::italic, true))).ok());
+    CHECK(textLookOf(editor.context()).text.italic == true);
+}
+
 } // namespace de::test::format_commands

@@ -37,6 +37,16 @@ struct SelectionLook {
 // Reads the selected paragraphs until nothing is switched on, so ask only when something has changed.
 SelectionLook lookOf(const EditContext& context);
 
+// What toolbars and dialogs show: the effective formatting of the selected text, or of what is typed next,
+// and of the paragraphs that applyParagraphProps() would change. A value that is not the same everywhere is
+// empty, as are those that StyleResolver leaves so. If only ends of paragraphs are selected, the text is the
+// one that typing would put there. Reads all of the selection, so ask only when something has changed.
+struct TextLook {
+    RunProps text;
+    ParagraphProps paragraph;
+};
+TextLook textLookOf(const EditContext& context);
+
 // Gives those paragraphs a paragraph style in the place of all their direct formatting, lists included; what
 // Editions does not know about them is kept. A character style goes to the selected text as in
 // applyRunProps(). Refuses any other style, and one that is not in the document.
