@@ -48,9 +48,10 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Notes for later milestones
 
+- **M4:** `validate` does not check how deep blocks and fields nest; paste and new tables do. The importer must check both while it reads, before it builds the tree: only freeing 1,000 nested fields overflows the 1 MB stack of Windows. To test with such a stack here: `bash -c 'ulimit -s 1024; ctest --preset debug'` (it has no effect from zsh).
 - **M7:** A command that puts a new contents list into a document; and the number of a numbered heading in its entry ("1.1 Title"), as Word shows it.
 - **M7:** Check in Word what a `Ref` to the number of a paragraph without a number shows. We show `0`, from memory.
-- **Known problem, rare:** with tracking on, text typed before a deleted field marker that has a combining accent right behind it can come out in another order after accepting than without tracking (property seed 720475 of the accept law). It needs a rule for the caret there.
+- **Known problem, rare:** with tracking on, text typed before a deleted field marker that has a combining accent right behind it can come out in another order after accepting than without tracking (property seeds 720475 and 798172 of the accept law, about 1 in 50,000). It needs a rule for the caret there.
 - **M4:** `w14:paraId` and `w14:textId` on ordinary paragraphs have no place in the model. Decide whether the importer drops them, as it does `w:rsid*`, and say so in SPEC 8.2.
 - **M4:** SPEC 6.3 lets the importer merge equal author and date into one pointer. Two separate actions can then become one after a save, and `==` sees the difference.
 - **M4:** The importer checks `DocumentLimits::tableColumns` before it calls `repairTable`, which allocates the width a row claims.
