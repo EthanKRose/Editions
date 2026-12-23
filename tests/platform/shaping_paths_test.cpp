@@ -61,7 +61,7 @@ constexpr const char16_t* families[] = {u"Noto Sans", u"Noto Sans", u"Noto Serif
 TEST_CASE("text measured many clusters at a time has the result of measuring each cluster") {
     const auto fast = makeQtTextShaper();
     const auto slow = makeQtTextShaper(Measuring::EachCluster);
-    std::mt19937 random(20261222);
+    std::mt19937 random(20261222); // NOLINT(bugprone-random-generator-seed): tests are deterministic
     const auto below = [&](std::size_t limit) { return static_cast<std::size_t>(random() % limit); };
     for (int round = 0; round < 1500; ++round) {
         // Most rounds use the simple pieces at the front only, so that both ways are used.

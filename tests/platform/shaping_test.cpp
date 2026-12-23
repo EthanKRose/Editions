@@ -673,11 +673,7 @@ TEST_CASE("a face has one ID, however its family is written in the document") {
 }
 
 TEST_CASE("the user's language settings do not change the shape of text") {
-    struct RestoreLocale {
-        QLocale before;
-        ~RestoreLocale() { QLocale::setDefault(before); }
-    };
-    const RestoreLocale restore;
+    const QLocale before;
     const auto width = [] {
         const auto shaper = makeQtTextShaper();
         return shaper->line(*shaper->shape(u"\u0431\u0433", all(font(u"Noto Sans")), ltr), 0, 2).width;
@@ -688,6 +684,7 @@ TEST_CASE("the user's language settings do not change the shape of text") {
     CHECK(width() != fromUnits(1035));
     useSameShapingEverywhere();
     CHECK(width() == fromUnits(1035));
+    QLocale::setDefault(before);
 }
 
 TEST_CASE("two shapers on two threads agree, and each reads the text of the other") {

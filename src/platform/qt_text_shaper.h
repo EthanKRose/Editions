@@ -2,12 +2,13 @@
 
 #include "layout/text_shaper.h"
 
+#include <cstdint>
 #include <memory>
 
 namespace de {
 
 // How the clusters of a text are measured. The results are the same; the tests compare them.
-enum class Measuring {
+enum class Measuring : std::uint8_t {
     Automatic,   // simple left-to-right text many clusters at a time, the rest one by one
     EachCluster, // always one by one
 };
