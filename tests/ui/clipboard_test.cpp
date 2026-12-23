@@ -110,6 +110,38 @@ private slots:
         QCOMPARE(status(window), QString(""));
     }
 
+    // The clipboard was not free, so what was copied before is still on it.
+    void aRefusedCopyLeavesTheOneBefore() {
+        MainWindow window(text({u"one two"}), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 0), at(1, 3));
+        press(window, "bold");
+        press(window, "copy");
+        const QMimeData& mine = *clipboard().mimeData();
+        QList<std::pair<QString, QByteArray>> kept;
+        for (const QString& format : mine.formats())
+            kept.emplace_back(format, mine.data(format));
+        bool isTaken = false;
+        const auto refusal = connect(&clipboard(), &QClipboard::dataChanged, [&] {
+            if (std::exchange(isTaken, true))
+                return;
+            auto old = std::make_unique<QMimeData>();
+            for (const auto& [format, bytes] : kept)
+                old->setData(format, bytes);
+            clipboard().setMimeData(old.release());
+        });
+        select(window, at(1, 4), at(1, 7));
+        press(window, "copy");
+        disconnect(refusal);
+        QVERIFY(isTaken);
+        QCOMPARE(status(window), QString("Nothing was copied: another program is using the clipboard."));
+        select(window, at(1, 7), at(1, 7));
+        press(window, "paste");
+        QCOMPARE(textOf(window), QString("one twoone"));
+        QVERIFY(!isBold(window, 0, 6));
+        QVERIFY(isBold(window, 0, 7)); // with its look, which plain text would not have
+    }
+
     void pasteTakesThePlaceOfTheSelection() {
         MainWindow window(text({u"one two"}), fakeTools());
         QVERIFY(isReady(window));
