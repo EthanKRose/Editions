@@ -315,7 +315,7 @@ A `Slice` holds blocks, open ends, its own anchors, and the styles, numbering de
 | Styles, numbering | From another document: an existing one with the same name is used, otherwise the definition is added with what it is based on |
 | Field markers | Within one document, complete groups get a new `PairId`; incomplete groups lose their markers and keep their text. In another document all markers go and the text stays, because their XML can hold deleted text and names; this is reported |
 | Section breaks | Removed where rule 3 of 4.3 forbids them |
-| Bookmarks; comments | Kept only if the name is not in the document, ignoring case, and a dropped one is reported. A hidden one (name starts with `_`) whose name is taken gets a new name instead, together with the pasted fields and links that refer to it. Comments are copied as new threads, and dropped and reported where none may be (6.2) |
+| Bookmarks; comments | Kept only if the name is not in the document, ignoring case, and a dropped one is reported. A hidden one (name starts with `_`) whose name is taken gets a new name instead, together with the pasted fields and links that refer to it. A field or link from another document that refers to a hidden bookmark which is not pasted along gets an unused name too, so it shows the missing target instead of a wrong one. Comments are copied as new threads, and dropped and reported where none may be (6.2) |
 | Opaque content | Pasted within the same document, in any story (8.4). Elsewhere dropped with a status message, because it depends on parts of its package |
 | Tables without rows | Dropped with a status message |
 | A block that is left out between two tables | An empty paragraph takes its place, so that the tables do not touch |
@@ -343,7 +343,7 @@ Transaction deleteSelection(const EditContext&, DeleteUnit);
 Transaction applyRunProps(const EditContext&, const RunPropsPatch&);
 Transaction resolveRevisions(const EditContext&, const RevisionFilter&, Resolution);
 Result<Transaction> pasteSlice(const EditContext&, const Slice&, DropReport* = nullptr);
-Result<PreparedSlice> prepareSlice(const Slice&, const Document& target, Position, IdSource&);   // fails beyond DocumentLimits
+Result<PreparedSlice> prepareSlice(const Slice&, const Document& target, Position, IdSource&, WallClock = systemClock);   // fails beyond DocumentLimits
 Result<Document> applyToCopy(const Document&, const Transaction&);   // previews; no history, no editor
 ```
 
