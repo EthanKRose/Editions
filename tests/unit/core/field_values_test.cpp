@@ -390,6 +390,11 @@ TEST_CASE("a bookmark that is read only in part gives no value", "[fields]") {
     CHECK(shown(withBookmark(document, u"long", {{1}, 0}, {{2}, maxReferredText})) ==
           Shown{u"1", u"-", u"-", u"see saved", u"0"});
 
+    // What was read of saved results counts too, even if it is not shown.
+    document = doc(p({field(FieldKind::Page, u"PAGE", {}, std::u16string(600'000, u'9'))}),
+                   p(std::u16string(500'000, u'a')), p({refTo(u"page", u"\\n"), refTo(u"text")}));
+    CHECK(shown(withBookmark(withBookmark(document, u"page", 1), u"text", 2)) == Shown{u"-", u"0", u"-"});
+
     // Nobody knows whether the rest is deleted too, and so whether there is a target.
     document = doc(p({deleted(r(u"gone"))}), p({deleted(r(tooLong))}), p({refTo(u"b"), refTo(u"b", u"\\n")}));
     CHECK(shown(withBookmark(document, u"b", {{1}, 0}, {{2}, maxReferredText})) == Shown{u"-", u"-"});
@@ -397,20 +402,20 @@ TEST_CASE("a bookmark that is read only in part gives no value", "[fields]") {
 
 TEST_CASE("each bookmark is read from its own start, however much is before it", "[fields]") {
     const auto name = [](std::uint32_t i) { return u"b" + numberText(i, NumberFormat::Decimal); };
-    // Six units, again and again.
-    const std::vector<Piece> group{r(u"ab"), obj(Break{}), seq(), deleted(seq()),
-                                   field(FieldKind::Page, u"PAGE", {}, u"p")};
     constexpr std::uint32_t groups = 2'000;
     std::vector<Piece> pieces, refs;
     std::vector<AnchorRecord> bookmarks;
     Shown expected{};
     for (std::uint32_t i = 0; i < groups; ++i) {
-        for (Piece piece : group) {
+        // Six units. The last one tells the groups apart.
+        const std::u16string number = numberText(i + 1, NumberFormat::Decimal);
+        for (Piece piece : {r(u"ab"), obj(Break{}), seq(), deleted(seq()),
+                            field(FieldKind::Page, u"PAGE", {}, u"p" + number)}) {
             if (i % 2 == 1 && !piece.run.marks)
                 piece.run.props = ref(bold());
             pieces.push_back(std::move(piece));
         }
-        for (const std::u16string& each : {numberText(i + 1, NumberFormat::Decimal), {u"-"}, {u"-"}})
+        for (const std::u16string& each : {number, {u"-"}, {u"-"}})
             expected.all.push_back(each);
     }
     for (std::uint32_t i = 0; i < groups; ++i) { // from the b of one group to the a of the next
@@ -419,7 +424,8 @@ TEST_CASE("each bookmark is read from its own start, however much is before it",
             {{{i + 1}, AnchorKind::Bookmark, {{1}, i * 6 + 1}, {{1}, i * 6 + (isLast ? 6 : 7)}},
              ref(AnchorPayload{name(i), {}, {}})});
         refs.push_back(refTo(name(i)));
-        expected.all.push_back(u"b" + numberText(i + 1, NumberFormat::Decimal) + (isLast ? u"p" : u"pa"));
+        const std::u16string number = numberText(i + 1, NumberFormat::Decimal);
+        expected.all.push_back(u"b" + number + u"p" + number + (isLast ? u"" : u"a"));
     }
     Document document = doc(p(pieces), p(refs));
     document.anchors = ref(AnchorTable(bookmarks));
