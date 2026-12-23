@@ -69,8 +69,9 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Notes for later milestones
 
+- **M6:** Tracked paragraph marks and tracked changes of formatting are not painted yet.
 - **M3:** Not drawn yet: borders and shading of paragraphs, shading of runs, leaders behind list labels. No visible control may offer them before they are.
-- **M3:** Tables need `flowBlock`, `BreakState` and nested fragments (SPEC 7.3). Not shown yet: bar tabs, leaders of label tabs, restarts of note numbering. A paragraph that is all hidden still takes an empty line; Word shows none.
+- **M3:** Tables need `flowBlock`, `BreakState` and nested fragments (SPEC 7.3). Not shown yet: restarts of note numbering. A paragraph that is all hidden still takes an empty line; Word shows none.
 - **M4, compare with Word:** the space between two paragraphs is the sum of both; rules of lines and pages that the spec did not give are listed in `docs/DECISIONS.md`, 2026-12-23.
 - **M3, moved from M2.6 (SPEC 7.8):** page number fields, together with headers and footers. Tests: `Page`, `NumPages`, `PageRef` with number formats; a missing target; a reference that grows from 9 to 10 and moves its own target; at most 5 passes; the shown numbers match the final pages; the document and `isModified()` are untouched. `computeDerivedData` does not carry `pageValues` over.
 - **M6:** In the `Final` view, a paragraph whose mark is deleted should be shown joined to the next one. Layout takes one paragraph at a time and does not do that; the view cannot be chosen before M6.
