@@ -97,11 +97,22 @@ std::vector<std::optional<TableWidth>> widthsIn(const Document& document) {
     return result;
 }
 
-// Whether the anchor covers nothing but the end of one paragraph before another.
+// Whether the anchor covers nothing but ends of paragraphs.
 bool coversNoText(const Document& document, const Anchor& anchor) {
     const auto& [start, end] = std::pair(anchor.start, anchor.end);
     const Ref<Paragraph> first = findParagraph(document, start.block);
-    return start.block != end.block && end.offset == 0 && first && start.offset == first->text.size();
+    if (start.block == end.block || end.offset != 0 || !first || start.offset != first->text.size())
+        return false;
+    for (const StoryText& text : storyTexts(document)) {
+        auto at = std::ranges::find(text.paragraphs, start.block, &Paragraph::id);
+        if (at == text.paragraphs.end())
+            continue;
+        for (++at; at != text.paragraphs.end() && (*at)->id != end.block; ++at)
+            if (!(*at)->text.empty())
+                return false;
+        return at != text.paragraphs.end();
+    }
+    return false;
 }
 
 // What of the anchors is compared.
@@ -696,6 +707,15 @@ TEST_CASE("the laws see every difference between two documents") {
     CHECK(withProps(only(&ParagraphProps::indentFirstLine, -fromPoints(18))).find("-18") !=
           std::string::npos);
     CHECK(withProps(only(&ParagraphProps::spaceBefore, fromPoints(12))).find("12") != std::string::npos);
+    // An anchor over a whole paragraph is no leftover, but one over ends of paragraphs is.
+    for (const bool isEmpty : {false, true}) {
+        const Document three = parse(isEmpty ? u"{a} {} {c}" : u"{a} {b} {c}").document;
+        const Anchor place{
+            {1}, AnchorKind::Bookmark, {blockId(body(three).at(0)), 1}, {blockId(body(three).at(2)), 0}};
+        Document anchored = three;
+        anchored.anchors = ref(AnchorTable({{place, ref(AnchorPayload{u"a", {}, {}})}}));
+        CHECK(difference(anchored, three, three, Anchors::ButLeftovers).empty() == isEmpty);
+    }
     // Anchors that only one of them has, or with another name.
     const Document plain = parse(u"{abc}").document;
     const auto named = [&plain](std::u16string name) {
@@ -705,11 +725,11 @@ TEST_CASE("the laws see every difference between two documents") {
         result.anchors = ref(AnchorTable({{place, ref(AnchorPayload{std::move(name), {}, {}})}}));
         return result;
     };
-    for (const Anchors compared : {Anchors::All, Anchors::ButLeftovers, Anchors::WhichOnes}) {
-        CHECK_FALSE(difference(named(u"a"), plain, plain, compared).empty());
-        CHECK_FALSE(difference(plain, named(u"a"), plain, compared).empty());
-        CHECK_FALSE(difference(named(u"a"), named(u"b"), plain, compared).empty());
-        CHECK(difference(named(u"a"), named(u"a"), plain, compared).empty());
+    for (const Anchors which : {Anchors::All, Anchors::ButLeftovers, Anchors::WhichOnes}) {
+        CHECK_FALSE(difference(named(u"a"), plain, plain, which).empty());
+        CHECK_FALSE(difference(plain, named(u"a"), plain, which).empty());
+        CHECK_FALSE(difference(named(u"a"), named(u"b"), plain, which).empty());
+        CHECK(difference(named(u"a"), named(u"a"), plain, which).empty());
     }
     // What the notation has no sign for.
     CHECK_FALSE(withLook(only(&RunProps::strike, true)).empty());
