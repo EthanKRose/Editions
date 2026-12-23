@@ -278,7 +278,7 @@ editor.undo(); CHECK_FALSE(editor.isModified());
 
 **Produces:** `Editor::setTracking(bool)`, `EditContext{tracking, author, clock}`, tracked behaviour in every command from tasks 8 and 9.
 
-- [x] One test for each row of the table in 6.4, using authors `Ann` and `Bo`. The generator switches tracking on and off and changes author.
+- [x] One test for each row of the table in 6.4, using authors `Ann` and `Bo`. The generator switches tracking on and off and changes author. (Table, row, cell and section properties wait for their first commands, in M3.)
 - [x] Implement. All property tests pass. Commit: `Track insertions, deletions and formatting`.
 
 ### Task M1.11: Accept and reject

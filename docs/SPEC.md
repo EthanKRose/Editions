@@ -85,7 +85,7 @@ template <class T> using Ref = std::shared_ptr<const T>;
 
 struct Run {                       // covers [previous end, end) of the paragraph text
   std::uint32_t   end;
-  Ref<RunProps>   props;           // direct formatting only; interned per document session
+  Ref<RunProps>   props;           // direct formatting only; equal results of one command share one object
   Ref<RevisionMarks> marks;        // null for untracked text
   Ref<Link>       link;            // hyperlink target; contiguous runs with one pointer are one link
 };
@@ -192,7 +192,7 @@ class FieldValues {                       // derived, immutable, replaced as a w
 - "Update contents" is not tracked, since a `FieldBlock` has no marks (6.4).
 - If only some markers of a group in a saved result go, the rest of that group goes and the outer field stays, with its text.
 - Displayed values are never written into the model by layout, so refreshing creates no undo step and no dirty flag. The exporter writes the current value as the cached result.
-- Updating a contents list is one ordinary transaction that replaces the children of its `FieldBlock`. A section break on the last paragraph moves to the new last paragraph. Headings get hidden `_Toc` bookmarks when missing, as docx does.
+- Updating a contents list is one ordinary transaction that replaces the children of its `FieldBlock`. A section break on the last paragraph moves to the new last paragraph. Headings get hidden `_Toc` bookmarks when missing, as docx does. A new name is never one that a bookmark, field or link in the document already uses, and the numbers start from the wall clock, so that two documents rarely share names.
 - A `Ref` or `PageRef` with no target shows its last cached text with an error style and a tooltip. It never shows blank.
 - An inline field is atomic for the caret. A contents list is a block container, so its text can be selected, copied and edited; edits last until the next update.
 - A docx `HYPERLINK` field becomes a run link.
@@ -315,7 +315,7 @@ A `Slice` holds blocks, open ends, its own anchors, and the styles, numbering de
 | Styles, numbering | From another document: an existing one with the same name is used, otherwise the definition is added with what it is based on |
 | Field markers | Within one document, complete groups get a new `PairId`; incomplete groups lose their markers and keep their text. In another document all markers go and the text stays, because their XML can hold deleted text and names; this is reported |
 | Section breaks | Removed where rule 3 of 4.3 forbids them |
-| Bookmarks; comments | Kept only if the name is not in the document, and a dropped one is reported unless its name is hidden (starts with `_`); copied as new threads |
+| Bookmarks; comments | Kept only if the name is not in the document, ignoring case, and a dropped one is reported. A hidden one (name starts with `_`) whose name is taken gets a new name instead, together with the pasted fields and links that refer to it. Comments are copied as new threads, and dropped and reported where none may be (6.2) |
 | Opaque content | Pasted within the same document, in any story (8.4). Elsewhere dropped with a status message, because it depends on parts of its package |
 | Tables without rows | Dropped with a status message |
 | A block that is left out between two tables | An empty paragraph takes its place, so that the tables do not touch |
@@ -325,13 +325,14 @@ A `Slice` holds blocks, open ends, its own anchors, and the styles, numbering de
 ```cpp
 class Editor {                              // owns one open document; UI thread only
  public:
-  explicit Editor(Document initial, Clock clock = steadyClock);   // the clock measures pauses in typing
+  explicit Editor(Document initial, Clock = steadyClock, WallClock = systemClock);   // pauses in typing; dates of changes
   const Document& document() const;         // copy it to take a snapshot
   const Selection& selection() const;  Result<void> setSelection(Selection);
   SaveSnapshot takeSaveSnapshot();          // {Document, StateId}; ends coalescing
   void markSaved(StateId);  bool isModified() const;
   Result<void> run(const Transaction&);     // on error nothing changed
   bool undo();  bool redo();  std::optional<UndoLabel> undoLabel() const, redoLabel() const;
+  bool tracking() const;  void setTracking(bool);  const std::u16string& author() const;  void setAuthor(std::u16string_view);
   EditContext context();                    // what commands read
   Subscription onChange(std::function<void(const Change&)>);
 };
@@ -341,11 +342,12 @@ Transaction insertText(const EditContext&, std::u16string_view, std::optional<Te
 Transaction deleteSelection(const EditContext&, DeleteUnit);
 Transaction applyRunProps(const EditContext&, const RunPropsPatch&);
 Transaction resolveRevisions(const EditContext&, const RevisionFilter&, Resolution);
-PreparedSlice prepareSlice(Slice, const Document& target, Position);
+Result<Transaction> pasteSlice(const EditContext&, const Slice&, DropReport* = nullptr);
+Result<PreparedSlice> prepareSlice(const Slice&, const Document& target, Position, IdSource&);   // fails beyond DocumentLimits
 Result<Document> applyToCopy(const Document&, const Transaction&);   // previews; no history, no editor
 ```
 
-`EditContext` is a read-only view: document, selection, tracking on or off, author, clock, the formatting chosen at the caret (`typingProps`), and the source of new IDs. A command with nothing to do returns a transaction without steps, which leaves the modified flag and redo alone. An observer must not destroy the `Editor` from inside its callback; a window that closes itself does so afterwards. The clock is injected so that tests are deterministic.
+`EditContext` is a read-only view: document, selection, tracking on or off, author, both clocks, the formatting chosen at the caret (`typingProps`), and the source of new IDs. A command with nothing to do returns a transaction without steps, which leaves the modified flag and redo alone. An observer must not destroy the `Editor` from inside its callback; a window that closes itself does so afterwards. The clock is injected so that tests are deterministic.
 
 ## 6. Anchors and revisions (M1; UI in M6 and M7)
 
