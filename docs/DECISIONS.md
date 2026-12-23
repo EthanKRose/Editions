@@ -83,6 +83,6 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-23 | At a paragraph's end, left and right follow the direction of that paragraph | Left leads on in right-to-left text. Remembering the direction of travel would make a key depend on the one before it |
 | 2026-12-23 | Tab types a tab, also with a selection; a format is shown as on only if all selected text has it, and pressing it on mixed text sets it everywhere | As in Word |
 | 2026-12-23 | Align Left and Align Right mean the side of the page, also in right-to-left paragraphs | The names say so, and Word does it. The file stores start and end |
-| 2026-12-23 | A pasted text has at most 4 million characters and 200,000 paragraphs | 16 million in one paragraph froze the window for 5 s, and again at the next key |
+| 2026-12-23 | A pasted text has at most 2 million characters, 200,000 in one paragraph, and 200,000 paragraphs | 4 million Chinese characters in one paragraph froze the window for 6 s, and again at each key |
 | 2026-12-23 | In pasted text, CR, LF, CRLF, NEL, FF and U+2029 end a paragraph; VT and U+2028 break a line; characters that are not allowed become U+FFFD | Nothing is dropped silently |
 | 2026-12-23 | The app sets `QT_MAX_CACHED_GLYPH_SIZE=256` on macOS | Qt draws letters over 64 pixels as outlines, which is slow at high zoom on Retina. The variable is not documented: check it at each Qt update |
