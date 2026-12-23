@@ -269,6 +269,18 @@ TEST_CASE("a change of borders reaches the neighbours, also on other pages") {
     CHECK(editing.state.pages.at(1)->items.at(0).fragment->box->bottom == line());
 }
 
+TEST_CASE("a paragraph that only made room for a border has a say in where the page before it ends") {
+    ParagraphProps props = boxed();
+    props.spaceBefore = pt(5);
+    const Document open = pages(with(props, rows(4)), with(props, rows(1)));
+    const Document closed = withProps(open, 2, {});
+    Editing editing(closed);
+    CHECK(editing.state.pages.at(0)->items.at(0).fragment->lines.size() == 3); // the border has no room
+    editing.to(open);
+    CHECK(editing.state.pages.at(0)->items.at(0).fragment->lines.size() == 4);
+    editing.to(closed);
+}
+
 TEST_CASE("typing in a box of many paragraphs lays out no more than two pages") {
     std::vector<Block> list;
     for (std::uint64_t id = 1; id <= 100; ++id) {

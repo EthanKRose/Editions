@@ -285,6 +285,11 @@ TEST_CASE("neighbours with the same borders and indents share a box") {
     const LayoutState cells =
         laidOut(pages(table(row(cell(with(props, rows(1))), cell(with(props, rows(1))))), p()));
     CHECK_FALSE(boxOf(cells, 1).goesOn);
+    Paragraph last = with(props, rows(1));
+    last.mark.sectionBreak = ref(section());
+    const LayoutState sections = laidOut(pages(last, with(props, rows(1))));
+    CHECK_FALSE(boxOf(sections, 0, 1).goesOn);
+    CHECK(boxOf(sections, 0).bottom == line());
 }
 
 TEST_CASE("the line between two paragraphs of a box") {
