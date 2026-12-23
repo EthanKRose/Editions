@@ -489,6 +489,120 @@ TEST_CASE("headers stay when tracked changes take a section break away") {
     CHECK(s.editor->selection().head.block == blockId(body(s.document()).front()));
 }
 
+TEST_CASE("pasted sections leave the header of the text around them") {
+    const auto place = [](const Session& s, std::size_t paragraph, std::uint32_t offset) {
+        return Position{blockId(body(s.document()).at(paragraph)), offset};
+    };
+    const auto caretIn = [&place](Session& s, std::size_t paragraph, std::uint32_t offset) {
+        const Position at = place(s, paragraph, offset);
+        REQUIRE(s.editor->setSelection({at, at}).ok());
+    };
+    for (const std::u16string_view author : {u"", u"Ann"}) {
+        const auto paste = [](Session& s, const Slice& slice) {
+            DropReport dropped;
+            const Document before = s.document();
+            s.run(pasteSlice(s.editor->context(), slice, &dropped).value());
+            if (s.editor->context().tracking) {
+                const Document now = s.document();
+                s.run(resolveRevisions(s.editor->context(), {}, Resolution::Reject));
+                CHECK(std::ranges::equal(
+                    sectionsOf(s.document()), sectionsOf(before), {},
+                    [](const SectionEnd& each) { return *each.props; },
+                    [](const SectionEnd& each) { return *each.props; }));
+                REQUIRE(s.editor->undo());
+                CHECK(s.document() == now);
+            }
+            return dropped[Dropped::HeadersAndFooters];
+        };
+        SECTION(author.empty() ? "in the only section" : "in the only section, tracked") {
+            const Document source = parse(u"{p}S {q}").document;
+            const Slice slice = copySlice(source, {{{1}, 0}, {{2}, 1}});
+            for (const std::uint32_t offset : {0U, 1U}) {
+                Session s(u"{ab^}", author);
+                s.edit(0);
+                s.type(u"h");
+                caretIn(s, 0, offset);
+                CHECK(paste(s, slice) == 0);
+                CHECK(s.headers() == u"h h");
+            }
+        }
+        SECTION(author.empty() ? "with headers of their own" : "with headers of their own, tracked") {
+            Session s(u"{a^}S {b}S {cd}S {ef}", author);
+            for (const auto& [section, text] : {std::pair(0, u"x"), {2, u"y"}}) {
+                s.edit(static_cast<std::size_t>(section));
+                s.editor->setTracking(false);
+                s.type(text);
+                s.editor->setTracking(!author.empty());
+            }
+            CHECK(s.headers() == u"x x yx yx");
+            const Slice slice = copySlice(s.document(), {place(s, 0, 0), place(s, 2, 0)}); // both show x
+            // The section names its header, so the pasted ones can have theirs, but for the text before them.
+            caretIn(s, 2, 1);
+            CHECK(paste(s, slice) == 0);
+            CHECK(s.headers() == u"x x yx x yx yx");
+            REQUIRE(s.editor->undo());
+            caretIn(s, 2, 0);
+            CHECK(paste(s, slice) == 0);
+            CHECK(s.headers() == u"x x x x yx yx");
+            REQUIRE(s.editor->undo());
+            // It is linked, and must not come to show theirs.
+            caretIn(s, 3, 1);
+            CHECK(paste(s, slice) == 1);
+            CHECK(s.headers() == u"x x yx yx yx yx");
+        }
+    }
+}
+
+TEST_CASE("only rejecting leaves out a header that a tracked new section has brought") {
+    SECTION("deleting the break keeps it") {
+        for (const std::u16string_view author : {u"", u"Ann"}) {
+            Session s(u"{a^}S {b}S {c}");
+            const StoryId head = s.edit(0);
+            s.type(u"h");
+            // The first section is new and tracked, the second is linked to it, and the last names it as
+            // well.
+            Document document = s.document();
+            SectionProps last = *document.finalSection;
+            last.headerDefault = head;
+            document.finalSection = ref(last);
+            document = withBody(
+                document,
+                withParagraph(body(document), blockId(body(document).at(0)), [](Paragraph& paragraph) {
+                    RevisionMarks marks;
+                    marks.inserted = ChangeMark{ref(RevisionInfo{u"Ann", "2026"}), {}};
+                    paragraph.mark.marks = ref(marks);
+                }));
+            const Position place{blockId(body(document).at(1)), 0};
+            s.start(document, {place, place}, author);
+            CHECK(s.headers() == u"h h h");
+            s.run(deleteSelection(s.editor->context(), DeleteUnit::GraphemeBefore));
+            CHECK(s.headers() == u"h h");
+        }
+    }
+    SECTION("rejecting does not give it to a section that never showed it") {
+        // In a list, which has to start with a paragraph, the new break comes before the deleted one.
+        Session s(u"W({a[%} {b}S F({c]d} {e}))", u"Ann");
+        const Selection selection = s.editor->selection();
+        s.edit(1);
+        s.editor->setTracking(false);
+        s.type(u"y");
+        s.editor->setTracking(true);
+        REQUIRE(s.editor->setSelection(selection).ok());
+        const Document before = s.document();
+        s.run(sectionBreak(s.editor->context()));
+        CHECK(s.headers() == u"y y y");
+        const Document inserted = s.document();
+        s.run(resolveRevisions(s.editor->context(), {}, Resolution::Reject));
+        CHECK(s.headers() == u"- y");
+        CHECK(s.document() == before);
+        // The same if the break is deleted first: what is behind it is marked as deleted.
+        REQUIRE(s.editor->undo());
+        CHECK(s.document() == inserted);
+        s.run(deleteSelection(s.editor->context(), DeleteUnit::GraphemeBefore));
+        CHECK(s.headers() == u"- y");
+    }
+}
+
 // --- Headers and footers
 
 TEST_CASE("a section without a header gets an empty one, which the next sections show") {

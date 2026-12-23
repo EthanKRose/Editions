@@ -214,15 +214,15 @@ private:
         numbers_.clear();
         for (const SectionEnd& section : sectionsOf(document)) {
             numbers_[section.props] = sections_.size();
-            sections_.push_back({namedBy(*section.props), inserted.contains(section.paragraph)});
+            sections_.push_back({namedBy(*section.props), isReject_ && inserted.contains(section.paragraph)});
             for (const std::optional<StoryId>& each : namedBy(*section.props))
                 if (each)
                     result.insert(*each);
         }
         return result;
     }
-    // A section that is left names what it showed, unless the one before it still shows that. What a tracked
-    // insertion that goes has named it takes only if no other names it. Stories that none names any more go.
+    // A section that is left names what it showed, unless the one before it still shows that. What a rejected
+    // insertion has named it takes only if no other names it. Stories that none names any more go.
     void keepShown(Document& document, const std::set<StoryId>& before) const {
         std::set<StoryId> unused = before;
         std::set<StoryId> named;

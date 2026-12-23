@@ -53,7 +53,7 @@ Transaction resolveRevisions(const EditContext& context, const RevisionFilter& f
     placeAnchors(draft, document, now);
     if (now.finalSection != document.finalSection)
         draft.add(SetPart{now.finalSection});
-    draft.keepHeaders();
+    draft.keepHeaders(resolution == Resolution::Reject);
 
     Transaction result =
         draft.finish(resolution == Resolution::Accept ? UndoLabel::AcceptChanges : UndoLabel::RejectChanges);

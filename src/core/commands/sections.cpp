@@ -109,8 +109,8 @@ bool mayBreakAt(const Document& document, BlockId paragraph, bool inList) {
 }
 
 bool isEndDeleted(const Document& document, const SectionEnd& section) {
-    const Ref<RevisionMarks> marks = findParagraph(document, section.paragraph)->mark.marks;
-    return marks && marks->deleted;
+    const Ref<Paragraph> paragraph = findParagraph(document, section.paragraph); // none for the last one
+    return paragraph && paragraph->mark.marks && paragraph->mark.marks->deleted;
 }
 
 Error refusal(const char* message, const char* action) {
@@ -170,7 +170,7 @@ std::size_t sectionAt(const Document& document, Position at) {
     return result.value_or(section);
 }
 
-void Draft::keepHeaders() {
+void Draft::keepHeaders(bool isRejecting) {
     if (!losesSection_)
         return;
     const std::vector<SectionEnd> old = sectionsOf(before_);
@@ -225,13 +225,15 @@ void Draft::keepHeaders() {
         next = isBehindNew ? next : number->second + 1;
         pass(wanted, *section.props, false);
 
+        // If the section goes when changes are accepted, only rejecting them can give back its text.
+        const bool isRestored = isRejecting || isEndDeleted(document_, section);
         SectionProps props = *section.props;
         for (std::size_t i = 0; i < storyFields.size(); ++i) {
             std::optional<StoryId>& own = props.*storyFields.at(i);
-            // A new or pasted section can have brought headers that the ones behind it did not show before.
-            // So they take only those that no other section names, which would be lost.
+            // It did not show what a tracked insertion has named, so that is kept only if it would be lost.
             if (const auto& [story, isFromNew] = wanted.at(i);
-                !own && story && story != inherited.at(i) && !(isFromNew && named.contains(*story)))
+                !own && story && story != inherited.at(i) &&
+                !(isRestored && isFromNew && named.contains(*story)))
                 own = story;
             if (own)
                 inherited.at(i) = own;
@@ -262,36 +264,66 @@ void Draft::keepHeaders() {
     losesSection_ = false;
 }
 
-void Draft::nameHeadersOverDeleted(const Document& before) {
-    std::set<BlockId> old;
-    for (const SectionEnd& section : sectionsOf(before))
-        old.insert(section.paragraph);
+std::size_t Draft::placeNewSections(const Document& before, bool hasTextBefore) {
+    const std::vector<SectionEnd> old = sectionsOf(before);
     const std::vector<SectionEnd> sections = sectionsOf(document_);
-    const auto isNew = [&](const SectionEnd& section) {
+    const auto oldOf = [&](const SectionEnd& section) {
         const std::optional<BlockId> end = sectionEndOf(section.paragraph);
-        return !end || !old.contains(*end);
+        return end ? std::ranges::find(old, *end, &SectionEnd::paragraph) : old.end();
     };
-    for (std::size_t first = 0; first < sections.size(); ++first) {
-        std::size_t deleted = first; // behind the new ones that start here
-        while (deleted < sections.size() && isNew(sections[deleted]))
-            ++deleted;
-        std::size_t end = deleted;
-        while (end + 1 < sections.size() && isEndDeleted(document_, sections[end]))
-            ++end;
-        if (deleted == first || end == deleted)
-            continue;
-        for (const StoryField field : storyFields) {
-            const std::optional<StoryId> shown = shownIn(sections, end - 1, field);
-            // The first new one is enough: the others are linked to it.
-            if (!((*sections[first].props).*field) && shown &&
-                (first == 0 || shown != shownIn(sections, first - 1, field))) {
-                SectionProps props = *findParagraph(document_, sections[first].paragraph)->mark.sectionBreak;
-                props.*field = shown;
-                add(stepFor(document_, sections[first], std::move(props)));
+    std::size_t losing = 0;
+    std::size_t first = 0;
+    while (first < sections.size() && oldOf(sections[first]) != old.end())
+        ++first;
+    std::size_t end = first; // behind the new ones, which are all in one place
+    while (end < sections.size() && oldOf(sections[end]) == old.end())
+        ++end;
+    if (first == end)
+        return losing;
+    std::size_t behind = end; // and the breaks marked as deleted, as without tracking
+    while (behind + 1 < sections.size() && isEndDeleted(document_, sections[behind]))
+        ++behind;
+    const auto number = static_cast<std::size_t>(oldOf(sections[behind]) - old.begin());
+
+    std::array<std::optional<StoryId>, storyFields.size()> moved; // from the first new one to the second
+    for (std::size_t i = first; i < end; ++i) {
+        SectionProps props = *findParagraph(document_, sections[i].paragraph)->mark.sectionBreak;
+        bool isLosing = false;
+        for (std::size_t j = 0; j < storyFields.size(); ++j) {
+            const StoryField field = storyFields.at(j);
+            std::optional<StoryId>& own = props.*field;
+            if (!((*old[number].props).*field)) {
+                isLosing = isLosing || own;
+                own.reset();
+            }
+            if (i == first) {
+                const std::optional<StoryId> shown = shownIn(old, number, field);
+                if (own && !hasTextBefore)
+                    continue;
+                moved.at(j) = std::exchange(own, std::nullopt);
+                if (shown && (first == 0 || shown != shownIn(sections, first - 1, field)))
+                    own = shown;
+            } else if (i == first + 1 && !own) {
+                own = moved.at(j);
             }
         }
-        first = end - 1;
+        losing += isLosing ? 1U : 0U;
+        if (props != *sections[i].props)
+            add(stepFor(document_, sections[i], std::move(props)));
     }
+    return losing;
+}
+
+bool startsSection(const Document& document, Position at) {
+    bool isStart = at.offset == 0;
+    bool isBehindBreak = true;
+    walk(document.stories->body()->blocks, [&](BlockId id, const Paragraph* paragraph) {
+        if (id == at.block)
+            isStart = isStart && isBehindBreak;
+        if (paragraph)
+            isBehindBreak = paragraph->mark.sectionBreak != nullptr;
+    });
+    return isStart;
 }
 
 // --- Properties
@@ -383,7 +415,7 @@ Result<Transaction> insertSectionBreak(const EditContext& context) {
     draft.add(stepFor(draft.document(), {before->id, {}}, *section.props));
     if (next != *section.props)
         draft.add(stepFor(draft.document(), section, recorded(revisions, *section.props, next)));
-    draft.nameHeadersOverDeleted(context.document);
+    draft.placeNewSections(context.document, true);
     return draft.finish(UndoLabel::InsertSectionBreak);
 }
 

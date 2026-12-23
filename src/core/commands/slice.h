@@ -65,7 +65,7 @@ enum class Dropped : std::uint8_t {
     Field,             // only the field around text that is pasted; from another document, or not all copied,
                        // or a contents list with tracking on
     SectionBreak,      // where no section may end
-    HeadersAndFooters, // of a section, from another document
+    HeadersAndFooters, // of a section, from another document, or where the text behind would show them
     EmptyTable,        // one without rows, with tracking on
     UnknownFormatting  // that depends on its document or may hold a name; styles and lists without definition
 };

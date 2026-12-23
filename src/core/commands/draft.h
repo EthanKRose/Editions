@@ -46,15 +46,19 @@ public:
     // itself when it joins or splits.
     void moveSectionEnd(BlockId now, BlockId old) { sectionEnds_[now] = sectionEndOf(old); }
     // Lets each section show the headers and footers that it did although others before it went: it names
-    // them itself. A new section in the place of those shows what they did. What only a tracked insertion
-    // that went has named they take if no other section names it. Headers of the sections that went are
-    // removed if nothing names them any more. finish() does this too. In sections.cpp.
-    void keepHeaders();
+    // them itself. A new section in the place of those shows what they did. Headers of the sections that went
+    // are removed if nothing names them any more. finish() does this too. In sections.cpp.
+    // Rejecting changes gives back what was there before: what only a tracked insertion that went has named
+    // the others take only if no section names it, which would lose it. The same holds for a section of which
+    // the end is marked as deleted, since only rejecting can give back what is in it.
+    void keepHeaders(bool isRejecting = false);
 
-    // For a tracked edit that adds sections, made from the document `before`. New ones that come before
-    // breaks that are marked as deleted name the headers and footers that the last of these shows, as they
-    // would without tracking (see keepHeaders()). In sections.cpp.
-    void nameHeadersOverDeleted(const Document& before);
+    // For an edit that puts new sections into the document `before`: the text around them shows the headers
+    // and footers that it did. The section behind them is not changed. So the new ones can name headers only
+    // where it does so itself; else they lose them, and the number of such sections is given back. The first
+    // of them shows what that section does if it names none or has text of it, from before the edit. Call it
+    // before keepHeaders(). In sections.cpp.
+    std::size_t placeNewSections(const Document& before, bool hasTextBefore);
 
     // The caret ends as the selection, at the end of the grapheme cluster if it came to lie inside one.
     Transaction finish(UndoLabel label, CoalesceKey coalesce = CoalesceKey::None) const;
@@ -71,6 +75,9 @@ private:
     std::vector<Step> steps_;
     bool touchesMarkers_ = false;
 };
+
+// Whether nothing of a section of the body is before the place. In sections.cpp.
+bool startsSection(const Document& document, Position at);
 
 // The paragraph with this ID, or null.
 Ref<Paragraph> findParagraph(const Document& document, BlockId id);

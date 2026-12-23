@@ -147,6 +147,7 @@ Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, D
     if (isNothing)
         return Transaction{};
 
+    const bool hasTextBefore = !startsSection(draft.document(), caret);
     if (isText && isInOne &&
         revisions.isReplaceable(*findParagraph(context.document, from.block), from.offset, to.offset)) {
         // In one step, so that anchors at its edges stay around the new text.
@@ -165,12 +166,13 @@ Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, D
             pasteText(draft, prepared, {draft.caret(), draft.caret()}, revisions);
         else
             pasteTracked(draft, prepared, context.ids, revisions, *like);
-        draft.nameHeadersOverDeleted(context.document);
     } else if (isText) {
         pasteText(draft, prepared, {caret, caret}, revisions);
     } else {
         pasteBlocks(draft, prepared, context.ids);
     }
+    if (const std::size_t losing = draft.placeNewSections(context.document, hasTextBefore); losing && dropped)
+        (*dropped)[Dropped::HeadersAndFooters] += losing;
     Transaction transaction = draft.finish(UndoLabel::Paste);
     // Last, and not in the draft, where nothing needs them: each costs a walk through the document.
     for (AnchorRecord& record : prepared.anchors)
