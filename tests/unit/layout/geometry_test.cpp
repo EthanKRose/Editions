@@ -218,6 +218,20 @@ TEST_CASE("any document takes clicks and keys anywhere") {
         const Caret end = geometry.moveCaret(start, Move::DocumentEnd);
         CHECK(end.position == all.back());
         CHECK(geometry.moveCaret(end, Move::DocumentStart).position == all.front());
+        // From hidden text too, a key leads to a place that shows.
+        for (const Leaf& leaf : state.leaves->all) {
+            const auto isIn = [&leaf](const Position& each) { return each.block == leaf.id(); };
+            if (!leaf.paragraph || std::ranges::any_of(all, isIn))
+                continue;
+            const auto length = static_cast<std::uint32_t>((*leaf.paragraph)->text.size());
+            const Caret anywhere{{leaf.id(), static_cast<std::uint32_t>(random() % (length + 1))}, After};
+            REQUIRE(geometry.caretRect(anywhere));
+            REQUIRE(isPlace(geometry.moveCaret(anywhere, static_cast<Move>(random() % 10), pt(20))));
+            const auto last = static_cast<std::ptrdiff_t>(random() % all.size());
+            for (const PageRect& each :
+                 geometry.selectionRects({anywhere.position, all[static_cast<std::size_t>(last)]}))
+                REQUIRE(each.rect.height > 0);
+        }
         std::size_t steps = 0;
         for (Caret caret = start; steps < 10'000; ++steps) {
             const Caret next = geometry.moveCaret(caret, Move::Down, pt(20));
@@ -343,6 +357,56 @@ TEST_CASE("carets, clicks and justified lines follow stretched letters") {
     CHECK(selected(state, {{1}, 1}, {{1}, 3}) == std::vector<Box>{{10, 0, 15, 10}});
     CHECK(spot(state, at(2, 5)) == Spot{0, 100, 10}); // "aa" and "bb" take 40, and the space the rest
     checkClicks(state);
+}
+
+TEST_CASE("a hidden paragraph has no place, and a caret in it is shown and moves on from beside it") {
+    const LayoutState state = laidOut(pages(hidden(p(u"aa")), p(u"bb"), hidden(p(u"cc dd")), hidden(p()),
+                                            rows(4), hidden(p(u"ee")), p(u"ff"), hidden(p(u"gg"))));
+    REQUIRE(state.pages.size() == 2);
+    const Geometry geometry(state);
+    checkClicks(state);
+    checkArrows(state, false);
+    CHECK(spot(state, at(1, 1)) == Spot{0, 0, 0});
+    CHECK(spot(state, at(3, 1)) == Spot{0, 10, 0});
+    CHECK(spot(state, at(4, 0)) == Spot{0, 10, 0});
+    CHECK(spot(state, at(6, 1)) == Spot{0, 5, 40}); // the page ends there
+    CHECK(spot(state, at(8, 2)) == Spot{1, 10, 0});
+    CHECK(click(state, 50, 500, 1) == at(7, 2, Before));
+
+    using enum Move;
+    const auto moved = [&](std::uint64_t block, Move move) {
+        return geometry.moveCaret(at(block, 1), move).position;
+    };
+    CHECK(moved(3, Right) == Position{{5}, 0});
+    CHECK(moved(3, Left) == Position{{2}, 1});
+    CHECK(moved(1, Right) == Position{{2}, 1});
+    CHECK(moved(1, Left) == Position{{2}, 0});
+    CHECK(moved(8, Right) == Position{{7}, 2});
+    CHECK(moved(3, WordRight) == Position{{5}, 0});
+    CHECK(geometry.moveCaret(at(5, 0), WordLeft).position == Position{{2}, 2});
+    CHECK(geometry.moveCaret(at(2, 2), WordRight).position == Position{{5}, 0});
+    CHECK(moved(3, Down).block == BlockId{5});
+    CHECK(geometry.moveCaret(at(5, 0), Up).position.block == BlockId{2});
+    CHECK(moved(6, Up).block == BlockId{5});
+    CHECK(moved(3, LineStart) == Position{{2}, 0});
+    CHECK(moved(3, DocumentStart) == Position{{2}, 0});
+    CHECK(moved(3, DocumentEnd) == Position{{7}, 2});
+
+    // Selections that begin or end in hidden paragraphs, or are all in them.
+    CHECK(selected(state, {{1}, 0}, {{2}, 1}) == std::vector<Box>{{0, 0, 5, 10}});
+    CHECK(selected(state, {{2}, 1}, {{4}, 0}) == std::vector<Box>{{5, 0, 7.5, 10}});
+    CHECK(selected(state, {{6}, 1}, {{8}, 1}) == std::vector<Box>{{0, 0, 12.5, 10}});
+    CHECK(selected(state, {{3}, 0}, {{4}, 0}).empty());
+}
+
+TEST_CASE("a document of hidden paragraphs only has one place for the caret") {
+    const LayoutState state = laidOut(pages(hidden(p(u"aa")), hidden(p(u"bb"))));
+    CHECK(spot(state, at(1, 1)) == Spot{0, 0, 0});
+    CHECK(spot(state, at(2, 2)) == Spot{0, 0, 0});
+    CHECK(click(state, 50, 30) == at(2, 0));
+    for (const Move move : {Move::Left, Move::Right, Move::WordLeft, Move::WordRight, Move::Up, Move::Down,
+                            Move::LineStart, Move::LineEnd, Move::DocumentStart, Move::DocumentEnd})
+        CHECK(Geometry(state).moveCaret(at(1, 2), move).position == Position{{2}, 0});
 }
 
 TEST_CASE("images, tabs, notes and boxes") {

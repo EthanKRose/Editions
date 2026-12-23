@@ -45,8 +45,9 @@ struct PageRect {
 // to make; refers to the state, which must outlive it. Any thread may use it.
 //
 // A caret can stand at the grapheme boundaries of the paragraph's text, but not inside what a field shows,
-// and once where text is hidden. Opaque blocks have no carets. Positions outside of the body, or on pages
-// that are not laid out yet, are nowhere.
+// and once where text is hidden. A paragraph that is all hidden has no place: a caret in it is shown at the
+// end of the paragraph before it, or else at the start of the next one, and moves on from there. Opaque
+// blocks have no carets. Positions outside of the body, or on pages that are not laid out yet, are nowhere.
 class Geometry {
 public:
     explicit Geometry(const LayoutState& state) : state_(state) {}
@@ -82,9 +83,15 @@ private:
 
     std::optional<std::size_t> leafOf(BlockId block) const;
     std::optional<LineAt> lineOf(const Caret& caret) const;
+    std::optional<LineAt> lineOf(std::size_t leaf, const Caret& caret) const; // which is in this leaf
+    // Whether pages leave out this leaf, a paragraph.
+    bool isHidden(std::size_t leaf) const;
+    // The closest leaf from this one on that is a paragraph with a line, or not laid out yet; or none.
+    std::optional<std::size_t> shownFrom(std::size_t leaf, bool isNext) const;
+    Caret shown(const Caret& caret) const;                         // out of a paragraph that is hidden
     std::optional<LineAt> neighbour(LineAt at, bool isNext) const; // of any kind
     std::optional<LineAt> textNeighbour(LineAt at, bool isNext) const;
-    std::optional<Caret> endOf(const Leaf& leaf, bool isLast) const; // of a paragraph
+    std::optional<Caret> endOf(std::size_t leaf, bool isLast) const; // of a paragraph
     Caret moveSideways(const Caret& caret, bool isRight) const;
     Caret moveByWord(const Caret& caret, bool isRight) const;
     Caret moveToLine(const Caret& caret, bool isDown, Emu wantedX) const;

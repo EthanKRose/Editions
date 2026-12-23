@@ -34,7 +34,10 @@ inline std::vector<Position> caretsOf(const LayoutState& state) {
     for (const Leaf& leaf : state.leaves->all) {
         if (!leaf.paragraph)
             continue;
-        const OffsetMap& map = contents.at(leaf.id())->map;
+        const auto content = contents.find(leaf.id());
+        if (content == contents.end()) // hidden
+            continue;
+        const OffsetMap& map = content->second->map;
         for (std::uint32_t i = 0; i <= (*leaf.paragraph)->text.size(); ++i)
             if (map.toModel(map.toDisplay(i)) == i)
                 result.push_back({leaf.id(), i});

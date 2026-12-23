@@ -37,7 +37,7 @@ struct PageLayout {
     Checkpoint start, end; // the end is the start of the next page
     Emu width = 0, height = 0;
     Region body;
-    std::vector<PlacedFragment> items; // in reading order, from top to bottom
+    std::vector<PlacedFragment> items; // in reading order, from top to bottom; without hidden paragraphs
 };
 bool operator==(const PageLayout&, const PageLayout&); // deep
 
@@ -48,6 +48,7 @@ struct LayoutState {
     struct Reach {
         std::size_t end = 0;  // the leaf at its end, in which the next page begins
         std::size_t seen = 0; // the last leaf that had a say in where it ends: not before `end`
+        bool hasText = false; // whether a paragraph is on it that is not hidden (see page_builder.h)
         bool operator==(const Reach&) const = default;
     };
 

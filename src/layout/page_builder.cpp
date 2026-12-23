@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -143,10 +144,12 @@ public:
         std::size_t kept = 0;
         while (kept < base_.pages.size() && (isSame || base_.reach[kept].seen < unchanged.front))
             ++kept;
-        if (kept > 0)
+        if (kept > 0) {
             take(0, kept, 0, 0);
-        else
-            begin({}, checkpointAt({}, true));
+        } else {
+            const Place first{shownFrom(0), 0};
+            begin(first, checkpointAt(first, true));
+        }
     }
 
     const LayoutState& state() const { return state_; }
@@ -182,7 +185,23 @@ private:
 
     const std::vector<Leaf>& leaves() const { return state_.leaves->all; }
 
+    bool isHidden(std::size_t leaf) {
+        return cache_.isHidden(state_.document, state_.derived, leaves()[leaf]);
+    }
+
     // ---- Pages ----
+
+    // The first leaf from this one on that is not hidden, or the end of the document. If no paragraph shows
+    // before it, there is none that a caret could stand in, so the last one shows although it is hidden: an
+    // empty line. It is the last leaf (SPEC 4.3, rule 1).
+    std::size_t shownFrom(std::size_t leaf) {
+        const std::size_t count = leaves().size();
+        const bool isAny = leaf < count;
+        while (leaf < count && isHidden(leaf))
+            ++leaf;
+        seen_ = std::max(seen_, leaf);
+        return leaf == count && isAny && !hasText_ ? count - 1 : leaf;
+    }
 
     // Puts the next leaf, or what fits of it, on the page.
     void placeLeaf() {
@@ -191,18 +210,20 @@ private:
             return;
         }
         const bool isEmpty = pieces_.empty(), isNew = at_.line == 0;
+        const std::size_t above = isEmpty ? 0 : pieces_.back().first.leaf;
         // The section goes first: the lines of a leaf are made for the page that is being filled.
         if (isNew && !isEmpty &&
-            (leaves()[at_.leaf].section != leaves()[at_.leaf - 1].section ||
+            (leaves()[at_.leaf].section != leaves()[above].section ||
              flowOf(at_.leaf).props->pageBreakBefore.value_or(false))) {
             endPage(at_, true);
             return;
         }
         const Flow& flow = flowOf(at_.leaf);
+        hasText_ = hasText_ || flow.content;
         const std::vector<Ref<Line>>& lines = flow.layout->lines;
         const Emu height = page_.body.rect.height;
         if (isNew && !isEmpty)
-            y_ += spaceBetween(flowOf(at_.leaf - 1).props.get(), *flow.props);
+            y_ += spaceBetween(flowOf(above).props.get(), *flow.props);
         else if (isNew && page_.start.isAfterBreak)
             y_ = std::clamp<Emu>(height - lines.front()->height, 0, spaceBetween(nullptr, *flow.props));
 
@@ -221,18 +242,20 @@ private:
             ++piece.lines;
             if (lines[i]->endsPage) {
                 pieces_.push_back(piece);
-                endPage(i + 1 < lines.size() ? Place{at_.leaf, i + 1} : Place{at_.leaf + 1, 0}, true);
+                endPage(i + 1 < lines.size() ? Place{at_.leaf, i + 1} : Place{shownFrom(at_.leaf + 1), 0},
+                        true);
                 return;
             }
         }
         pieces_.push_back(piece);
-        at_ = {at_.leaf + 1, 0};
+        at_ = {shownFrom(at_.leaf + 1), 0};
     }
 
-    // Whether the rules for keeping together let a page end before this line, which is not the first of it.
+    // Whether the rules for keeping together let the page end before this line, which comes next and is not
+    // the first of it.
     bool mayBreakBefore(const Place& place) {
         if (place.line == 0)
-            return !flowOf(place.leaf - 1).props->keepWithNext.value_or(false);
+            return !flowOf(pieces_.back().first.leaf).props->keepWithNext.value_or(false);
         const Flow& flow = flowOf(place.leaf);
         constexpr std::size_t least = 2; // lines on each side
         const bool isControlled = flow.props->widowControl.value_or(false);
@@ -242,18 +265,21 @@ private:
 
     // Finishes the page with what is before `next`, and goes on there.
     void endPage(const Place& next, bool isBreak) {
+        bool hasText = false;
         for (Piece& piece : pieces_) {
             if (piece.first.leaf > next.leaf ||
                 (piece.first.leaf == next.leaf && piece.first.line >= next.line))
                 break;
             if (piece.first.leaf == next.leaf)
                 piece.lines = std::min(piece.lines, next.line - piece.first.line);
+            hasText = hasText || (flowOf(piece.first.leaf).content && !isHidden(piece.first.leaf));
             page_.items.push_back({{page_.body.rect.x, page_.body.rect.y + piece.y}, fragmentOf(piece)});
         }
         page_.end = checkpointAt(next, isBreak);
         const Checkpoint start = page_.end;
         state_.pages.push_back(std::make_shared<const PageLayout>(std::move(page_)));
-        state_.reach.push_back({next.leaf, std::max(at_.leaf, next.leaf)});
+        state_.reach.push_back({next.leaf, std::max({at_.leaf, next.leaf, seen_}), hasText});
+        hasText_ = hadText_ || hasText;
         while (firstFlow_ < next.leaf && !flows_.empty()) {
             flows_.pop_front();
             ++firstFlow_;
@@ -275,7 +301,8 @@ private:
             };
             while (nextInBase_ < base_.pages.size() && isBehind(nextInBase_))
                 ++nextInBase_;
-            if (nextInBase_ < base_.pages.size() && base_.pages[nextInBase_]->start == start) {
+            if (nextInBase_ < base_.pages.size() && base_.pages[nextInBase_]->start == start &&
+                endsAlike(nextInBase_)) {
                 take(nextInBase_, base_.pages.size(), backInBase_, back_);
                 return;
             }
@@ -283,12 +310,22 @@ private:
         startPage(next, start);
     }
 
+    // Whether the pages of the base from this one on show a hidden paragraph at the end only if it shows
+    // here.
+    bool endsAlike(std::size_t page) const {
+        const auto from = base_.reach.begin() + static_cast<std::ptrdiff_t>(page);
+        const auto hasText = &LayoutState::Reach::hasText;
+        return std::any_of(from, base_.reach.end(), std::mem_fn(hasText)) ||
+               std::any_of(base_.reach.begin(), from, std::mem_fn(hasText)) == hasText_;
+    }
+
     // Takes these pages of the base, and goes on behind them. Their leaf `from` in the base is `to` here.
     void take(std::size_t first, std::size_t last, std::size_t from, std::size_t to) {
         for (std::size_t i = first; i < last; ++i) {
             const LayoutState::Reach& reach = base_.reach[i];
             state_.pages.push_back(base_.pages[i]);
-            state_.reach.push_back({reach.end - from + to, reach.seen - from + to});
+            state_.reach.push_back({reach.end - from + to, reach.seen - from + to, reach.hasText});
+            hasText_ = hasText_ || reach.hasText;
         }
         const Checkpoint& start = state_.pages.back()->end;
         flows_.clear();
@@ -309,6 +346,10 @@ private:
         pieces_.clear();
         lastBreak_.reset();
         y_ = 0;
+        seen_ = 0;
+        hadText_ = hasText_;
+        if (flows_.empty()) // over hidden leaves, in which no notes count
+            firstFlow_ = next.leaf;
     }
 
     Checkpoint checkpointAt(const Place& place, bool isAfterBreak) {
@@ -351,10 +392,10 @@ private:
     // The lines of a leaf of this page, or of the one behind them. They are kept until the page ends, since
     // they may go to the next one.
     const Flow& flowOf(std::size_t leaf) {
-        if (leaf == firstFlow_ + flows_.size()) {
-            flows_.push_back(
-                {cache_.get(state_.document, state_.derived, leaves()[leaf], page_.body.rect.width, notes_),
-                 notes_});
+        while (leaf >= firstFlow_ + flows_.size()) { // hidden ones are passed over
+            flows_.push_back({cache_.get(state_.document, state_.derived,
+                                         leaves()[firstFlow_ + flows_.size()], page_.body.rect.width, notes_),
+                              notes_});
             notes_ = CountedFlow(flows_.back()).countTo(0xFFFFFFFF);
         }
         return flows_[leaf - firstFlow_].flow;
@@ -375,6 +416,9 @@ private:
     PageLayout page_;
     std::vector<Piece> pieces_;
     Emu y_ = 0;                      // the end of the last line, in the body
+    std::size_t seen_ = 0;           // the last leaf that was looked at to find the next one that shows
+    bool hasText_ = false;           // a paragraph is not hidden on it so far, or on a page before it
+    bool hadText_ = false;           // on one before it
     std::optional<Place> lastBreak_; // the last place on it where the rules let it end
     Place at_;                       // what comes next
 };

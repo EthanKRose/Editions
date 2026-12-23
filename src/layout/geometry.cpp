@@ -53,14 +53,43 @@ std::optional<Geometry::LineAt> Geometry::textNeighbour(LineAt at, bool isNext) 
 
 std::optional<Geometry::LineAt> Geometry::lineOf(const Caret& caret) const {
     const std::optional<std::size_t> leaf = leafOf(caret.position.block);
-    if (!leaf)
-        return std::nullopt;
+    return leaf ? lineOf(*leaf, caret) : std::nullopt;
+}
+
+bool Geometry::isHidden(std::size_t leaf) const {
+    const Leaf& found = state_.leaves->all[leaf];
+    const bool isReached = state_.isComplete() || (!state_.reach.empty() && leaf < state_.reach.back().end);
+    return found.paragraph && isReached && !lineOf(leaf, {{found.id(), 0}, Affinity::After});
+}
+
+std::optional<std::size_t> Geometry::shownFrom(std::size_t leaf, bool isNext) const {
+    const std::vector<Leaf>& leaves = state_.leaves->all;
+    while (leaf < leaves.size()) { // one before the first is behind the last
+        if (leaves[leaf].paragraph && !isHidden(leaf))
+            return leaf;
+        leaf = isNext ? leaf + 1 : leaf - 1;
+    }
+    return std::nullopt;
+}
+
+Caret Geometry::shown(const Caret& caret) const {
+    const std::optional<std::size_t> leaf = leafOf(caret.position.block);
+    if (!leaf || !isHidden(*leaf))
+        return caret;
+    for (const bool isNext : {false, true})
+        if (const auto closest = shownFrom(*leaf, isNext))
+            if (const auto place = endOf(*closest, !isNext))
+                return *place;
+    return caret;
+}
+
+std::optional<Geometry::LineAt> Geometry::lineOf(std::size_t leaf, const Caret& caret) const {
     // The last line that begins at the offset or before it.
     std::optional<LineAt> result;
     std::uint32_t offset = 0;
     const InlineContent* content = nullptr;
     const Line* line = nullptr;
-    const auto first = std::ranges::lower_bound(state_.reach, *leaf, {}, &LayoutState::Reach::end);
+    const auto first = std::ranges::lower_bound(state_.reach, leaf, {}, &LayoutState::Reach::end);
     for (auto page = static_cast<std::size_t>(first - state_.reach.begin()); page < state_.pages.size();
          ++page) {
         const std::vector<PlacedFragment>& items = state_.pages[page]->items;
@@ -80,7 +109,7 @@ std::optional<Geometry::LineAt> Geometry::lineOf(const Caret& caret) const {
                 result = LineAt{page, static_cast<std::size_t>(item - items.begin()), i};
             }
         }
-        if (state_.reach[page].end > *leaf)
+        if (state_.reach[page].end > leaf)
             return result;
     }
     // The paragraph may go on where there are no pages yet.
@@ -120,7 +149,8 @@ std::optional<Caret> Geometry::hitTest(std::size_t page, Point point) const {
     return LineView(state_, *closest).hit(point.x);
 }
 
-std::optional<PageRect> Geometry::caretRect(const Caret& caret) const {
+std::optional<PageRect> Geometry::caretRect(const Caret& asked) const {
+    const Caret caret = shown(asked);
     const std::optional<LineAt> at = lineOf(caret);
     if (!at)
         return std::nullopt;
@@ -137,6 +167,12 @@ std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::
     if (*last < *first || (*first == *last && to.offset < from.offset)) {
         std::swap(from, to);
         std::swap(first, last);
+    }
+    if (isHidden(*first)) {
+        first = shownFrom(*first, true);
+        if (!first || *first > *last)
+            return {};
+        from = {state_.leaves->all[*first].id(), 0};
     }
     std::vector<PageRect> result;
     const auto start = std::ranges::lower_bound(state_.reach, *first, {}, &LayoutState::Reach::end);
@@ -177,9 +213,8 @@ std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::
     return result;
 }
 
-Caret Geometry::moveCaret(const Caret& caret, Move move, Emu wantedX) const {
-    const std::vector<Leaf>& leaves = state_.leaves->all;
-    const auto isText = [](const Leaf& leaf) { return leaf.paragraph != nullptr; };
+Caret Geometry::moveCaret(const Caret& asked, Move move, Emu wantedX) const {
+    const Caret caret = shown(asked);
     const std::optional<LineAt> at = lineOf(caret);
     switch (move) {
     case Move::Left:
@@ -194,13 +229,11 @@ Caret Geometry::moveCaret(const Caret& caret, Move move, Emu wantedX) const {
     case Move::LineStart:
     case Move::LineEnd:
         return at ? LineView(state_, *at).end(move == Move::LineEnd) : caret;
-    case Move::DocumentStart: {
-        const auto first = std::ranges::find_if(leaves, isText);
-        return first == leaves.end() ? caret : endOf(*first, false).value_or(caret);
-    }
+    case Move::DocumentStart:
     case Move::DocumentEnd: {
-        const auto last = std::find_if(leaves.rbegin(), leaves.rend(), isText);
-        return last == leaves.rend() ? caret : endOf(*last, true).value_or(caret);
+        const bool isStart = move == Move::DocumentStart;
+        const auto end = shownFrom(isStart ? 0 : state_.leaves->all.size() - 1, isStart);
+        return end ? endOf(*end, !isStart).value_or(caret) : caret;
     }
     }
     return caret;
@@ -208,10 +241,11 @@ Caret Geometry::moveCaret(const Caret& caret, Move move, Emu wantedX) const {
 
 // ---- Moving ----
 
-std::optional<Caret> Geometry::endOf(const Leaf& leaf, bool isLast) const {
-    const auto length = static_cast<std::uint32_t>((*leaf.paragraph)->text.size());
-    const Caret end{{leaf.id(), isLast ? length : 0}, isLast ? Affinity::Before : Affinity::After};
-    const std::optional<LineAt> at = lineOf(end);
+std::optional<Caret> Geometry::endOf(std::size_t leaf, bool isLast) const {
+    const Leaf& found = state_.leaves->all[leaf];
+    const auto length = static_cast<std::uint32_t>((*found.paragraph)->text.size());
+    const Caret end{{found.id(), isLast ? length : 0}, isLast ? Affinity::Before : Affinity::After};
+    const std::optional<LineAt> at = lineOf(leaf, end);
     return at ? std::optional(LineView(state_, *at).placeOf(end)) : std::nullopt;
 }
 
@@ -247,8 +281,7 @@ Caret Geometry::moveByWord(const Caret& caret, bool isRight) const {
         return caret;
     const LineView view(state_, *at);
     const std::vector<Leaf>& leaves = state_.leaves->all;
-    std::size_t leaf = *found;
-    const std::u16string& text = (*leaves[leaf].paragraph)->text;
+    const std::u16string& text = (*leaves[*found].paragraph)->text;
     const bool isNext = isRight != view.isRightToLeft();
     const Position here = view.placeOf(caret).position;
     // Hidden words have no place of their own, so they are passed with the next one. Behind the end of a word
@@ -261,12 +294,8 @@ Caret Geometry::moveByWord(const Caret& caret, bool isRight) const {
                    : next.position.offset == offset && offset < here.offset)
             return next;
     }
-    while (isNext ? leaf + 1 < leaves.size() : leaf > 0) {
-        leaf = isNext ? leaf + 1 : leaf - 1;
-        if (leaves[leaf].paragraph)
-            return endOf(leaves[leaf], !isNext).value_or(caret);
-    }
-    return caret;
+    const auto leaf = shownFrom(isNext ? *found + 1 : *found - 1, isNext);
+    return leaf ? endOf(*leaf, !isNext).value_or(caret) : caret;
 }
 
 Caret Geometry::moveToLine(const Caret& caret, bool isDown, Emu wantedX) const {

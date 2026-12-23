@@ -206,6 +206,45 @@ TEST_CASE("a page is laid out again if what follows it has a say in its end") {
     editing.to(without(document, 1));
 }
 
+TEST_CASE("paragraphs that hide and show again") {
+    const Document document =
+        pages(rows(3), rows(2), hidden(p(u"a")), rows(2), rows(2), opaque(), rows(1), rows(3));
+    Editing editing(document);
+    const auto toggled = [](const Document& from, std::uint64_t block) {
+        return changed(from, block, [](Paragraph& each) {
+            each = each.mark.props->hidden ? [&] {
+                Paragraph shown = p(u"x\nx");
+                shown.id = each.id;
+                return shown;
+            }()
+                                           : hidden(each);
+        });
+    };
+    for (const std::uint64_t block : {1U, 2U, 3U, 4U, 5U, 7U, 8U}) {
+        INFO("block " << block);
+        editing.to(toggled(document, block));
+        editing.to(document);
+    }
+    // One after the other, until only the box and an empty line are left, and back again.
+    std::vector<Document> versions{document};
+    for (const std::uint64_t block : {8U, 1U, 5U, 2U, 7U, 4U})
+        versions.push_back(toggled(versions.back(), block));
+    for (const Document& each : versions)
+        editing.to(each);
+    CHECK(editing.state.pages.at(0)->items.back().fragment->block == BlockId{8});
+    editing.to(inserted(versions.back(), 0, rows(1), 100)); // before the box: the empty line goes
+    CHECK(editing.state.pages.at(0)->items.back().fragment->block == BlockId{6});
+    for (auto each = versions.rbegin(); each != versions.rend(); ++each)
+        editing.to(*each);
+    // The box alone on a page, so that the pages behind the change could be kept.
+    Document full = pages(opaque(), opaque(), hidden(p()));
+    full.finalSection = ref(section(100, 30));
+    editing.to(full);
+    REQUIRE(editing.state.pages.size() == 3);
+    editing.to(inserted(full, 0, rows(1), 100));
+    CHECK(editing.state.pages.size() == 3);
+}
+
 TEST_CASE("sections") {
     const auto ending = [](Paragraph paragraph, const SectionProps& props) {
         paragraph.mark.sectionBreak = ref(props);

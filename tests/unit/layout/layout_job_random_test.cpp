@@ -125,11 +125,23 @@ private:
     Ref<StyleSheet> from_, to_;
 };
 
-// The document with a change that no command makes yet: of a list, a style, the tab stops, a section or the
-// rows of a table.
+// The document with a change that no command of the generator makes: of a list, a style, the tab stops, a
+// section, the rows of a table, or of what paragraphs show.
 Document varied(Document document, std::mt19937& random) {
     const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
-    const std::size_t kind = pick(5);
+    const std::size_t kind = pick(8);
+    if (kind > 4) {
+        // One paragraph, or all but a few.
+        const Paragraphs all = paragraphsOf(document); // those of other stories change nothing
+        const std::size_t one = pick(all.size());
+        const bool isMost = pick(4) == 0;
+        BlockList list = body(document);
+        std::size_t index = 0;
+        for (const auto& [id, paragraph] : all)
+            if ((index++ == one) != isMost)
+                list = withParagraph(list, id, [&](Paragraph& each) { each = hidden(each); });
+        return withBody(document, list);
+    }
     if (kind == 0 && !document.numbering->abstracts.empty()) {
         Numbering numbering = *document.numbering;
         std::vector<NumberingLevel>& levels = numbering.abstracts[pick(numbering.abstracts.size())].levels;

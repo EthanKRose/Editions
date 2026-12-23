@@ -29,6 +29,9 @@ namespace de {
 //   where it is full if there is none. Not allowed are places behind a paragraph that is kept with the next,
 //   in one whose lines are kept together, and in one with widow and orphan control behind its first line or
 //   before its last one.
+// - A paragraph of which all is hidden, its mark too, is on no page, and the ones around it are neighbours.
+// If
+//   the document has no other paragraph, the last one shows as an empty line, for the caret.
 // - The space before a paragraph is left out at the top of a page, except at the start of the document and
 //   behind a page or section break. The space behind it needs no room.
 // - A page or column break in the text, a paragraph with a page break before, and each section start a new

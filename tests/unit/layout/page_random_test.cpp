@@ -24,7 +24,8 @@ using namespace de::test;
 
 namespace {
 
-// What must be on the pages: every paragraph and opaque block of the body, in order.
+// What must be on the pages: every paragraph and opaque block of the body, in order, but no paragraph that is
+// all hidden, unless there is no other: then the last one.
 struct ExpectedLeaf {
     BlockId block;
     Ref<Paragraph> paragraph; // null: an opaque block
@@ -33,19 +34,31 @@ struct ExpectedLeaf {
 };
 std::vector<ExpectedLeaf> leavesOf(const Document& document) {
     std::vector<ExpectedLeaf> result;
-    bool isNewSection = false;
+    bool isNewSection = false, hasText = false;
+    const DerivedData derived = computeDerivedData(document);
+    std::optional<ExpectedLeaf> lastHidden;
     // The styles of tables hold nothing for paragraphs that counts here.
     StyleResolver resolver;
     eachNode(body(document), [&]([[maybe_unused]] const auto& node) {
         if constexpr (std::is_same_v<decltype(node), const Ref<Paragraph>&>) {
             const Ref<ParagraphProps> props = resolver.paragraph(document, node->props);
-            result.push_back({node->id, node, props, isNewSection || props->pageBreakBefore.value()});
+            const ExpectedLeaf leaf{node->id, node, props, isNewSection || props->pageBreakBefore.value()};
+            if (resolver.run(document, node->props, node->mark.props)->hidden.value() &&
+                inlineContent(document, *node, derived, RevisionView::AllMarkup, resolver).text.empty()) {
+                lastHidden = leaf;
+                isNewSection = isNewSection || node->mark.sectionBreak;
+                return;
+            }
+            result.push_back(leaf);
+            hasText = true;
             isNewSection = node->mark.sectionBreak != nullptr;
         } else if constexpr (std::is_same_v<decltype(node), const Ref<OpaqueBlock>&>) {
             result.push_back({node->id, nullptr, nullptr, isNewSection});
             isNewSection = false;
         }
     });
+    if (!hasText)
+        result.push_back(lastHidden.value());
     return result;
 }
 
@@ -151,7 +164,7 @@ void checkPageEnds(const LayoutState& state, const std::vector<Shown>& lines,
 } // namespace
 
 TEST_CASE("the pages of random documents have all text in order and keep to the rules") {
-    std::size_t pages = 0, unbroken = 0;
+    std::size_t pages = 0, unbroken = 0, hidden = 0;
     for (std::uint32_t seed = 1; seed <= 300; ++seed) {
         INFO("seed " << seed);
         std::mt19937 random(seed);
@@ -178,7 +191,9 @@ TEST_CASE("the pages of random documents have all text in order and keep to the 
         }
         pages += state.pages.size();
         unbroken += leaves.size();
+        hidden += Leaves(document).all.size() - leaves.size();
     }
     CHECK(pages > 3000);
     CHECK(unbroken > 1000);
+    CHECK(hidden > 200);
 }

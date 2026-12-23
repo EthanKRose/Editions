@@ -71,6 +71,8 @@ public:
     // The leaf is one of this document. `notesBefore` is how many numbered notes are before it.
     Flow get(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
              std::uint32_t notesBefore);
+    // Whether the leaf is a paragraph of which all is hidden, its mark too, so that pages leave it out.
+    bool isHidden(const Document& document, const DerivedData& derived, const Leaf& leaf);
     // Only the text of a paragraph.
     Ref<InlineContent> content(const Document& document, const DerivedData& derived, const Leaf& leaf);
 

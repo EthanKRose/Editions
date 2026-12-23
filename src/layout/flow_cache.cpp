@@ -121,6 +121,15 @@ Flow FlowCache::get(const Document& document, const DerivedData& derived, const 
     return result;
 }
 
+bool FlowCache::isHidden(const Document& document, const DerivedData& derived, const Leaf& leaf) {
+    if (!leaf.paragraph)
+        return false;
+    const Paragraph& paragraph = **leaf.paragraph;
+    return resolver_.run(document, paragraph.props, paragraph.mark.props, leaf.place)
+               ->hidden.value_or(false) &&
+           content(document, derived, leaf)->text.empty();
+}
+
 Ref<InlineContent> FlowCache::content(const Document& document, const DerivedData& derived,
                                       const Leaf& leaf) {
     return contents_.get(document, *leaf.paragraph, derived, RevisionView::AllMarkup, resolver_, leaf.place);

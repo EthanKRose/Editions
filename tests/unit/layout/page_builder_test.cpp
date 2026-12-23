@@ -141,6 +141,42 @@ TEST_CASE("lines that are kept together, widows and orphans") {
     CHECK(itemsOn(rows(3), rows(3)) == Items{{{1, 3}, {2, 2}}, {{2, 1}}});     // without control
 }
 
+TEST_CASE("a paragraph that is all hidden takes no line and no space") {
+    ParagraphProps spaced;
+    spaced.spaceBefore = spaced.spaceAfter = pt(5);
+    const LayoutState state = laidOut(
+        pages(with(spaced, rows(1)), hidden(with(spaced, rows(3))), hidden(p()), with(spaced, rows(1))));
+    CHECK(itemsOf(state) == Items{{{1, 1}, {4, 1}}});
+    CHECK(state.pages[0]->items[1].origin.y == pt(10 + 5 + 10 + 10));
+    // Its mark or its text alone takes one.
+    Paragraph onlyText = hidden(p(u"x")), onlyMark = onlyText;
+    onlyText.mark = {};
+    onlyMark.runs = p(u"x").runs;
+    CHECK(itemsOn(rows(1), onlyText, onlyMark, rows(1)) == Items{{{1, 1}, {2, 1}, {3, 1}, {4, 1}}});
+
+    // No break comes from it, and a paragraph is kept with the next one that shows.
+    CHECK(itemsOn(rows(1), hidden(with(only(&ParagraphProps::pageBreakBefore, true), p())), rows(1)) ==
+          Items{{{1, 1}, {3, 1}}});
+    CHECK(itemsOn(rows(4), rows(1, keepNext()), hidden(p(u"x")), rows(2)) ==
+          Items{{{1, 4}}, {{2, 1}, {4, 2}}});
+    CHECK(itemsOn(rows(4), rows(1), hidden(rows(1, keepNext())), rows(2)) ==
+          Items{{{1, 4}, {2, 1}}, {{4, 2}}});
+    // At both ends of a page, in a section of its own, and at the end of the document.
+    CHECK(itemsOn(hidden(p()), rows(5), hidden(p()), hidden(p()), rows(5), hidden(p())) ==
+          Items{{{2, 5}}, {{5, 5}}});
+    Paragraph alone = hidden(p(u"x"));
+    alone.mark.sectionBreak = ref(section(200, 20));
+    CHECK(itemsOn(rows(1), alone, rows(1)) == Items{{{1, 1}}, {{3, 1}}});
+    CHECK(itemsOn(p({r(u"a"), obj(Break{})}), hidden(p())) == Items{{{1, 1}}});
+}
+
+TEST_CASE("a document of hidden paragraphs only shows the last of them as an empty line") {
+    CHECK(itemsOn(hidden(p(u"x"))) == Items{{{1, 1}}});
+    CHECK(itemsOn(hidden(p(u"x")), hidden(p(u"y")), hidden(p())) == Items{{{3, 1}}});
+    CHECK(itemsOn(hidden(p(u"x")), opaque(), hidden(p(u"y"))) == Items{{{2, 1}, {3, 1}}});
+    CHECK(itemsOn(rows(1), opaque(), hidden(p(u"y"))) == Items{{{1, 1}, {2, 1}}});
+}
+
 TEST_CASE("space between paragraphs, and at the top of a page") {
     ParagraphProps props;
     props.spaceBefore = pt(15);

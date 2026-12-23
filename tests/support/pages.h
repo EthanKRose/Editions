@@ -38,6 +38,24 @@ inline Paragraph rows(int count, ParagraphProps props = {}) {
     return with(std::move(props), p(text));
 }
 
+// The paragraph with all of its text and its mark hidden, so that it takes no line.
+inline Paragraph hidden(Paragraph paragraph) {
+    std::vector<Run> runs;
+    for (Run run : paragraph.runs) {
+        RunProps props = *run.props;
+        props.hidden = true;
+        run.props = ref(std::move(props));
+        if (!runs.empty() && sameAttributes(runs.back(), run))
+            runs.pop_back();
+        runs.push_back(std::move(run));
+    }
+    paragraph.runs = std::move(runs);
+    RunProps mark = *paragraph.mark.props;
+    mark.hidden = true;
+    paragraph.mark.props = ref(std::move(mark));
+    return paragraph;
+}
+
 // Gives paragraphs properties that matter for pages, more text, breaks and pictures, and all sections small
 // pages of several sizes.
 inline Document withLayout(Document document, std::mt19937& random) {
@@ -92,6 +110,8 @@ inline Document withLayout(Document document, std::mt19937& random) {
             changed.objects.insert(changed.objects.end(), added.objects.begin(), added.objects.end());
             if (changed.mark.sectionBreak)
                 changed.mark.sectionBreak = section();
+            if (maybe(5))
+                changed = hidden(changed);
         });
     document = withStory(document, std::move(story));
     document.finalSection = section();
