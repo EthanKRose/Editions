@@ -91,6 +91,8 @@ public:
 
     // Paragraphs left before the block with the last end, the outermost first. Their marks are selected.
     std::vector<BlockId> leftBefore;
+    // Paragraphs left with the mark, and so the section break, of another one, and that one.
+    std::vector<std::pair<BlockId, BlockId>> movedEnds;
 
 private:
     Block cleared(const Block& block, const Part& part) {
@@ -133,8 +135,7 @@ private:
     // of the first paragraph among them, so positions in those after it meet in it. Those in tables before it
     // go to the paragraph before them, as when a tracked deletion of these is accepted. `previous` and `next`
     // are the blocks around them that are not fully selected.
-    static Ref<Paragraph> restOf(const std::vector<Block>& between, const Block* previous,
-                                 const Block* next) {
+    Ref<Paragraph> restOf(const std::vector<Block>& between, const Block* previous, const Block* next) {
         std::vector<const Paragraph*> all, direct;
         for (const Block& each : between) {
             if (const auto* paragraph = std::get_if<Ref<Paragraph>>(&each))
@@ -168,6 +169,7 @@ private:
         result.id = (direct.empty() ? all : direct).front()->id;
         setAttrs(result, attrsOf(like));
         result.mark.marks = nullptr;
+        movedEnds.emplace_back(result.id, like.id);
         return std::make_shared<const Paragraph>(std::move(result));
     }
 };
@@ -209,17 +211,19 @@ std::vector<BlockId> clearBetween(Draft& draft, BlockId from, BlockId to) {
     };
     if (depth == 0) {
         replaceBlocks(fromPath->story->blocks, fromPath->story->id);
-        return clearing.leftBefore;
+    } else {
+        std::visit(
+            [&]([[maybe_unused]] const auto& node) {
+                using Node = std::remove_cvref_t<decltype(*node)>;
+                if constexpr (holdsBlocks<Node>)
+                    replaceBlocks(node->children, node->id);
+                else if constexpr (!isLeaf<Node>)
+                    replaceNodes(childrenOf(*node), node->id);
+            },
+            fromPath->levels[fromPath->levels.size() - depth].node);
     }
-    std::visit(
-        [&]([[maybe_unused]] const auto& node) {
-            using Node = std::remove_cvref_t<decltype(*node)>;
-            if constexpr (holdsBlocks<Node>)
-                replaceBlocks(node->children, node->id);
-            else if constexpr (!isLeaf<Node>)
-                replaceNodes(childrenOf(*node), node->id);
-        },
-        fromPath->levels[fromPath->levels.size() - depth].node);
+    for (const auto& [now, old] : clearing.movedEnds)
+        draft.moveSectionEnd(now, old);
     return clearing.leftBefore;
 }
 

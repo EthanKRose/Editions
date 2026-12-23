@@ -67,6 +67,11 @@ private:
     bool touchesMarkers_ = false;
 };
 
+// For a tracked edit that adds sections, made from the document `before`. Those that come before breaks that
+// are marked as deleted name the headers and footers that the last of these shows, as they would without
+// tracking (see Draft::keepHeaders). In sections.cpp.
+void nameHeadersOverDeleted(Draft& draft, const Document& before);
+
 // The paragraph with this ID, or null.
 Ref<Paragraph> findParagraph(const Document& document, BlockId id);
 

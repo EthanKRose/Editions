@@ -314,6 +314,32 @@ TEST_CASE("deleting a new section break leaves the header") {
     CHECK(s.headers() == u"head");
 }
 
+TEST_CASE("a section break over another one keeps the header, tracked as well") {
+    // In a list, which has to start with a paragraph, the new break comes before the deleted one.
+    for (const std::u16string_view text : {u"W({a[%} {b}S F({c]d} {e}))", u"{a[b} {c}S {d]e}"}) {
+        for (const std::u16string_view author : {u"", u"Ann"}) {
+            Session s(text, author);
+            const Selection selection = s.editor->selection();
+            s.edit(0);
+            s.type(u"head");
+            s.editor->setTracking(false);
+            s.run(resolveRevisions(s.editor->context(), {}, Resolution::Accept));
+            s.editor->setTracking(!author.empty());
+            REQUIRE(s.editor->setSelection(selection).ok());
+            const Document before = s.document();
+            s.run(sectionBreak(s.editor->context()));
+            CHECK(s.headers() == (author.empty() ? u"head head" : u"head head head"));
+            if (!author.empty()) {
+                s.run(resolveRevisions(s.editor->context(), {}, Resolution::Reject));
+                CHECK(s.document() == before);
+                REQUIRE(s.editor->undo());
+            }
+            s.run(resolveRevisions(s.editor->context(), {}, Resolution::Accept));
+            CHECK(s.headers() == u"head head");
+        }
+    }
+}
+
 TEST_CASE("the section that stays when a break goes shows the header it did before") {
     const auto caretIn = [](Session& s, std::size_t paragraph) {
         const Position place{blockId(body(s.document()).at(paragraph)), 0};
@@ -363,6 +389,16 @@ TEST_CASE("the section that stays when a break goes shows the header it did befo
         CHECK(now.footerFirst == shown.footerFirst);
         CHECK(now.footerEven == shown.footerEven);
         CHECK(s.document().stories->size() == count);
+    }
+    SECTION("a break that stays at the end of a content control") {
+        Session s(u"W({a[b} {c} {d}S) {e}S {f]g}");
+        const Selection selection = s.editor->selection();
+        s.edit(1);
+        s.type(u"x");
+        REQUIRE(s.editor->setSelection(selection).ok());
+        CHECK(s.headers() == u"- x x");
+        s.type(u"z");
+        CHECK(s.headers() == u"- x");
     }
     SECTION("text, a break and a paste in the place of breaks") {
         for (const int edit : {0, 1, 2}) {
