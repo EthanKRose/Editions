@@ -442,6 +442,30 @@ TEST_CASE("a soft hyphen shows only where a line ends in it") {
     CHECK(line.visual.front().clusters.front() == 1);
 }
 
+TEST_CASE("a soft hyphen shows also where it stands in a ligature or a kerned pair") {
+    const auto shaper = makeQtTextShaper();
+    const Row o{0, 605, {{82}}}, f{1, 344, {{73}}};
+
+    const auto between = shaper->shape(u"of\u00ADfice", all(font(u"Noto Sans")), ltr);
+    checkClusters(shaper->clusters(*between),
+                  {{u"Noto Sans",
+                    false,
+                    {o, {1, 946 / 3.0}, {2, 0}, {3, 946 / 3.0}, {4, 946 / 3.0}, {5, 480}, {6, 564}}}});
+    checkLine(shaper->line(*between, 0, 3), {{u"Noto Sans", false, {o, f, {2, 322, {{16}}}}}});
+    checkLine(shaper->line(*between, 0, 2), {{u"Noto Sans", false, {o, f}}});
+    checkLine(shaper->line(*between, 2, 3), {{u"Noto Sans", false, {{2, 322, {{16}}}}}});
+    checkLine(shaper->line(*between, 3, 5), {{u"Noto Sans", false, {{3, 301, {{1654}}}, {4, 301}}}});
+
+    const auto last = shaper->shape(u"of\u00ADi", all(font(u"Noto Sans")), ltr);
+    checkLine(shaper->line(*last, 0, 3), {{u"Noto Sans", false, {o, f, {2, 322, {{16}}}}}});
+    checkLine(shaper->line(*last, 3, 4), {{u"Noto Sans", false, {{3, 258, {{76}}}}}});
+
+    const auto kerned = shaper->shape(u"A\u00ADV", all(font(u"Noto Sans")), ltr);
+    checkLine(shaper->line(*kerned, 0, 2), {{u"Noto Sans", false, {{0, 599, {{36}}}, {1, 322, {{16}}}}}});
+    checkLine(shaper->line(*kerned, 0, 3),
+              {{u"Noto Sans", false, {{0, 599, {{36}}}, {1, 0}, {2, 600, {{57}}}}}});
+}
+
 TEST_CASE("tabs, line breaks and objects have no width and no glyph") {
     check(u"a\tb\n\uFFFC", all(font(u"Noto Sans")), ltr,
           {{u"Noto Sans", false, {{0, 561, {{68}}}, {1, 0}, {2, 615, {{69}}}, {3, 0}, {4, 0}}}});

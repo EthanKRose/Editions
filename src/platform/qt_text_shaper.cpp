@@ -512,13 +512,22 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
         const ClusterDetails& details = shaped.details[first];
         const Style& style = shaped.styles[details.style];
         const std::size_t end = shaped.ligatureEnd(first);
-        const auto parts = static_cast<Emu>(end - first);
+        // Invisible characters, such as a soft hyphen, get no share of a ligature.
+        const auto visible = [&](std::size_t k) {
+            return end - first == 1 ||
+                   QChar::category(shaped.text[shaped.clusters[k].begin]) != QChar::Other_Format;
+        };
+        Emu parts = 0, part = 0;
+        for (std::size_t k = first; k < end; ++k)
+            parts += visible(k) ? 1 : 0;
         const Emu width = scaled(widths[first], style.font.size);
         const Emu spacing = details.glyphCount > 0 ? style.letterSpacing : 0;
         for (std::size_t k = first; k < end; ++k) {
-            const auto part = static_cast<Emu>(k - first);
+            if (!visible(k))
+                continue;
             const Emu share = width * (part + 1) / parts - width * part / parts;
             shaped.clusters[k].advance = std::max<Emu>(0, share + spacing);
+            ++part;
         }
         if (shaped.runs[details.run].rightToLeft) // the space behind is on the left
             for (std::size_t g = details.firstGlyph; g < details.firstGlyph + details.glyphCount; ++g)
@@ -554,18 +563,22 @@ LineGlyphs QtTextShaper::line(const ShapedText& text, std::uint32_t begin, std::
             from, to,
             shapeParagraph(shown, {&span, 1}, rightToLeft ? Direction::RightToLeft : Direction::LeftToRight)};
     };
+    const bool hyphen =
+        last < shaped.clusters.size() && shaped.text[shaped.clusters[last - 1].begin] == softHyphen;
+    const std::size_t textEnd = hyphen ? last - 1 : last;
     const auto replaceCut = [&](Replacement& part, std::size_t cluster) {
         const std::size_t from = std::max<std::size_t>(shaped.details[cluster].ligature, first);
-        const std::size_t to = std::min(shaped.ligatureEnd(cluster), last);
+        const std::size_t to = std::min(shaped.ligatureEnd(cluster), textEnd);
         if (from > shaped.details[cluster].ligature || to < shaped.ligatureEnd(cluster)) {
             const std::size_t at = shaped.clusters[from].begin;
             replace(part, from, to, std::u16string_view(shaped.text).substr(at, shaped.end(to - 1) - at));
         }
     };
-    replaceCut(replacements[0], first);
-    if (last - 1 >= shaped.ligatureEnd(first))
-        replaceCut(replacements[1], last - 1);
-    if (last < shaped.clusters.size() && shaped.text[shaped.clusters[last - 1].begin] == softHyphen)
+    if (first < textEnd)
+        replaceCut(replacements[0], first);
+    if (textEnd > shaped.ligatureEnd(first))
+        replaceCut(replacements[1], textEnd - 1);
+    if (hyphen)
         replace(replacements[2], last - 1, last, u"-");
 
     // From left to right. Spaces at the end stand at the end of the paragraph's direction.
