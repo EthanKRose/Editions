@@ -1,9 +1,11 @@
 #include "core/derived/outline.h"
 
+#include "core/base/document_limits.h"
 #include "support/fields.h"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
@@ -59,7 +61,7 @@ TEST_CASE("a heading shows its visible text in one line", "[outline]") {
 
 TEST_CASE("fields inside a saved result show theirs, up to a depth", "[outline]") {
     Piece nested = r(u"deepest");
-    for (int depth = 0; depth < 1000; ++depth) {
+    for (std::size_t depth = 0; depth < 3 * DocumentLimits().fieldNesting; ++depth) {
         Field around;
         around.spec.kind = FieldKind::Unknown;
         around.cached = slice({r(u"("), nested});
