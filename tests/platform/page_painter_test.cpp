@@ -15,6 +15,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -745,6 +746,42 @@ TEST_CASE("paint: text whose font is another one here is shaped again") {
         for (int x = 0; x < expected.width(); ++x)
             wrong += std::abs(qGray(expected.pixel(x, y)) - qGray(again.pixel(x, y))) > 60 ? 1U : 0U;
     CHECK(wrong == 0);
+}
+
+// The shortest of a few times that painting takes at 200% on a sharp screen, in milliseconds.
+double timeToPaint(const PageLayout& page) {
+    constexpr double sharp = 16.0 / 3;
+    double shortest = 1e9;
+    for (int i = 0; i < 3; ++i) {
+        const auto start = std::chrono::steady_clock::now();
+        painted(page, sharp);
+        const std::chrono::duration<double, std::milli> taken = std::chrono::steady_clock::now() - start;
+        shortest = std::min(shortest, taken.count());
+    }
+    return shortest;
+}
+
+TEST_CASE("paint: a page full of waves takes no longer than a few frames") {
+    // As one line, the waves of each of these pages took over 600 ms, now about 10. The bound is for slow
+    // machines.
+    constexpr double most = 200;
+    ParagraphProps props;
+    props.borderTop = props.borderBottom = props.borderStart = props.borderEnd =
+        Border{BorderStyle::Wave, 4, pt(1), {}};
+    std::vector<Block> boxes, lines;
+    const RunProps small = only(&RunProps::size, pt(11));
+    RunProps waved = small;
+    waved.underline = Underline{UnderlineStyle::Wave, {}};
+    for (int i = 0; i < 30; ++i) {
+        props.indentStart = pt(i % 2); // so that no two share a box
+        boxes.push_back(block(with(props, p({r(u"Text", small)}))));
+        lines.push_back(block(p({r(std::u16string(78, u'x'), waved)})));
+    }
+    const auto pageOf = [](const std::vector<Block>& all) {
+        return laidOut(withBody(doc(p()), Numberer(1).list(BlockList(all))), 450, 1200).pages.at(0);
+    };
+    CHECK(timeToPaint(*pageOf(boxes)) < most);
+    CHECK(timeToPaint(*pageOf(lines)) < most);
 }
 
 TEST_CASE("paint: only the lines in an area") {

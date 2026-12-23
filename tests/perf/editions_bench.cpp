@@ -104,6 +104,28 @@ public:
         return withBody(defaultA4(), Numberer(1).list(blocks(p(std::move(text)))));
     }
 
+    // A page of paragraphs with borders in all styles, most of them waves, and wave underlines.
+    Document borderedPage() {
+        std::vector<Block> list;
+        for (std::uint8_t i = 0; i < 24; ++i) {
+            const bool isWave = i % 2 == 0;
+            constexpr std::uint8_t styles = 9; // all but None
+            const Border border{isWave ? BorderStyle::Wave : static_cast<BorderStyle>(1 + i / 2 % styles),
+                                static_cast<std::uint32_t>(4 + i % 3 * 4),
+                                fromPoints(1),
+                                {}};
+            ParagraphProps props;
+            props.borderTop = props.borderBottom = props.borderStart = props.borderEnd = border;
+            props.shading = Shading{ShadingPattern::Clear, 0, {}, {false, 0xEEEEFF}};
+            Paragraph item = p(
+                {r(words(8)), r(words(5), only(&RunProps::underline, Underline{UnderlineStyle::Wave, {}}))});
+            item.props = ref(std::move(props));
+            list.push_back(block(std::move(item)));
+        }
+        list.push_back(block(p(words(40)))); // to type in
+        return withBody(defaultA4(), Numberer(1).list(BlockList(list)));
+    }
+
 private:
     // The same fonts and paper everywhere.
     static Document defaultA4() {
@@ -329,6 +351,14 @@ public:
         return result;
     }
 
+    // All that is in the window at a sharp zoom, drawn from nothing.
+    std::vector<double> redraw(int count) {
+        std::vector<double> result;
+        for (int i = 0; i < count; ++i) // another zoom each time, so no picture is left
+            result.push_back(frame([&] { canvas().setZoom(i % 2 == 0 ? 2 : 1.99); }));
+        return result;
+    }
+
     // Somewhere else, as with the scroll bar.
     std::vector<double> jump(int count, std::uint32_t seed) {
         QScrollBar& bar = *canvas().verticalScrollBar();
@@ -400,6 +430,11 @@ int main(int argc, char** argv) try {
     }
     std::printf("%zu pages at the end, seed %u, %s, pixel ratio %.1f\n", view.pages(), seed,
                 qPrintable(QGuiApplication::platformName()), view.canvas().devicePixelRatioF());
+
+    View bordered(documents.borderedPage());
+    bench.add("borders, 200%, drawn again", bordered.redraw(20));
+    bordered.goTo(0);
+    bench.add("borders, 200%, key", bordered.type(20));
 
     View longest(documents.longParagraph());
     longest.goTo(0);

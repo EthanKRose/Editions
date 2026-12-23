@@ -86,14 +86,13 @@ public:
         painter_.setRenderHint(QPainter::Antialiasing, true);
         QPen pen(color, thick, Qt::SolidLine, Qt::FlatCap);
         if (border.style == BorderStyle::Wave) {
-            painter_.setPen(pen);
             painter_.setClipRect(rect(3 * thick), Qt::IntersectClip);
             const double step = 2.0 * thick;
             QPolygonF points;
             for (auto i = static_cast<long>(std::floor((from - start) / step));
                  start + step * (static_cast<double>(i) - 1) < to; ++i)
                 points << point(start + step * static_cast<double>(i), at + (i % 2 != 0 ? 0.5 : 2.5) * thick);
-            painter_.drawPolyline(points);
+            drawZigzag(painter_, points, color, thick);
         } else {
             const double period = std::accumulate(pattern.begin(), pattern.end(), 0.0);
             const double begun = std::fmod((from - start) / thick, period);
@@ -165,6 +164,17 @@ void drawBorders(QPainter& painter, const QRectF& rect, const ParagraphBox& box)
     for (int i = 0; i < lineCount(box.right); ++i)
         lines.draw(box.right, false, top + fromTop(i), bottom - lines.inset(box.bottom, i),
                    right - 2 * i * lines.width(box.right) - lines.height(box.right));
+    painter.restore();
+}
+
+void drawZigzag(QPainter& painter, const QPolygonF& points, const QColor& color, double thickness) {
+    QList<QLineF> lines;
+    for (qsizetype i = 1; i < points.size(); ++i)
+        lines.push_back({points[i - 1], points[i]});
+    painter.save();
+    painter.setPen(QPen(color, thickness, Qt::SolidLine, Qt::SquareCap));
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.drawLines(lines);
     painter.restore();
 }
 

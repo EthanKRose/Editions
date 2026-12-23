@@ -4,6 +4,7 @@
 #include "layout/paragraph_box.h"
 
 #include <QColor>
+#include <QPolygonF>
 #include <QRectF>
 
 class QPainter;
@@ -20,5 +21,9 @@ QColor colorOf(const Shading& shading);
 // origin. Shading that has no color draws nothing.
 void fillBox(QPainter& painter, const QRectF& rect, const QColor& color);
 void drawBorders(QPainter& painter, const QRectF& rect, const ParagraphBox& box);
+
+// Draws the lines from point to point. Line by line, with ends that fill the corners: Qt takes 60 times as
+// long for one line with hundreds of corners.
+void drawZigzag(QPainter& painter, const QPolygonF& points, const QColor& color, double thickness);
 
 } // namespace de

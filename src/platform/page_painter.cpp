@@ -650,10 +650,7 @@ private:
         for (int i = 0; i < count; ++i)
             points << QPointF(left + 2 * half * i, i % 2 != 0 ? y - half : y + half);
         points << QPointF(right, y);
-        painter_.setPen(QPen(color, std::max(height / 3, pixel_)));
-        painter_.setRenderHint(QPainter::Antialiasing, true);
-        painter_.drawPolyline(points);
-        painter_.setRenderHint(QPainter::Antialiasing, false);
+        drawZigzag(painter_, points, color, std::max(height / 3, pixel_));
     }
 
     void drawUnderline(const Stretch& at, UnderlineStyle style, const QColor& color) {
