@@ -77,6 +77,8 @@ public:
     static Position placeBehind(const Document& document, const Range& range, bool isSelection,
                                 const Draft& untracked);
 
+    // The run of text that is to go, marked as deleted. Nothing if it goes for real.
+    std::optional<Run> deleted(Run run);
     // The run of text that takes the place of [from, to), marked as inserted. If I have inserted the text
     // there or next to it in this minute, it takes over the RevisionInfo of that.
     Run inserted(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, Run run);

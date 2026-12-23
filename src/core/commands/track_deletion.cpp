@@ -113,6 +113,13 @@ Ref<RevisionMarks> Revisions::deletedMarks(const Ref<RevisionMarks>& marks) {
     return onlyDeleted_;
 }
 
+std::optional<Run> Revisions::deleted(Run run) {
+    if (!isOn() || isMine(run.marks))
+        return {};
+    run.marks = deletedMarks(run.marks);
+    return run;
+}
+
 bool Revisions::goesForReal(const InlineObject& object, const Ref<RevisionMarks>& marks) const {
     if (!isMine(marks))
         return false;

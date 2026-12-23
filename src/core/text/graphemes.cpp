@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <span>
+#include <utility>
 
 namespace de {
 namespace {
@@ -164,21 +166,40 @@ void append(std::u16string& text, utf8proc_int32_t codePoint) {
     text += static_cast<char16_t>(0xDC00 + codePoint % 0x400);
 }
 
-// The full case folding. utf8proc has no full upper-casing, but this gives it for the letters without a
-// capital: they fold to those that they are written with.
+// The full case folding of a character.
+class Folding {
+public:
+    explicit Folding(utf8proc_int32_t codePoint) {
+        if (codePoint < 0x80) {
+            folded_.front() = utf8proc_tolower(codePoint);
+            return;
+        }
+        int state = 0;
+        const utf8proc_ssize_t count =
+            utf8proc_decompose_char(codePoint, folded_.data(), most, UTF8PROC_CASEFOLD, &state);
+        if (count > 0 && count <= most)
+            count_ = static_cast<std::size_t>(count);
+        else
+            folded_.front() = codePoint; // a surrogate
+    }
+    std::span<const utf8proc_int32_t> codePoints() const { return std::span(folded_).first(count_); }
+
+private:
+    static constexpr utf8proc_ssize_t most = 8;
+    std::array<utf8proc_int32_t, most> folded_{};
+    std::size_t count_ = 1;
+};
+
+// utf8proc has no full upper-casing, but the letters without a capital fold to those that they are written
+// with.
 void appendUpper(std::u16string& text, utf8proc_int32_t codePoint) {
-    std::array<utf8proc_int32_t, 8> folded{};
-    int state = 0;
-    const utf8proc_ssize_t count =
-        codePoint < 0x80
-            ? 1
-            : utf8proc_decompose_char(codePoint, folded.data(), folded.size(), UTF8PROC_CASEFOLD, &state);
-    if (count < 2 || utf8proc_category(codePoint) == UTF8PROC_CATEGORY_LU) {
+    const Folding folding(codePoint);
+    if (folding.codePoints().size() < 2 || utf8proc_category(codePoint) == UTF8PROC_CATEGORY_LU) {
         append(text, utf8proc_toupper(codePoint));
         return;
     }
-    for (std::size_t i = 0; i < static_cast<std::size_t>(count); ++i)
-        append(text, utf8proc_toupper(folded.at(i)));
+    for (const utf8proc_int32_t each : folding.codePoints())
+        append(text, utf8proc_toupper(each));
 }
 
 // Marks and joiners, which are drawn with the letter before them.
@@ -289,6 +310,38 @@ UpperText upperCase(std::u16string_view text) {
             result.parts.push_back(part);
         }
         offset += each.length;
+    }
+    return result;
+}
+
+FoldedText foldCase(std::u16string_view text) {
+    FoldedText result;
+    result.text.reserve(text.size());
+    result.origins.reserve(text.size() + 1);
+    for (std::size_t offset = 0; offset < text.size();) {
+        const CodePoint each = codePointAt(text, offset);
+        const Folding folding(each.value);
+        for (const utf8proc_int32_t codePoint : folding.codePoints())
+            append(result.text, codePoint);
+        result.origins.resize(result.text.size(), static_cast<std::uint32_t>(offset));
+        offset += each.length;
+    }
+    result.origins.push_back(static_cast<std::uint32_t>(text.size()));
+    return result;
+}
+
+std::vector<TextBreak> breaksOf(std::u16string_view text) {
+    std::vector<TextBreak> result(text.size() + 1);
+    result.front() = result.back() = TextBreak::Word;
+    utf8proc_int32_t state = 0;
+    CharClass last = CharClass::Single;
+    std::size_t previous = unknown;
+    for (std::size_t begin = 0; begin < text.size();) {
+        const std::size_t end = boundaryAfter(text, begin, state);
+        const CharClass kind = clusterClass(text, begin, end, previous);
+        result[begin] = kind != last || kind == CharClass::Single ? TextBreak::Word : TextBreak::Grapheme;
+        last = kind;
+        previous = std::exchange(begin, end);
     }
     return result;
 }

@@ -733,6 +733,7 @@ const std::vector<EditCommand>& editCommands() {
             {"wait", 2, pause},
         };
         std::ranges::move(layoutCommands(), std::back_inserter(result));
+        std::ranges::move(findCommands(), std::back_inserter(result));
         return result;
     }();
     return commands;

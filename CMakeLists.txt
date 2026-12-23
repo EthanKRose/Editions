@@ -44,6 +44,7 @@ if(BUILD_TESTING)
         tests/unit/core/fields_test.cpp
         tests/unit/core/format_commands_test.cpp
         tests/unit/core/graphemes_test.cpp
+        tests/unit/core/find_test.cpp
         tests/unit/core/images_test.cpp
         tests/unit/core/letter_case_test.cpp
         tests/unit/core/legal_text_test.cpp
@@ -93,6 +94,7 @@ if(BUILD_TESTING)
 
     add_executable(de_layout_tests
         tests/property/edit_commands.cpp
+        tests/property/find_commands.cpp
         tests/property/generator.cpp
         tests/property/layout_commands.cpp
         tests/property/start_document.cpp
@@ -149,6 +151,7 @@ if(BUILD_TESTING)
     # Random edits. The sequences are shared out among several test cases, so that CTest runs them in parallel.
     add_executable(de_property_tests
         tests/property/edit_commands.cpp
+        tests/property/find_commands.cpp
         tests/property/generator.cpp
         tests/property/layout_commands.cpp
         tests/property/generator_test.cpp

@@ -60,6 +60,8 @@ enum class UndoLabel : std::uint8_t {
     InsertImage,
     ResizeImage,
     ImageText,
+    Replace,
+    ReplaceAll,
     UpdateContents,
     AddComment,
     ReplyToComment,

@@ -2,7 +2,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <random>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -72,6 +74,41 @@ TEST_CASE("the parts of every character fit an offset map, and unpaired surrogat
         const bool isSame = !(each >= 0xD800 && each <= 0xDFFF) || result.text == text;
         if (!doesFit || !isSame || length != text.size() || upperLength != result.text.size())
             FAIL("code point " << static_cast<std::uint32_t>(each));
+    }
+}
+
+TEST_CASE("folded text is the same for all cases, and tells where it comes from") {
+    CHECK(foldCase(u"Stra\u00DFe").text == u"strasse");
+    CHECK(foldCase(u"STRASSE").text == u"strasse");
+    CHECK(foldCase(u"\u1E9E").text == u"ss");
+    CHECK(foldCase(u"\u03A3\u03C3\u03C2").text == u"\u03C3\u03C3\u03C3");
+    CHECK(foldCase(u"\u0130").text == u"i\u0307");
+    CHECK(foldCase(u"\U00010400").text == u"\U00010428");
+    CHECK(foldCase(u"a\u00DF\U00010400z").origins == std::vector<std::uint32_t>{0, 1, 1, 2, 2, 4, 5});
+    CHECK(foldCase(u"").origins == std::vector<std::uint32_t>{0});
+    CHECK(foldCase(std::u16string(1, char16_t{0xD800})).text == std::u16string(1, char16_t{0xD800}));
+}
+
+TEST_CASE("the breaks of a text are those that the other functions find one by one") {
+    const std::vector<std::u16string> pieces{
+        u"a",          u"b",          u" ",      u"\t",     u"\n",     u"\uFFFC",
+        u"'",          u".",          u"\u2019", u"\u0301", u"\u200D", u"\U0001F469",
+        u"\U0001F1E9", u"\U0001F1EA", u"\u05E9", u"\u4E00", u"\r"};
+    std::mt19937 random(7); // NOLINT(bugprone-random-generator-seed): tests are deterministic
+    for (int i = 0; i < 3000; ++i) {
+        std::u16string text;
+        for (auto count = random() % 12; count > 0; --count)
+            text += pieces[random() % pieces.size()];
+        const std::vector<TextBreak> breaks = breaksOf(text);
+        REQUIRE(breaks.size() == text.size() + 1);
+        for (std::size_t at = 0; at <= text.size(); ++at) {
+            const bool isCluster = at == 0 || nextGrapheme(text, at - 1) == at;
+            const bool isWord = at == 0 || at == text.size() || wordAt(text, at).begin == at;
+            INFO("text " << i << " offset " << at);
+            REQUIRE(breaks[at] == (isWord      ? TextBreak::Word
+                                   : isCluster ? TextBreak::Grapheme
+                                               : TextBreak::None));
+        }
     }
 }
 

@@ -49,4 +49,19 @@ struct UpperText {
 // capital becomes several, such as U+00DF, which becomes SS.
 UpperText upperCase(std::u16string_view text);
 
+// Text for comparing without regard to case, by the full case folding of Unicode without the rules of any
+// language: U+00DF is ss.
+struct FoldedText {
+    std::u16string text;
+    // For each unit where the character that it stands for begins, and at the end the length of the original.
+    std::vector<std::uint32_t> origins;
+};
+FoldedText foldCase(std::u16string_view text);
+
+// What is at an offset. Every end of a word is one of a cluster.
+enum class TextBreak : std::uint8_t { None, Grapheme, Word };
+// For each offset, the end included, whether a cluster ends or starts there, and also a range as wordAt()
+// gives it. Takes time in proportion to the text, whatever is in it.
+std::vector<TextBreak> breaksOf(std::u16string_view text);
+
 } // namespace de

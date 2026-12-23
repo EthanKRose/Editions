@@ -18,6 +18,7 @@ struct DocumentLimits {
     std::size_t pastedText = 2'000'000;
     std::size_t pastedParagraph = 200'000;
     std::size_t pastedParagraphs = 200'000;
+    std::size_t replacedText = 20'000'000; // units that one "replace all" adds
 };
 
 } // namespace de

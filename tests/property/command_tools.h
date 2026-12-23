@@ -22,5 +22,7 @@ std::size_t sizeOf(const Document& document);
 // Those for the look of tables, sections, styles and pictures, and for headers and footers, in
 // layout_commands.cpp.
 std::vector<EditCommand> layoutCommands();
+// Those of find and replace, in find_commands.cpp.
+std::vector<EditCommand> findCommands();
 
 } // namespace de::test::property
