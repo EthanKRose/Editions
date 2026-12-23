@@ -18,9 +18,13 @@ namespace de::shaping {
 
 namespace {
 
-bool isMark(char16_t c) {
+// Whether the code point at the offset joins what is before it: a mark or a zero width joiner.
+bool joinsBefore(const std::u16string& text, std::size_t offset) {
+    char32_t c = text[offset];
+    if (QChar::isHighSurrogate(c) && offset + 1 < text.size() && QChar::isLowSurrogate(text[offset + 1]))
+        c = QChar::surrogateToUcs4(text[offset], text[offset + 1]);
     const QChar::Category category = QChar::category(c);
-    return category == QChar::Mark_NonSpacing || category == QChar::Mark_SpacingCombining ||
+    return c == U'\u200D' || category == QChar::Mark_NonSpacing || category == QChar::Mark_SpacingCombining ||
            category == QChar::Mark_Enclosing;
 }
 
@@ -202,7 +206,19 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
         return true;
     };
 
-    std::vector<std::size_t> lineEndSpaces;
+    // Clusters that Qt does not measure right in their place: spaces at the end of a line, and a mark behind
+    // silent text, which Qt joins with the space that stands for that text.
+    std::vector<std::size_t> apart;
+    const auto isLoneMark = [&](std::size_t cluster) {
+        const std::size_t begin = shaped.clusters[cluster].begin;
+        return begin > 0 && isSilent(shaped.text[begin - 1]) && joinsBefore(shaped.text, begin);
+    };
+    // Some systems give direction marks and joiners an empty glyph, others none.
+    const auto dropEmptyGlyphs = [&](std::size_t cluster) {
+        if (widths[cluster] == 0 &&
+            QChar::category(shaped.text[shaped.clusters[cluster].begin]) == QChar::Other_Format)
+            shaped.glyphs.resize(shaped.details[cluster].firstGlyph);
+    };
     std::size_t i = 0;
     layout.beginLayout();
     for (QTextLine line = layout.createLine(); line.isValid() && i < count; line = layout.createLine()) {
@@ -225,17 +241,13 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
             const FontRequest& font = shaped.styles[details.style].font;
             if (details.glyphCount == 0)
                 details.firstGlyph = static_cast<std::uint32_t>(shaped.glyphs.size());
-            if (from >= spaces && !isSilent(shaped.text[from])) {
+            if ((from >= spaces && !isSilent(shaped.text[from])) || isLoneMark(i)) {
                 if (from == shaped.clusters[i].begin)
-                    lineEndSpaces.push_back(i);
+                    apart.push_back(i);
             } else if (!isSilent(shaped.text[from])) {
                 bool cut = false;
                 double width = read(line, from, to, font, widths[i], cut);
-                // Qt joins a mark with the space that stands for a tab before it: always cut, whatever
-                // follows.
-                const bool joinedBefore =
-                    from > 0 && isSilent(shaped.text[from - 1]) && isMark(shaped.text[from]);
-                while (cut && !joinedBefore && next < count && shaped.end(next - 1) == to && to < lineEnd) {
+                while (cut && next < count && shaped.end(next - 1) == to && to < lineEnd) {
                     to = std::min(shaped.end(next), lineEnd);
                     shaped.details[next].ligature = static_cast<std::uint32_t>(i);
                     ++next;
@@ -243,9 +255,7 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
                     width = read(line, from, to, font, widths[i], cut);
                 }
                 widths[i] = std::clamp(widths[i] + width, 0.0, maxPixels);
-                // Some systems give direction marks and joiners an empty glyph, others none.
-                if (widths[i] == 0 && QChar::category(shaped.text[from]) == QChar::Other_Format)
-                    shaped.glyphs.resize(details.firstGlyph);
+                dropEmptyGlyphs(i);
             }
             details.glyphCount = static_cast<std::uint32_t>(shaped.glyphs.size()) - details.firstGlyph;
             from = to;
@@ -256,25 +266,25 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
     }
     layout.endLayout();
 
-    // They are measured apart, together with the clusters on both sides, which may be kerned with them.
+    // Spaces are measured together with the clusters on both sides, which may be kerned with them.
     std::size_t previous = count;
     QString previousText;
-    for (const std::size_t space : lineEndSpaces) {
-        ClusterDetails& details = shaped.details[space];
+    for (const std::size_t cluster : apart) {
+        ClusterDetails& details = shaped.details[cluster];
         const auto neighbour = [&](std::size_t k) {
-            return k < count && shaped.details[k].style == details.style &&
+            return k < count && !isLoneMark(cluster) && shaped.details[k].style == details.style &&
                    shaped.end(k) - shaped.clusters[k].begin <= 8; // long clusters would cost too much
         };
-        const std::size_t offset = shaped.clusters[space].begin;
+        const std::size_t offset = shaped.clusters[cluster].begin;
         const std::size_t begin =
-            space > 0 && neighbour(space - 1) ? shaped.clusters[space - 1].begin : offset;
-        const std::size_t end = shaped.end(neighbour(space + 1) ? space + 1 : space);
+            cluster > 0 && neighbour(cluster - 1) ? shaped.clusters[cluster - 1].begin : offset;
+        const std::size_t end = shaped.end(neighbour(cluster + 1) ? cluster + 1 : cluster);
         const QString part =
             text.mid(static_cast<qsizetype>(begin), static_cast<qsizetype>(end - begin)) + wordJoiner;
         if (previous < count && shaped.details[previous].style == details.style && part == previousText) {
             details.firstGlyph = shaped.details[previous].firstGlyph; // in a long row of spaces
             details.glyphCount = shaped.details[previous].glyphCount;
-            widths[space] = widths[previous];
+            widths[cluster] = widths[previous];
             continue;
         }
         QTextLayout single(part, toFont(shaped.styles[details.style].font));
@@ -284,11 +294,12 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
         line.setNumColumns(static_cast<int>(part.size()));
         bool cut = false;
         details.firstGlyph = static_cast<std::uint32_t>(shaped.glyphs.size());
-        widths[space] =
-            read(line, offset - begin, offset - begin + 1, shaped.styles[details.style].font, 0, cut);
+        widths[cluster] = read(line, offset - begin, shaped.end(cluster) - begin,
+                               shaped.styles[details.style].font, 0, cut);
+        dropEmptyGlyphs(cluster);
         details.glyphCount = static_cast<std::uint32_t>(shaped.glyphs.size()) - details.firstGlyph;
         single.endLayout();
-        previous = space;
+        previous = cluster;
         previousText = part;
     }
 

@@ -64,6 +64,10 @@ QString familyInFile(const QRawFont& font) {
     return result;
 }
 
+QString toQString(std::u16string_view text) {
+    return QString::fromUtf16(text.data(), static_cast<qsizetype>(text.size()));
+}
+
 bool hasRightToLeft(const QString& text) {
     const QList<uint> codePoints = text.toUcs4();
     for (const uint c : codePoints) {
@@ -91,10 +95,6 @@ Emu scaled(double pixels, Emu size) {
 
 FontMetrics scaled(const LoadedFace& face, Emu size) {
     return {scaled(face.ascent, size), scaled(face.descent, size), scaled(face.leading, size)};
-}
-
-QString toQString(std::u16string_view text) {
-    return QString::fromUtf16(text.data(), static_cast<qsizetype>(text.size()));
 }
 
 QFont toFont(const FontRequest& request, bool ligatures) {

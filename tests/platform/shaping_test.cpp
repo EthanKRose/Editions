@@ -547,16 +547,32 @@ TEST_CASE("spaces before direction marks at the end of a line stand at its end")
     }
 }
 
-TEST_CASE("a mark behind a tab or an object takes nothing from the text after it") {
+TEST_CASE("a mark or joiner behind a tab or an object takes nothing from the text around it") {
     const auto shaper = makeQtTextShaper();
-    for (const char16_t* text : {u"\t\u0301To", u"\uFFFC\u0301To"}) {
-        const auto shaped = shaper->shape(text, all(font(u"Noto Sans")), ltr);
-        const auto clusters = shaper->clusters(*shaped);
-        REQUIRE(clusters.size() == 4);
-        CHECK(clusters[0].advance == 0);
-        const auto plain = shaper->shape(u"To", all(font(u"Noto Sans")), ltr);
-        CHECK(clusters[2].advance == shaper->clusters(*plain)[0].advance);
-        CHECK(clusters[3].advance == shaper->clusters(*plain)[1].advance);
+    const auto plain = shaper->shape(u"To", all(font(u"Noto Sans")), ltr);
+    for (const std::u16string silent : {u"\t", u"\n", u"\uFFFC"}) {
+        for (const std::u16string mark :
+             {u"\u0301", u"\u0301\u0323", u"\u200D", u"\u200C", u"\u20DD", u"\uFE0F", u"\U000E0100",
+              u"\U0001D165", u"\U0001D167", u"\U0001F3FD", u"\u200D\u0301"}) {
+            const std::u16string text = silent + mark + u"To";
+            const auto shaped = shaper->shape(text, all(font(u"Noto Sans")), ltr);
+            const auto clusters = shaper->clusters(*shaped);
+            const auto alone = shaper->shape(mark, all(font(u"Noto Sans")), ltr);
+            const LineGlyphs line = shaper->line(*shaped, 1, clusters[2].begin);
+            const LineGlyphs expected = shaper->line(*alone, 0, toEnd);
+            INFO("mark U+" << std::hex << static_cast<unsigned>(mark[0]) << std::dec << print(line)
+                           << print(expected));
+            REQUIRE(clusters.size() == 4);
+            CHECK(clusters[0].advance == 0);
+            CHECK(clusters[1].advance == expected.width);
+            CHECK(line.visual.size() == expected.visual.size());
+            for (std::size_t i = 0; i < std::min(line.visual.size(), expected.visual.size()); ++i) {
+                CHECK(line.visual[i].glyphs == expected.visual[i].glyphs);
+                CHECK(line.visual[i].positions == expected.visual[i].positions);
+            }
+            CHECK(clusters[2].advance == shaper->clusters(*plain)[0].advance);
+            CHECK(clusters[3].advance == shaper->clusters(*plain)[1].advance);
+        }
     }
 }
 
