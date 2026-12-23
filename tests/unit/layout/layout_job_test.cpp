@@ -1,0 +1,329 @@
+#include "layout/page_builder.h"
+
+#include "support/fake_shaper.h"
+#include "support/pages.h"
+
+#include <catch2/catch_message.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace de;
+using namespace de::test;
+
+namespace {
+
+// The layout of a document that is being edited.
+struct Editing {
+    FakeShaper shaper;
+    FlowCache cache{shaper};
+    LayoutState state;
+
+    explicit Editing(const Document& document) { to(document); }
+
+    // Goes to another version, checks the result against layout from nothing, and returns how many pages were
+    // laid out for it.
+    std::size_t to(const Document& document) {
+        const LayoutState before = state;
+        LayoutJob job(before, document, computeDerivedData(document, before.derived), cache);
+        while (job.step()) {
+        }
+        state = job.state();
+        FakeShaper fresh;
+        const LayoutState full = layoutAll(document, computeDerivedData(document), fresh);
+        CHECK(state.isComplete());
+        CHECK(state == full);
+        CHECK(state.reach == full.reach);
+        return static_cast<std::size_t>(
+            std::ranges::count_if(state.pages, [&before](const Ref<PageLayout>& page) {
+                return std::ranges::find(before.pages, page) == before.pages.end();
+            }));
+    }
+};
+
+template <class Change>
+Document changed(const Document& document, std::uint64_t block, const Change& change) {
+    return withBody(document, withParagraph(body(document), {block}, change));
+}
+Document withText(const Document& document, std::uint64_t block, const std::u16string& text) {
+    return changed(document, block, [&](Paragraph& each) {
+        const Paragraph other = p(text);
+        each.text = other.text;
+        each.runs = other.runs;
+    });
+}
+Document withProps(const Document& document, std::uint64_t block, const ParagraphProps& props) {
+    return changed(document, block, [&](Paragraph& each) { each.props = ref(props); });
+}
+Document without(const Document& document, std::size_t index, std::size_t count = 1) {
+    return withBody(document, body(document).erase(index, count));
+}
+Document inserted(const Document& document, std::size_t index, Paragraph added, std::uint64_t id) {
+    added.id = {id};
+    const std::vector<Block> one{block(std::move(added))};
+    return withBody(document, body(document).insert(index, one));
+}
+
+// A document of this many pages: paragraphs of two lines each, numbered from 1.
+Document longText(std::size_t count) {
+    std::vector<Block> list;
+    for (std::size_t i = 0; i < count * 5 / 2; ++i) {
+        Paragraph each = rows(2);
+        each.id = {i + 1};
+        list.push_back(block(std::move(each)));
+    }
+    return withBody(pages(p()), BlockList(list));
+}
+
+} // namespace
+
+TEST_CASE("typing one letter lays out no more than two pages and shapes one paragraph") {
+    const Document document = longText(100);
+    Editing editing(document);
+    REQUIRE(editing.state.pages.size() == 100);
+    for (const std::uint64_t block : {1U, 124U, 125U, 126U, 250U}) {
+        INFO("block " << block);
+        const std::size_t before = editing.shaper.shapings;
+        const Document typed = withText(editing.state.document, block, u"xy\nx");
+        CHECK(editing.to(typed) <= 2);
+        CHECK(editing.shaper.shapings == before + 2); // its two lines are two pieces of text
+    }
+    // An edit at each end in one step: all pages between them, but only the two paragraphs are shaped. The
+    // old versions are still in the cache.
+    const std::size_t before = editing.shaper.shapings;
+    CHECK(editing.to(document) == 100);
+    CHECK(editing.shaper.shapings == before);
+}
+
+TEST_CASE("an edit that moves lines stops where the pages agree again") {
+    Document document = longText(20);
+    document = withProps(document, 26, only(&ParagraphProps::pageBreakBefore, true));
+    Editing editing(document);
+    REQUIRE(editing.state.pages.size() == 20);
+    const Ref<PageLayout> last = editing.state.pages.back();
+    CHECK(editing.to(withText(document, 11, u"x\nx\nx")) ==
+          8); // page 4 looked at it; to the break, and one more
+    CHECK(editing.state.pages.size() == 21);
+    CHECK(editing.state.pages.back() == last);
+    CHECK(editing.to(document) == 7);
+
+    // Two lines more and less: they agree without a break as soon as nothing changed lies ahead.
+    const Document more = withText(document, 3, u"x\nx\nx\nx");
+    const Document same = withText(more, 7, u"");
+    CHECK(editing.to(withText(same, 8, u"x")) == 4);
+}
+
+TEST_CASE("nothing is laid out for a change that no page shows") {
+    Editing editing(pages(rows(12), story(StoryKind::Footnote, p(u"a"))));
+    Document document = editing.state.document;
+    CHECK(editing.to(document) == 0);
+    document = withStory(document, {{2}, StoryKind::Footnote, blocks(p(u"b")), {}});
+    LayoutJob job(editing.state, document, computeDerivedData(document), editing.cache);
+    CHECK_FALSE(job.step());
+    CHECK(job.state().isComplete());
+    // The numbering has a new list that no paragraph is in.
+    Numbering numbering;
+    numbering.abstracts.push_back({{0}, {NumberingLevel()}, {}, {}, {}});
+    numbering.instances.push_back({{1}, {0}, {}});
+    document.numbering = ref(numbering);
+    CHECK(editing.to(document) == 0);
+}
+
+TEST_CASE("inserting and deleting paragraphs, also at both ends") {
+    const Document document = pages(rows(3), rows(3), p({r(u"x"), obj(Break{})}), rows(5), rows(2));
+    Editing editing(document);
+    for (std::size_t index = 0; index <= 5; ++index) {
+        INFO("index " << index);
+        for (const int lines : {1, 7}) {
+            editing.to(inserted(document, index, rows(lines), 100));
+            editing.to(document);
+        }
+        for (std::size_t count = 1; index + count <= 5; ++count) {
+            editing.to(without(document, index, count));
+            editing.to(document);
+        }
+    }
+    // What is before the page break goes, and the rest stays as it is.
+    CHECK(editing.to(without(document, 0, 3)) == 0);
+    CHECK(editing.to(withBody(document, {})) == 1);
+    CHECK(editing.to(document) > 0);
+}
+
+TEST_CASE("a page is laid out again if what follows it has a say in its end") {
+    const ParagraphProps next = only(&ParagraphProps::keepWithNext, true);
+    // The headings went to page 2 with the paragraph, and come back when that gets shorter.
+    ParagraphProps together = only(&ParagraphProps::keepLinesTogether, true);
+    Document document = pages(rows(2), rows(1, next), rows(1, next), rows(4, together), rows(1));
+    Editing editing(document);
+    REQUIRE(editing.state.pages[0]->items.size() == 1);
+    document = withText(document, 4, u"x");
+    editing.to(document);
+    CHECK(editing.state.pages[0]->items.size() == 4);
+    // Of a paragraph that begins on the next page, its properties count.
+    document = pages(rows(4), rows(2, only(&ParagraphProps::widowControl, true)));
+    editing.to(document);
+    editing.to(withProps(document, 2, {}));
+    // The first lines of a paragraph go with the last one.
+    editing.to(withText(document, 2, u"x"));
+    // The page before a break does not depend on the next one, but its end names that.
+    document = pages(p({r(u"x"), obj(Break{})}), rows(1));
+    editing.to(document);
+    editing.to(inserted(document, 1, rows(1), 100));
+    editing.to(without(document, 1));
+}
+
+TEST_CASE("sections") {
+    const auto ending = [](Paragraph paragraph, const SectionProps& props) {
+        paragraph.mark.sectionBreak = ref(props);
+        return paragraph;
+    };
+    const Document document =
+        pages(ending(rows(7), section()), ending(rows(7), section(50)), rows(7), rows(7));
+    Editing editing(document);
+    const auto withBreak = [&](std::uint64_t block, const Ref<SectionProps>& props) {
+        return changed(document, block, [&](Paragraph& each) { each.mark.sectionBreak = props; });
+    };
+    editing.to(withBreak(1, nullptr));
+    editing.to(document);
+    editing.to(withBreak(3, ref(section()))); // the same page, but another section
+    editing.to(document);
+    editing.to(withBreak(2, ref(section(60))));
+    CHECK(editing.to(withBreak(2, ref(section(60)))) == 3); // equal, but the paragraph is a new one
+    editing.to(document);
+    Document last = document;
+    last.finalSection = ref(section(100, 40));
+    CHECK(editing.to(last) == 5); // and the one before, whose end names the section
+    CHECK(editing.state.pages.size() == 8);
+}
+
+TEST_CASE("labels, field values, notes and styles that change without an edit there") {
+    const ParagraphProps listed = only(&ParagraphProps::numbering, NumId{1});
+    Document document = pages(rows(1, listed), rows(12), rows(1, listed), rows(12),
+                              p({r(u"see "), refTo(u"mark")}), rows(12), p({obj(NoteRef{{2}, false})}));
+    NumberingLevel level;
+    level.text = u"%1.";
+    Numbering numbering;
+    numbering.abstracts.push_back({{0}, {level}, {}, {}, {}});
+    numbering.instances.push_back({{1}, {0}, {}});
+    document.numbering = ref(numbering);
+    document = withBookmark(document, u"mark", 1);
+    Editing editing(document);
+    CHECK(editing.to(withText(document, 1, u"other")) > 0);
+    editing.to(document);
+    editing.to(withProps(document, 1, {}));
+    editing.to(document);
+    editing.to(changed(document, 1, [](Paragraph& each) {
+        each = p({obj(NoteRef{{2}, false})});
+        each.id = {1};
+    }));
+    editing.to(document);
+
+    // The list gets another number format and indent: only its paragraphs are laid out.
+    Document other = document;
+    numbering.abstracts[0].levels[0].format = NumberFormat::UpperRoman;
+    numbering.abstracts[0].levels[0].paragraph = ref(only(&ParagraphProps::indentStart, pt(20)));
+    other.numbering = ref(numbering);
+    const std::size_t before = editing.shaper.shapings;
+    editing.to(other);
+    CHECK(editing.shaper.shapings <= before + 4); // text and label of two
+
+    StyleSheet sheet;
+    sheet.defaultRun = ref(only(&RunProps::size, pt(20)));
+    other.styles = ref(sheet);
+    editing.to(other);
+    DocSettings settings;
+    settings.defaultTabStop = pt(10);
+    other.settings = ref(settings);
+    editing.to(withText(other, 2, u"a\tb"));
+    editing.to(withText(document, 2, u"a\tb"));
+}
+
+TEST_CASE("the place of a paragraph in a table counts") {
+    Table two = table(row(cell(rows(12))), row(cell(rows(1)))); // the first page sees only the first row
+    TableProps props = only(&TableProps::style, "T");
+    props.look = TableLook{.lastRow = true};
+    two.props = ref(props);
+    Document document = pages(two, p());
+    Style style;
+    style.id = "T";
+    style.kind = StyleKind::Table;
+    TablePartStyle last;
+    last.part = TablePart::LastRow;
+    last.run = ref(only(&RunProps::size, pt(20)));
+    style.parts = {last};
+    StyleSheet sheet;
+    sheet.styles = {ref(style)};
+    document.styles = ref(sheet);
+    Editing editing(document);
+    Table one = get<Table>(body(document), 0);
+    one.rows.pop_back();
+    editing.to(withBody(document, body(document).replace(0, ref(one))));
+    CHECK(editing.state.pages[0]->items[0].fragment->lines[0].line->height == pt(20));
+}
+
+TEST_CASE("a job may stop after each step and be the base of the next one") {
+    const Document document = withProps(longText(8), 14, only(&ParagraphProps::pageBreakBefore, true));
+    const DerivedData derived = computeDerivedData(document);
+    FakeShaper shaper;
+    FlowCache cache(shaper);
+    const LayoutState full = layoutAll(document, derived, shaper);
+    const std::vector<Document> later = {document, withText(document, 1, u"x"),
+                                         withText(document, 9, u"x\nx\nx"), without(document, 19),
+                                         without(document, 0, 13)};
+    for (std::size_t steps = 0;; ++steps) {
+        INFO("steps " << steps);
+        LayoutJob job(LayoutState(), document, derived, cache);
+        bool isGoingOn = true;
+        for (std::size_t i = 0; i < steps && isGoingOn; ++i)
+            isGoingOn = job.step();
+        const LayoutState part = job.state();
+        CHECK(part.isComplete() == !isGoingOn);
+        CHECK(std::ranges::equal(
+            part.pages,
+            std::vector(full.pages.begin(),
+                        full.pages.begin() + static_cast<std::ptrdiff_t>(part.pages.size())),
+            isEqual<PageLayout>));
+        for (const Document& next : later) {
+            LayoutJob second(part, next, computeDerivedData(next), cache);
+            while (second.step()) {
+            }
+            CHECK(second.state() == layoutAll(next, computeDerivedData(next), shaper));
+        }
+        if (!isGoingOn)
+            break;
+    }
+}
+
+TEST_CASE("a base that is not complete gives pages behind the edit too") {
+    const Document document = withProps(longText(20), 6, only(&ParagraphProps::pageBreakBefore, true));
+    FakeShaper shaper;
+    FlowCache cache(shaper);
+    LayoutJob job(LayoutState(), document, computeDerivedData(document), cache);
+    while (job.state().pages.size() < 10)
+        job.step();
+    const LayoutState part = job.state();
+    const Document edited = withText(document, 1, u"x");
+    LayoutJob next(part, edited, computeDerivedData(edited), cache);
+    while (next.state().pages.size() < 3)
+        next.step();
+    CHECK(next.state().pages.size() == 10);
+    CHECK(next.state().pages[9] == part.pages[9]);
+    CHECK_FALSE(next.state().isComplete());
+}
+
+TEST_CASE("one paragraph over many pages") {
+    const Document document = pages(rows(1), rows(40), rows(1));
+    Editing editing(document);
+    std::u16string text = get<Paragraph>(body(document), 1).text;
+    text[60] = u'y';
+    editing.to(withText(document, 2, text));
+    CHECK(editing.to(withText(editing.state.document, 3, u"y")) <= 2);
+    editing.to(withText(editing.state.document, 1, u"x\nx\nx\nx\nx\nx"));
+    editing.to(document);
+}

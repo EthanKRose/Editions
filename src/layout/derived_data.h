@@ -11,6 +11,8 @@
 
 namespace de {
 
+bool operator==(const ListLabel&, const ListLabel&);
+
 // What layout shows besides the document itself: list labels and field values of one version of it. A plain
 // value that any thread may read; a copy shares the large parts.
 struct DerivedData {

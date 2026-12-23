@@ -3,7 +3,7 @@
 #include "property/start_document.h"
 #include "support/fake_shaper.h"
 #include "support/fields.h"
-#include "support/layout.h"
+#include "support/pages.h"
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -24,73 +24,15 @@ using namespace de::test;
 
 namespace {
 
-// Gives paragraphs properties that matter for pages, more text, breaks and pictures, and all sections small
-// pages of several sizes.
-Document withLayout(Document document, std::mt19937& random) {
-    const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
-    const auto section = [&] {
-        static constexpr double sizes[] = {3, 40, 75, 130};
-        SectionProps result;
-        result.pageWidth = pt(sizes[pick(4)] + 20);
-        result.pageHeight = pt(sizes[pick(4)] + 20);
-        result.marginLeft = result.marginRight = result.marginTop = result.marginBottom = pt(10);
-        return ref(result);
-    };
-    Story story = *document.stories->body();
-    for (const auto& [id, paragraph] : paragraphsOf(document))
-        story.blocks = withParagraph(story.blocks, id, [&](Paragraph& changed) {
-            ParagraphProps props = *changed.props;
-            const auto maybe = [&](std::size_t one) { return pick(one) == 0; };
-            if (maybe(2))
-                props.widowControl = true;
-            if (maybe(3))
-                props.keepWithNext = true;
-            if (maybe(4))
-                props.keepLinesTogether = true;
-            if (maybe(12))
-                props.pageBreakBefore = true;
-            if (maybe(3))
-                props.spaceBefore = pt(static_cast<double>(pick(30)));
-            if (maybe(3))
-                props.spaceAfter = pt(static_cast<double>(pick(30)));
-            if (maybe(4))
-                props.contextualSpacing = true;
-            changed.props = ref(props);
-            std::vector<Piece> pieces;
-            for (std::size_t count = pick(5); count > 0; --count) {
-                if (maybe(8))
-                    pieces.push_back(obj(Break{}));
-                else if (maybe(8))
-                    pieces.push_back(
-                        obj(Image{{}, 0, 0, pt(20), pt(static_cast<double>(pick(60))), {}, {}, {}, {}}));
-                else
-                    pieces.push_back(r(std::u16string(pick(30), u'x') + u" yy\tz \n"));
-            }
-            const InlineSlice added = slice(pieces);
-            const auto length = static_cast<std::uint32_t>(changed.text.size());
-            for (Run run : added.runs) {
-                run.end += length;
-                changed.runs.push_back(run);
-            }
-            changed.text += added.text;
-            changed.objects.insert(changed.objects.end(), added.objects.begin(), added.objects.end());
-            if (changed.mark.sectionBreak)
-                changed.mark.sectionBreak = section();
-        });
-    document = withStory(document, std::move(story));
-    document.finalSection = section();
-    return document;
-}
-
 // What must be on the pages: every paragraph and opaque block of the body, in order.
-struct Leaf {
+struct ExpectedLeaf {
     BlockId block;
     Ref<Paragraph> paragraph; // null: an opaque block
     Ref<ParagraphProps> props;
     bool startsPage = false; // the first of a section, or with a break before
 };
-std::vector<Leaf> leavesOf(const Document& document) {
-    std::vector<Leaf> result;
+std::vector<ExpectedLeaf> leavesOf(const Document& document) {
+    std::vector<ExpectedLeaf> result;
     bool isNewSection = false;
     // The styles of tables hold nothing for paragraphs that counts here.
     StyleResolver resolver;
@@ -114,7 +56,7 @@ struct Shown {
     Emu top = 0;
 };
 
-std::vector<Shown> linesOf(const LayoutState& state, const std::vector<Leaf>& leaves) {
+std::vector<Shown> linesOf(const LayoutState& state, const std::vector<ExpectedLeaf>& leaves) {
     std::vector<Shown> result;
     std::size_t leaf = 0;
     for (std::size_t page = 0; page < state.pages.size(); ++page)
@@ -142,12 +84,13 @@ std::vector<Shown> linesOf(const LayoutState& state, const std::vector<Leaf>& le
 }
 
 // Each character is on exactly one line, and in one part of it unless it is a break.
-void checkText(const std::vector<Shown>& lines, const std::vector<Leaf>& leaves, const Document& document) {
+void checkText(const std::vector<Shown>& lines, const std::vector<ExpectedLeaf>& leaves,
+               const Document& document) {
     const DerivedData derived = computeDerivedData(document);
     StyleResolver resolver;
     for (std::size_t i = 0; i < lines.size(); ++i) {
         const Line& line = *lines[i].line;
-        const Leaf& leaf = leaves[lines[i].leaf];
+        const ExpectedLeaf& leaf = leaves[lines[i].leaf];
         if (!leaf.paragraph) {
             REQUIRE(lines[i].count == 1);
             continue;
@@ -173,7 +116,7 @@ void checkText(const std::vector<Shown>& lines, const std::vector<Leaf>& leaves,
 }
 
 // Whether the rules let a page end before this line. It is not the first one of all.
-bool mayBreak(const std::vector<Shown>& lines, std::size_t at, const std::vector<Leaf>& leaves) {
+bool mayBreak(const std::vector<Shown>& lines, std::size_t at, const std::vector<ExpectedLeaf>& leaves) {
     const Shown& line = lines[at];
     if (line.index == 0) {
         const Ref<ParagraphProps>& above = leaves[line.leaf - 1].props;
@@ -185,7 +128,7 @@ bool mayBreak(const std::vector<Shown>& lines, std::size_t at, const std::vector
 }
 
 void checkPageEnds(const LayoutState& state, const std::vector<Shown>& lines,
-                   const std::vector<Leaf>& leaves) {
+                   const std::vector<ExpectedLeaf>& leaves) {
     for (std::size_t i = 1; i < lines.size(); ++i) {
         const Shown &above = lines[i - 1], &line = lines[i];
         const bool mustBreak = above.line->endsPage || (line.index == 0 && leaves[line.leaf].startsPage);
@@ -215,7 +158,7 @@ TEST_CASE("the pages of random documents have all text in order and keep to the 
         const Document document = withLayout(property::startDocument(seed), random);
         FakeShaper shaper;
         const LayoutState state = layoutAll(document, computeDerivedData(document), shaper);
-        const std::vector<Leaf> leaves = leavesOf(document);
+        const std::vector<ExpectedLeaf> leaves = leavesOf(document);
         const std::vector<Shown> lines = linesOf(state, leaves);
         checkText(lines, leaves, document);
         checkPageEnds(state, lines, leaves);

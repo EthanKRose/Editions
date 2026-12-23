@@ -2,7 +2,7 @@
 
 #include "support/fake_shaper.h"
 #include "support/fields.h"
-#include "support/layout.h"
+#include "support/pages.h"
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -18,36 +18,11 @@
 using namespace de;
 using namespace de::test;
 
-// Pages with a body of 100 by 50 points, which holds 5 lines of 20 letters.
 namespace {
-
-SectionProps section(double width = 100, double height = 50) {
-    SectionProps result;
-    result.pageWidth = pt(width + 20);
-    result.pageHeight = pt(height + 30);
-    result.marginLeft = result.marginRight = pt(10);
-    result.marginTop = pt(10);
-    result.marginBottom = pt(20);
-    return result;
-}
-
-template <class... Parts> Document pages(Parts... parts) {
-    Document result = doc(std::move(parts)...);
-    result.finalSection = ref(section());
-    return result;
-}
 
 LayoutState laidOut(const Document& document) {
     FakeShaper shaper;
     return layoutAll(document, computeDerivedData(document), shaper);
-}
-
-// A paragraph with this many lines.
-Paragraph rows(int count, ParagraphProps props = {}) {
-    std::u16string text = u"x";
-    for (int i = 1; i < count; ++i)
-        text += u"\nx";
-    return with(std::move(props), p(text));
 }
 
 // The block and the number of lines of each fragment, page by page.

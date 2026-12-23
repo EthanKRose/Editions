@@ -7,6 +7,8 @@
 
 namespace de {
 
+bool operator==(const TablePlace&, const TablePlace&); // the table by its identity
+
 // Remembers the display text of paragraphs by their pointers, which it keeps alive, so that no other
 // paragraph can take their place. One thread at a time may use it: the user interface and the layout worker
 // each have their own. What it returns is shared and stays valid without it.

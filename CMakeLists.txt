@@ -82,14 +82,19 @@ if(BUILD_TESTING)
     catch_discover_tests(de_core_tests EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
 
     add_executable(de_layout_tests
+        tests/property/edit_commands.cpp
+        tests/property/generator.cpp
         tests/property/start_document.cpp
         tests/support/golden.cpp
         tests/unit/layout/derived_data_test.cpp
         tests/unit/layout/fake_shaper_test.cpp
+        tests/unit/layout/flow_cache_test.cpp
         tests/unit/layout/golden_test.cpp
         tests/unit/layout/inline_content_cache_test.cpp
         tests/unit/layout/inline_content_random_test.cpp
         tests/unit/layout/inline_content_test.cpp
+        tests/unit/layout/layout_job_random_test.cpp
+        tests/unit/layout/layout_job_test.cpp
         tests/unit/layout/line_breaker_test.cpp
         tests/unit/layout/line_golden_test.cpp
         tests/unit/layout/main.cpp

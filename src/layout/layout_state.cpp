@@ -4,12 +4,6 @@
 
 namespace de {
 
-namespace {
-
-template <class T> bool isEqual(const Ref<T>& a, const Ref<T>& b) { return a == b || (a && b && *a == *b); }
-
-} // namespace
-
 bool operator==(const PlacedLine& a, const PlacedLine& b) { return a.y == b.y && isEqual(a.line, b.line); }
 
 bool operator==(const Fragment& a, const Fragment& b) {

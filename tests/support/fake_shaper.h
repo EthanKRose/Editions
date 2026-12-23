@@ -23,6 +23,7 @@ class FakeShaper final : public TextShaper {
 public:
     Ref<ShapedText> shape(std::u16string_view text, std::span<const StyledSpan> spans,
                           Direction base) override {
+        ++shapings;
         auto shaped = std::make_shared<Shaped>();
         shaped->base = base;
         std::size_t span = 0;
@@ -104,6 +105,8 @@ public:
         }
         return result;
     }
+
+    std::size_t shapings = 0; // how often shape() was called
 
     FontMetrics metrics(const FontRequest& font) override { return {font.size * 4 / 5, font.size / 5, 0}; }
 

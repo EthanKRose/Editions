@@ -7,14 +7,10 @@
 
 namespace de {
 
-namespace {
-
-bool isEqual(const ListLabel& a, const ListLabel& b) {
+bool operator==(const ListLabel& a, const ListLabel& b) {
     return a.paragraph == b.paragraph && a.list == b.list && a.level == b.level && a.text == b.text &&
            a.suffix == b.suffix && a.alignment == b.alignment;
 }
-
-} // namespace
 
 const ListLabel* DerivedData::label(BlockId paragraph) const {
     const auto found = labels->find(paragraph);
@@ -38,7 +34,7 @@ DerivedData computeDerivedData(const Document& document, const DerivedData& prev
     const bool isSame = labels.size() == previous.labels->size() &&
                         std::ranges::all_of(labels, [&previous](const ListLabel& label) {
                             const ListLabel* old = previous.label(label.paragraph);
-                            return old && isEqual(*old, label);
+                            return old && *old == label;
                         });
     if (isSame) {
         result.labels = previous.labels;

@@ -15,8 +15,6 @@ namespace de {
 
 namespace {
 
-template <class T> bool isEqual(const Ref<T>& a, const Ref<T>& b) { return a == b || (a && b && *a == *b); }
-
 // The tracked changes of content in a field with changes of its own, which go first.
 Ref<RevisionMarks> combined(const Ref<RevisionMarks>& outer, const Ref<RevisionMarks>& inner) {
     if (!outer || !inner)

@@ -1,0 +1,120 @@
+#include "layout/flow_cache.h"
+
+#include "layout/run_font.h"
+
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <utility>
+
+namespace de {
+
+namespace {
+
+// About how much memory the lines take, with what else an entry holds.
+std::size_t sizeOf(const ParagraphLayout& layout) {
+    std::size_t result = 1000;
+    for (const Ref<Line>& line : layout.lines) {
+        result += sizeof(Line) + sizeof(Ref<Line>) + line->parts.size() * sizeof(LinePart);
+        for (const LinePart& part : line->parts)
+            for (const GlyphSpan& span : part.glyphs.visual)
+                result += sizeof(GlyphSpan) +
+                          span.glyphs.size() * (sizeof(Point) + 2 * sizeof(std::uint32_t)) +
+                          (span.font.family.size() + span.font.style.size()) * sizeof(char16_t);
+    }
+    return result;
+}
+
+} // namespace
+
+bool FlowCache::hasSameLines(const Entry& a, const Entry& b) {
+    return a.width == b.width && a.defaultTabStop == b.defaultTabStop && a.label == b.label &&
+           isEqual(a.flow.props, b.flow.props) && isEqual(a.mark, b.mark) &&
+           isEqual(a.labelLook, b.labelLook) && isEqual(a.flow.content, b.flow.content) &&
+           (a.notesBefore == b.notesBefore ||
+            std::ranges::none_of(a.flow.content->items, &InlineItem::isNumberedNote));
+}
+
+Flow FlowCache::get(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
+                    std::uint32_t notesBefore) {
+    if (!leaf.paragraph)
+        return {emptyOf<ParagraphProps>(), nullptr,
+                std::make_shared<const ParagraphLayout>(
+                    ParagraphLayout{{boxFor(document, *leaf.opaque, width)}})};
+    const Paragraph& paragraph = **leaf.paragraph;
+    const ListLabel* label = derived.label(paragraph.id);
+    Entry entry;
+    entry.paragraph = *leaf.paragraph;
+    entry.flow.props = resolver_.paragraph(document, paragraph.props, leaf.place);
+    entry.flow.content = content(document, derived, leaf);
+    entry.mark = resolver_.run(document, paragraph.props, paragraph.mark.props, leaf.place);
+    if (label) {
+        entry.label = *label;
+        entry.labelLook = resolver_.label(document, paragraph.props, paragraph.mark.props, leaf.place);
+    }
+    entry.defaultTabStop = document.settings->defaultTabStop;
+    entry.width = width;
+    entry.notesBefore = notesBefore;
+
+    const auto found = entries_.find(&paragraph);
+    if (found != entries_.end() && hasSameLines(found->second, entry)) {
+        entry.flow.layout = found->second.flow.layout;
+        entry.bytes = found->second.bytes;
+        found->second = std::move(entry); // so that the next comparison finds the same objects
+        return found->second.flow;
+    }
+    entry.flow.layout = std::make_shared<const ParagraphLayout>(
+        breakLines({*entry.flow.content, *entry.flow.props, *entry.mark, label, entry.labelLook.get(),
+                    entry.defaultTabStop, notesBefore},
+                   shaper_, width));
+    entry.bytes = sizeOf(*entry.flow.layout);
+    Flow result = entry.flow;
+    if (found != entries_.end()) {
+        bytes_ -= found->second.bytes;
+        entries_.erase(found);
+    }
+    if (entry.bytes > maxBytes_)
+        return result;
+    if (bytes_ + entry.bytes > maxBytes_) {
+        entries_.clear();
+        bytes_ = 0;
+    }
+    bytes_ += entry.bytes;
+    entries_.emplace(&paragraph, std::move(entry));
+    return result;
+}
+
+Ref<InlineContent> FlowCache::content(const Document& document, const DerivedData& derived,
+                                      const Leaf& leaf) {
+    return contents_.get(document, *leaf.paragraph, derived, RevisionView::AllMarkup, resolver_, leaf.place);
+}
+
+// Three lines of the default font high, with as much of the label as there is room for.
+Ref<Line> FlowCache::boxFor(const Document& document, const OpaqueBlock& block, Emu width) {
+    const Ref<RunProps> look = resolver_.run(document, emptyOf<ParagraphProps>(), emptyOf<RunProps>());
+    StyledSpan span = spanFor(*look, FontSlot::Ascii);
+    const std::u16string& label = block.xml->label.empty() ? block.xml->plainText : block.xml->label;
+    span.end = static_cast<std::uint32_t>(label.size());
+    const FontMetrics metrics = shaper_.metrics(span.font);
+    const Ref<ShapedText> shaped = shaper_.shape(label, {&span, 1}, Direction::LeftToRight);
+    Emu used = 0;
+    std::uint32_t end = 0;
+    for (const Cluster& cluster : shaper_.clusters(*shaped)) {
+        end = cluster.begin;
+        used += cluster.advance;
+        if (used > width)
+            break;
+        end = span.end;
+    }
+    LinePart part;
+    part.kind = LinePart::Kind::Object;
+    part.width = width;
+    part.glyphs = shaper_.line(*shaped, 0, end);
+    Line line;
+    line.height = part.height = 3 * (metrics.ascent + metrics.descent + metrics.leading);
+    line.baseline = line.height;
+    line.parts.push_back(std::move(part));
+    return std::make_shared<const Line>(std::move(line));
+}
+
+} // namespace de

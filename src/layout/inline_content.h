@@ -12,6 +12,9 @@
 
 namespace de {
 
+// Compares what is behind two pointers, which may be null, deeply unless it is the same object.
+template <class T> bool isEqual(const Ref<T>& a, const Ref<T>& b) { return a == b || (a && b && *a == *b); }
+
 // Which side of tracked changes is shown (docs/SPEC.md 6.7). An input of layout, not a state of the document.
 enum class RevisionView : std::uint8_t {
     AllMarkup, // deleted text is shown, and every change is marked

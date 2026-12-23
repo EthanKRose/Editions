@@ -12,12 +12,12 @@
 
 namespace de {
 
-namespace {
-
-bool isSame(const TablePlace& a, const TablePlace& b) {
+bool operator==(const TablePlace& a, const TablePlace& b) {
     return a.table == b.table && a.row == b.row && a.rows == b.rows && a.column == b.column &&
            a.columns == b.columns;
 }
+
+namespace {
 
 bool showsValues(const InlineContent& content, BlockId paragraph, const DerivedData& derived) {
     return std::ranges::all_of(content.fields, [&](const InlineField& field) {
@@ -95,8 +95,7 @@ Ref<InlineContent> InlineContentCache::get(const Document& document, const Ref<P
     }
     if (const auto found = entries_.find(paragraph.get()); found != entries_.end()) {
         const Entry& entry = found->second;
-        if (entry.view == view && isSame(entry.place, place) &&
-            showsValues(*entry.content, paragraph->id, derived))
+        if (entry.view == view && entry.place == place && showsValues(*entry.content, paragraph->id, derived))
             return entry.content;
         bytes_ -= entry.bytes;
         entries_.erase(found);

@@ -1,7 +1,9 @@
 #pragma once
 
 #include "core/model/document.h"
+#include "layout/derived_data.h"
 #include "layout/fragment.h"
+#include "layout/leaves.h"
 #include "layout/region.h"
 
 #include <cstddef>
@@ -39,10 +41,23 @@ struct PageLayout {
 };
 bool operator==(const PageLayout&, const PageLayout&); // deep
 
-// The pages of one version of a document. Immutable; a copy shares the pages, and any thread may read it.
+// The pages of one version of a document, from the first one on: all of them, or as far as a LayoutJob has
+// got. Immutable; a copy shares the pages, and any thread may read it.
 struct LayoutState {
-    Document document;                  // the version that was laid out, which the pages belong to
-    std::vector<Ref<PageLayout>> pages; // at least one
+    // How far a page goes, as indexes in `leaves`; one behind the last means the end of the document.
+    struct Reach {
+        std::size_t end = 0;  // the leaf at its end, in which the next page begins
+        std::size_t seen = 0; // the last leaf that had a say in where it ends: not before `end`
+        bool operator==(const Reach&) const = default;
+    };
+
+    Document document; // the version that was laid out
+    DerivedData derived;
+    Ref<Leaves> leaves = emptyOf<Leaves>(); // of the document
+    std::vector<Ref<PageLayout>> pages;
+    std::vector<Reach> reach; // of each page
+
+    bool isComplete() const { return !pages.empty() && pages.back()->end.block == BlockId{}; }
 };
 // Whether the pages are the same, deeply but for pages they share.
 bool operator==(const LayoutState&, const LayoutState&);
