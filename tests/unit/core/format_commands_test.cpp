@@ -210,7 +210,8 @@ TEST_CASE("formatting in a table changes what is selected and nothing else") {
           u"{a[*b*}b T({*c$d$_e_*}b|{}b / {*f*}b|{*g*}bT({*h*}b|{*i*]j}){k}) {l}");
     check(u"T({a[b]c}|{d}) {}", makeBold, u"T({a[*b*]c}|{d}) {}");
     // What does not change is shared with the old version, and takes no step.
-    check(u"T({[*ab*}b|{*c*]}) {}", makeBold, u"T({[*ab*}b|{*c*]}) {}");
+    check(u"T({[*ab*}b|{*c*]}b) {}", makeBold, u"T({[*ab*}b|{*c*]}b) {}");
+    check(u"T({[*ab*}b|{*c*]}) {}", makeBold, u"T({[*ab*}b|{*c*]}b) {}"); // whole cells, with each end
     Session s(u"T({a}|{[b]} / {c}|{d}) {}");
     const Document before = s.editor.document();
     s.run(makeBold);

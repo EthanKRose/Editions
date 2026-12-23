@@ -1,5 +1,6 @@
 #include "core/commands/format.h"
 
+#include "core/commands/cell_selection.h"
 #include "core/commands/draft.h"
 #include "core/commands/revisions.h"
 #include "core/edit/block_path.h"
@@ -15,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -154,17 +156,38 @@ Ref<Paragraph> changedBy(const Paragraph& paragraph, const std::vector<Step>& st
     return std::make_shared<const Paragraph>(std::move(result));
 }
 
+// Whether the range reaches the empty last paragraph of a story from an earlier one. It is formatted as well:
+// no selection can hold more of it.
+bool reachesEmptyEnd(const Document& document, const Range& range) {
+    return range.from.block != range.to.block && findParagraph(document, range.to.block)->text.empty() &&
+           !placeAfter(document, range.to.block);
+}
+
+// Whether the last paragraph is not formatted, since the range only reaches its start.
+bool leavesOutEnd(const Document& document, const Range& range) {
+    return range.to.offset == 0 && range.from.block != range.to.block && !reachesEmptyEnd(document, range);
+}
+
 struct Selected {
     const Paragraph* paragraph; // held by the document, as the table is
     const Ref<Table>* table;    // the outermost one around it, or null
     TablePlace place;           // in the innermost one
+    std::uint32_t begin;        // the selected text
+    std::uint32_t end;
+    bool hasEnd;    // whether the end of the paragraph is selected
+    bool hasMark;   // whether that end is formatted
+    bool isTouched; // whether the paragraph itself is formatted: not if the selection only reaches its start
 };
 
-// As paragraphsIn(), with the tables. Recurses with the nesting of blocks, which importers and commands cap
-// (SPEC 5.5, 8.6).
+// As paragraphsIn(), with the tables, or the paragraphs in the selected cells. Recurses with the nesting of
+// blocks, which importers and commands cap (SPEC 5.5, 8.6).
 class SelectedParagraphs {
 public:
-    SelectedParagraphs(const Document& document, const Range& range) : range_(range) {
+    SelectedParagraphs(const Document& document, const Selection& selection, const Range& range)
+        : range_(range), isEndIncluded_(reachesEmptyEnd(document, range)),
+          isEndLeftOut_(leavesOutEnd(document, range)) {
+        if (const std::optional<SelectedCells> cells = selectedCells(document, selection))
+            inCells_ = paragraphsOf(*cells);
         if (const std::optional<BlockPath> path = findNode(document, range.from.block))
             add(path->story->blocks, nullptr, {});
     }
@@ -179,10 +202,20 @@ private:
         }
     }
     void add(const Ref<Paragraph>& paragraph, const Ref<Table>* table, const TablePlace& place) {
-        if (result_.empty() && paragraph->id != range_.from.block)
+        const auto length = static_cast<std::uint32_t>(paragraph->text.size());
+        if (inCells_) {
+            if (inCells_->contains(paragraph->id))
+                result_.push_back({paragraph.get(), table, place, 0, length, true, true, true});
+            isPast_ = result_.size() == inCells_->size();
             return;
-        result_.push_back({paragraph.get(), table, place});
+        }
+        const bool isFirst = paragraph->id == range_.from.block;
+        if (result_.empty() && !isFirst)
+            return;
         isPast_ = paragraph->id == range_.to.block;
+        result_.push_back({paragraph.get(), table, place, isFirst ? range_.from.offset : 0,
+                           isPast_ ? range_.to.offset : length, !isPast_, !isPast_ || isEndIncluded_,
+                           !isPast_ || !isEndLeftOut_});
     }
     void add(const Ref<Table>& node, const Ref<Table>* table, const TablePlace& /*outer*/) {
         TablePlace place{node->props, 0, static_cast<std::uint32_t>(node->rows.size())};
@@ -205,6 +238,9 @@ private:
     void add(const Ref<OpaqueBlock>& /*node*/, const Ref<Table>* /*table*/, const TablePlace& /*place*/) {}
 
     Range range_;
+    bool isEndIncluded_;
+    bool isEndLeftOut_;
+    std::optional<std::unordered_set<BlockId>> inCells_;
     std::vector<Selected> result_;
     bool isPast_ = false;
 };
@@ -247,18 +283,6 @@ Transaction withSelection(const EditContext& context, std::vector<Step> steps, U
     return {std::move(steps), context.selection, label};
 }
 
-// Whether the range reaches the empty last paragraph of a story from an earlier one. It is formatted as well:
-// no selection can hold more of it.
-bool reachesEmptyEnd(const Document& document, const Range& range) {
-    return range.from.block != range.to.block && findParagraph(document, range.to.block)->text.empty() &&
-           !placeAfter(document, range.to.block);
-}
-
-// Whether the last paragraph is not formatted, since the range only reaches its start.
-bool leavesOutEnd(const Document& document, const Range& range) {
-    return range.to.offset == 0 && range.from.block != range.to.block && !reachesEmptyEnd(document, range);
-}
-
 } // namespace
 
 Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch) {
@@ -266,7 +290,7 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range)
         return {};
-    const auto& [from, to] = *range;
+    const Position from = range->from;
     SharedPatch patched(patch);
     Revisions revisions(context);
     if (range->isEmpty()) {
@@ -285,19 +309,16 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
         return result;
     }
 
-    const bool isEndIncluded = reachesEmptyEnd(context.document, *range);
     FormatSteps all;
-    const SelectedParagraphs selection(context.document, *range);
+    const SelectedParagraphs selection(context.document, context.selection, *range);
     for (const Selected& selected : selection.all()) {
         const Paragraph* paragraph = selected.paragraph;
         std::vector<Step> steps;
-        const bool isLast = paragraph->id == to.block;
-        const std::uint32_t start = paragraph->id == from.block ? from.offset : 0;
-        const auto end = isLast ? to.offset : static_cast<std::uint32_t>(paragraph->text.size());
-        if (const std::optional<SetRuns> step = formatText(*paragraph, start, end, patched, revisions))
+        if (const std::optional<SetRuns> step =
+                formatText(*paragraph, selected.begin, selected.end, patched, revisions))
             steps.emplace_back(*step);
-        formatFields(steps, *paragraph, start, end, patched, revisions);
-        if (!isLast || isEndIncluded)
+        formatFields(steps, *paragraph, selected.begin, selected.end, patched, revisions);
+        if (selected.hasMark)
             if (const std::optional<SetBlockAttrs> step =
                     formatMark(context.document, *paragraph, patched, revisions))
                 steps.emplace_back(*step);
@@ -311,14 +332,13 @@ Transaction changeParagraphs(const EditContext& context, UndoLabel label, const 
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range)
         return {};
-    const bool isEndLeftOut = leavesOutEnd(context.document, *range);
     Revisions revisions(context);
     SharedProps withOneObject;
     FormatSteps all;
-    const SelectedParagraphs selection(context.document, *range);
+    const SelectedParagraphs selection(context.document, context.selection, *range);
     for (const Selected& selected : selection.all()) {
         const Paragraph* paragraph = selected.paragraph;
-        if (isEndLeftOut && paragraph->id == range->to.block)
+        if (!selected.isTouched)
             continue;
         std::optional<ParagraphProps> now = change(*paragraph, selected.place);
         if (!now || *now == *paragraph->props)
@@ -356,8 +376,8 @@ namespace {
 template <class Visit>
 void eachLook(const EditContext& context, const Range& range, const SelectedParagraphs& selection,
               const Visit& visit) {
-    const auto& [from, to] = range;
     if (range.isEmpty()) {
+        const Position from = range.from;
         const Selected& only = selection.all().front();
         visit(only, context.typingProps
                         ? context.typingProps
@@ -366,16 +386,13 @@ void eachLook(const EditContext& context, const Range& range, const SelectedPara
     }
     for (const Selected& selected : selection.all()) {
         const Paragraph& paragraph = *selected.paragraph;
-        const bool isLast = paragraph.id == to.block;
-        const std::uint32_t begin = paragraph.id == from.block ? from.offset : 0;
-        const auto end = isLast ? to.offset : static_cast<std::uint32_t>(paragraph.text.size());
         std::uint32_t start = 0;
         for (const Run& run : paragraph.runs) {
-            if (start < end && run.end > begin && !visit(selected, run.props))
+            if (start < selected.end && run.end > selected.begin && !visit(selected, run.props))
                 return;
             start = run.end;
         }
-        if (paragraph.text.empty() && !isLast && // only its end is selected
+        if (paragraph.text.empty() && selected.hasEnd && // only its end is selected
             !visit(selected, paragraph.mark.props))
             return;
     }
@@ -388,7 +405,7 @@ SelectionLook lookOf(const EditContext& context) {
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range)
         return {};
-    const SelectedParagraphs selection(context.document, *range);
+    const SelectedParagraphs selection(context.document, context.selection, *range);
     const Selected& first = selection.all().front();
     StyleResolver resolver;
     const Ref<ParagraphProps> props =
@@ -416,7 +433,7 @@ TextLook textLookOf(const EditContext& context) {
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range)
         return {};
-    const SelectedParagraphs selection(context.document, *range);
+    const SelectedParagraphs selection(context.document, context.selection, *range);
     StyleResolver resolver;
     // What all have in common. Equal properties are mostly the same object.
     const auto add = []<class Props>(std::optional<Props>& common, Ref<Props>& last, const Ref<Props>& now) {
@@ -438,9 +455,8 @@ TextLook textLookOf(const EditContext& context) {
 
     std::optional<ParagraphProps> paragraph;
     Ref<ParagraphProps> lastParagraph;
-    const bool isEndLeftOut = leavesOutEnd(context.document, *range);
     for (const Selected& selected : selection.all())
-        if (!isEndLeftOut || selected.paragraph->id != range->to.block)
+        if (selected.isTouched)
             add(paragraph, lastParagraph,
                 resolver.paragraph(context.document, selected.paragraph->props, selected.place));
     return {text.value_or(RunProps{}), paragraph.value_or(ParagraphProps{})};

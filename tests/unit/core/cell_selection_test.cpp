@@ -1,3 +1,4 @@
+#include "core/commands/format.h"
 #include "core/commands/resolve_revisions.h"
 #include "core/commands/slice.h"
 #include "core/commands/tables.h"
@@ -28,6 +29,13 @@ Transaction forward(const EditContext& context) {
 }
 Command type(std::u16string text) {
     return [text = std::move(text)](const EditContext& context) { return insertText(context, text); };
+}
+Transaction makeBold(const EditContext& context) {
+    return applyRunProps(context, RunPropsPatch().set(&RunProps::bold, true));
+}
+Transaction center(const EditContext& context) {
+    return applyParagraphProps(context,
+                               ParagraphPropsPatch().set(&ParagraphProps::alignment, Alignment::Center));
 }
 Command paste(std::u16string_view source) {
     return [source = parse(source)](const EditContext& context) {
@@ -141,6 +149,45 @@ TEST_CASE("tracked: the text of selected cells is marked as deleted") {
     checkTracked(corners[2], type(u"n"),
                  u"{x} T({a}|{-bb-+n+^}|{-cc-} / {d}|{-ee-}|{-ff-} / {g}|{h}|{i}) {y}");
     checkTracked(u"T({a[} {b}|T({x}) {y]}|{k}) {}", backspace, u"T({^-a-}- {-b-}|T(-{-x-}-) {-y-}|{k}) {}");
+}
+
+TEST_CASE("formatting a selection over cells is for these cells") {
+    for (const std::u16string_view start : corners) {
+        const auto lookAfter = [&](const Command& command) {
+            const Marked marked = parse(start);
+            Editor editor(marked.document);
+            REQUIRE(editor.setSelection(marked.selection).ok());
+            CHECK_FALSE(lookOf(editor.context()).bold);
+            REQUIRE(editor.run(command(editor.context())).ok());
+            CHECK(editor.selection() == marked.selection);
+            CHECK(lookOf(editor.context()).bold == (textLookOf(editor.context()).text.bold == true));
+            CHECK((lookOf(editor.context()).alignment == Alignment::Center) ==
+                  (textLookOf(editor.context()).paragraph.alignment == Alignment::Center));
+            return std::pair(lookOf(editor.context()).bold, print(editor.document(), {}));
+        };
+        CHECK(lookAfter(makeBold) ==
+              std::pair(true, print(parse(u"{x} T({a}|{*bb*}b|{*cc*}b / {d}|{*ee*}b|{*ff*}b / "
+                                          u"{g}|{h}|{i}) {y}")
+                                        .document,
+                                    {})));
+        CHECK(lookAfter(center).second ==
+              print(parse(u"{x} T({a}|c{bb}|c{cc} / {d}|c{ee}|c{ff} / {g}|{h}|{i}) {y}").document, {}));
+    }
+}
+
+TEST_CASE("the look of a selection over cells is that of these cells") {
+    // The text between the ends, in reading order, is another one: {d} is in it, and {bb} and {ff} need not.
+    const auto isBold = [](std::u16string_view text) {
+        const Marked start = parse(text);
+        Editor editor(start.document);
+        REQUIRE(editor.setSelection(start.selection).ok());
+        const bool result = lookOf(editor.context()).bold;
+        CHECK((textLookOf(editor.context()).text.bold == true) == result);
+        return result;
+    };
+    CHECK(isBold(u"T({a}|{*b[b*}|{*cc*} / {d}|{*ee*}|{*f]f*}) {}"));
+    CHECK_FALSE(isBold(u"T({a}|{bb}|{*c[c*} / {*d*}|{*e]e*}|{*ff*}) {}"));
+    CHECK_FALSE(isBold(u"T({a}|{*b*b[}|{*cc*} / {d}|{*ee*}|{*f]f*}) {}"));
 }
 
 TEST_CASE("copying a selection over cells takes these cells") {
