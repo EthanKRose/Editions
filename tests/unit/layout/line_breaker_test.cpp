@@ -321,6 +321,27 @@ TEST_CASE("list labels stand before the first line") {
     CHECK(boxes(listed(Alignment::Start, Nothing, 10, 10)) == Boxes{{0, 20}, {20, 35}});
     CHECK(boxes(listed(Alignment::Start, Space, 10, 10)) == Boxes{{0, 30}, {30, 20}});
     CHECK(boxes(listed(Alignment::Start, Tab, 0, 0)) == Boxes{{0, 20}, {36, 20}}); // the next default stop
+
+    // The leader of the stop behind a label is a part of its own without text.
+    ParagraphProps props = only(&ParagraphProps::numbering, NumId{1});
+    for (const bool isRight : {false, true}) {
+        props.rightToLeft = isRight;
+        props.tabs = {{pt(40), TabKind::Start, TabLeader::Dot}};
+        Document document = doc(with(props, p(u"aa")));
+        NumberingLevel level;
+        level.text = u"%1.";
+        Numbering numbering;
+        numbering.abstracts.push_back({{0}, {level}, {}, {}, {}});
+        numbering.instances.push_back({{1}, {0}, {}});
+        document.numbering = ref(numbering);
+        const Broken led = lines(document, 60);
+        CHECK(boxes(led) ==
+              (isRight ? Boxes{{10, 10}, {20, 30}, {50, 10}} : Boxes{{0, 10}, {10, 30}, {40, 10}}));
+        const LinePart& leader = led.layout.lines[0]->parts[1];
+        CHECK(leader.kind == Kind::Label);
+        CHECK(leader.leader == TabLeader::Dot);
+        CHECK((leader.begin == 0 && leader.end == 0));
+    }
 }
 
 TEST_CASE("small capitals stand on one line, also when they are raised, and in a list label") {

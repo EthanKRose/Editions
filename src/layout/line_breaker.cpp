@@ -42,6 +42,7 @@ struct Segment {
 // with default values can be constructed.
 struct Label {
     LinePart part;
+    LinePart tab; // the one behind it; shown if it has a leader
     FontMetrics metrics;
     Emu shift = 0;
 };
@@ -272,8 +273,13 @@ private:
         const Emu end = start - before + label_->part.width;
         if (label.suffix != LabelSuffix::Tab)
             return end;
-        const Emu stop = nextStop(end).position;
-        return stop > limit() ? std::max(end, lastStart()) : stop;
+        const TabStop stop = nextStop(end);
+        const Emu position = stop.position > limit() ? std::max(end, lastStart()) : stop.position;
+        label_->tab.kind = LinePart::Kind::Label;
+        label_->tab.leader = stop.leader;
+        label_->tab.x = end;
+        label_->tab.width = position - end;
+        return position;
     }
 
     // The first stop behind this place.
@@ -358,7 +364,8 @@ private:
         line.endsPage = last > first && atoms_[last - 1].item && endsPage(*atoms_[last - 1].item);
         if (label_) {
             line.parts.push_back(label_->part);
-            line.parts.back().begin = line.parts.back().end = line.begin;
+            if (label_->tab.leader != TabLeader::None)
+                line.parts.push_back(label_->tab);
         }
         Ruler ruler(start, limit());
         std::size_t section = line.parts.size(); // its first part

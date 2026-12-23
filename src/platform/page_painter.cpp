@@ -1,6 +1,7 @@
 #include "platform/page_painter.h"
 
 #include "layout/run_font.h"
+#include "platform/box_painter.h"
 #include "platform/qt_text_shaper_parts.h"
 
 #include <QByteArray>
@@ -302,18 +303,22 @@ private:
         }
         for (const LinePart& part : line_->parts) {
             const std::vector<Stretch> stretches = stretchesOf(part);
+            if (part.leader != TabLeader::None && !isBehind)
+                drawLeader(part.leader, stretches.front());
+            if (part.kind == LinePart::Kind::Label && part.leader != TabLeader::None)
+                continue; // the tab behind a label has nothing else of its look
             if (isBehind) {
-                for (const Stretch& each : stretches)
+                for (const Stretch& each : stretches) {
+                    const QColor marked = colorOf(each.look->props->highlight.value_or(Highlight::None));
                     fill(each.left, textTop_, each.right, textBottom_,
-                         colorOf(each.look->props->highlight.value_or(Highlight::None)));
+                         marked.isValid() ? marked : colorOf(each.look->props->shading.value_or(Shading())));
+                }
                 drawBox(part);
                 continue;
             }
             drawGlyphs(part, stretches);
             for (const Stretch& each : stretches)
                 drawMarks(each);
-            if (part.kind == LinePart::Kind::Tab && !stretches.empty())
-                drawLeader(part.leader, stretches.front());
         }
     }
 
@@ -383,7 +388,9 @@ private:
         const Color color = look.props->color.value_or(Color());
         if (!color.automatic)
             return QColor::fromRgb(color.rgb);
-        return isDark(colorOf(look.props->highlight.value_or(Highlight::None))) ? Qt::white : Qt::black;
+        const QColor marked = colorOf(look.props->highlight.value_or(Highlight::None));
+        const QColor behind = marked.isValid() ? marked : colorOf(look.props->shading.value_or(Shading()));
+        return isDark(behind) ? Qt::white : Qt::black;
     }
 
     // ---- Glyphs ----

@@ -263,6 +263,40 @@ TEST_CASE("paint: color, highlight and automatic color") {
     CHECK(colored(image, black, third));
 }
 
+TEST_CASE("paint: shading of text lies behind it and behind its highlight") {
+    const auto shaded = [](Shading shading) { return only(&RunProps::shading, shading); };
+    const Shading fill{ShadingPattern::Clear, 0, {}, {false, 0xFFFF00}};
+    RunProps both = shaded({ShadingPattern::Clear, 0, {}, {false, 0xFF0000}});
+    both.highlight = Highlight::Yellow;
+    const LayoutState state =
+        laidOut(doc(p({r(u"HH", shaded(fill)), r(u"\t"), r(u"HH", both), r(u"\t"),
+                       r(u"HH", shaded({ShadingPattern::Solid, 0, redText, blueText})), r(u"\t"),
+                       r(u"HH", shaded({ShadingPattern::Clear, 0, redText, {}}))})));
+    const QImage image = painted(*state.pages.at(0));
+    const Box behind = found(colored(image, yellow, placeOf(state, 0)));
+    CHECK(std::abs(behind.left - placeOf(state, 0).left) <= 0.5);
+    CHECK(std::abs(behind.right - placeOf(state, 0).right) <= 0.5);
+    CHECK(behind.bottom - behind.top > 20);
+    CHECK(colored(image, black, placeOf(state, 0)));
+    CHECK(colored(image, yellow, placeOf(state, 2)));
+    CHECK_FALSE(colored(image, red, placeOf(state, 2)));
+    CHECK(colored(image, red, placeOf(state, 4)));
+    CHECK_FALSE(colored(image, blue, placeOf(state, 4)));
+    CHECK_FALSE(colored(image, red, placeOf(state, 6))); // an automatic fill is none
+
+    // A pattern is drawn as the mean of its colors; automatic ones are black on white.
+    const auto colorAt = [&](Shading shading) {
+        const LayoutState one = laidOut(doc(p({r(u"H", shaded(shading))})));
+        return painted(*one.pages.at(0)).pixel(static_cast<int>(10.25 * zoom), static_cast<int>(12 * zoom));
+    };
+    CHECK(isClose(colorAt({ShadingPattern::Percent, 25, {}, {}}), 0xFFBFBFBF));
+    CHECK(isClose(colorAt({ShadingPattern::Percent, 50, redText, blueText}), 0xFF800080));
+    CHECK(isClose(colorAt({ShadingPattern::Percent, 255, redText, blueText}), red));
+    // Automatic text on a dark ground is white, or nobody could read it.
+    const LayoutState dark = laidOut(doc(p({r(u"HH", shaded({ShadingPattern::Solid, 0, {}, {}}))})));
+    CHECK(colored(painted(*dark.pages.at(0)), white, {12, 14, 30, 30}));
+}
+
 TEST_CASE("paint: lines under and through text") {
     // The gap between two letters, in which only lines can be.
     const auto gap = [](const RunProps& props) {
@@ -428,6 +462,22 @@ TEST_CASE("paint: list labels, tab leaders and bar tabs") {
     REQUIRE(part(listed, 0).kind == LinePart::Kind::Label);
     const Box label = found(colored(painted(*listed.pages.at(0)), red));
     CHECK(label.right <= placeOf(listed, 0).right + 1);
+
+    // The tab behind a label has the leader of its stop, and nothing else of the look of the label.
+    level.run = ref(underlined(UnderlineStyle::Single, blueText));
+    numbering.abstracts[0].levels = {level};
+    ParagraphProps leading = only(&ParagraphProps::numbering, NumId{1});
+    leading.tabs = {{pt(100), TabKind::Start, TabLeader::MiddleDot}};
+    Document dotted = doc(with(leading, p(u"H")));
+    dotted.numbering = ref(numbering);
+    const LayoutState withLeader = laidOut(dotted);
+    REQUIRE(item(withLeader, 0).fragment->lines[0].line->parts.size() == 3);
+    const Box gap = placeOf(withLeader, 1);
+    const Box dots = found(ink(painted(*withLeader.pages.at(0)), {gap.left + 1, 0, gap.right - 1, 1e4}));
+    CHECK(gap.right == 110);
+    CHECK(dots.left < gap.left + 12);
+    CHECK(dots.right > gap.right - 12);
+    CHECK(dots.bottom < baselineOf(withLeader) - 2);
 
     using enum TabLeader;
     for (const TabLeader leader : {None, Dot, Hyphen, Underscore, MiddleDot, Heavy}) {

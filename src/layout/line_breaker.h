@@ -23,7 +23,7 @@ struct LinePart {
         // An image, or a note mark or opaque object, of which `glyphs` are the text to show, without
         // clusters. A note whose mark is in the text shows nothing.
         Object,
-        Label, // of the list; it has no text in the paragraph
+        Label, // of the list; it has no text in the paragraph. If it has a leader, it is the tab behind it
     };
 
     Kind kind = Kind::Text;

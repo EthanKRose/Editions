@@ -124,6 +124,8 @@ std::string toJson(const Line& line, Emu y, const InlineContent* content, const 
             break;
         case LinePart::Kind::Label:
             out << ", \"label\": true";
+            if (part.leader != TabLeader::None)
+                out << ", \"tab\": \"" << nameOf(part.leader) << '"';
             break;
         }
         out << '}';
