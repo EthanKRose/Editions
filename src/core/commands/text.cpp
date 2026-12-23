@@ -291,12 +291,12 @@ Transaction insertComposed(const EditContext& context, std::u16string_view text,
     const Position from = mapping.map(range->from, Gravity::Before).pos;
     const Position to = mapping.map(range->to, Gravity::After).pos;
     const Selection caret{from, from};
-    Transaction typed = insertText({document, caret, context.tracking, context.author, context.clock,
+    Transaction added = insertText({document, caret, context.tracking, context.author, context.clock,
                                     context.ids, context.typingProps, context.wallClock},
                                    text, TextRange{from, range->isEmpty() ? from : to});
-    std::ranges::move(typed.steps, std::back_inserter(result.steps));
-    if (typed.selectionAfter)
-        result.selectionAfter = typed.selectionAfter;
+    std::ranges::move(added.steps, std::back_inserter(result.steps));
+    if (added.selectionAfter)
+        result.selectionAfter = added.selectionAfter;
     return result;
 }
 

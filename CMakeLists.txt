@@ -197,7 +197,10 @@ if(BUILD_TESTING)
         list(APPEND ui_tests ui_${name})
         list(APPEND ui_autogen ${name}_test_autogen)
     endforeach()
-    target_link_libraries(input_method_test PRIVATE Qt6::GuiPrivate)  # to stand in for an input method
+    if(TARGET Qt6::GuiPrivate)  # to stand in for an input method
+        target_link_libraries(input_method_test PRIVATE Qt6::GuiPrivate)
+        target_compile_definitions(input_method_test PRIVATE DE_HAS_GUI_PRIVATE)
+    endif()
     # Without the second variable, Windows sends Qt's test output to the debugger and CTest shows nothing.
     set(ui_test_environment QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1)
     if(WIN32)  # the offscreen platform does not look for the system's fonts there

@@ -7,8 +7,10 @@
 #include <QInputMethodQueryEvent>
 #include <QScrollBar>
 #include <QTextCharFormat>
+#ifdef DE_HAS_GUI_PRIVATE
 #include <private/qinputmethod_p.h>
 #include <qpa/qplatforminputcontext.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -63,6 +65,7 @@ template <class Value> Value ask(MainWindow& window, Qt::InputMethodQuery query)
 }
 
 // Stands in for the input method of a platform. They differ in what they do when they are told to stop.
+#ifdef DE_HAS_GUI_PRIVATE
 class Platform : public QPlatformInputContext {
 public:
     enum class Kind : std::uint8_t {
@@ -85,7 +88,6 @@ public:
         ::compose(window_, text);
     }
     bool isComposing() const { return !text_.isEmpty(); }
-    int updates = 0;
 
     bool isValid() const override { return true; }
     void commit() override {
@@ -97,7 +99,6 @@ public:
             send();
         text_.clear();
     }
-    void update(Qt::InputMethodQueries /*queries*/) override { ++updates; }
 
 private:
     void send() {
@@ -110,6 +111,23 @@ private:
     QInputMethodPrivate& input_;
     QString text_;
 };
+constexpr std::pair<const char*, Platform::Kind> platforms[] = {{"silent", Platform::Kind::Silent},
+                                                                {"at once", Platform::Kind::CommitsAtOnce},
+                                                                {"at reset", Platform::Kind::CommitsAtReset}};
+#else
+class Platform { // only the kind that sends nothing, which needs no private headers of Qt
+public:
+    enum class Kind : std::uint8_t { Silent };
+    Platform(MainWindow& window, Kind /*kind*/) : window_(window) {}
+    void compose(const QString& text) { ::compose(window_, text); }
+    void reset() {}
+    static bool isComposing() { return false; }
+
+private:
+    MainWindow& window_;
+};
+constexpr std::pair<const char*, Platform::Kind> platforms[] = {{"silent", Platform::Kind::Silent}};
+#endif
 
 } // namespace
 
@@ -350,11 +368,10 @@ private slots:
         QTest::addColumn<int>("kind");
         QTest::addColumn<QString>("action");
         QTest::addColumn<QString>("expected");
-        for (const auto& [name, kind] : {std::pair("silent", Platform::Kind::Silent),
-                                         std::pair("at once", Platform::Kind::CommitsAtOnce),
-                                         std::pair("at reset", Platform::Kind::CommitsAtReset)}) {
-            const auto row = [&](const char* action, const char* expected) {
-                QTest::addRow("%s, %s", name, action) << static_cast<int>(kind) << action << expected;
+        for (const auto& platform : platforms) {
+            const auto row = [&platform](const char* action, const char* expected) {
+                QTest::addRow("%s, %s", platform.first, action)
+                    << static_cast<int>(platform.second) << action << expected;
             };
             row("click", "oXYne|two");
             row("shift click", "oXYne|two");
@@ -412,12 +429,11 @@ private slots:
     }
 
     void aChangeOfTheDocumentCancels() {
-        for (const auto kind :
-             {Platform::Kind::Silent, Platform::Kind::CommitsAtOnce, Platform::Kind::CommitsAtReset}) {
+        for (const auto& each : platforms) {
             MainWindow window(text({u"one"}), fakeTools());
             QVERIFY(isReady(window));
             click(window, at(1, 3));
-            Platform platform(window, kind);
+            Platform platform(window, each.second);
             platform.compose("XY");
             Editor& editor = window.session().editor();
             QVERIFY(editor.setSelection({at(1, 0), at(1, 0)}).ok());
@@ -504,19 +520,21 @@ private slots:
     void theCaretRectangleIsWhereTheCaretIs() {
         MainWindow window(manyPages(20), fakeTools());
         QVERIFY(isReady(window));
-        Platform platform(window, Platform::Kind::Silent);
+        int told = 0;
+        connect(QGuiApplication::inputMethod(), &QInputMethod::cursorRectangleChanged, &window,
+                [&told] { ++told; });
         click(window, at(3, 2));
         const auto isRight = [&](const Caret& caret) {
             const QRectF place = placeOf(window, caret);
-            const auto told = ask<QRect>(window, Qt::ImCursorRectangle);
-            return std::abs(told.x() - place.x()) < 1 && std::abs(told.y() - place.y()) < 1 &&
-                   std::abs(told.height() - place.height()) <= 1;
+            const auto answer = ask<QRect>(window, Qt::ImCursorRectangle);
+            return std::abs(answer.x() - place.x()) < 1 && std::abs(answer.y() - place.y()) < 1 &&
+                   std::abs(answer.height() - place.height()) <= 1;
         };
         QVERIFY(isRight(window.canvas().caret()));
         const auto isTold = [&](const auto& change) {
-            platform.updates = 0;
+            told = 0;
             change();
-            return platform.updates > 0;
+            return told > 0;
         };
         QVERIFY(isTold([&] { window.canvas().setZoom(2); }));
         QVERIFY(isRight(window.canvas().caret()));

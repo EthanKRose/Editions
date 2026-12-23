@@ -171,12 +171,12 @@ void PageCanvas::paste() {
 }
 
 void PageCanvas::pastePlain(QClipboard::Mode from) {
-    const QMimeData* data = QGuiApplication::clipboard()->mimeData(from);
-    if (!data || !data->hasText())
+    const QMimeData* found = QGuiApplication::clipboard()->mimeData(from);
+    if (!found || !found->hasText())
         return;
     run(
-        [data](const EditContext& context) {
-            const QString text = data->text(); // not copied again, as it may be very long
+        [found](const EditContext& context) {
+            const QString text = found->text(); // not copied again, as it may be very long
             return pasteText(context, {QStringView(text).utf16(), static_cast<std::size_t>(text.size())});
         },
         Affinity::Before);

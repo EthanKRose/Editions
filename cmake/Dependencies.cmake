@@ -6,9 +6,17 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
 
 if(BUILD_TESTING)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
+    # One test uses it to stand in for the input methods of macOS and Windows. The app does not need it, and Qt
+    # for Linux from its installer may lack it.
     if(NOT TARGET Qt6::GuiPrivate)  # a package of its own since Qt 6.10
-        set(QT_NO_PRIVATE_MODULE_WARNING ON)  # one test needs it, the app does not
-        find_package(Qt6 6.8 REQUIRED COMPONENTS GuiPrivate)
+        set(QT_NO_PRIVATE_MODULE_WARNING ON)
+        find_package(Qt6GuiPrivate 6.8 QUIET)
+    endif()
+    if(NOT TARGET Qt6::GuiPrivate)
+        if(DEFINED ENV{CI} AND (APPLE OR WIN32))
+            message(FATAL_ERROR "Qt6GuiPrivate is missing, so CI would not test what those input methods do")
+        endif()
+        message(STATUS "Qt6GuiPrivate not found: input_method_test runs without some of its cases")
     endif()
 
     # SYSTEM keeps our warnings and clang-tidy out of Catch2's headers.
