@@ -425,7 +425,9 @@ TEST_CASE("each bookmark is read from its own start, however much is before it",
              ref(AnchorPayload{name(i), {}, {}})});
         refs.push_back(refTo(name(i)));
         const std::u16string number = numberText(i + 1, NumberFormat::Decimal);
-        expected.all.push_back(u"b" + number + u"p" + number + (isLast ? u"" : u"a"));
+        expected.all.push_back(std::u16string(u"b").append(number).append(u"p").append(number));
+        if (!isLast)
+            expected.all.back() += u'a';
     }
     Document document = doc(p(pieces), p(refs));
     document.anchors = ref(AnchorTable(bookmarks));

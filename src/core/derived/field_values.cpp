@@ -355,7 +355,7 @@ private:
         for (Use& use : uses_)
             if (use.field->number != Number::None && use.field->isSupported)
                 if (const Target& target = targets_[use.target];
-                    target.hasContent || (target.isRead && !target.isDeleted))
+                    target.anchor && (target.hasContent || (target.isRead && !target.isDeleted)))
                     use.value = FieldValue{
                         numbers.numberOf(target.anchor->start.block, use.block, use.field->number), false};
     }
