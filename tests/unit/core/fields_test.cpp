@@ -178,7 +178,10 @@ TEST_CASE("a tracked field is inserted text", "[fields]") {
 TEST_CASE("a contents list or a field without an instruction is refused", "[fields]") {
     Editor editor(doc(p(u"a")));
     CHECK(!insertField(editor.context(), {FieldKind::Toc, u"TOC", {}, false}));
-    CHECK(!insertField(editor.context(), {FieldKind::Page, u" ", {}, false}));
+    for (const char16_t* nothing : {u"", u" ", u"\t", u"\n", u"\u00A0", u" \t\n\u00A0 ", u"\\"})
+        CHECK(!insertField(editor.context(), {FieldKind::Page, nothing, {}, false}));
+    CHECK(insertField(editor.context(), {FieldKind::Page, u"\tPAGE", {}, false}));
+    CHECK(insertField(editor.context(), {FieldKind::Unknown, u"\\h", {}, false}));
     // Characters that no document may hold.
     const auto odd =
         insertField(editor.context(), {FieldKind::Unknown, u"A\u0001", u"\uFFFC", false}, u"\u0002");

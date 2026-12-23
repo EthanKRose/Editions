@@ -2,6 +2,7 @@
 
 #include "core/commands/draft.h"
 #include "core/commands/revisions.h"
+#include "core/derived/field_instruction.h"
 #include "core/text/legal_text.h"
 
 #include <cstdint>
@@ -15,7 +16,8 @@ namespace de {
 Result<Transaction> insertField(const EditContext& context, FieldSpec spec, std::u16string_view saved) {
     if (spec.kind == FieldKind::Toc)
         return Error{ErrorCode::InvalidArgument, "a contents list cannot be inside a line of text", {}};
-    if (spec.instruction.find_first_not_of(u' ') == std::u16string::npos)
+    const FieldInstruction instruction = parseInstruction(spec.instruction, u"");
+    if (instruction.words.empty() && instruction.switches.empty())
         return Error{ErrorCode::InvalidArgument, "a field needs an instruction", {}};
     const std::optional<Range> range =
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
