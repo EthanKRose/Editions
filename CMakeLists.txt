@@ -83,21 +83,30 @@ if(BUILD_TESTING)
 
     add_executable(de_layout_tests
         tests/property/start_document.cpp
+        tests/support/golden.cpp
         tests/unit/layout/derived_data_test.cpp
         tests/unit/layout/fake_shaper_test.cpp
+        tests/unit/layout/golden_test.cpp
         tests/unit/layout/inline_content_cache_test.cpp
         tests/unit/layout/inline_content_random_test.cpp
         tests/unit/layout/inline_content_test.cpp
+        tests/unit/layout/line_breaker_test.cpp
+        tests/unit/layout/line_golden_test.cpp
+        tests/unit/layout/main.cpp
         tests/unit/layout/offset_map_test.cpp)
     target_include_directories(de_layout_tests PRIVATE tests)
-    target_link_libraries(de_layout_tests PRIVATE de_layout Catch2::Catch2WithMain)
+    target_link_libraries(de_layout_tests PRIVATE de_layout Catch2::Catch2)
+    target_compile_definitions(de_layout_tests PRIVATE DE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
     de_set_warnings(de_layout_tests)
     catch_discover_tests(de_layout_tests TEST_PREFIX "layout: " PROPERTIES TIMEOUT 120)
 
-    add_executable(de_platform_tests tests/platform/main.cpp tests/platform/shaping_hostile_test.cpp
-        tests/platform/shaping_paths_test.cpp tests/platform/shaping_test.cpp)
+    add_executable(de_platform_tests tests/platform/lines_test.cpp tests/platform/main.cpp
+        tests/platform/shaping_hostile_test.cpp tests/platform/shaping_paths_test.cpp
+        tests/platform/shaping_test.cpp tests/support/golden.cpp)
+    target_include_directories(de_platform_tests PRIVATE tests)
     target_link_libraries(de_platform_tests PRIVATE de_platform Qt6::Gui Catch2::Catch2)
-    target_compile_definitions(de_platform_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
+    target_compile_definitions(de_platform_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures"
+        DE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
     de_set_warnings(de_platform_tests)
     # The debug run on Windows takes up to 110 s for 100,000 letters that change direction; quadratic time takes hours.
     catch_discover_tests(de_platform_tests TEST_PREFIX "platform: " PROPERTIES TIMEOUT 400)

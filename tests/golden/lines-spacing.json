@@ -1,0 +1,17 @@
+{
+  "one and a half": [
+    {"range": "0-16", "y": 0, "height": 30, "baseline": 16, "parts": [
+      {"x": 0, "width": 105, "text": "small and large "}]},
+    {"range": "16-26", "y": 30, "height": 15, "baseline": 8, "parts": [
+      {"x": 0, "width": 50, "text": "words here"}]}],
+  "exactly 12": [
+    {"range": "0-16", "y": 0, "height": 12, "baseline": 8, "parts": [
+      {"x": 0, "width": 105, "text": "small and large "}]},
+    {"range": "16-26", "y": 12, "height": 12, "baseline": 10, "parts": [
+      {"x": 0, "width": 50, "text": "words here"}]}],
+  "at least 12": [
+    {"range": "0-16", "y": 0, "height": 20, "baseline": 16, "parts": [
+      {"x": 0, "width": 105, "text": "small and large "}]},
+    {"range": "16-26", "y": 20, "height": 12, "baseline": 10, "parts": [
+      {"x": 0, "width": 50, "text": "words here"}]}]
+}

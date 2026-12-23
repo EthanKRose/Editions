@@ -1,12 +1,11 @@
 #include "platform/shaping_locale.h"
+#include "support/golden.h"
 
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QString>
 #include <QStringList>
-
-#include <catch2/catch_session.hpp>
 
 #include <cstdio>
 
@@ -40,5 +39,5 @@ int main(int argc, char** argv) {
 #endif
     QFont::insertSubstitution(QStringLiteral("Editions Missing Font"), QStringLiteral("Noto Serif"));
 
-    return Catch::Session().run(argc, argv);
+    return de::test::golden::run(argc, argv);
 }

@@ -20,4 +20,8 @@ std::optional<FontSlot> fontSlot(char32_t codePoint);
 // What the shaper needs to know of a run for text of this slot; the range is left empty. `run` is resolved.
 StyledSpan spanFor(const RunProps& run, FontSlot slot);
 
+// How far text is raised, and lowered if negative, for a run whose span has this font size: superscript by a
+// third and subscript by a sixth of the size of the run, which is half as large again.
+Emu baselineShift(const RunProps& run, Emu size);
+
 } // namespace de

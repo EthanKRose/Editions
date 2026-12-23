@@ -1,0 +1,32 @@
+{
+  "tab": [
+    {"range": "0-14", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 15, "width": 10, "label": true},
+      {"x": 30, "width": 70, "text": "one two three "}]},
+    {"range": "14-28", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 30, "width": 70, "text": "four five six "}]},
+    {"range": "28-40", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 30, "width": 60, "text": "seven eight "}]},
+    {"range": "40-44", "y": 30, "height": 10, "baseline": 8, "parts": [
+      {"x": 30, "width": 20, "text": "nine"}]}],
+  "space": [
+    {"range": "0-14", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 15, "width": 15, "label": true},
+      {"x": 30, "width": 70, "text": "one two three "}]},
+    {"range": "14-28", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 30, "width": 70, "text": "four five six "}]},
+    {"range": "28-40", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 30, "width": 60, "text": "seven eight "}]},
+    {"range": "40-44", "y": 30, "height": 10, "baseline": 8, "parts": [
+      {"x": 30, "width": 20, "text": "nine"}]}],
+  "nothing, aligned to its end": [
+    {"range": "0-14", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 5, "width": 10, "label": true},
+      {"x": 15, "width": 70, "text": "one two three "}]},
+    {"range": "14-28", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 30, "width": 70, "text": "four five six "}]},
+    {"range": "28-40", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 30, "width": 60, "text": "seven eight "}]},
+    {"range": "40-44", "y": 30, "height": 10, "baseline": 8, "parts": [
+      {"x": 30, "width": 20, "text": "nine"}]}]
+}

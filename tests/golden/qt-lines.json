@@ -1,0 +1,33 @@
+{
+  "plain": [
+    {"range": "0-26", "y": 0, "height": 14.98181, "baseline": 11.75898, "parts": [
+      {"x": 0, "width": 141.93339, "text": "The quick brown fox jumps "}]},
+    {"range": "26-52", "y": 14.98181, "height": 14.98181, "baseline": 11.75898, "parts": [
+      {"x": 0, "width": 132.5285, "text": "over the lazy dog, and an "}]},
+    {"range": "52-85", "y": 29.96362, "height": 14.98181, "baseline": 11.75898, "parts": [
+      {"x": 0, "width": 152.29535, "text": "office affords extra\u00ADordinary\u00ADly "}]},
+    {"range": "85-98", "y": 44.94543, "height": 14.98181, "baseline": 11.75898, "parts": [
+      {"x": 0, "width": 62.12803, "text": "fine waffles."}]}],
+  "justified": [
+    {"range": "0-26", "y": 0, "height": 14.98181, "baseline": 11.75898, "parts": [
+      {"x": 0, "width": 162.86, "text": "The quick brown fox jumps "}]},
+    {"range": "26-52", "y": 14.98181, "height": 14.98181, "baseline": 11.75898, "parts": [
+      {"x": 0, "width": 162.86, "text": "over the lazy dog, and an "}]},
+    {"range": "52-85", "y": 29.96362, "height": 14.98181, "baseline": 11.75898, "parts": [
+      {"x": 0, "width": 162.86, "text": "office affords extra\u00ADordinary\u00ADly "}]},
+    {"range": "85-98", "y": 44.94543, "height": 14.98181, "baseline": 11.75898, "parts": [
+      {"x": 0, "width": 62.12803, "text": "fine waffles."}]}],
+  "mixed directions": [
+    {"range": "0-28", "y": 0, "height": 14.98181, "baseline": 11.75898, "parts": [
+      {"x": 17.84693, "width": 142.15307, "text": "שלום עולם Editions 2026 זהו "}]},
+    {"range": "28-41", "y": 14.98181, "height": 14.98181, "baseline": 11.75898, "parts": [
+      {"x": 88.69795, "width": 71.30205, "text": "מעבד תמלילים."}]}],
+  "tabs": [
+    {"range": "0-14", "y": 0, "height": 14.98181, "baseline": 11.75898, "parts": [
+      {"x": 0, "width": 63.92118, "text": "Chapter one"},
+      {"x": 63.92118, "width": 83.49488, "tab": "dot"},
+      {"x": 147.41606, "width": 12.58394, "text": "17"}]}],
+  "sizes": [
+    {"range": "0-11", "y": 0, "height": 27.23969, "baseline": 21.38, "parts": [
+      {"x": 0, "width": 82.98874, "text": "Large and 2"}]}]
+}

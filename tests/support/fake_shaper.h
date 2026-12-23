@@ -57,17 +57,24 @@ public:
 
     LineGlyphs line(const ShapedText& text, std::uint32_t begin, std::uint32_t end) override {
         const auto& shaped = static_cast<const Shaped&>(text);
+        const auto indexOf = [&](std::uint32_t offset) {
+            return static_cast<std::size_t>(
+                std::ranges::lower_bound(shaped.clusters, offset, {}, &Cluster::begin) -
+                shaped.clusters.begin());
+        };
+        const std::size_t first = indexOf(begin), last = std::max(first, indexOf(end));
         std::vector<std::size_t> order;
-        std::vector<int> levels = shaped.levels;
-        for (std::size_t i = 0; i < shaped.clusters.size(); ++i)
-            if (shaped.clusters[i].begin >= begin && shaped.clusters[i].begin < end)
-                order.push_back(i);
+        std::vector<int> levels; // from `first` on
+        for (std::size_t i = first; i < last; ++i) {
+            order.push_back(i);
+            levels.push_back(shaped.levels[i]);
+        }
         // Spaces at the end of a line stand at the end of the paragraph's direction.
-        for (std::size_t i = order.size(); i > 0 && space(shaped.glyphs[order[i - 1]].code); --i)
-            levels[order[i - 1]] = shaped.base == Direction::RightToLeft ? 1 : 0;
+        for (std::size_t i = last; i > first && space(shaped.glyphs[i - 1].code); --i)
+            levels[i - 1 - first] = shaped.base == Direction::RightToLeft ? 1 : 0;
         for (int level = 2; level > 0; --level)
             for (auto from = order.begin(); from != order.end();) {
-                const auto high = [&](std::size_t i) { return levels[i] >= level; };
+                const auto high = [&](std::size_t i) { return levels[i - first] >= level; };
                 from = std::find_if(from, order.end(), high);
                 const auto to = std::find_if_not(from, order.end(), high);
                 std::reverse(from, to);
@@ -81,7 +88,7 @@ public:
             result.descent = std::max(result.descent, glyph.font.size / 5);
             if (silent(glyph.code))
                 continue;
-            const bool rightToLeft = levels[i] % 2 != 0;
+            const bool rightToLeft = levels[i - first] % 2 != 0;
             if (result.visual.empty() || result.visual.back().font != glyph.font ||
                 result.visual.back().rightToLeft != rightToLeft) {
                 result.visual.emplace_back();

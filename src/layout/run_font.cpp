@@ -1,6 +1,7 @@
 #include "layout/run_font.h"
 
 #include "core/model/inline.h"
+#include "layout/region.h"
 
 #include <algorithm>
 #include <iterator>
@@ -83,6 +84,14 @@ StyledSpan spanFor(const RunProps& run, FontSlot slot) {
                               : isEastAsian ? run.languageEastAsia
                                             : run.language);
     return result;
+}
+
+Emu baselineShift(const RunProps& run, Emu size) {
+    const VerticalPosition position = run.verticalPosition.value_or(VerticalPosition::Baseline);
+    const Emu own = position == VerticalPosition::Superscript ? size / 2
+                    : position == VerticalPosition::Subscript ? -(size / 4)
+                                                              : 0;
+    return std::clamp(own, -maxLength, maxLength) + limited(run.raise.value_or(0), -maxLength);
 }
 
 } // namespace de
