@@ -58,11 +58,12 @@ LayoutController::LayoutController(QObject* parent, LayoutTools tools)
 
 LayoutController::~LayoutController() = default;
 
-void LayoutController::setDocument(const Document& document) {
-    const Document kept = document; // it may be the one of state_
+// By value, because it may be the one of state_.
+// NOLINTNEXTLINE(performance-unnecessary-value-param)
+void LayoutController::setDocument(Document document) {
     complete_ = state_ = {};
     job_.reset();
-    layOut(kept, true);
+    layOut(document, true);
 }
 
 void LayoutController::documentChanged(const Change& change) { layOut(change.after, false); }
