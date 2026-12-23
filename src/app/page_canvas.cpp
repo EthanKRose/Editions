@@ -334,8 +334,14 @@ void PageCanvas::measure() {
     }
 }
 
+bool PageCanvas::hasSelection() const {
+    const Selection& selection = session_.editor().selection();
+    return selection.anchor != selection.head;
+}
+
 void PageCanvas::showCaret(bool isScrolling) {
-    session_.layout().ensureLaidOut(shownCaret().position);
+    if (isScrolling || !hasSelection())
+        session_.layout().ensureLaidOut(shownCaret().position);
     measure();
     restartBlinking();
     updateMicroFocus();

@@ -460,6 +460,72 @@ private slots:
         QCOMPARE(head(window), at(1, 9));
     }
 
+    // A key that has nowhere to go needs no more pages than there are, and one that has only the next.
+    void keysLayOutOnlyWhereTheyGo() {
+        LayoutTools tools = fakeTools();
+        tools.workerDelay = std::chrono::hours{1};
+        tools.clock = [] { return std::chrono::steady_clock::time_point(); };
+        MainWindow window(manyPages(200), tools);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        const LayoutState& state = window.session().layout().state();
+        const std::size_t before = state.pages.size();
+        QVERIFY(before < 100);
+        for (const auto key : {QKeySequence::MoveToStartOfLine, QKeySequence::MoveToPreviousChar,
+                               QKeySequence::MoveToPreviousWord, QKeySequence::MoveToPreviousLine,
+                               QKeySequence::MoveToStartOfDocument, QKeySequence::MoveToPreviousPage}) {
+            press(window, key);
+            QCOMPARE(head(window), at(1, 0));
+            QCOMPARE(state.pages.size(), before);
+        }
+        press(window, QKeySequence::MoveToEndOfLine);
+        press(window, QKeySequence::MoveToEndOfLine);
+        QCOMPARE(head(window), at(1, 4));
+        QCOMPARE(state.pages.size(), before);
+        for (const auto key :
+             {QKeySequence::MoveToNextChar, QKeySequence::MoveToNextWord, QKeySequence::MoveToNextLine}) {
+            const std::size_t pages = state.pages.size();
+            const Position end{state.pages.back()->items.back().fragment->block, 4};
+            QVERIFY(window.session().editor().setSelection({end, end}).ok());
+            QVERIFY(press(window, key));
+            QCOMPARE(head(window).block.value, end.block.value + 1);
+            QVERIFY(state.pages.size() > pages && state.pages.size() <= pages + 2);
+        }
+    }
+
+    void formattingALongSelectionStaysWhereTheViewIs() {
+        LayoutTools tools = fakeTools();
+        tools.workerDelay = std::chrono::hours{1};
+        tools.clock = [] { return std::chrono::steady_clock::time_point(); };
+        MainWindow window(manyPages(200), tools);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        LayoutController& layout = window.session().layout();
+        const QScrollBar& bar = *window.canvas().verticalScrollBar();
+        press(window, "selectAll");
+        QCOMPARE(selection(window), (Selection{at(1, 0), at(1000, 4)}));
+        QVERIFY(!layout.state().isComplete());
+        for (const char* command : {"bold", "alignCenter", "undo", "undo", "redo"}) {
+            layout.ensurePage(199);
+            QVERIFY(layout.state().isComplete());
+            press(window, command);
+            QCOMPARE(selection(window), (Selection{at(1, 0), at(1000, 4)}));
+            QCOMPARE(bar.value(), 0);
+            QVERIFY2(!layout.state().isComplete(), command);
+        }
+        // A caret is shown.
+        type(window, "x");
+        press(window, "undo");
+        QVERIFY(window.session().editor().setSelection({at(900, 1), at(900, 1)}).ok());
+        type(window, "x");
+        QVERIFY(isVisible(window, head(window)));
+        window.canvas().verticalScrollBar()->setValue(0);
+        press(window, "undo");
+        QVERIFY(isVisible(window, head(window)));
+    }
+
     void selectAll() {
         MainWindow window(manyPages(30), fakeTools());
         QVERIFY(isReady(window));

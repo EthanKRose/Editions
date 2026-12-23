@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <new>
@@ -88,6 +89,17 @@ const Leaf* findLeaf(const LayoutState& state, BlockId block) {
     return found == state.leaves->all.end() || !found->paragraph ? nullptr : &*found;
 }
 
+// The first paragraph behind this block. Null if there is none.
+const Leaf* nextText(const LayoutState& state, BlockId block) {
+    const std::vector<Leaf>& leaves = state.leaves->all;
+    const auto here = std::ranges::find(leaves, block, &Leaf::id);
+    if (here == leaves.end())
+        return nullptr;
+    const auto found = std::find_if(std::next(here), leaves.end(),
+                                    [](const Leaf& leaf) { return leaf.paragraph != nullptr; });
+    return found == leaves.end() ? nullptr : &*found;
+}
+
 } // namespace
 
 // ---- Commands ----
@@ -111,7 +123,7 @@ bool PageCanvas::run(const Command& command, Affinity caret) {
     affinity_ = caret;
     wantedX_.reset();
     Q_EMIT message({});
-    showCaret(true);
+    showCaret(!hasSelection());
     return true;
 }
 
@@ -130,7 +142,7 @@ void PageCanvas::travel(bool isUndo) {
     affinity_ = Affinity::After;
     wantedX_.reset();
     Q_EMIT message({});
-    showCaret(true);
+    showCaret(!hasSelection());
 }
 
 // ---- The clipboard ----
@@ -239,8 +251,11 @@ void PageCanvas::move(Move move, bool isSelecting) {
     }
     const auto next = [&] { return Geometry(layout.state()).moveCaret(caret(), move, wanted.value_or(0)); };
     Caret goal = next();
-    if (goal == caret() && !layout.state().isComplete()) { // perhaps only for want of the next page
-        layout.ensurePage(allPages);
+    const bool isWithinPages = move == Move::Up || move == Move::LineStart || move == Move::LineEnd ||
+                               move == Move::DocumentStart || move == Move::DocumentEnd;
+    if (goal == caret() && !isWithinPages) { // perhaps only for want of the next page
+        if (const Leaf* following = nextText(layout.state(), selection.head.block))
+            layout.ensureLaidOut({following->id(), 0});
         goal = next();
     }
     select(isSelecting ? selection.anchor : goal.position, goal);

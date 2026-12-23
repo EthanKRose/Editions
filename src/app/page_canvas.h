@@ -148,9 +148,12 @@ private:
     void shade(QPainter& painter, std::size_t page, const std::vector<PageRect>& rects, const QColor& color);
     void drawPage(QPainter& painter, const PageLayout& page, const QRectF& area);
 
-    QRect caretArea() const;          // empty if it is nowhere
-    void measure();                   // where the caret and the visible part of the selection are
-    void showCaret(bool isScrolling); // after a change of the document or the selection
+    QRect caretArea() const; // empty if it is nowhere
+    void measure();          // where the caret and the visible part of the selection are
+    // After a change of the document or the selection. Lays out up to the caret, but if there is a selection
+    // and the view stays, that can be far from what is seen.
+    void showCaret(bool isScrolling);
+    bool hasSelection() const; // that is not empty
     void restartBlinking();
     Caret shownCaret() const; // that of the document or of the composed text
 
