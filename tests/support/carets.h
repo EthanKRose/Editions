@@ -75,6 +75,20 @@ inline void checkClicks(const LayoutState& state) {
         }
 }
 
+// The rectangles of a selection do not lie over one another, wherever it begins and ends.
+inline void checkSelections(const LayoutState& state) {
+    const std::vector<Position> all = caretsOf(state);
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const Selection selection{all[i], all[(i * 7 + 3) % all.size()]};
+        const std::vector<PageRect> rects = Geometry(state).selectionRects(selection);
+        for (std::size_t j = 1; j < rects.size(); ++j) {
+            INFO("from " << selection.anchor.offset << " to " << selection.head.offset);
+            const Rect &a = rects[j - 1].rect, &b = rects[j].rect;
+            REQUIRE((rects[j - 1].page != rects[j].page || a.y + a.height <= b.y || a.x + a.width <= b.x));
+        }
+    }
+}
+
 // In paragraphs of one direction, Left and Right visit each place once, from one end of the text to the
 // other.
 inline void checkArrows(const LayoutState& state, bool isRightToLeft) {

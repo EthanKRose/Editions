@@ -15,6 +15,7 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 // The body of a page is 100 by 50 points at 10, 10; a letter is 5 wide and a line 10 high.
@@ -71,6 +72,9 @@ std::vector<std::uint32_t> offsets(const std::vector<Caret>& carets) {
 using Offsets = std::vector<std::uint32_t>;
 
 ParagraphProps rightToLeft(bool isRight = true) { return only(&ParagraphProps::rightToLeft, isRight); }
+
+// It would not live as long as the answers.
+static_assert(!std::is_constructible_v<Geometry, LayoutState>);
 
 } // namespace
 
@@ -169,7 +173,19 @@ TEST_CASE("random mixed text on many lines and pages") {
         const LayoutState state = laidOut(pages(
             with(props, p({r(text()), seq(), r(text()), obj(Image{}), r(text())})), with(props, p(text()))));
         checkClicks(state);
+        checkSelections(state);
         checkArrows(state, round % 2 != 0);
+
+        // The parts of a field in two directions, all on one line: a click on the start of a line that begins
+        // inside of a field goes back to its beginning.
+        std::u16string value = text();
+        std::ranges::replace(value, u'\n', u'.');
+        Document wide =
+            pages(with(props, p({r(text()), field(FieldKind::Page, u"PAGE", {}, value), r(text())})));
+        wide.finalSection = ref(section(1500, 50));
+        const LayoutState fields = laidOut(wide);
+        checkClicks(fields);
+        checkSelections(fields);
     }
 }
 
@@ -359,6 +375,60 @@ TEST_CASE("the rectangles of a selection") {
     CHECK(selected(broken, {{1}, 0}, {{2}, 0}) == std::vector<Box>{{0, 0, 7.5, 10}});
     const LayoutState right = laidOut(pages(with(rightToLeft(), p(u"\u05D0\u05D1")), p()));
     CHECK(selected(right, {{1}, 0}, {{2}, 0}) == std::vector<Box>{{87.5, 0, 12.5, 10}});
+}
+
+TEST_CASE("spaces that hang over the end of a line keep the caret and the selection on the page") {
+    const std::u16string spaces(60, u' ');
+    LayoutState state = laidOut(pages(p(u"aaa" + spaces + u"b"), p(u"aaa" + spaces)));
+    CHECK(spot(state, at(1, 10)) == Spot{0, 50, 0});
+    CHECK(spot(state, at(1, 63, Before)) == Spot{0, 100, 0});
+    CHECK(spot(state, at(1, 40)) == Spot{0, 100, 0});
+    CHECK(spot(state, at(2, 63)) == Spot{0, 100, 20}); // also at the end of the paragraph
+    CHECK(selected(state, {{1}, 1}, {{1}, 64}) == std::vector<Box>{{5, 0, 95, 10}, {0, 10, 5, 10}});
+    CHECK(selected(state, {{1}, 40}, {{1}, 50}).empty());
+    CHECK(selected(state, {{2}, 60}, {{2}, 63}).empty());
+    CHECK(found(click(state, 200, 5)).position.offset == 40); // where it would be
+    checkClicks(state);
+    checkArrows(state, false);
+
+    state = laidOut(pages(with(rightToLeft(), p(u"\u05D0\u05D0\u05D0" + spaces + u"\u05D1"))));
+    CHECK(spot(state, at(1, 10)) == Spot{0, 50, 0});
+    CHECK(spot(state, at(1, 63, Before)) == Spot{0, 0, 0});
+    CHECK(selected(state, {{1}, 1}, {{1}, 64}) == std::vector<Box>{{0, 0, 95, 10}, {95, 10, 5, 10}});
+    CHECK(found(click(state, -100, 5)).position.offset == 40);
+    checkClicks(state);
+    checkArrows(state, true);
+
+    for (const bool isRight : {false, true}) { // the edge is inside of a space
+        Document document = pages(with(rightToLeft(isRight), p(u"1" + spaces + u"1")));
+        document.finalSection = ref(section(102, 50));
+        checkClicks(laidOut(document));
+    }
+
+    // Text that reaches out of the region is still where it is, and so are the spaces before its end.
+    state =
+        laidOut(pages(p({r(u"a", only(&RunProps::size, pt(300))), r(u"  ")}),
+                      with(only(&ParagraphProps::indentEnd, -pt(50)), p(std::u16string(28, u'x') + u"  y"))));
+    CHECK(spot(state, at(1, 1)).x == 150);
+    CHECK(spot(state, at(1, 3)).x == 150);
+    CHECK(spot(state, at(2, 28)).x == 140);
+    CHECK(spot(state, at(2, 30, Before)).x == 140);
+}
+
+TEST_CASE("a field in two directions leaves the text between its parts alone") {
+    // Shown as: x _ a b _ D G _ B A _ y z, where a b _ and B A are the field.
+    const LayoutState state = laidOut(pages(
+        p({r(u"x "), field(FieldKind::Page, u"PAGE", {}, u"ab \u05D0\u05D1"), r(u" \u05D2\u05D3 yz")})));
+    CHECK(selected(state, {{1}, 2}, {{1}, 3}) == std::vector<Box>{{10, 0, 15, 10}, {40, 0, 10, 10}});
+    CHECK(selected(state, {{1}, 3}, {{1}, 6}) == std::vector<Box>{{25, 0, 15, 10}});
+    CHECK(selected(state, {{1}, 0}, {{1}, 9}) == std::vector<Box>{{0, 0, 65, 10}});
+    CHECK(click(state, 34, 5) == at(1, 4));
+    CHECK(click(state, 26, 5) == at(1, 6, Before));
+    for (const double x : {11, 24, 41, 49}) {
+        const std::uint32_t offset = found(click(state, x, 5)).position.offset;
+        CHECK((offset == 2 || offset == 3));
+    }
+    checkClicks(state);
 }
 
 TEST_CASE("pages that are not laid out yet") {

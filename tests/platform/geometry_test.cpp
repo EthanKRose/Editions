@@ -59,6 +59,24 @@ TEST_CASE("carets in a ligature, and in accents, emoji and Arabic, stand at each
     }
 }
 
+TEST_CASE("spaces that hang over the end of a line do so with real fonts too") {
+    for (const bool isRight : {false, true}) {
+        std::u16string text(62, u' ');
+        text.front() = text.back() = isRight ? u'\u05D0' : u'a';
+        const LayoutState state = laidOut(pages(with(only(&ParagraphProps::rightToLeft, isRight), p(text))));
+        const Geometry geometry(state);
+        REQUIRE(state.pages[0]->items[0].fragment->lines.size() == 2);
+        const Emu edge = isRight ? pt(10) : pt(110);
+        CHECK(found(geometry.caretRect({{{1}, 61}, Affinity::Before})).rect.x == edge);
+        for (const PageRect& each : geometry.selectionRects({{{1}, 0}, {{1}, 62}})) {
+            CHECK(each.rect.x >= pt(10));
+            CHECK(each.rect.x + each.rect.width <= pt(110));
+        }
+        checkClicks(state);
+        checkArrows(state, isRight);
+    }
+}
+
 TEST_CASE("random mixed text with real fonts") {
     std::mt19937 random(11); // NOLINT(bugprone-random-generator-seed): tests are deterministic
     constexpr std::u16string_view pieces[] = {

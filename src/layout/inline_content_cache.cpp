@@ -30,7 +30,7 @@ bool showsValues(const InlineContent& content, BlockId paragraph, const DerivedD
     });
 }
 
-// About how much memory content takes, in time in proportion to it. Neither the bytes of images count, which
+// About how much memory content takes. Neither the bytes of images count, which
 // the document and its history share, nor what is unknown in properties of runs and fields.
 std::size_t sizeOf(const Ref<OpaqueXml>& xml) {
     if (!xml)
@@ -73,7 +73,9 @@ std::size_t sizeOf(const std::u16string& text, const std::vector<Run>& runs,
     return result;
 }
 
-// Of an entry. The properties are counted for each span, though many share them. Text is counted twice, since
+} // namespace
+
+// The properties are counted for each span, though many share them. Text is counted twice, since
 // it may have room to grow.
 std::size_t sizeOf(const Paragraph& paragraph, const InlineContent& content) {
     return 1000 + sizeOf(paragraph.text, paragraph.runs, paragraph.objects, 0) +
@@ -81,8 +83,6 @@ std::size_t sizeOf(const Paragraph& paragraph, const InlineContent& content) {
            content.spans.size() * (sizeof(StyledSpan) + sizeof(SpanLook) + sizeof(RunProps)) +
            content.items.size() * sizeof(InlineItem) + content.fields.size() * sizeof(InlineField);
 }
-
-} // namespace
 
 Ref<InlineContent> InlineContentCache::get(const Document& document, const Ref<Paragraph>& paragraph,
                                            const DerivedData& derived, RevisionView view,

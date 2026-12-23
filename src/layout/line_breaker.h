@@ -89,6 +89,11 @@ struct ParagraphInput {
 ParagraphLayout breakLines(const ParagraphInput& input, TextShaper& shaper, Emu width,
                            std::uint32_t fromOffset = 0);
 
+// How far a line shows to the side where the paragraph ends, from the left edge of a region of this width: to
+// the edge of the region, or to the text that reaches out of it. Farther out there are only spaces at the end
+// of the line.
+Emu shownEnd(const Line& line, const InlineContent& content, Emu width, bool isRightToLeft);
+
 // The space between two paragraphs with these resolved properties: that behind the first and that before the
 // second, each left out if it is contextual and the styles are the same. Without a paragraph above, the space
 // before the lower one. Automatic space is 14 points, once if both sides have it.

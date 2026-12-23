@@ -251,6 +251,18 @@ TEST_CASE("paint: lines under and through text") {
     CHECK(below.right - below.left > 35);
 }
 
+TEST_CASE("paint: spaces that hang over the end of a line show nothing outside of the body") {
+    RunProps marked = underlined(UnderlineStyle::Single);
+    marked.highlight = Highlight::Yellow;
+    for (const bool isRight : {false, true}) {
+        const LayoutState state = laidOut(doc(with(only(&ParagraphProps::rightToLeft, isRight),
+                                                   p({r(std::u16string(80, u' '), marked), r(u"H")}))));
+        const Box seen = found(ink(painted(*state.pages.at(0)), {0, 0, 1e4, 35}));
+        CHECK(std::abs(seen.left - 10) < 0.5);
+        CHECK(std::abs(seen.right - 310) < 0.5);
+    }
+}
+
 TEST_CASE("paint: superscript and subscript stand higher and lower, with the line through them") {
     const auto topAndBottom = [](std::optional<VerticalPosition> position) {
         RunProps props = only(&RunProps::color, redText);

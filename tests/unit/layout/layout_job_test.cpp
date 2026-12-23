@@ -119,6 +119,19 @@ TEST_CASE("an edit that moves lines stops where the pages agree again") {
     CHECK(editing.to(withText(same, 8, u"x")) == 4);
 }
 
+TEST_CASE("text that takes the place of a page break changes the space at the top of the next page") {
+    const ParagraphProps spaced = only(&ParagraphProps::spaceBefore, pt(10));
+    const Document document = pages(rows(4), p({r(u"x"), obj(Break{})}), with(spaced, rows(2)));
+    Editing editing(document);
+    REQUIRE(editing.state.pages.at(1)->items.at(0).origin.y == pt(20));
+    editing.to(changed(document, 2, [](Paragraph& each) { // fills the page without the break
+        const BlockId id = each.id;
+        each = p(u"x");
+        each.id = id;
+    }));
+    CHECK(editing.state.pages.at(1)->items.at(0).origin.y == pt(10));
+}
+
 TEST_CASE("nothing is laid out for a change that no page shows") {
     Editing editing(pages(rows(12), story(StoryKind::Footnote, p(u"a"))));
     Document document = editing.state.document;

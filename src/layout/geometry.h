@@ -49,6 +49,7 @@ struct PageRect {
 class Geometry {
 public:
     explicit Geometry(const LayoutState& state) : state_(state) {}
+    explicit Geometry(const LayoutState&&) = delete;
 
     // The caret closest to a place on a page, which may be outside of the text. A field counts as one: its
     // closer end is taken. On a page without text, the text before it. Empty only if there is no text at all.

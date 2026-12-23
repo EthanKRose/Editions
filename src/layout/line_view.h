@@ -48,6 +48,9 @@ public:
         return isPlace(stop.offset) && !(stop.offset == line_.end && isWrapped(line_, content_));
     }
 
+    // The place where something is shown: spaces at the end of the line do not reach out of the region.
+    Emu shown(Emu x) const { return isRight_ ? std::max(x, edge_) : std::min(x, edge_); }
+
     // The stop where a caret is, with the text beside it, which is null if there is none.
     struct Found {
         std::size_t stop = 0;
@@ -85,6 +88,8 @@ private:
     void addUnits();
 
     // Makes one unit of all that has no place for a caret in between, and puts the units from left to right.
+    // Other text can stand between the parts of a field in two directions: the first part from the left is
+    // the unit, and the others are only in areas_.
     void joinUnits();
 
     // A stop that takes the offset of one of its units takes it away from the other stop at which that offset
@@ -100,8 +105,15 @@ private:
     std::size_t page_;
     Emu top_;
     bool isRight_;                 // the paragraph
+    Emu edge_ = 0;                 // see shownEnd(); on the page
     std::vector<CaretUnit> units_; // from left to right
-    std::vector<bool> isOfLeft_;   // for each stop, whether it has the offset of the unit to its left
+    struct Area {
+        std::size_t unit = 0;
+        Emu left = 0, right = 0;
+        bool isUnit = true; // not another part of it
+    };
+    std::vector<Area> areas_;    // all of the line from left to right
+    std::vector<bool> isOfLeft_; // for each stop, whether it has the offset of the unit to its left
 };
 
 } // namespace de

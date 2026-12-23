@@ -613,6 +613,34 @@ ParagraphLayout breakLines(const ParagraphInput& input, TextShaper& shaper, Emu 
     return Breaker(input, shaper, width, fromOffset).run();
 }
 
+Emu shownEnd(const Line& line, const InlineContent& content, Emu width, bool isRightToLeft) {
+    std::uint32_t spaces = line.end; // where they begin
+    const auto isHanging = [&content](std::uint32_t offset) {
+        const char16_t c = content.text[offset];
+        return isSpace(c) || c == u'\n' || c == u'\u2028' || c == u'\u2029';
+    };
+    if (line.endsPage)
+        --spaces;
+    while (spaces > line.begin && isHanging(spaces - 1))
+        --spaces;
+    Emu result = isRightToLeft ? 0 : width;
+    const auto show = [&](Emu left, Emu right) {
+        result = isRightToLeft ? std::min(result, left) : std::max(result, right);
+    };
+    for (const LinePart& part : line.parts) {
+        if (part.kind != LinePart::Kind::Text) {
+            show(part.x, part.x + part.width);
+            continue;
+        }
+        const std::vector<PlacedCluster>& clusters = part.glyphs.clusters;
+        for (std::size_t i = 0; i < clusters.size(); ++i)
+            if (clusters[i].begin < spaces)
+                show(part.x + clusters[i].x,
+                     part.x + (i + 1 < clusters.size() ? clusters[i + 1].x : part.width));
+    }
+    return result;
+}
+
 Emu spaceBetween(const ParagraphProps* above, const ParagraphProps& below) {
     constexpr Emu automatic = fromPoints(14);
     const bool isSameStyle = above && above->style == below.style;

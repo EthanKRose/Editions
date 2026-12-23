@@ -185,6 +185,9 @@ private:
         fragment_ = placed.fragment.get();
         line_ = at.line.get();
         left_ = placed.origin.x;
+        isRight_ = fragment_->props && fragment_->props->rightToLeft.value_or(false);
+        if (fragment_->content)
+            end_ = shownEnd(*line_, *fragment_->content, page_.body.rect.width, isRight_);
         const Emu top = placed.origin.y + at.y;
         top_ = toPoints(top);
         baseline_ = toPoints(top + line_->baseline);
@@ -225,9 +228,7 @@ private:
             if (stop.kind != TabKind::Bar)
                 continue;
             const Emu position = limited(stop.position, -maxLength);
-            const double x =
-                toPoints(fragment_->props->rightToLeft.value_or(false) ? body.x + body.width - position
-                                                                       : body.x + position);
+            const double x = toPoints(isRight_ ? body.x + body.width - position : body.x + position);
             const double half = std::max(0.5, pixel_) / 2;
             fill(x - half, top_, x + half, top_ + toPoints(line_->height), Qt::black);
         }
@@ -258,9 +259,12 @@ private:
             if (part.kind != LinePart::Kind::Text)
                 add(part.begin, left, left + toPoints(part.width));
             const std::vector<PlacedCluster>& clusters = part.glyphs.clusters;
+            const auto shown = [&](Emu x) { // spaces at the end hang over the edge of the region
+                return toPoints(left_ + (isRight_ ? std::max(part.x + x, end_) : std::min(part.x + x, end_)));
+            };
             for (std::size_t i = 0; i < clusters.size(); ++i)
-                add(clusters[i].begin, left + toPoints(clusters[i].x),
-                    left + toPoints(i + 1 < clusters.size() ? clusters[i + 1].x : part.glyphs.width));
+                add(clusters[i].begin, shown(clusters[i].x),
+                    shown(i + 1 < clusters.size() ? clusters[i + 1].x : part.glyphs.width));
         }
         for (Stretch& each : result)
             each.strikeAt =
@@ -431,9 +435,8 @@ private:
 
         if (!known_.shaper)
             known_.shaper = std::make_unique<shaping::QtTextShaper>(Measuring::Automatic);
-        const bool isRight = content && fragment_->props->rightToLeft.value_or(false);
         const Ref<ShapedText> shaped =
-            known_.shaper->shape(text, spans, isRight ? Direction::RightToLeft : Direction::LeftToRight);
+            known_.shaper->shape(text, spans, isRight_ ? Direction::RightToLeft : Direction::LeftToRight);
         LineGlyphs result = known_.shaper->line(
             *shaped, 0, isText ? part.end - part.begin : static_cast<std::uint32_t>(text.size()));
         if (hasFonts(part))
@@ -629,6 +632,8 @@ private:
     const Fragment* fragment_ = nullptr;
     const Line* line_ = nullptr;
     Emu left_ = 0; // of its region
+    Emu end_ = 0;  // see shownEnd()
+    bool isRight_ = false;
     double top_ = 0, baseline_ = 0, textTop_ = 0, textBottom_ = 0;
     SpanLook labelLook_;
 };

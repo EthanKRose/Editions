@@ -15,6 +15,7 @@
 #include <iostream>
 #include <optional>
 #include <random>
+#include <variant>
 #include <vector>
 
 // The oracle: after each random edit, undo and redo, pages made from those of an earlier version are those
@@ -80,6 +81,99 @@ private:
     std::vector<LayoutState> parts_;
 };
 
+// Gives the tables of the body a style in which the text of a row depends on its place. Not a part of the
+// document that is edited: a command could take the style for one of paragraphs.
+class TableStyler {
+public:
+    TableStyler() {
+        style_.id = "Rows";
+        style_.kind = StyleKind::Table;
+        for (const TablePart part : {TablePart::LastRow, TablePart::EvenRows, TablePart::LastColumn}) {
+            TablePartStyle each;
+            each.part = part;
+            each.run = ref(only(&RunProps::size, pt(part == TablePart::LastRow ? 24 : 16)));
+            style_.parts.push_back(each);
+        }
+        TableProps props = only(&TableProps::style, "Rows");
+        props.look = TableLook{false, true, false, true, true, false};
+        props_ = ref(props);
+    }
+
+    Document styled(Document document) {
+        if (from_ != document.styles) { // the same sheet again gives the same object, as layout compares them
+            from_ = document.styles;
+            StyleSheet sheet = *from_;
+            sheet.styles.push_back(ref(style_));
+            to_ = ref(sheet);
+        }
+        document.styles = to_;
+        BlockList list = body(document);
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const Block child = list.at(i);
+            if (const auto* table = std::get_if<Ref<Table>>(&child)) {
+                Table copy = **table;
+                copy.props = props_;
+                list = list.replace(i, ref(copy));
+            }
+        }
+        return withBody(document, list);
+    }
+
+private:
+    Style style_;
+    Ref<TableProps> props_;
+    Ref<StyleSheet> from_, to_;
+};
+
+// The document with a change that no command makes yet: of a list, a style, the tab stops, a section or the
+// rows of a table.
+Document varied(Document document, std::mt19937& random) {
+    const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
+    const std::size_t kind = pick(5);
+    if (kind == 0 && !document.numbering->abstracts.empty()) {
+        Numbering numbering = *document.numbering;
+        std::vector<NumberingLevel>& levels = numbering.abstracts[pick(numbering.abstracts.size())].levels;
+        if (!levels.empty()) {
+            NumberingLevel& level = levels[pick(2) == 0 ? 0 : pick(levels.size())];
+            const std::size_t change = pick(4);
+            if (change == 0)
+                level.text += u")))";
+            else if (change == 1)
+                level.start += 100;
+            else if (change == 2)
+                level.run = ref(only(&RunProps::size, pt(30)));
+            else
+                level.paragraph = ref(only(&ParagraphProps::indentStart, pt(20)));
+        }
+        document.numbering = ref(numbering);
+    } else if (kind == 1) {
+        StyleSheet sheet = *document.styles;
+        Ref<Style>& style = sheet.styles[pick(sheet.styles.size())];
+        Style changed = *style;
+        changed.run = ref(only(&RunProps::size, pt(14)));
+        changed.paragraph = ref(only(&ParagraphProps::spaceBefore, pt(10)));
+        style = ref(changed);
+        document.styles = ref(sheet);
+    } else if (kind == 2) {
+        DocSettings settings = *document.settings;
+        settings.defaultTabStop = pt(13);
+        document.settings = ref(settings);
+    } else if (kind == 3) {
+        document.finalSection = ref(section(60, 60));
+    } else {
+        BlockList list = body(document);
+        for (std::size_t i = 0; i < list.size(); ++i)
+            if (const auto* table = std::get_if<Ref<Table>>(&list.at(i));
+                table && (*table)->rows.size() > 1) {
+                Table copy = **table;
+                copy.rows.erase(copy.rows.begin() + (pick(2) == 0 ? 0 : 1));
+                list = list.replace(i, ref(copy));
+            }
+        document = withBody(document, list);
+    }
+    return document;
+}
+
 } // namespace
 
 // DE_PROPERTY_SEEDS works here as in tests/property/undo_test.cpp.
@@ -96,13 +190,16 @@ TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random edits
         property::RandomEdits edits(seed);
         Editor editor(start, edits.clock(), edits.wallClock());
         Oracle oracle(seed);
-        oracle.check(start);
+        TableStyler tables;
+        oracle.check(tables.styled(start));
         std::size_t changes = 0;
         std::optional<std::size_t> wrong;
         const Subscription observer = editor.onChange([&](const Change& change) {
             ++changes;
             if (oracle.isRight)
-                oracle.check(change.after);
+                oracle.check(tables.styled(change.after));
+            if (oracle.isRight && random() % 4 == 0) // and with the next change back again
+                oracle.check(varied(tables.styled(change.after), random));
             if (!oracle.isRight && !wrong)
                 wrong = changes;
         });

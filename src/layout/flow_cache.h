@@ -27,7 +27,7 @@ struct Flow {
 // their own. It holds about 64 MB at most and is emptied when it is full.
 class FlowCache {
 public:
-    static constexpr std::size_t defaultBytes = std::size_t{48} << 20U; // of lines
+    static constexpr std::size_t defaultBytes = std::size_t{48} << 20U; // of lines and what they are of
 
     // The shaper must outlive the cache.
     explicit FlowCache(TextShaper& shaper, std::size_t maxBytes = defaultBytes)
@@ -39,7 +39,7 @@ public:
     // Only the text of a paragraph.
     Ref<InlineContent> content(const Document& document, const DerivedData& derived, const Leaf& leaf);
 
-    std::size_t bytes() const { return bytes_; } // of lines; an estimate
+    std::size_t bytes() const { return bytes_; } // of lines and what they are of; an estimate
 
 private:
     struct Entry {

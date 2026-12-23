@@ -30,6 +30,7 @@ Geometry::LineView::LineView(const LayoutState& state, const LineAt& at)
       line_(*fragment_.lines[at.line].line), content_(*fragment_.content), page_(at.page),
       top_(placed_.origin.y + fragment_.lines[at.line].y),
       isRight_(fragment_.props->rightToLeft.value_or(false)) {
+    edge_ = placed_.origin.x + shownEnd(line_, content_, state.pages[at.page]->body.rect.width, isRight_);
     addUnits();
     joinUnits();
     chooseSides();
@@ -79,10 +80,16 @@ Geometry::LineView::Found Geometry::LineView::find(const Caret& caret) const {
 Caret Geometry::LineView::hit(Emu x) const {
     if (units_.empty())
         return caretAt(stop(0));
-    auto unit = std::ranges::find_if(units_, [x](const CaretUnit& each) { return x < each.right; });
-    if (unit == units_.end())
-        --unit;
-    return caretAt(x - unit->left > unit->right - x ? rightOf(*unit) : leftOf(*unit));
+    auto area = std::ranges::find_if(areas_, [x](const Area& each) { return x < each.right; });
+    if (area == areas_.end())
+        --area;
+    if (!area->isUnit && x == area->left && area != areas_.begin() && std::prev(area)->isUnit)
+        --area; // between the two, and the caret there is one of this unit
+    // Of a space that goes over the edge of the region, the end behind it is shown at the edge.
+    const Emu left = isRight_ && area->right > edge_ ? shown(area->left) : area->left;
+    const Emu right = !isRight_ && area->left < edge_ ? shown(area->right) : area->right;
+    const CaretUnit& unit = units_[area->unit];
+    return caretAt(x - left > right - x ? rightOf(unit) : leftOf(unit));
 }
 
 Caret Geometry::LineView::end(bool isLast) const {
@@ -117,7 +124,7 @@ PageRect Geometry::LineView::caretRect(const Found& found) const {
             bottom = descent;
         }
     }
-    return {page_, {found.x, top, 0, bottom - top}};
+    return {page_, {shown(found.x), top, 0, bottom - top}};
 }
 
 void Geometry::LineView::select(std::uint32_t begin, std::uint32_t end, bool isOver,
@@ -136,15 +143,14 @@ void Geometry::LineView::select(std::uint32_t begin, std::uint32_t end, bool isO
         isLast ? isOver : !isWrapped(line_, content_) && begin < line_.end && end >= line_.end;
     const Emu width = hasBreak ? line_.height / 4 : 0;
     const Emu start = placed_.origin.x + line_.start;
+    const Emu last = areas_.empty() ? start : shown(isRight_ ? areas_.front().left : areas_.back().right);
     if (isRight_)
-        add((units_.empty() ? start : units_.front().left) - width,
-            units_.empty() ? start : units_.front().left);
-    for (const CaretUnit& unit : units_)
-        if (unit.begin < end && unit.end > begin)
-            add(unit.left, unit.right);
+        add(last - width, last);
+    for (const Area& area : areas_)
+        if (units_[area.unit].begin < end && units_[area.unit].end > begin)
+            add(shown(area.left), shown(area.right));
     if (!isRight_)
-        add(units_.empty() ? start : units_.back().right,
-            (units_.empty() ? start : units_.back().right) + width);
+        add(last, last + width);
 }
 
 bool Geometry::LineView::isBrokenAtEnd() const {
@@ -184,21 +190,45 @@ void Geometry::LineView::addUnits() {
 }
 
 void Geometry::LineView::joinUnits() {
+    // The first unit of each group, in the order of the text.
+    std::vector<std::size_t> groups;
+    for (std::size_t i = 0; i < units_.size(); ++i)
+        if (i == 0 || isPlace(units_[i].begin))
+            groups.push_back(i);
     std::vector<CaretUnit> joined;
-    joined.reserve(units_.size());
-    for (const CaretUnit& unit : units_) {
-        if (joined.empty() || isPlace(unit.begin)) {
-            joined.push_back(unit);
-            continue;
+    std::vector<std::pair<std::size_t, Area>> areas; // by their order
+    joined.reserve(groups.size());
+    for (std::size_t i = 0; i < groups.size(); ++i) {
+        const auto first = units_.begin() + static_cast<std::ptrdiff_t>(groups[i]);
+        const auto last = i + 1 < groups.size() ? units_.begin() + static_cast<std::ptrdiff_t>(groups[i + 1])
+                                                : units_.end();
+        CaretUnit unit = *first;
+        unit.end = std::prev(last)->end;
+        for (auto each = first; each != last; ++each)
+            unit.isRight = unit.isRight == each->isRight ? unit.isRight : isRight_;
+        std::sort(first, last, [](const CaretUnit& a, const CaretUnit& b) { return a.order < b.order; });
+        std::size_t order = first->order;
+        const std::size_t own = areas.size();
+        for (auto each = first; each != last; ++each, ++order) {
+            if (each == first || each->order != order)
+                areas.push_back({each->order, {each->order, each->left, each->right, each == first}});
+            areas.back().second.right = each->right;
+            order = each->order;
         }
-        CaretUnit& last = joined.back();
-        last.end = unit.end;
-        last.left = std::min(last.left, unit.left);
-        last.right = std::max(last.right, unit.right);
-        last.isRight = last.isRight == unit.isRight ? last.isRight : isRight_;
-        last.order = std::min(last.order, unit.order);
+        unit.order = first->order;
+        unit.left = areas[own].second.left;
+        unit.right = areas[own].second.right;
+        for (std::size_t k = own; k < areas.size(); ++k)
+            areas[k].second.unit = unit.order; // its index is known when all are in order
+        joined.push_back(unit);
     }
     std::ranges::sort(joined, {}, &CaretUnit::order);
+    std::ranges::sort(areas, {}, &std::pair<std::size_t, Area>::first);
+    for (auto& [order, area] : areas) {
+        const auto unit = std::ranges::lower_bound(joined, area.unit, {}, &CaretUnit::order);
+        area.unit = static_cast<std::size_t>(unit - joined.begin());
+        areas_.push_back(area);
+    }
     units_ = std::move(joined);
 }
 

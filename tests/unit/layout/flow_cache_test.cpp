@@ -107,6 +107,14 @@ TEST_CASE("the cache of lines is bounded and keeps its keys alive") {
         CHECK(asked.cache.bytes() <= 20'000);
     }
     CHECK(asked.cache.bytes() > 0);
+    // Hidden text is in no line, but the cache keeps it.
+    const Document hidden = doc(p({r(u"a"), r(std::u16string(5'000, u'x'), only(&RunProps::hidden, true))}));
+    Asked roomy(100'000);
+    CHECK(roomy.makes(hidden));
+    CHECK(roomy.cache.bytes() > 10'000);
+    Asked narrow(10'000);
+    CHECK(narrow.makes(hidden));
+    CHECK(narrow.makes(hidden)); // too large
     const Document large = doc(p(std::u16string(10'000, u'x')));
     CHECK(asked.makes(large));
     CHECK(asked.makes(large)); // larger than all of it, so it is not kept

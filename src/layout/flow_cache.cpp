@@ -11,9 +11,9 @@ namespace de {
 
 namespace {
 
-// About how much memory the lines take, with what else an entry holds.
+// About how much memory the lines take.
 std::size_t sizeOf(const ParagraphLayout& layout) {
-    std::size_t result = 1000;
+    std::size_t result = 0;
     for (const Ref<Line>& line : layout.lines) {
         result += sizeof(Line) + sizeof(Ref<Line>) + line->parts.size() * sizeof(LinePart);
         for (const LinePart& part : line->parts) {
@@ -70,7 +70,7 @@ Flow FlowCache::get(const Document& document, const DerivedData& derived, const 
         breakLines({*entry.flow.content, *entry.flow.props, *entry.mark, label, entry.flow.labelLook.get(),
                     entry.defaultTabStop, notesBefore},
                    shaper_, width));
-    entry.bytes = sizeOf(*entry.flow.layout);
+    entry.bytes = sizeOf(*entry.flow.layout) + sizeOf(paragraph, *entry.flow.content);
     Flow result = entry.flow;
     if (found != entries_.end()) {
         bytes_ -= found->second.bytes;
