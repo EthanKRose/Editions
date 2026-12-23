@@ -75,6 +75,9 @@ TEST_CASE("text measured many clusters at a time has the result of measuring eac
             const auto end = at + 1 + static_cast<std::uint32_t>(below(200));
             StyledSpan span{at, end, {families[below(std::size(families))], fromPoints(8.5) + 12345}};
             span.font.italic = below(4) == 0;
+            span.font.weight = below(4) == 0 ? 700 : 400;
+            if (below(3) == 0)
+                span.font.size *= 2;
             span.letterSpacing = below(4) == 0 ? 1000 : 0;
             spans.push_back(span);
             at = end;

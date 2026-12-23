@@ -510,14 +510,11 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
         qsizetype glyph = 0;
         std::size_t last = first;
         for (; last < count && shaped.clusters[last].begin < end; ++last) {
-            if (shaped.details[last].style != shaped.details[first].style)
-                return false;
             const auto clusterEnd = static_cast<qsizetype>(shaped.end(last));
             if (glyph == ids.size() || indexes[glyph] >= clusterEnd) {
                 // Letters are a ligature with those before them. A mark behind a tab or a space with a mark
                 // can look the same here, but they are none.
                 if (parts.empty() || isSilent(shaped.text[shaped.clusters[parts.back().cluster].begin]) ||
-                    shaped.end(last) - shaped.clusters[last].begin > 1 ||
                     !QChar::isLetter(shaped.text[shaped.clusters[last].begin]))
                     return false;
                 continue;
