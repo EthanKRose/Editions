@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Text and formats as only a broken or hostile file has them. The time limit of CTest catches work that grows
@@ -36,14 +37,25 @@ Emu shapeAndCheck(const std::u16string& text, const std::vector<StyledSpan>& spa
     const auto shaper = makeQtTextShaper();
     const auto shaped = shaper->shape(text, spans, base);
     const auto clusters = shaper->clusters(*shaped);
+    // Millions of assertions take minutes on some systems: count what is wrong and assert once.
+    std::size_t mismatches = 0;
+    std::string firstMismatch;
+    const auto expect = [&](bool holds, const char* what, std::size_t where) {
+        if (!holds && mismatches++ == 0)
+            firstMismatch = std::string(what) + " at " + std::to_string(where);
+        return holds;
+    };
     std::size_t at = 0;
     Emu width = 0;
     for (const Cluster& cluster : clusters) {
-        REQUIRE(cluster.begin == at);
-        REQUIRE(cluster.advance >= 0);
+        if (!expect(cluster.begin == at, "cluster is no grapheme", at))
+            break;
+        expect(cluster.advance >= 0, "width below zero", at);
         width += cluster.advance;
         at = nextGrapheme(text, at);
     }
+    INFO(firstMismatch);
+    REQUIRE(mismatches == 0);
     REQUIRE(at == text.size());
 
     CHECK(shaper->line(*shaped, 0, toEnd).width == width);
@@ -54,16 +66,19 @@ Emu shapeAndCheck(const std::u16string& text, const std::vector<StyledSpan>& spa
         const LineGlyphs line = shaper->line(*shaped, begin, end);
         std::uint32_t previous = toEnd;
         for (const GlyphSpan& span : line.visual) {
-            REQUIRE(span.glyphs.size() == span.positions.size());
-            REQUIRE(span.glyphs.size() == span.clusters.size());
+            expect(span.glyphs.size() == span.positions.size(), "glyph without position in line", begin);
+            expect(span.glyphs.size() == span.clusters.size(), "glyph without cluster in line", begin);
             for (const std::uint32_t cluster : span.clusters) {
-                REQUIRE(cluster >= begin);
-                REQUIRE(cluster < end);
+                if (!expect(cluster >= begin && cluster < end && cluster < text.size(),
+                            "glyph of another line", cluster))
+                    continue;
                 spaces += text[cluster] == u' ' && cluster != previous;
                 previous = cluster;
             }
         }
     }
+    INFO(firstMismatch);
+    CHECK(mismatches == 0);
     CHECK(spaces == static_cast<std::size_t>(std::count(text.begin(), text.end(), u' ')));
     return width;
 }
