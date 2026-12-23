@@ -31,7 +31,7 @@ std::vector<OutlineEntry> computeOutline(const Document& document, const FieldVa
 
 std::u16string headingText(const Paragraph& paragraph, const FieldValues& values) {
     std::u16string result;
-    appendVisible(result, paragraph, 0, static_cast<std::uint32_t>(paragraph.text.size()),
+    appendVisible(result, paragraph, 0, static_cast<std::uint32_t>(paragraph.text.size()), 0,
                   [&](std::uint32_t offset, const Field& field) {
                       const FieldValue* value = values.find(paragraph.id, offset);
                       return value ? value->text : savedText(field);

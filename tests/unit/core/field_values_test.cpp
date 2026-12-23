@@ -395,6 +395,55 @@ TEST_CASE("a bookmark that is read only in part gives no value", "[fields]") {
     CHECK(shown(withBookmark(document, u"b", {{1}, 0}, {{2}, maxReferredText})) == Shown{u"-", u"-"});
 }
 
+TEST_CASE("each bookmark is read from its own start, however much is before it", "[fields]") {
+    const auto name = [](std::uint32_t i) { return u"b" + numberText(i, NumberFormat::Decimal); };
+    // Six units, again and again.
+    const std::vector<Piece> group{r(u"ab"), obj(Break{}), seq(), deleted(seq()),
+                                   field(FieldKind::Page, u"PAGE", {}, u"p")};
+    constexpr std::uint32_t groups = 2'000;
+    std::vector<Piece> pieces, refs;
+    std::vector<AnchorRecord> bookmarks;
+    Shown expected{};
+    for (std::uint32_t i = 0; i < groups; ++i) {
+        for (Piece piece : group) {
+            if (i % 2 == 1 && !piece.run.marks)
+                piece.run.props = ref(bold());
+            pieces.push_back(std::move(piece));
+        }
+        for (const std::u16string& each : {numberText(i + 1, NumberFormat::Decimal), {u"-"}, {u"-"}})
+            expected.all.push_back(each);
+    }
+    for (std::uint32_t i = 0; i < groups; ++i) { // from the b of one group to the a of the next
+        const bool isLast = i + 1 == groups;
+        bookmarks.push_back(
+            {{{i + 1}, AnchorKind::Bookmark, {{1}, i * 6 + 1}, {{1}, i * 6 + (isLast ? 6 : 7)}},
+             ref(AnchorPayload{name(i), {}, {}})});
+        refs.push_back(refTo(name(i)));
+        expected.all.push_back(u"b" + numberText(i + 1, NumberFormat::Decimal) + (isLast ? u"p" : u"pa"));
+    }
+    Document document = doc(p(pieces), p(refs));
+    document.anchors = ref(AnchorTable(bookmarks));
+    CHECK(shown(document) == expected);
+}
+
+TEST_CASE("many bookmarks behind many objects take no time for those", "[fields]") {
+    constexpr std::uint32_t before = 100'000, count = 20'000;
+    std::vector<Piece> pieces(before, obj(Break{BreakKind::Column})), refs;
+    pieces.push_back(r(u"x"));
+    std::vector<AnchorRecord> bookmarks;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const std::u16string name = numberText(i, NumberFormat::Decimal);
+        bookmarks.push_back({{{i + 1}, AnchorKind::Bookmark, {{1}, before}, {{1}, before + 1}},
+                             ref(AnchorPayload{name, {}, {}})});
+        refs.push_back(refTo(name));
+    }
+    Document document = doc(p(pieces), p(refs));
+    document.anchors = ref(AnchorTable(bookmarks));
+    const FieldValues values = computeFieldValues(document);
+    CHECK(values.find({2}, 0)->text == u"x");
+    CHECK(values.find({2}, count - 1)->text == u"x");
+}
+
 TEST_CASE("caption numbers follow the document after an edit and its undo", "[fields]") {
     Document document = doc(p({r(u"first "), seq()}), p({r(u"second "), seq()}), p({refTo(u"b")}));
     document = withBookmark(document, u"b", 2);

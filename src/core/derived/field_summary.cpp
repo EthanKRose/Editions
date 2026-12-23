@@ -148,12 +148,13 @@ private:
     }
 
     void addFields(const Paragraph& paragraph, bool isDeleted) {
-        const std::size_t first = result_.uses.size();
+        const std::size_t first = result_.uses.size(), firstObject = result_.objects.size();
         if (!isDeleted) {
             auto run = paragraph.runs.begin();
             std::size_t offset = 0;
             for (const InlineObject& object : paragraph.objects) {
                 offset = paragraph.text.find(objectCharacter, offset);
+                result_.objects.push_back(static_cast<std::uint32_t>(offset));
                 while (run->end <= offset)
                     ++run;
                 const auto* field = std::get_if<Ref<Field>>(&object);
@@ -163,7 +164,8 @@ private:
                 ++offset;
             }
         }
-        result_.paragraphs.push_back({&paragraph, isDeleted, first, result_.uses.size()});
+        result_.paragraphs.push_back(
+            {&paragraph, isDeleted, first, result_.uses.size(), firstObject, result_.objects.size()});
     }
 
     FieldSummary& result_;

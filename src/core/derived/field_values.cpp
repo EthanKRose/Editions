@@ -12,6 +12,8 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -228,25 +230,25 @@ private:
                 const bool isLast = paragraph.id == anchor.end.block;
                 const auto to =
                     isLast ? anchor.end.offset : static_cast<std::uint32_t>(paragraph.text.size());
-                if (!take(toRead_, 1 + paragraph.runs.size()))
+                const std::vector<Run>& runs = paragraph.runs;
+                const auto first = std::ranges::upper_bound(runs, from, {}, &Run::end);
+                const auto last =
+                    from < to ? std::ranges::lower_bound(first, runs.end(), to, {}, &Run::end) + 1 : first;
+                if (!take(toRead_, 1 + static_cast<std::uint64_t>(last - first)))
                     return;
-                for (std::uint32_t begin = 0; const Run& run : paragraph.runs) {
-                    if (from < to && begin < to && run.end > from) {
-                        const bool isGone = place.isDeleted || (run.marks && run.marks->deleted);
-                        (isGone ? isAnyDeleted : target.hasContent) = true;
-                    }
-                    begin = run.end;
+                for (const Run& run : std::ranges::subrange(first, last)) {
+                    const bool isGone = place.isDeleted || (run.marks && run.marks->deleted);
+                    (isGone ? isAnyDeleted : target.hasContent) = true;
                 }
                 if (!take(toRead_, to - from))
                     return;
                 if (!place.isDeleted)
-                    appendVisible(text, paragraph, from, to,
+                    appendVisible(text, paragraph, from, to, firstObject(piece, place, from),
                                   [&](std::uint32_t offset, const Field& field) -> std::u16string {
                                       const std::size_t use = find(piece, place, offset);
                                       if (use == Target::none) {
-                                          std::u16string saved = savedText(field);
-                                          toRead_ -= std::min<std::uint64_t>(
-                                              toRead_, field.cached.text.size() + saved.size());
+                                          const std::u16string& saved = savedOnce(field);
+                                          toRead_ -= std::min<std::uint64_t>(toRead_, saved.size());
                                           return saved;
                                       }
                                       target.parts.push_back({std::move(text), use});
@@ -264,6 +266,22 @@ private:
                     text += u'\n';
             }
         }
+    }
+
+    // savedText(), read once however many bookmarks the field is in: a short one can take long to read.
+    const std::u16string& savedOnce(const Field& field) {
+        const auto [found, isNew] = saved_.try_emplace(&field);
+        if (isNew)
+            found->second = savedText(field);
+        return found->second;
+    }
+
+    // The index of the first object of the paragraph that is not before the offset.
+    static std::size_t firstObject(const FieldSummary& piece, const FieldSummary::Place& place,
+                                   std::uint32_t offset) {
+        const auto all = std::span(piece.objects);
+        const auto objects = all.subspan(place.firstObject, place.lastObject - place.firstObject);
+        return static_cast<std::size_t>(std::ranges::lower_bound(objects, offset) - objects.begin());
     }
 
     // The field at the offset as an index in uses_, or `none`.
@@ -361,12 +379,10 @@ private:
                     isInCircle[part.use] = true;
                     other = nullptr;
                 }
-                const std::u16string shown = other && *other ? **other
-                                             : use.value     ? use.value->text
-                                                             : savedText(*use.field->field);
+                const std::u16string& shown = other && *other ? **other
+                                              : use.value     ? use.value->text
+                                                              : savedOnce(*use.field->field);
                 if (!take(toRead_, 1 + shown.size())) {
-                    if (!other && !use.value) // many bookmarks could make a copy of it again
-                        toRead_ = 0;
                     isWhole = false;
                     break;
                 }
@@ -396,6 +412,7 @@ private:
     std::vector<Use> uses_; // of all stories, in document order
     std::unordered_map<const FieldSummary*, std::size_t> firstUse_;
     std::vector<Target> targets_;
+    std::unordered_map<const Field*, std::u16string> saved_;
     std::vector<std::size_t> order_;
     std::uint64_t toRead_ = maxReferredText, toShow_ = maxReferredText;
 };

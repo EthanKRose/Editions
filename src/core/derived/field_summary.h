@@ -43,13 +43,15 @@ struct FieldSummary {
         const Paragraph* paragraph; // the chunk keeps it alive
         bool isDeleted;             // in a row or cell that is marked so
         std::size_t firstUse, lastUse;
+        std::size_t firstObject, lastObject;
     };
     // The IDs and properties of all nodes: with the lists and styles all that list labels depend on.
     using Shape = std::vector<std::pair<BlockId, std::shared_ptr<const void>>>;
 
     Ref<BlockList::Chunk> chunk;
-    std::vector<Place> paragraphs; // all, in reading order
-    std::vector<FieldUse> uses;    // sorted within each paragraph
+    std::vector<Place> paragraphs;      // all, in reading order
+    std::vector<FieldUse> uses;         // sorted within each paragraph
+    std::vector<std::uint32_t> objects; // where they are in each paragraph that is not deleted
     Shape shape;
 };
 
