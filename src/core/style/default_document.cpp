@@ -182,6 +182,7 @@ Document defaultDocument(PageSize size) {
     runDefaults.fontAscii = runDefaults.fontHighAnsi = runDefaults.fontEastAsia = runDefaults.fontComplex =
         u"Arial";
     runDefaults.size = runDefaults.sizeComplex = fromPoints(11);
+    runDefaults.kerningFrom = fromPoints(1); // all text
     sheet.defaultRun = share(runDefaults);
     for (Style& style : builtInStyles(*section.pageWidth - 2 * margin))
         sheet.styles.push_back(share(std::move(style)));

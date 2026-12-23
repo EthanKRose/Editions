@@ -23,6 +23,7 @@ TEST_CASE("the default document is valid, empty, and has the page size asked for
         for (const std::optional<Emu>& margin :
              {section.marginTop, section.marginBottom, section.marginLeft, section.marginRight})
             CHECK(margin == 914400); // 2.54 cm
+        CHECK(d.styles->defaultRun->kerningFrom == fromPoints(1));
     }
 }
 
