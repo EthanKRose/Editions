@@ -13,6 +13,11 @@ struct PaintOptions {
     std::optional<Rect> area = {}; // of the page: draw only the lines that can show in it, and clip to it
 };
 
+// Where the pictures of two versions of a page can differ, as wide as the page: the paragraphs that changed
+// or moved, with room for what reaches out of their lines. Empty if they show the same. The pages are equally
+// large.
+std::optional<Rect> changedArea(const PageLayout& before, const PageLayout& after);
+
 // Draws the content of pages on any QPainter: text, lines and marks on it, labels, tab leaders, bar tabs, and
 // grey boxes for images and opaque content. The paper, the caret and the selection are up to the caller.
 //

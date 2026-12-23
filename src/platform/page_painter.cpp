@@ -24,6 +24,9 @@
 #include <cstdint>
 #include <functional>
 #include <iterator>
+#include <limits>
+#include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -172,6 +175,43 @@ private:
     }
 };
 
+namespace {
+
+// How far something can reach out of the line, up or down.
+Emu reachOf(const Line& line) {
+    Emu result = 0;
+    for (const LinePart& part : line.parts) {
+        Emu moved = 0;
+        for (const GlyphSpan& span : part.glyphs.visual)
+            for (const Point& position : span.positions)
+                moved = std::max(moved, std::abs(position.y));
+        result = std::max({result, part.height, part.glyphs.ascent + part.glyphs.descent + moved});
+    }
+    return result;
+}
+
+} // namespace
+
+std::optional<Rect> changedArea(const PageLayout& before, const PageLayout& after) {
+    const auto [oldFrom, newFrom] = std::ranges::mismatch(before.items, after.items);
+    const auto [oldTo, newTo] =
+        std::ranges::mismatch(std::ranges::subrange(oldFrom, before.items.end()) | std::views::reverse,
+                              std::ranges::subrange(newFrom, after.items.end()) | std::views::reverse);
+    Emu top = std::numeric_limits<Emu>::max(), bottom = std::numeric_limits<Emu>::min();
+    const auto add = [&](const PlacedFragment& placed) {
+        for (const PlacedLine& line : placed.fragment->lines) {
+            const Emu reach = reachOf(*line.line), start = placed.origin.y + line.y;
+            top = std::min(top, start - reach);
+            bottom = std::max(bottom, start + line.line->height + reach);
+        }
+    };
+    std::for_each(oldFrom, oldTo.base(), add);
+    std::for_each(newFrom, newTo.base(), add);
+    if (top > bottom)
+        return {};
+    return Rect{0, top, after.width, bottom - top};
+}
+
 // One call of paint().
 class PagePainter::Drawing {
 public:
@@ -196,14 +236,7 @@ private:
     bool canShow(const Line& line, Emu top) const {
         if (!options_.area)
             return true;
-        Emu over = 0; // how far something can reach out of the line
-        for (const LinePart& part : line.parts) {
-            Emu moved = 0;
-            for (const GlyphSpan& span : part.glyphs.visual)
-                for (const Point& position : span.positions)
-                    moved = std::max(moved, std::abs(position.y));
-            over = std::max({over, part.height, part.glyphs.ascent + part.glyphs.descent + moved});
-        }
+        const Emu over = reachOf(line);
         const Rect& area = *options_.area;
         return top - over < area.y + area.height && top + line.height + over > area.y;
     }

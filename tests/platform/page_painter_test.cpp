@@ -511,6 +511,50 @@ TEST_CASE("paint: only the lines in an area") {
                 FAIL("different at " << x << ", " << y);
 }
 
+TEST_CASE("paint: the changed area of a page is enough to bring its picture up to date") {
+    const auto text = [](Piece second) {
+        return *laidOut(doc(p(u"One"), p({std::move(second)}), p(u"g\u0302j Three"), p(u"Four"))).pages.at(0);
+    };
+    const PageLayout before = text(r(u"Two\nlines"));
+    CHECK_FALSE(changedArea(before, before));
+    CHECK_FALSE(changedArea(before, text(r(u"Two\nlines"))));
+
+    // One letter: not the last paragraph.
+    const PageLayout typed = text(r(u"Two\nlinex"));
+    const std::optional<Rect> area = changedArea(before, typed);
+    REQUIRE(area);
+    CHECK(area->x == 0);
+    CHECK(area->width == before.width);
+    CHECK(area->y <= before.items.at(1).origin.y);
+    CHECK(area->y + area->height >= before.items.at(2).origin.y);
+    CHECK(area->y + area->height < before.items.at(3).origin.y + before.items.at(3).fragment->lines[0].y +
+                                       2 * before.items.at(3).fragment->lines[0].line->height);
+
+    for (const PageLayout& after :
+         {typed, text(r(u"One line")), text(r(u"Two\nlines", only(&RunProps::color, redText))),
+          text(r(u"Larger", only(&RunProps::size, pt(40)))), *laidOut(doc(p(u"One"))).pages.at(0)}) {
+        const std::optional<Rect> changed = changedArea(before, after);
+        REQUIRE(changed);
+        QImage image = painted(before);
+        QPainter painter(&image);
+        painter.scale(zoom, zoom);
+        const auto pixels = [](Emu length) { return toPoints(length) * zoom; };
+        // Whole pixels, as the canvas does it.
+        const QRect whole =
+            QRectF(0, pixels(changed->y), pixels(changed->width), pixels(changed->height)).toAlignedRect();
+        const Rect exact{fromPoints(static_cast<double>(whole.x()) / zoom),
+                         fromPoints(static_cast<double>(whole.y()) / zoom),
+                         fromPoints(static_cast<double>(whole.width()) / zoom),
+                         fromPoints(static_cast<double>(whole.height()) / zoom)};
+        painter.fillRect(
+            QRectF(toPoints(exact.x), toPoints(exact.y), toPoints(exact.width), toPoints(exact.height)),
+            Qt::white);
+        PagePainter().paint(painter, after, {exact});
+        painter.end();
+        CHECK(image == painted(after));
+    }
+}
+
 TEST_CASE("paint: documents with all kinds of content, and lengths that make no sense") {
     const LayoutState state = laidOut(everything());
     for (const Ref<PageLayout>& page : state.pages)
