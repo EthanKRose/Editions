@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <random>
 #include <string>
@@ -375,6 +376,29 @@ TEST_CASE("the rectangles of a selection") {
     CHECK(selected(broken, {{1}, 0}, {{2}, 0}) == std::vector<Box>{{0, 0, 7.5, 10}});
     const LayoutState right = laidOut(pages(with(rightToLeft(), p(u"\u05D0\u05D1")), p()));
     CHECK(selected(right, {{1}, 0}, {{2}, 0}) == std::vector<Box>{{87.5, 0, 12.5, 10}});
+}
+
+TEST_CASE("the rectangles of a selection on some of the pages") {
+    std::mt19937 random(7);
+    for (int round = 0; round < 60; ++round) {
+        const LayoutState state = laidOut(property::startDocument(static_cast<unsigned>(round), true));
+        std::vector<Position> places;
+        for (const Leaf& leaf : state.leaves->all)
+            if (leaf.paragraph)
+                for (const std::size_t offset : {std::size_t{0}, (*leaf.paragraph)->text.size()})
+                    places.push_back({leaf.id(), static_cast<std::uint32_t>(offset)});
+        const Selection selection{places[random() % places.size()], places[random() % places.size()]};
+        const std::vector<PageRect> all = Geometry(state).selectionRects(selection);
+        for (std::size_t first = 0; first <= state.pages.size(); ++first)
+            for (std::size_t last = first; last <= state.pages.size() + 1; ++last) {
+                std::vector<PageRect> expected;
+                std::ranges::copy_if(all, std::back_inserter(expected), [&](const PageRect& each) {
+                    return each.page >= first && each.page < last;
+                });
+                CAPTURE(round, first, last);
+                REQUIRE(Geometry(state).selectionRects(selection, first, last) == expected);
+            }
+    }
 }
 
 TEST_CASE("spaces that hang over the end of a line keep the caret and the selection on the page") {

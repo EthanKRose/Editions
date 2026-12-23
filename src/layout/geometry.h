@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -60,7 +61,9 @@ public:
 
     // As high as the lines, from top to bottom. A selected end of a paragraph or line shows as a small
     // rectangle behind the text. None for a caret.
-    std::vector<PageRect> selectionRects(const Selection& selection) const;
+    // Only those on the pages from `first` up to but not including `last`.
+    std::vector<PageRect> selectionRects(const Selection& selection, std::size_t first = 0,
+                                         std::size_t last = std::numeric_limits<std::size_t>::max()) const;
 
     // Where a key takes the caret. `wantedX` is for Up and Down: the x on the page to stay close to, which
     // the caller keeps while these keys follow one another. The same caret if there is nowhere to go.

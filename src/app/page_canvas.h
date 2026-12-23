@@ -143,7 +143,7 @@ private:
     void drawPage(QPainter& painter, const PageLayout& page, const QRectF& area);
 
     QRect caretArea() const;          // empty if it is nowhere
-    void measure();                   // where the caret and the selection are
+    void measure();                   // where the caret and the visible part of the selection are
     void showCaret(bool isScrolling); // after a change of the document or the selection
     void restartBlinking();
     Caret shownCaret() const; // that of the document or of the composed text
@@ -168,13 +168,14 @@ private:
     std::pair<Position, Position> unitAt(const Caret& caret) const;
     void press(QPointF at, Unit unit);
     void drag(QPointF to);
+    void endDrag();
     void scrollWhileDragging();
 
     DocumentSession& session_;
     Affinity affinity_ = Affinity::After;
     std::optional<Emu> wantedX_; // while up and down follow one another
     std::optional<PageRect> caretRect_;
-    std::vector<PageRect> selected_;
+    std::vector<PageRect> selected_; // on the visible pages
     bool isCaretOn_ = true;
     QTimer blink_;
 

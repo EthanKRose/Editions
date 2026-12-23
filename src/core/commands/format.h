@@ -28,6 +28,15 @@ Transaction applyParagraphProps(const EditContext& context, const ParagraphProps
 enum class PageSide : std::uint8_t { Left, Right };
 Transaction alignTo(const EditContext& context, PageSide side);
 
+// Which formatting is switched on, for the UI to show. A plain value.
+struct SelectionLook {
+    bool bold = false, italic = false, underline = false; // all of the selected text, or what is typed next
+    Alignment alignment = Alignment::Start;               // of the first selected paragraph
+    bool isRightToLeft = false;                           // the same one
+};
+// Reads the selected paragraphs until nothing is switched on, so ask only when something has changed.
+SelectionLook lookOf(const EditContext& context);
+
 // Gives those paragraphs a paragraph style in the place of all their direct formatting, lists included; what
 // Editions does not know about them is kept. A character style goes to the selected text as in
 // applyRunProps(). Refuses any other style, and one that is not in the document.

@@ -1,7 +1,7 @@
 // The part of PageCanvas that works with input methods: dead keys, accent menus, Japanese, Chinese and the
 // like. Text being composed is shown in a copy of the document and never given to the editor (SPEC 10).
 #include "app/page_canvas.h"
-#include "app/selection_look.h"
+#include "app/selection_ends.h"
 #include "core/text/legal_text.h"
 
 #include <QBrush>

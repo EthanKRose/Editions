@@ -81,15 +81,13 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
     // A switch for the selected text, or at a caret for what is typed next.
     const auto addLook = [&](const char* id, const QString& text, QKeySequence::StandardKey key,
                              bool SelectionLook::* isOn, RunPropsPatch (*patchTo)(bool)) {
-        QAction* action =
-            add(id, format, text, QKeySequence::keyBindings(key), [&canvas, &session, isOn, patchTo] {
-                canvas.run(
-                    [&](const EditContext& context) {
-                        const Leaves& leaves = *session.layout().state().leaves;
-                        return applyRunProps(context, patchTo(!(lookOf(context, leaves).*isOn)));
-                    },
-                    canvas.caret().affinity);
-            });
+        QAction* action = add(id, format, text, QKeySequence::keyBindings(key), [&canvas, isOn, patchTo] {
+            canvas.run(
+                [&](const EditContext& context) {
+                    return applyRunProps(context, patchTo(!(lookOf(context).*isOn)));
+                },
+                canvas.caret().affinity);
+        });
         action->setCheckable(true);
         entries_.back().isChecked = [isOn](const SelectionLook& look) { return look.*isOn; };
     };
@@ -145,12 +143,17 @@ void ActionRegistry::readClipboard() {
 }
 
 void ActionRegistry::refresh() {
-    const SelectionLook look = lookOf(session_.editor().context(), *session_.layout().state().leaves);
+    const EditContext context = session_.editor().context();
+    if (Seen now{context.selection, context.typingProps, context.document.stories, context.document.styles};
+        seen_ != now) { // and not while the user scrolls
+        look_ = lookOf(context);
+        seen_ = std::move(now);
+    }
     for (const Entry& entry : entries_) {
         if (entry.isEnabled)
             entry.action->setEnabled(entry.isEnabled());
         if (entry.isChecked)
-            entry.action->setChecked(entry.isChecked(look));
+            entry.action->setChecked(entry.isChecked(look_));
     }
 }
 

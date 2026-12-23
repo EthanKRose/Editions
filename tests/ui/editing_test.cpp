@@ -7,7 +7,10 @@
 #include "ui/editing.h"
 
 #include <QAction>
+#include <QBackingStore>
+#include <QClipboard>
 #include <QImage>
+#include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QMainWindow>
@@ -19,13 +22,17 @@
 #include <QStyleHints>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
+#include <memory>
 #include <new>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -138,6 +145,61 @@ private slots:
 #endif
     }
 
+    void allOfAKeyMustBeText() {
+        MainWindow window(text({u""}), fakeTools());
+        QVERIFY(isReady(window));
+        const auto send = [&window](int key, Qt::KeyboardModifiers modifiers, const QString& typed) {
+            QKeyEvent event(QEvent::KeyPress, key, modifiers, typed);
+            QCoreApplication::sendEvent(&window.canvas(), &event);
+        };
+        send(Qt::Key_Backtab, Qt::ShiftModifier, "\t"); // as some platforms report it
+        send(0, {}, QString("a") + QChar(1) + QChar('\r'));
+        send(0, {}, QString(QChar(0xF700))); // an arrow key of macOS
+        send(0, {}, QString("a") + QChar(0xD800));
+        QCOMPARE(textOf(window), QString(""));
+        send(0, {}, QString::fromUtf16(u"\uF8FF")); // the logo of Apple, which its keyboards have
+        send(0, {}, QString::fromUtf16(u"e\u0301"));
+        QCOMPARE(textOf(window), QString::fromUtf16(u"\uF8FFe\u0301"));
+    }
+
+    void aLayoutThatFailedIsStillSaidAfterTheCommand() {
+        class Failing final : public TextShaper {
+        public:
+            explicit Failing(const std::atomic<bool>& isFailing) : isFailing_(isFailing) {}
+            Ref<ShapedText> shape(std::u16string_view text, std::span<const StyledSpan> spans,
+                                  Direction base) override {
+                if (isFailing_)
+                    throw std::bad_alloc();
+                return shaper_.shape(text, spans, base);
+            }
+            std::span<const Cluster> clusters(const ShapedText& text) const override {
+                return shaper_.clusters(text);
+            }
+            LineGlyphs line(const ShapedText& text, std::uint32_t begin, std::uint32_t end) override {
+                return shaper_.line(text, begin, end);
+            }
+            FontMetrics metrics(const FontRequest& font) override { return shaper_.metrics(font); }
+
+        private:
+            FakeShaper shaper_;
+            const std::atomic<bool>& isFailing_;
+        };
+        std::atomic<bool> isFailing = false;
+        LayoutTools tools = fakeTools();
+        tools.makeShaper = [&isFailing] { return std::make_unique<Failing>(isFailing); };
+        MainWindow window(text({u"one"}), tools);
+        QVERIFY(isReady(window));
+        isFailing = true;
+        type(window, "x");
+        QCOMPARE(textOf(window), QString("xone"));
+        QCOMPARE(window.statusBar()->currentMessage(),
+                 QString("Not all pages can be shown. The text is safe."));
+        isFailing = false;
+        type(window, "y");
+        QTRY_COMPARE(window.statusBar()->currentMessage(), QString(""));
+        QCOMPARE(textOf(window), QString("xyone"));
+    }
+
     void aRefusedCommandSaysWhyAndChangesNothing() {
         MainWindow window(text({u"one"}), fakeTools());
         QVERIFY(isReady(window));
@@ -217,6 +279,26 @@ private slots:
             press(window, Qt::Key_Right);
             QCOMPARE(selection(window), (Selection{at(1, 5), at(1, 5)}));
         }
+    }
+
+    void aSelectionCollapsesToItsSideOnTheScreen() {
+        MainWindow window(text({u"abc \u05D0\u05D1\u05D2 def", u"aaaaaaaaaaaaaaaaaaaabbbb"}), fakeTools());
+        QVERIFY(isReady(window));
+        const auto xAfter = [&](Position from, Position to, Qt::Key key) {
+            if (!window.session().editor().setSelection({from, to}).ok())
+                return -1.0;
+            press(window, key);
+            return placeOf(window, window.canvas().caret()).x();
+        };
+        const double left = placeOf(window, {at(1, 0), Affinity::After}).x(), letter = 5 * 96 / 72.0;
+        for (const auto& [from, to] : {std::pair(at(1, 4), at(1, 7)), std::pair(at(1, 7), at(1, 4))}) {
+            QVERIFY(std::abs(xAfter(from, to, Qt::Key_Left) - (left + 4 * letter)) < 0.1);
+            QVERIFY(std::abs(xAfter(from, to, Qt::Key_Right) - (left + 7 * letter)) < 0.1);
+        }
+        xAfter(at(2, 15), at(2, 22), Qt::Key_Left); // on two lines, the first end is that on the left
+        QCOMPARE(head(window), at(2, 15));
+        xAfter(at(2, 15), at(2, 22), Qt::Key_Right);
+        QCOMPARE(head(window), at(2, 22));
     }
 
     void arrowsFollowTheScreenInRightToLeftText() {
@@ -310,6 +392,74 @@ private slots:
         QVERIFY(isVisible(window, head(window)));
     }
 
+    void pageKeysPassPagesThatAreAlmostEmpty_data() {
+        QTest::addColumn<int>("above");
+        QTest::newRow("empty below") << 0;
+        QTest::newRow("empty above") << 40;
+    }
+    void pageKeysPassPagesThatAreAlmostEmpty() {
+        QFETCH(int, above);
+        Document document = text({u"one", u"two", u"three", u"four"});
+        ParagraphProps props;
+        props.pageBreakBefore = true;
+        props.spaceBefore = pt(above);
+        for (std::uint64_t i = 1; i <= 4; ++i)
+            document = withBody(document, withParagraph(body(document), {i},
+                                                        [&](Paragraph& each) { each.props = ref(props); }));
+        MainWindow window(document, fakeTools());
+        window.resize(700, 250);
+        QVERIFY(isReady(window));
+        window.canvas().setZoom(4); // a page is higher than the view
+        for (std::uint64_t i = 2; i <= 4; ++i) {
+            QVERIFY(press(window, QKeySequence::MoveToNextPage));
+            QCOMPARE(head(window).block.value, i);
+            QVERIFY(isVisible(window, head(window)));
+        }
+        for (std::uint64_t i = 3; i >= 1; --i) {
+            QVERIFY(press(window, QKeySequence::MoveToPreviousPage));
+            QCOMPARE(head(window).block.value, i);
+            QVERIFY(isVisible(window, head(window)));
+        }
+        QVERIFY(press(window, QKeySequence::SelectNextPage));
+        QCOMPARE(selection(window).anchor.block.value, std::uint64_t{1});
+        QCOMPARE(head(window).block.value, std::uint64_t{2});
+    }
+
+    void pageKeysKeepTheirHorizontalPlace() {
+        MainWindow window(text({u"long line here",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"ab",
+                                u"long line here"}),
+                          fakeTools());
+        window.resize(600, 250);
+        QVERIFY(isReady(window));
+        click(window, at(1, 9));
+        QVERIFY(press(window, QKeySequence::MoveToNextPage));
+        QCOMPARE(head(window).offset, 2U);
+        for (int i = 0; i < 10; ++i)
+            QVERIFY(press(window, QKeySequence::MoveToNextPage));
+        QCOMPARE(head(window), at(20, 9));
+        for (int i = 0; i < 10; ++i)
+            QVERIFY(press(window, QKeySequence::MoveToPreviousPage));
+        QCOMPARE(head(window), at(1, 9));
+    }
+
     void selectAll() {
         MainWindow window(manyPages(30), fakeTools());
         QVERIFY(isReady(window));
@@ -350,6 +500,68 @@ private slots:
         send(window, QEvent::MouseButtonRelease, pointAt(window, at(1, 1)), 1030);
         send(window, QEvent::MouseMove, pointAt(window, at(2, 3)), 1040);
         QCOMPARE(selection(window), (Selection{at(1, 4), at(1, 1)}));
+    }
+
+    void aChangeOfTheDocumentEndsADrag_data() {
+        QTest::addColumn<QString>("action"); // empty: typing
+        for (const char* action : {"", "undo", "redo", "cut", "paste", "bold", "input method", "elsewhere"})
+            QTest::newRow(*action ? action : "typing") << QString(action);
+    }
+    void aChangeOfTheDocumentEndsADrag() {
+        QFETCH(QString, action);
+        MainWindow window(text({u"one two three"}), fakeTools());
+        QVERIFY(isReady(window));
+        type(window, "a");
+        if (action == "redo")
+            press(window, "undo");
+        if (action == "paste")
+            QGuiApplication::clipboard()->setText("pasted");
+        send(window, QEvent::MouseButtonPress, pointAt(window, at(1, 5)), 1000);
+        send(window, QEvent::MouseMove, pointAt(window, at(1, 8)), 1010);
+        const QString before = textOf(window);
+        if (action.isEmpty()) {
+            type(window, "XY");
+        } else if (action == "input method") {
+            QInputMethodEvent event;
+            event.setCommitString("XY");
+            QCoreApplication::sendEvent(&window.canvas(), &event);
+        } else if (action == "elsewhere") {
+            Editor& editor = window.session().editor();
+            QVERIFY(editor.run(insertText(editor.context(), u"XY")).ok());
+        } else {
+            press(window, action.toStdString().c_str());
+        }
+        QVERIFY(action == "bold" || textOf(window) != before);
+        const Selection left = selection(window);
+        send(window, QEvent::MouseMove, pointAt(window, at(1, 1)), 1020);
+        QCOMPARE(selection(window), left);
+    }
+
+    void typingEndsTheScrollingOfADrag() {
+        MainWindow window(manyPages(30), fakeTools());
+        QVERIFY(isReady(window));
+        const QScrollBar& bar = *window.canvas().verticalScrollBar();
+        send(window, QEvent::MouseButtonPress, pointAt(window, at(2, 1)), 1000);
+        send(window, QEvent::MouseMove, QPointF(600, window.canvas().viewport()->height() + 20), 1010);
+        QTRY_VERIFY(bar.value() > 0);
+        type(window, "x");
+        const int left = bar.value();
+        QTest::qWait(100);
+        QCOMPARE(bar.value(), left);
+    }
+
+    void aDragWithoutTheButtonIsOver() { // the release went to another window
+        MainWindow window(text({u"one two three"}), fakeTools());
+        QVERIFY(isReady(window));
+        send(window, QEvent::MouseButtonPress, pointAt(window, at(1, 4)), 1000);
+        send(window, QEvent::MouseMove, pointAt(window, at(1, 7)), 1010);
+        for (const Qt::MouseButtons buttons : {Qt::MouseButtons(), Qt::MouseButtons(Qt::LeftButton)}) {
+            const QPointF place = pointAt(window, at(1, 1));
+            QMouseEvent move(QEvent::MouseMove, place, window.canvas().viewport()->mapToGlobal(place),
+                             Qt::NoButton, buttons, {});
+            QCoreApplication::sendEvent(window.canvas().viewport(), &move);
+            QCOMPARE(selection(window), (Selection{at(1, 4), at(1, 7)}));
+        }
     }
 
     void aDragOutOfTheWindowScrolls() {
@@ -487,6 +699,71 @@ private slots:
         type(window, "x");
         QTest::qWait(100);
         QVERIFY(showsCaret(window));
+    }
+
+    // What was painted bit by bit is what painting all of it gives.
+    void allThatChangesIsPaintedAgain() {
+        const int usual = QApplication::cursorFlashTime();
+        const auto restore = qScopeGuard([usual] { QApplication::setCursorFlashTime(usual); });
+        QApplication::setCursorFlashTime(0);
+        MainWindow window(manyPages(3), fakeTools());
+        QVERIFY(isReady(window));
+        const auto onScreen = [&window] { // null where the platform has no picture of it
+            const auto* store = dynamic_cast<const QImage*>(window.backingStore()->paintDevice());
+            return store ? store->copy() : QImage();
+        };
+        const auto isRight = [&] {
+            QCoreApplication::processEvents();
+            const QImage painted = onScreen();
+            window.canvas().viewport()->repaint();
+            return !painted.isNull() && painted == onScreen();
+        };
+        QVERIFY(isRight());
+        click(window, at(3, 2));
+        QVERIFY(isRight());
+        for (const Qt::Key key : {Qt::Key_Right, Qt::Key_Down, Qt::Key_Backspace, Qt::Key_Return}) {
+            press(window, key);
+            QVERIFY(isRight());
+        }
+        type(window, "x");
+        QVERIFY(isRight());
+        press(window, Qt::Key_Left, Qt::ShiftModifier);
+        QVERIFY(isRight());
+        press(window, Qt::Key_Left);
+        QVERIFY(isRight());
+        press(window, "undo");
+        QVERIFY(isRight());
+        window.canvas().verticalScrollBar()->setValue(40);
+        QVERIFY(isRight());
+        window.canvas().clearFocus();
+        QVERIFY(isRight());
+    }
+
+    void aLongSelectionIsSeenWhereverTheViewGoes() {
+        MainWindow window(manyPages(30), fakeTools());
+        QVERIFY(isReady(window));
+        press(window, "selectAll");
+        const auto isMarked = [&window](Position place) {
+            const QPointF inside = placeOf(window, {place, Affinity::After}).topLeft() + QPointF(1, 1);
+            return isVisible(window, place) && colorAt(shown(window), inside) != QColor(Qt::white);
+        };
+        QVERIFY(isMarked(at(1, 0)));
+        QScrollBar& bar = *window.canvas().verticalScrollBar();
+        bar.setValue(bar.maximum());
+        QVERIFY(isMarked(at(150, 0)));
+        window.canvas().setZoom(0.5);
+        QVERIFY(isMarked(at(150, 0)));
+        bar.setValue(0);
+        QVERIFY(isMarked(at(1, 0)));
+        window.resize(window.width(), 1000);
+        QCoreApplication::processEvents();
+        std::uint64_t last = 1;
+        while (isVisible(window, at(last + 1, 0)))
+            ++last;
+        QVERIFY(isMarked(at(last, 0)));
+        press(window, Qt::Key_Left, Qt::ShiftModifier);
+        QVERIFY(!isVisible(window, at(1, 0)));
+        QVERIFY(isMarked(at(149, 0)));
     }
 
     void theCaretStandsWhereTheTextIs() {
@@ -632,6 +909,35 @@ private slots:
         QCOMPARE(textOf(window), QString("one two|threexyz"));
     }
 
+    void aRefusedSwitchStaysAsItWas() {
+        MainWindow window(text({u"one"}), fakeTools());
+        QVERIFY(isReady(window));
+        const auto& entries = window.registry().entries();
+        QAction& bold =
+            *std::ranges::find(entries, QLatin1String("bold"), &ActionRegistry::Entry::id)->action;
+        Editor& editor = window.session().editor();
+        int count = 0;
+        const auto changes = editor.onChange([&](const Change&) { // which refuses all commands
+            bold.trigger();
+            ++count;
+        });
+        QVERIFY(editor.run(insertText(editor.context(), u"x")).ok());
+        QCOMPARE(count, 1);
+        QVERIFY(!bold.isChecked());
+    }
+
+    void aSwitchLeavesTheCaretOnItsLine() {
+        MainWindow window(text({u"aaaaaaaaaaaaaaaaaaaabbbb"}), fakeTools());
+        QVERIFY(isReady(window));
+        for (const char* action : {"bold", "alignCenter", "alignRight", "justify"}) {
+            QVERIFY(press(window, QKeySequence::MoveToStartOfDocument));
+            QVERIFY(press(window, QKeySequence::MoveToEndOfLine));
+            QCOMPARE(window.canvas().caret(), (Caret{at(1, 20), Affinity::Before}));
+            press(window, action);
+            QCOMPARE(window.canvas().caret(), (Caret{at(1, 20), Affinity::Before}));
+        }
+    }
+
     // The next text in an empty paragraph would have its look, so it counts.
     void anEmptyParagraphHasALookAsWell() {
         MainWindow window(text({u"", u"two"}), fakeTools());
@@ -722,5 +1028,10 @@ private slots:
     }
 };
 
-QTEST_MAIN(EditingTest)
+int main(int argc, char** argv) {
+    qputenv("QT_QPA_PLATFORM", "offscreen"); // never the clipboard of the person at this computer
+    const QApplication app(argc, argv);
+    EditingTest test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "editing_test.moc"

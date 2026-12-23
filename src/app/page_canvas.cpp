@@ -61,8 +61,10 @@ PageCanvas::PageCanvas(DocumentSession& session, QWidget* parent)
     dragScroll_.setInterval(std::chrono::milliseconds{30});
     connect(&dragScroll_, &QTimer::timeout, this, &PageCanvas::scrollWhileDragging);
     viewport()->setCursor(Qt::IBeamCursor);
+    viewport()->setMouseTracking(true); // or a move without a button, which ends a drag, would not come
     // Comes after the layout of the new version, for which the session registered first.
     changes_ = session_.editor().onChange([this](const Change& /*change*/) {
+        endDrag(); // which knows places in the old text
         if (!composition_)
             return;
         composition_.reset();
@@ -107,7 +109,10 @@ QRectF PageCanvas::pageRect(std::size_t page) const {
     const QScrollBar& bar = *horizontalScrollBar();
     const double middle = (viewport()->width() + bar.maximum()) / 2.0 - bar.value();
     const QRectF& place = places_[page];
-    return {QPointF(snapped(middle + place.x()), snapped(place.y() - verticalScrollBar()->value())),
+    // The pixels are those of the window, and at a scale like 150% the viewport can begin between two.
+    const QPointF start = viewport()->mapTo(window(), QPoint());
+    return {QPointF(snapped(start.x() + middle + place.x()) - start.x(),
+                    snapped(start.y() + place.y() - verticalScrollBar()->value()) - start.y()),
             place.size()};
 }
 
@@ -143,6 +148,7 @@ std::size_t PageCanvas::currentPage() const {
 }
 
 void PageCanvas::viewMoved() {
+    measure();
     session_.layout().setVisibleEnd(std::max<std::size_t>(visiblePages().last, 1));
     updateMicroFocus(); // the caret may have moved
     Q_EMIT viewChanged();
@@ -157,7 +163,6 @@ void PageCanvas::showLayout(std::size_t first, std::size_t last) {
             if (const std::optional<Rect> area = refresh(page))
                 viewport()->update(toViewport(page, *area).toAlignedRect());
     }
-    measure();
     viewMoved();
 }
 
@@ -305,9 +310,10 @@ Caret PageCanvas::shownCaret() const {
 
 void PageCanvas::measure() {
     const Geometry geometry(session_.layout().state());
+    const auto [first, last] = visiblePages();
     std::vector<PageRect> selected;
     if (!composition_) // which takes the place of the selection
-        selected = geometry.selectionRects(session_.editor().selection());
+        selected = geometry.selectionRects(session_.editor().selection(), first, last);
     if (selected != selected_) {
         selected_ = std::move(selected);
         viewport()->update();
@@ -425,6 +431,7 @@ bool PageCanvas::viewportEvent(QEvent* event) {
     } else if (event->type() == QEvent::DevicePixelRatioChange) {
         arrange();
         viewport()->update();
+        viewMoved();
     }
     return QAbstractScrollArea::viewportEvent(event);
 }

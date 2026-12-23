@@ -5,6 +5,7 @@
 #include "platform/qt_text_shaper.h"
 #include "ui/window_test.h"
 
+#include <QBackingStore>
 #include <QCursor>
 #include <QGuiApplication>
 #include <QImage>
@@ -45,9 +46,16 @@ QImage shown(const PageCanvas& canvas) { return canvas.viewport()->grab().toImag
 // Whether the viewport shows this page as the painter draws it, wherever it is visible. The canvas must not
 // have the focus, because then there is a caret as well. `most` is by how much a gray may differ.
 bool showsPage(const PageCanvas& canvas, const LayoutState& state, std::size_t page, int most = 0) {
-    const QImage view = shown(canvas).convertToFormat(QImage::Format_RGB32);
-    const double pixels = view.devicePixelRatio();
-    const QRectF place = canvas.pageRect(page);
+    // The picture of the screen, because the viewport can begin between two pixels of that.
+    canvas.viewport()->repaint();
+    const QWidget& window = *canvas.window();
+    const auto* store = dynamic_cast<const QImage*>(window.backingStore()->paintDevice());
+    if (!store)
+        return false;
+    const QImage view = store->convertToFormat(QImage::Format_RGB32);
+    const double pixels = window.devicePixelRatioF();
+    const QRectF viewport(canvas.viewport()->mapTo(&window, QPoint()), canvas.viewport()->size());
+    const QRectF place = canvas.pageRect(page).translated(viewport.topLeft());
     const QRect area = QRectF(place.topLeft() * pixels, place.size() * pixels).toRect();
     QImage expected(area.size(), QImage::Format_RGB32);
     expected.fill(Qt::white);
@@ -55,7 +63,8 @@ bool showsPage(const PageCanvas& canvas, const LayoutState& state, std::size_t p
     painter.scale(canvas.zoom() * 96 / 72 * pixels, canvas.zoom() * 96 / 72 * pixels);
     PagePainter().paint(painter, *state.pages.at(page));
     painter.end();
-    const QRect visible = area & view.rect();
+    const QRect visible =
+        area & QRectF(viewport.topLeft() * pixels, viewport.size() * pixels).toRect() & view.rect();
     if (visible.isEmpty())
         return false;
     for (int y = visible.top(); y <= visible.bottom(); ++y)
@@ -152,6 +161,24 @@ private slots:
             if (page > 0)
                 QVERIFY(place.top() > canvas.pageRect(page - 1).bottom() + 5);
         }
+    }
+
+    void pagesBeginAtWholePixelsOfTheScreen() {
+        MainWindow window(manyPages(9), fakeTools());
+        QVERIFY(isReady(window));
+        PageCanvas& canvas = window.canvas();
+        const double pixels = canvas.devicePixelRatioF();
+        const QPointF corner = canvas.viewport()->mapTo(&window, QPoint());
+        for (const double zoom : {1.0, 0.7, 1.33})
+            for (const int scrolled : {0, 7, 100}) {
+                canvas.setZoom(zoom);
+                canvas.verticalScrollBar()->setValue(scrolled);
+                for (std::size_t page = 0; page < 9; ++page) {
+                    const QRectF place = canvas.pageRect(page).translated(corner);
+                    for (const double edge : {place.left(), place.top(), place.right(), place.bottom()})
+                        QVERIFY(std::abs(edge * pixels - std::round(edge * pixels)) < 1e-6);
+                }
+            }
     }
 
     void scrollingShowsTheRightPage() {

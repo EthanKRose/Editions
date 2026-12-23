@@ -216,6 +216,12 @@ if(BUILD_TESTING)
 
     set_tests_properties(${ui_tests} ui_editions_starts
         PROPERTIES ENVIRONMENT "${ui_test_environment}" RUN_SERIAL ON)  # their timers dislike a loaded machine
+    # Windows often scales by 150%, and then widgets can begin between two pixels.
+    foreach(name IN ITEMS page_canvas editing)
+        add_test(NAME ui_${name}_at_150 COMMAND ${name}_test)
+        set_tests_properties(ui_${name}_at_150
+            PROPERTIES ENVIRONMENT "${ui_test_environment};QT_SCALE_FACTOR=1.5" RUN_SERIAL ON)
+    endforeach()
     set_property(TEST ui_editions_starts APPEND PROPERTY ENVIRONMENT
         QT_PLUGIN_PATH=${PROJECT_BINARY_DIR}/test_plugins QT_QPA_GENERIC_PLUGINS=startup_probe)
 

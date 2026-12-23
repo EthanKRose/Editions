@@ -31,9 +31,11 @@ MainWindow::MainWindow(Document document, LayoutTools tools)
     statusBar()->addPermanentWidget(page_);
     statusBar()->addPermanentWidget(zoom_);
     connect(canvas_, &PageCanvas::viewChanged, this, &MainWindow::showView);
-    connect(canvas_, &PageCanvas::message, statusBar(),
-            [this](const QString& text) { statusBar()->showMessage(text); });
     const QString failure = tr("Not all pages can be shown. The text is safe.");
+    connect(canvas_, &PageCanvas::message, statusBar(), [this, failure](const QString& text) {
+        if (!text.isEmpty() || statusBar()->currentMessage() != failure) // that stays until it is over
+            statusBar()->showMessage(text);
+    });
     connect(&session_.layout(), &LayoutController::layoutFailed, this,
             [this, failure] { statusBar()->showMessage(failure); });
     connect(&session_.layout(), &LayoutController::layoutChanged, this, [this, failure] {

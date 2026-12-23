@@ -128,7 +128,8 @@ std::optional<PageRect> Geometry::caretRect(const Caret& caret) const {
     return view.caretRect(view.find(caret));
 }
 
-std::vector<PageRect> Geometry::selectionRects(const Selection& selection) const {
+std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::size_t firstPage,
+                                               std::size_t lastPage) const {
     Position from = selection.anchor, to = selection.head;
     std::optional<std::size_t> first = leafOf(from.block), last = leafOf(to.block);
     if (!first || !last || from == to)
@@ -139,9 +140,10 @@ std::vector<PageRect> Geometry::selectionRects(const Selection& selection) const
     }
     std::vector<PageRect> result;
     const auto start = std::ranges::lower_bound(state_.reach, *first, {}, &LayoutState::Reach::end);
+    const auto startPage = static_cast<std::size_t>(start - state_.reach.begin());
     std::size_t leaf = *first;
-    bool isInside = false;
-    for (auto page = static_cast<std::size_t>(start - state_.reach.begin()); page < state_.pages.size();
+    bool isInside = firstPage > startPage;
+    for (std::size_t page = std::max(startPage, firstPage); page < std::min(state_.pages.size(), lastPage);
          ++page) {
         const std::vector<PlacedFragment>& items = state_.pages[page]->items;
         for (std::size_t i = 0; i < items.size(); ++i) {

@@ -1,11 +1,15 @@
 #pragma once
 
-#include "app/selection_look.h"
+#include "core/commands/format.h"
+#include "core/edit/editor.h"
+#include "core/model/document.h"
+#include "core/model/properties.h"
 
 #include <QObject>
 #include <QString>
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 class QAction;
@@ -38,6 +42,15 @@ private:
     void readClipboard(); // what it has, only when that changes: on X11 another app has to answer
 
     DocumentSession& session_;
+    struct Seen { // what the look depends on: parts of one version are equal if they are the same object
+        Selection selection;
+        Ref<RunProps> typingProps;
+        Ref<StoryMap> stories;
+        Ref<StyleSheet> styles;
+        bool operator==(const Seen&) const = default;
+    };
+    std::optional<Seen> seen_;
+    SelectionLook look_;
     bool canPaste_ = false, canPastePlain_ = false;
     std::vector<Entry> entries_;
 };

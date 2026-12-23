@@ -344,6 +344,57 @@ Transaction alignTo(const EditContext& context, PageSide side) {
         });
 }
 
+SelectionLook lookOf(const EditContext& context) {
+    const std::optional<Range> range =
+        rangeBetween(context.document, context.selection.anchor, context.selection.head);
+    if (!range)
+        return {};
+    const auto& [from, to] = *range;
+    const SelectedParagraphs selection(context.document, *range);
+    const Selected& first = selection.all().front();
+    StyleResolver resolver;
+    const Ref<ParagraphProps> props =
+        resolver.paragraph(context.document, first.paragraph->props, first.place);
+    SelectionLook result{true, true, true, props->alignment.value_or(Alignment::Start),
+                         props->rightToLeft.value_or(false)};
+    bool isEmpty = true;
+    const auto count = [&](const Selected& selected, const Ref<RunProps>& direct) {
+        const Ref<RunProps> run =
+            resolver.run(context.document, selected.paragraph->props, direct, selected.place);
+        result.bold = result.bold && run->bold.value_or(false);
+        result.italic = result.italic && run->italic.value_or(false);
+        result.underline =
+            result.underline && run->underline && run->underline->style != UnderlineStyle::None;
+        isEmpty = false;
+    };
+
+    if (range->isEmpty()) {
+        count(first, context.typingProps
+                         ? context.typingProps
+                         : newRunAt(*first.paragraph, from.offset, from.offset, context.tracking).props);
+        return result;
+    }
+    for (const Selected& selected : selection.all()) {
+        const Paragraph& paragraph = *selected.paragraph;
+        const bool isLast = paragraph.id == to.block;
+        const std::uint32_t begin = paragraph.id == from.block ? from.offset : 0;
+        const auto end = isLast ? to.offset : static_cast<std::uint32_t>(paragraph.text.size());
+        std::uint32_t start = 0;
+        for (const Run& run : paragraph.runs) {
+            if (start < end && run.end > begin)
+                count(selected, run.props);
+            start = run.end;
+        }
+        if (paragraph.text.empty() && !isLast) // only its end is selected
+            count(selected, paragraph.mark.props);
+        if (!(result.bold || result.italic || result.underline))
+            break;
+    }
+    if (isEmpty)
+        result.bold = result.italic = result.underline = false;
+    return result;
+}
+
 Result<Transaction> applyStyle(const EditContext& context, const StyleId& id) {
     const Ref<Style> style = context.document.styles->find(id);
     if (style && style->kind == StyleKind::Character)

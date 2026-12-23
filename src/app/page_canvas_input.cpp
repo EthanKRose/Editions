@@ -1,7 +1,7 @@
 // The part of PageCanvas that turns keys and the mouse into commands and selections.
 #include "app/clipboard.h"
 #include "app/page_canvas.h"
-#include "app/selection_look.h"
+#include "app/selection_ends.h"
 #include "core/commands/text.h"
 #include "core/style/resolver.h"
 #include "core/text/graphemes.h"
@@ -70,8 +70,14 @@ bool isTyped(const QKeyEvent& event) {
 #endif
     if (event.modifiers().testFlag(Qt::MetaModifier) || (isAltText ? control : control != alt))
         return false;
-    const char32_t first = text.toUcs4().front();
-    return first == U'\t' || QChar::isPrint(first) || QChar::category(first) == QChar::Other_Format;
+    if (event.key() == Qt::Key_Backtab || !text.isValidUtf16()) // some platforms give Backtab a tab
+        return false;
+    return std::ranges::all_of(text.toUcs4(), [](char32_t each) {
+        const QChar::Category category = QChar::category(each);
+        const bool isMacKey = each >= 0xF700 && each < 0xF8FF; // arrows and the like; the last is its logo
+        return each == U'\t' || QChar::isPrint(each) || category == QChar::Other_Format ||
+               (category == QChar::Other_PrivateUse && !isMacKey);
+    });
 }
 
 const Leaf* findLeaf(const LayoutState& state, BlockId block) {
@@ -96,6 +102,7 @@ bool PageCanvas::run(const Command& command, Affinity caret) {
     }
     if (!reason.isEmpty()) {
         Q_EMIT message(tr("Nothing was changed: %1.").arg(reason));
+        Q_EMIT viewChanged(); // a menu entry that is a switch has moved already
         return false;
     }
     affinity_ = caret;
@@ -193,15 +200,21 @@ void PageCanvas::move(Move move, bool isSelecting) {
     const Selection selection = session_.editor().selection();
     if (!isSelecting && selection.anchor != selection.head && (move == Move::Left || move == Move::Right)) {
         const auto [from, to] = endsOf(*layout.state().leaves, selection);
-        const Leaf* leaf = findLeaf(layout.state(), from.block);
-        const bool isRightToLeft =
-            leaf && StyleResolver()
-                        .paragraph(layout.state().document, (*leaf->paragraph)->props, leaf->place)
-                        ->rightToLeft.value_or(false);
-        if ((move == Move::Left) != isRightToLeft)
-            select(from, {from, Affinity::After});
-        else
-            select(to, {to, Affinity::Before});
+        const Caret first{from, Affinity::After}, last{to, Affinity::Before};
+        layout.ensureLaidOut(to);
+        const Geometry geometry(layout.state());
+        const auto start = geometry.caretRect(first), end = geometry.caretRect(last);
+        bool isFirstLeft = true;
+        if (start && end &&
+            geometry.moveCaret(first, Move::LineStart) == geometry.moveCaret(last, Move::LineStart)) {
+            isFirstLeft = start->rect.x <= end->rect.x;
+        } else if (const Leaf* leaf = findLeaf(layout.state(), from.block)) { // on several lines
+            isFirstLeft = !StyleResolver()
+                               .paragraph(layout.state().document, (*leaf->paragraph)->props, leaf->place)
+                               ->rightToLeft.value_or(false);
+        }
+        const Caret goal = (move == Move::Left) == isFirstLeft ? first : last;
+        select(goal.position, goal);
         return;
     }
 
@@ -229,12 +242,21 @@ void PageCanvas::movePage(bool isDown, bool isSelecting) {
     session_.layout().ensureLaidOut(session_.editor().selection().head);
     if (!caretRect_)
         return;
+    const PageRect before = *caretRect_;
+    const Emu wanted = wantedX_.value_or(before.rect.x);
+    Rect place = before.rect;
+    place.x = wanted;
     const int step = isDown ? verticalScrollBar()->pageStep() : -verticalScrollBar()->pageStep();
-    const std::optional<Caret> goal =
-        caretAt(toViewport(caretRect_->page, caretRect_->rect).center() + QPointF(0, step));
+    const std::optional<Caret> goal = caretAt(toViewport(before.page, place).center() + QPointF(0, step));
     verticalScrollBar()->setValue(verticalScrollBar()->value() + step);
-    if (goal)
-        select(isSelecting ? session_.editor().selection().anchor : goal->position, *goal);
+    if (!goal || Geometry(session_.layout().state()).caretRect(*goal) == before) {
+        // Nothing is there but the rest of the page, or a line that is higher than the view.
+        wantedX_ = wanted;
+        move(isDown ? Move::Down : Move::Up, isSelecting);
+        return;
+    }
+    select(isSelecting ? session_.editor().selection().anchor : goal->position, *goal);
+    wantedX_ = wanted;
 }
 
 // ---- Keys ----
@@ -339,7 +361,7 @@ void PageCanvas::drag(QPointF to) {
 void PageCanvas::mousePressEvent(QMouseEvent* event) {
     if (event->button() == Qt::MiddleButton && QGuiApplication::clipboard()->supportsSelection()) { // X11
         press(event->position(), Unit::Character);
-        dragged_.reset();
+        endDrag();
         pastePlain(QClipboard::Selection);
         return;
     }
@@ -377,11 +399,13 @@ void PageCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
 }
 
 void PageCanvas::mouseMoveEvent(QMouseEvent* event) {
+    if (!event->buttons().testFlag(Qt::LeftButton)) // the release went elsewhere
+        endDrag();
     if (!dragged_)
         return;
     pointer_ = event->position();
     drag(pointer_);
-    if (viewport()->rect().toRectF().contains(pointer_))
+    if (!dragged_ || viewport()->rect().toRectF().contains(pointer_))
         dragScroll_.stop();
     else if (!dragScroll_.isActive())
         dragScroll_.start();
@@ -390,6 +414,10 @@ void PageCanvas::mouseMoveEvent(QMouseEvent* event) {
 void PageCanvas::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton)
         return;
+    endDrag();
+}
+
+void PageCanvas::endDrag() {
     dragged_.reset();
     dragScroll_.stop();
 }
