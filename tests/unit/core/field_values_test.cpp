@@ -379,6 +379,22 @@ TEST_CASE("text that is too long for a Ref gets no value, never a part of it", "
     CHECK(shown(withBookmark(document, u"a", 1)) == Shown{u"-", u"0"});
 }
 
+TEST_CASE("a bookmark that is read only in part gives no value", "[fields]") {
+    const std::u16string tooLong(maxReferredText, u'a');
+    // Not the caption before the long text, nor in a chain of Refs.
+    Document document = doc(p({r(u"start "), seq()}), p(tooLong), p({r(u"see "), refTo(u"long")}),
+                            p({refTo(u"long"), refTo(u"through"), refTo(u"long", u"\\n")}));
+    document = withBookmark(document, u"through", 3);
+    CHECK(shown(withBookmark(document, u"long", {{1}, 0}, {{2}, 3})) ==
+          Shown{u"1", u"start 1\naaa", u"start 1\naaa", u"see start 1\naaa", u"0"});
+    CHECK(shown(withBookmark(document, u"long", {{1}, 0}, {{2}, maxReferredText})) ==
+          Shown{u"1", u"-", u"-", u"see saved", u"0"});
+
+    // Nobody knows whether the rest is deleted too, and so whether there is a target.
+    document = doc(p({deleted(r(u"gone"))}), p({deleted(r(tooLong))}), p({refTo(u"b"), refTo(u"b", u"\\n")}));
+    CHECK(shown(withBookmark(document, u"b", {{1}, 0}, {{2}, maxReferredText})) == Shown{u"-", u"-"});
+}
+
 TEST_CASE("caption numbers follow the document after an edit and its undo", "[fields]") {
     Document document = doc(p({r(u"first "), seq()}), p({r(u"second "), seq()}), p({refTo(u"b")}));
     document = withBookmark(document, u"b", 2);

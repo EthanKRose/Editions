@@ -68,8 +68,9 @@ struct Target {
         std::size_t use = none;
     };
     std::vector<Part> parts;
-    bool isDeleted = false; // all of it, and it is not empty
-    bool hasContent = false;
+    bool isRead = false;       // to its end; else there was too much, and `parts` must not be shown
+    bool isDeleted = false;    // all of it, and it is not empty
+    bool hasContent = false;   // that is not deleted, as far as it was read
     std::size_t circle = none; // the same number for all targets that hold each other
     std::optional<std::u16string> text;
 };
@@ -216,7 +217,7 @@ private:
     // Finds out what is in the bookmark.
     void read(Target& target, const Anchor& anchor) {
         std::u16string text;
-        bool isAnySeen = false, isAnyDeleted = false;
+        bool isAnyDeleted = false;
         std::size_t j = target.paragraph;
         for (std::size_t i = target.piece; target.story && i < target.story->size(); ++i, j = 0) {
             const FieldSummary& piece = *(*target.story)[i];
@@ -227,15 +228,17 @@ private:
                 const bool isLast = paragraph.id == anchor.end.block;
                 const auto to =
                     isLast ? anchor.end.offset : static_cast<std::uint32_t>(paragraph.text.size());
-                if (!take(toRead_, 1 + paragraph.runs.size() + (to - from)))
+                if (!take(toRead_, 1 + paragraph.runs.size()))
                     return;
                 for (std::uint32_t begin = 0; const Run& run : paragraph.runs) {
                     if (from < to && begin < to && run.end > from) {
                         const bool isGone = place.isDeleted || (run.marks && run.marks->deleted);
-                        (isGone ? isAnyDeleted : isAnySeen) = true;
+                        (isGone ? isAnyDeleted : target.hasContent) = true;
                     }
                     begin = run.end;
                 }
+                if (!take(toRead_, to - from))
+                    return;
                 if (!place.isDeleted)
                     appendVisible(text, paragraph, from, to,
                                   [&](std::uint32_t offset, const Field& field) -> std::u16string {
@@ -251,8 +254,8 @@ private:
                                       return {};
                                   });
                 if (isLast) {
-                    target.isDeleted = isAnyDeleted && !isAnySeen;
-                    target.hasContent = isAnySeen;
+                    target.isRead = true;
+                    target.isDeleted = isAnyDeleted && !target.hasContent;
                     target.parts.push_back({std::move(text), Target::none});
                     return;
                 }
@@ -333,7 +336,8 @@ private:
         const ParagraphNumbers numbers(document_, stories_, labels, asked);
         for (Use& use : uses_)
             if (use.field->number != Number::None && use.field->isSupported)
-                if (const Target& target = targets_[use.target]; target.anchor && !target.isDeleted)
+                if (const Target& target = targets_[use.target];
+                    target.hasContent || (target.isRead && !target.isDeleted))
                     use.value = FieldValue{
                         numbers.numberOf(target.anchor->start.block, use.block, use.field->number), false};
     }
@@ -342,7 +346,7 @@ private:
         std::vector<bool> isInCircle(uses_.size());
         for (const std::size_t index : order_) {
             Target& target = targets_[index];
-            if (target.parts.empty()) // missing, or there was too much to read
+            if (!target.isRead) // missing, or there was too much
                 continue;
             std::u16string text;
             bool isWhole = true;
