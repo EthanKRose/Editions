@@ -228,6 +228,13 @@ if(BUILD_TESTING)
     set_property(TEST ui_editions_starts APPEND PROPERTY ENVIRONMENT
         QT_PLUGIN_PATH=${PROJECT_BINARY_DIR}/test_plugins QT_QPA_GENERIC_PLUGINS=startup_probe)
 
+    # What a person waits for, in Release. No test, because the times of a debug build say nothing; CI runs it.
+    add_executable(editions_bench tests/perf/editions_bench.cpp)
+    target_include_directories(editions_bench PRIVATE tests)
+    target_link_libraries(editions_bench PRIVATE de_app de_platform Qt6::Widgets)
+    target_compile_definitions(editions_bench PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
+    de_set_warnings(editions_bench)
+
     # Proof that the sanitizers are active: each tiny program must be caught.
     set(probes)
     if(DE_SANITIZE)

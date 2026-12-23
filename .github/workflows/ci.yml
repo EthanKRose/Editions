@@ -71,6 +71,14 @@ jobs:
         if: matrix.release
         run: cmake --workflow --preset release
 
+      # For crashes only, until tests/perf/ci.txt holds the table of a run here.
+      - name: Benchmarks
+        if: matrix.name == 'linux'
+        timeout-minutes: 5
+        run: build/release/editions_bench
+        env:
+          QT_QPA_PLATFORM: offscreen
+
       # The same clang-format and clang-tidy version everywhere, whatever the runner ships.
       - name: Install clang-format and clang-tidy
         if: matrix.name == 'format'
