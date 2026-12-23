@@ -94,8 +94,12 @@ if(BUILD_TESTING)
     de_set_warnings(de_platform_tests)
     catch_discover_tests(de_platform_tests TEST_PREFIX "platform: " PROPERTIES TIMEOUT 120)
     if(WIN32)  # offscreen shapes with FreeType there, but the app with DirectWrite
-        add_test(NAME platform_directwrite COMMAND de_platform_tests)
-        set_tests_properties(platform_directwrite PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=windows TIMEOUT 600)
+        foreach(part RANGE 3)
+            add_test(NAME platform_directwrite_${part}
+                     COMMAND de_platform_tests --shard-count 4 --shard-index ${part})
+            set_tests_properties(platform_directwrite_${part} PROPERTIES
+                ENVIRONMENT QT_QPA_PLATFORM=windows TIMEOUT 600)
+        endforeach()
     endif()
 
     # Random edits. The sequences are shared out among several test cases, so that CTest runs them in parallel.

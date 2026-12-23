@@ -121,17 +121,22 @@ TEST_CASE("unpaired surrogates, noncharacters and control characters") {
     shapeAndCheck(text);
 }
 
-TEST_CASE("100,000 characters without a space") {
+// One case for each long text, so that CTest runs them in parallel.
+TEST_CASE("100,000 Latin letters without a space") {
     CHECK(shapeAndCheck(repeat(u"a", 100'000)) == 100'000LL * 561 * 127);
-    shapeAndCheck(repeat(u"\u05D0", 100'000));
-    shapeAndCheck(repeat(u"\u0628", 100'000));
 }
 
-TEST_CASE("100,000 characters that change direction, script or font all the time") {
+TEST_CASE("100,000 Hebrew letters without a space") { shapeAndCheck(repeat(u"\u05D0", 100'000)); }
+
+TEST_CASE("100,000 Arabic letters without a space") { shapeAndCheck(repeat(u"\u0628", 100'000)); }
+
+TEST_CASE("100,000 characters that change direction and font all the time") {
     shapeAndCheck(repeat(u"a\u05D0", 50'000));
-    shapeAndCheck(repeat(u"\u05D0 1", 33'333));
-    shapeAndCheck(repeat(u"ffi AV ", 14'000));
 }
+
+TEST_CASE("100,000 characters of Hebrew letters and digits") { shapeAndCheck(repeat(u"\u05D0 1", 33'333)); }
+
+TEST_CASE("100,000 characters with ligatures and kerning") { shapeAndCheck(repeat(u"ffi AV ", 14'000)); }
 
 TEST_CASE("sizes of zero, below zero and beyond any page") {
     constexpr Emu least = std::numeric_limits<Emu>::min();
