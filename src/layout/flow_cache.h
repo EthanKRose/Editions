@@ -73,6 +73,8 @@ public:
              std::uint32_t notesBefore);
     // Whether the leaf is a paragraph of which all is hidden, its mark too, so that pages leave it out.
     bool isHidden(const Document& document, const DerivedData& derived, const Leaf& leaf);
+    // Only the resolved properties of a paragraph; empty for a box.
+    Ref<ParagraphProps> props(const Document& document, const Leaf& leaf);
     // Only the text of a paragraph.
     Ref<InlineContent> content(const Document& document, const DerivedData& derived, const Leaf& leaf);
 

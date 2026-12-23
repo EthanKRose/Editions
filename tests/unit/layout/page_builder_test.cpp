@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -44,6 +45,12 @@ template <class... Parts> std::vector<std::vector<Item>> itemsOn(Parts... parts)
     return itemsOf(laidOut(pages(std::move(parts)...)));
 }
 using Items = std::vector<std::vector<Item>>;
+
+ParagraphBox boxOf(const LayoutState& state, std::size_t item, std::size_t page = 0) {
+    const std::optional<ParagraphBox>& box = state.pages.at(page)->items.at(item).fragment->box;
+    REQUIRE(box);
+    return box.value_or(ParagraphBox());
+}
 
 ParagraphProps keepNext() { return only(&ParagraphProps::keepWithNext, true); }
 ParagraphProps keepLines() { return only(&ParagraphProps::keepLinesTogether, true); }
@@ -197,6 +204,141 @@ TEST_CASE("space between paragraphs, and at the top of a page") {
     // More space than the page has moves the line only as far as it still fits.
     props.spaceBefore = pt(500);
     CHECK(laidOut(pages(rows(1, props))).pages.at(0)->items.at(0).origin.y == pt(50));
+}
+
+TEST_CASE("borders take room above and below, and stand beside the text") {
+    const LayoutState state = laidOut(pages(with(boxed(), rows(1)), rows(1)));
+    const auto& items = state.pages.at(0)->items;
+    CHECK(items[0].origin == Point{pt(10), pt(15)});
+    CHECK(items[1].origin == Point{pt(10), pt(30)});
+    const ParagraphBox box = boxOf(state, 0);
+    CHECK(box.rect == Rect{pt(-5), pt(-5), pt(110), pt(20)});
+    CHECK((box.top == line() && box.bottom == line() && box.left == line() && box.right == line()));
+    CHECK_FALSE(box.goesOn);
+    CHECK_FALSE(items[1].fragment->box);
+
+    // At the indents, or where a first line hangs out, on the sides of the paragraph's direction.
+    ParagraphProps props;
+    props.indentStart = pt(20);
+    props.indentFirstLine = pt(-5);
+    props.indentEnd = pt(10);
+    props.borderStart = line(BorderStyle::Triple); // five times as thick as one line
+    CHECK(boxOf(laidOut(pages(with(props, rows(1)))), 0).rect == Rect{pt(15 - 13), 0, pt(75 + 13), pt(10)});
+    props.rightToLeft = true;
+    const ParagraphBox right = boxOf(laidOut(pages(with(props, rows(1)))), 0);
+    CHECK(right.rect == Rect{pt(10), 0, pt(75 + 13), pt(10)});
+    CHECK(right.left.style == BorderStyle::None);
+    CHECK(right.right.style == BorderStyle::Triple);
+
+    // The last line goes to the next page if there is no room for the border below it.
+    CHECK(itemsOn(with(boxed(), rows(4))) == Items{{{1, 4}}});
+    CHECK(itemsOn(rows(1), with(boxed(), rows(3))) == Items{{{1, 1}, {2, 3}}});
+    CHECK(itemsOn(rows(1), with(boxed(), rows(4))) == Items{{{1, 1}, {2, 3}}, {{2, 1}}});
+    CHECK(itemsOn(rows(4), with(boxed(), rows(1))) == Items{{{1, 4}}, {{2, 1}}});
+}
+
+TEST_CASE("neighbours with the same borders and indents share a box") {
+    ParagraphProps props = boxed();
+    props.spaceAfter = pt(4);
+    const auto two = [](const ParagraphProps& a, const ParagraphProps& b) {
+        return laidOut(pages(with(a, rows(1)), with(b, rows(1))));
+    };
+    const LayoutState joined = two(props, props);
+    CHECK(boxOf(joined, 0).rect == Rect{pt(-5), pt(-5), pt(110), pt(5 + 10 + 4)}); // with the space
+    CHECK(boxOf(joined, 0).bottom.style == BorderStyle::None);
+    CHECK(boxOf(joined, 1).rect == Rect{pt(-5), 0, pt(110), pt(10 + 5)});
+    CHECK(boxOf(joined, 1).goesOn);
+    CHECK(boxOf(joined, 1).top.style == BorderStyle::None);
+
+    const auto isJoined = [&](const ParagraphProps& a, const ParagraphProps& b) {
+        return boxOf(two(a, b), 1).goesOn && boxOf(two(a, b), 0).bottom == Border{};
+    };
+    ParagraphProps other = props;
+    other.shading = filled();
+    other.indentFirstLine = pt(7);
+    CHECK(isJoined(props, other));
+    other.indentFirstLine = pt(-7);
+    CHECK_FALSE(isJoined(props, other));
+    for (const auto field : {&ParagraphProps::indentStart, &ParagraphProps::indentEnd}) {
+        other = props;
+        other.*field = pt(3);
+        CHECK_FALSE(isJoined(props, other));
+    }
+    for (const auto field :
+         {&ParagraphProps::borderTop, &ParagraphProps::borderBottom, &ParagraphProps::borderStart,
+          &ParagraphProps::borderEnd, &ParagraphProps::borderBetween}) {
+        other = props;
+        other.*field = line(BorderStyle::Dotted);
+        CHECK_FALSE(isJoined(props, other));
+        CHECK_FALSE(isJoined(other, props));
+        CHECK(isJoined(other, other));
+    }
+    // Shading alone makes a box too, but there is none with a paragraph that has neither.
+    const ParagraphProps shaded = only(&ParagraphProps::shading, filled());
+    CHECK(isJoined(shaded, only(&ParagraphProps::shading, filled(0xFF00FF))));
+    CHECK_FALSE(two(shaded, {}).pages[0]->items[1].fragment->box);
+    CHECK(boxOf(two(shaded, {}), 0).rect == Rect{0, 0, pt(100), pt(10)});
+
+    // Over what is hidden, but not over an opaque block or into another cell.
+    CHECK(boxOf(laidOut(pages(with(props, rows(1)), hidden(rows(1)), with(props, rows(1)))), 1).goesOn);
+    CHECK_FALSE(boxOf(laidOut(pages(with(shaded, rows(1)), opaque(), with(shaded, rows(1)))), 2).goesOn);
+    const LayoutState cells =
+        laidOut(pages(table(row(cell(with(props, rows(1))), cell(with(props, rows(1))))), p()));
+    CHECK_FALSE(boxOf(cells, 1).goesOn);
+}
+
+TEST_CASE("the line between two paragraphs of a box") {
+    ParagraphProps props = boxed();
+    props.spaceAfter = pt(4);
+    props.borderBetween = Border{BorderStyle::Single, 8, pt(2), {}};
+    const LayoutState state = laidOut(pages(with(props, rows(1)), with(props, rows(1))));
+    const auto& items = state.pages.at(0)->items;
+    CHECK(items[1].origin.y - items[0].origin.y == pt(10 + 4 + 2 + 1 + 2));
+    CHECK(boxOf(state, 0).rect.height == pt(5 + 10 + 4 + 2));
+    CHECK(boxOf(state, 1).rect.y == pt(-3));
+    CHECK(boxOf(state, 1).top == *props.borderBetween);
+    CHECK(boxOf(state, 1).goesOn);
+}
+
+TEST_CASE("a box goes on over the end of a page") {
+    ParagraphProps props = boxed();
+    props.borderBetween = line();
+    props.spaceBefore = pt(3);
+    const LayoutState split = laidOut(pages(with(props, rows(6))));
+    CHECK(itemsOf(split) == Items{{{1, 4}}, {{1, 2}}});
+    CHECK(boxOf(split, 0).rect == Rect{pt(-5), pt(-5), pt(110), pt(45)});
+    CHECK(boxOf(split, 0).bottom.style == BorderStyle::None);
+    CHECK(boxOf(split, 0, 1).rect == Rect{pt(-5), 0, pt(110), pt(25)});
+    CHECK(boxOf(split, 0, 1).top.style == BorderStyle::None);
+    CHECK(boxOf(split, 0, 1).goesOn);
+
+    // The end of the page is between two paragraphs, by itself and at a break.
+    const LayoutState two = laidOut(pages(with(props, rows(4)), with(props, rows(1))));
+    CHECK(itemsOf(two) == Items{{{1, 4}}, {{2, 1}}});
+    CHECK(two.pages[1]->start.isInBox);
+    CHECK(boxOf(two, 0).bottom.style == BorderStyle::None);
+    CHECK(boxOf(two, 0, 1).rect == Rect{pt(-5), 0, pt(110), pt(15)});
+    ParagraphProps broken = props;
+    broken.pageBreakBefore = true;
+    const LayoutState apart = laidOut(pages(with(props, rows(1)), with(broken, rows(1))));
+    CHECK(apart.pages.at(1)->items[0].origin.y == pt(13));
+    CHECK(boxOf(apart, 0, 1).rect == Rect{pt(-5), pt(-3), pt(110), pt(18)}); // from the top of the page on
+    CHECK_FALSE(two.pages[0]->start.isInBox);
+    // The page ends before the second one, though the first would have room for its own border.
+    CHECK(itemsOn(rows(1), with(boxed(), rows(1)), with(boxed(), rows(2))) ==
+          Items{{{1, 1}, {2, 1}, {3, 2}}});
+}
+
+TEST_CASE("borders of a damaged file") {
+    constexpr Emu most = std::numeric_limits<Emu>::max(), least = std::numeric_limits<Emu>::min();
+    for (const Emu space : {least, Emu{0}, most})
+        for (const std::uint32_t width : {0U, 0xFFFFFFFFU}) {
+            ParagraphProps props;
+            props.borderTop = props.borderStart = Border{BorderStyle::Triple, width, space, {}};
+            const Rect rect = boxOf(laidOut(pages(with(props, rows(1)))), 0).rect;
+            const Emu room = (width == 0 ? pt(1.25) : pt(60)) + (space == most ? pt(31) : 0);
+            CHECK(rect == Rect{-room, -room, pt(100) + room, pt(10) + room});
+        }
 }
 
 TEST_CASE("what stands in for tables, containers and opaque blocks") {

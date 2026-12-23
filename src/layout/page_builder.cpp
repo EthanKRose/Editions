@@ -222,17 +222,29 @@ private:
         hasText_ = hasText_ || flow.content;
         const std::vector<Ref<Line>>& lines = flow.layout->lines;
         const Emu height = page_.body.rect.height;
-        if (isNew && !isEmpty)
-            y_ += spaceBetween(flowOf(above).props.get(), *flow.props);
-        else if (isNew && page_.start.isAfterBreak)
-            y_ = std::clamp<Emu>(height - lines.front()->height, 0, spaceBetween(nullptr, *flow.props));
+        const bool isInBox = isEmpty ? page_.start.isInBox : isNew && isJoined(above, at_.leaf);
+        const Emu borderAbove = !isNew || isInBox ? 0 : roomOf(flow.props->borderTop.value_or(Border()));
+        if (isNew && !isEmpty) {
+            const ParagraphProps& upper = *flowOf(above).props;
+            y_ += spaceBetween(&upper, *flow.props) + borderAbove +
+                  (isInBox ? betweenOf(upper) : roomOf(upper.borderBottom.value_or(Border())));
+        } else if (isNew) {
+            y_ = borderAbove;
+            if (page_.start.isAfterBreak)
+                y_ += std::clamp<Emu>(height - lines.front()->height - borderAbove, 0,
+                                      spaceBetween(nullptr, *flow.props));
+        }
 
         Piece piece{at_, y_, 0};
         for (std::size_t i = at_.line; i < lines.size(); ++i) {
             const bool hasLine = !isEmpty || piece.lines > 0;
             if (hasLine && mayBreakBefore({at_.leaf, i}))
                 lastBreak_ = {at_.leaf, i};
-            if (hasLine && y_ + lines[i]->height > height) {
+            // Where the box ends, there must be room for its border.
+            const Border below = flow.props->borderBottom.value_or(Border());
+            const bool isEnd = below.style != BorderStyle::None && i + 1 == lines.size() &&
+                               !isJoined(at_.leaf, shownFrom(at_.leaf + 1));
+            if (hasLine && y_ + lines[i]->height + (isEnd ? roomOf(below) : 0) > height) {
                 if (piece.lines > 0)
                     pieces_.push_back(piece);
                 endPage(lastBreak_.value_or(Place{at_.leaf, i}), false);
@@ -251,6 +263,22 @@ private:
         at_ = {shownFrom(at_.leaf + 1), 0};
     }
 
+    // Whether two leaves share one box, the second of which is the next one that shows, or the end.
+    bool isJoined(std::size_t above, std::size_t below) {
+        if (below >= leaves().size())
+            return false;
+        const Leaf &a = leaves()[above], &b = leaves()[below];
+        return a.section == b.section && a.place == b.place &&
+               isOneBox(*cache_.props(state_.document, a), *cache_.props(state_.document, b),
+                        page_.body.rect.width);
+    }
+
+    // The room of a border between two paragraphs, with its space on both sides.
+    static Emu betweenOf(const ParagraphProps& props) {
+        const Border border = props.borderBetween.value_or(Border());
+        return 2 * roomOf(border) - thicknessOf(border);
+    }
+
     // Whether the rules for keeping together let the page end before this line, which comes next and is not
     // the first of it.
     bool mayBreakBefore(const Place& place) {
@@ -266,16 +294,22 @@ private:
     // Finishes the page with what is before `next`, and goes on there.
     void endPage(const Place& next, bool isBreak) {
         bool hasText = false;
-        for (Piece& piece : pieces_) {
-            if (piece.first.leaf > next.leaf ||
-                (piece.first.leaf == next.leaf && piece.first.line >= next.line))
-                break;
-            if (piece.first.leaf == next.leaf)
-                piece.lines = std::min(piece.lines, next.line - piece.first.line);
+        std::erase_if(pieces_, [&next](const Piece& piece) {
+            return piece.first.leaf > next.leaf ||
+                   (piece.first.leaf == next.leaf && piece.first.line >= next.line);
+        });
+        if (!pieces_.empty() && pieces_.back().first.leaf == next.leaf)
+            pieces_.back().lines = std::min(pieces_.back().lines, next.line - pieces_.back().first.line);
+        const std::vector<std::optional<ParagraphBox>> boxes = boxesOf(next);
+        for (std::size_t i = 0; i < pieces_.size(); ++i) {
+            const Piece& piece = pieces_[i];
             hasText = hasText || (flowOf(piece.first.leaf).content && !isHidden(piece.first.leaf));
-            page_.items.push_back({{page_.body.rect.x, page_.body.rect.y + piece.y}, fragmentOf(piece)});
+            page_.items.push_back(
+                {{page_.body.rect.x, page_.body.rect.y + piece.y}, fragmentOf(piece, boxes[i])});
         }
         page_.end = checkpointAt(next, isBreak);
+        page_.end.isInBox =
+            next.line == 0 && !pieces_.empty() && isJoined(pieces_.back().first.leaf, next.leaf);
         const Checkpoint start = page_.end;
         state_.pages.push_back(std::make_shared<const PageLayout>(std::move(page_)));
         state_.reach.push_back({next.leaf, std::max({at_.leaf, next.leaf, seen_}), hasText});
@@ -285,6 +319,46 @@ private:
             ++firstFlow_;
         }
         begin(next, start);
+    }
+
+    // The boxes of the pieces of a page that ends before `next`. Each reaches to the next one that shares it.
+    std::vector<std::optional<ParagraphBox>> boxesOf(const Place& next) {
+        std::vector<std::optional<ParagraphBox>> result(pieces_.size());
+        for (std::size_t i = pieces_.size(); i-- > 0;) { // from the end, as each needs to know the one below
+            const Piece& piece = pieces_[i];
+            const Flow& flow = flowOf(piece.first.leaf);
+            if (!hasBox(*flow.props))
+                continue;
+            ParagraphBox box = sidesOf(*flow.props, page_.body.rect.width);
+            const bool isFirst = i == 0;
+            box.goesOn = isFirst ? piece.first.line > 0 || page_.start.isInBox
+                                 : isJoined(pieces_[i - 1].first.leaf, piece.first.leaf);
+            if (!box.goesOn) {
+                box.top = flow.props->borderTop.value_or(Border());
+                box.rect.y = -roomOf(box.top);
+            } else if (isFirst) {
+                box.rect.y = -piece.y; // from the top of the page on
+            } else {
+                box.top = flow.props->borderBetween.value_or(Border());
+                box.rect.y = -roomOf(box.top);
+            }
+            Emu end = 0;
+            for (std::size_t line = 0; line < piece.lines; ++line)
+                end += flow.layout->lines[piece.first.line + line]->height;
+            const bool isLast = i + 1 == pieces_.size();
+            const bool isOpen = isLast
+                                    ? piece.first.leaf == next.leaf || isJoined(piece.first.leaf, next.leaf)
+                                    : result[i + 1] && result[i + 1]->goesOn;
+            if (!isOpen) {
+                box.bottom = flow.props->borderBottom.value_or(Border());
+                end += roomOf(box.bottom);
+            } else if (!isLast) {
+                end = pieces_[i + 1].y - piece.y + result[i + 1]->rect.y;
+            }
+            box.rect.height = end - box.rect.y;
+            result[i] = box;
+        }
+        return result;
     }
 
     // Goes on here with the pages of the base, if one of them starts here and nothing changed behind it, or
@@ -370,13 +444,14 @@ private:
         return result;
     }
 
-    Ref<Fragment> fragmentOf(const Piece& piece) {
+    Ref<Fragment> fragmentOf(const Piece& piece, const std::optional<ParagraphBox>& box) {
         const Flow& flow = flowOf(piece.first.leaf);
         Fragment result{leaves()[piece.first.leaf].id(),
                         flow.content ? flow.props : nullptr,
                         flow.content,
                         {},
-                        flow.labelLook};
+                        flow.labelLook,
+                        box};
         result.lines.reserve(piece.lines);
         Emu y = 0;
         for (std::size_t i = 0; i < piece.lines; ++i) {

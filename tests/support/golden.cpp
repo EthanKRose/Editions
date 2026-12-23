@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <sstream>
 
 namespace de::test::golden {
@@ -157,7 +158,21 @@ std::string toJson(const LayoutState& state) {
         for (std::size_t j = 0; j < page.items.size(); ++j) {
             const auto& [origin, fragment] = page.items[j];
             out << (j > 0 ? ",\n" : "\n") << "  {\"block\": \"" << fragment->block.value
-                << "\", \"x\": " << points(origin.x) << ", \"lines\": [";
+                << "\", \"x\": " << points(origin.x);
+            if (const std::optional<ParagraphBox>& box = fragment->box) {
+                out << ", \"box\": [" << points(origin.x + box->rect.x) << ", "
+                    << points(origin.y + box->rect.y) << ", " << points(box->rect.width) << ", "
+                    << points(box->rect.height) << "], \"borders\": \"";
+                const auto add = [&](const Border& border, const char* name) {
+                    out << (border.style != BorderStyle::None ? name : "");
+                };
+                add(box->top, box->goesOn ? "between " : "top ");
+                add(box->bottom, "bottom ");
+                add(box->left, "left ");
+                add(box->right, "right ");
+                out << '"';
+            }
+            out << ", \"lines\": [";
             for (std::size_t k = 0; k < fragment->lines.size(); ++k)
                 out << (k > 0 ? ",\n" : "\n")
                     << toJson(*fragment->lines[k].line, origin.y + fragment->lines[k].y,

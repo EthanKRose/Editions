@@ -1,5 +1,6 @@
 #pragma once
 
+#include "support/boxes.h"
 #include "support/fields.h"
 #include "support/layout.h"
 
@@ -38,22 +39,69 @@ inline Paragraph rows(int count, ParagraphProps props = {}) {
     return with(std::move(props), p(text));
 }
 
-// The paragraph with all of its text and its mark hidden, so that it takes no line.
-inline Paragraph hidden(Paragraph paragraph) {
+// The paragraph with a change to the direct properties of each run, `change(RunProps&)`.
+template <class Change> Paragraph withRuns(Paragraph paragraph, const Change& change) {
     std::vector<Run> runs;
     for (Run run : paragraph.runs) {
         RunProps props = *run.props;
-        props.hidden = true;
+        change(props);
         run.props = ref(std::move(props));
         if (!runs.empty() && sameAttributes(runs.back(), run))
             runs.pop_back();
         runs.push_back(std::move(run));
     }
     paragraph.runs = std::move(runs);
-    RunProps mark = *paragraph.mark.props;
-    mark.hidden = true;
-    paragraph.mark.props = ref(std::move(mark));
     return paragraph;
+}
+
+// The paragraph with all of its text and its mark hidden, so that it takes no line.
+inline Paragraph hidden(Paragraph paragraph) {
+    const auto hide = [](RunProps& props) { props.hidden = true; };
+    RunProps mark = *paragraph.mark.props;
+    hide(mark);
+    paragraph.mark.props = ref(std::move(mark));
+    return withRuns(std::move(paragraph), hide);
+}
+
+// Gives text one of the looks that change its letters or what is behind them.
+inline void relook(RunProps& props, std::mt19937& random) {
+    switch (random() % 5) {
+    case 0:
+        props.caps = true;
+        break;
+    case 1:
+        props.smallCaps = true;
+        break;
+    case 2:
+        props.scalePercent = random() % 2 == 0 ? 50 : 200;
+        break;
+    case 3:
+        props.kerningFrom = pt(1);
+        break;
+    default:
+        props.shading = filled();
+        break;
+    }
+}
+
+// Gives a paragraph borders, shading, an indent or a leader, of so few kinds that neighbours are often equal,
+// or takes them away.
+inline void redress(ParagraphProps& props, std::mt19937& random) {
+    const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
+    const std::size_t kind = pick(5);
+    if (kind == 0) {
+        props = boxed(props);
+        props.borderBetween = pick(2) == 0 ? std::optional(line(BorderStyle::Double)) : std::nullopt;
+    } else if (kind == 1) {
+        props.shading =
+            pick(3) == 0 ? std::nullopt : std::optional(filled(pick(2) == 0 ? 0xFFFF00 : 0xFF00FF));
+    } else if (kind == 2) {
+        props.indentStart = pick(2) == 0 ? std::nullopt : std::optional(pt(6));
+    } else if (kind == 3) {
+        props.tabs = std::vector<TabStop>{{pt(30), TabKind::Start, TabLeader::Dot}}; // also behind a label
+    } else {
+        props.borderTop = props.borderBottom = props.borderStart = props.borderEnd = props.borderBetween = {};
+    }
 }
 
 // Gives paragraphs properties that matter for pages, more text, breaks and pictures, and all sections small
@@ -68,6 +116,7 @@ inline Document withLayout(Document document, std::mt19937& random) {
         result.marginLeft = result.marginRight = result.marginTop = result.marginBottom = pt(10);
         return ref(result);
     };
+    const bool isBoxed = pick(2) == 0; // so that boxes of many paragraphs are not rare
     Story story = *document.stories->body();
     for (const auto& [id, paragraph] : paragraphsOf(document))
         story.blocks = withParagraph(story.blocks, id, [&](Paragraph& changed) {
@@ -87,6 +136,11 @@ inline Document withLayout(Document document, std::mt19937& random) {
                 props.spaceAfter = pt(static_cast<double>(pick(30)));
             if (maybe(4))
                 props.contextualSpacing = true;
+            if (isBoxed)
+                props = boxed(props);
+            for (int i = 0; i < 2; ++i)
+                if (!isBoxed || maybe(4))
+                    redress(props, random);
             changed.props = ref(props);
             std::vector<Piece> pieces;
             for (std::size_t count = pick(5); count > 0; --count) {
@@ -110,6 +164,10 @@ inline Document withLayout(Document document, std::mt19937& random) {
             changed.objects.insert(changed.objects.end(), added.objects.begin(), added.objects.end());
             if (changed.mark.sectionBreak)
                 changed.mark.sectionBreak = section();
+            changed = withRuns(changed, [&](RunProps& look) {
+                if (maybe(3))
+                    relook(look, random);
+            });
             if (maybe(5))
                 changed = hidden(changed);
         });

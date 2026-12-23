@@ -1,5 +1,6 @@
 #include "layout/page_builder.h"
 
+#include "support/boxes.h"
 #include "support/fake_shaper.h"
 #include "support/fields.h"
 #include "support/golden.h"
@@ -80,6 +81,24 @@ TEST_CASE("golden pages: space between paragraphs") {
     contextual.contextualSpacing = true;
     check("pages-spacing", doc(rows(u'a', 1, spaced), rows(u'b', 1, spaced), rows(u'c', 1, contextual),
                                rows(u'd', 1, contextual), rows(u'e', 2, spaced)));
+}
+
+TEST_CASE("golden pages: borders and shading") {
+    ParagraphProps props = boxed();
+    props.spaceBefore = pt(1);
+    props.spaceAfter = pt(2);
+    ParagraphProps divided = props;
+    divided.borderBetween = line(BorderStyle::Double);
+    divided.indentStart = pt(20);
+    divided.indentFirstLine = pt(-8);
+    divided.shading = filled();
+    ParagraphProps last = only(&ParagraphProps::shading, filled());
+    last.rightToLeft = true;
+    last.indentStart = pt(10);
+    // Two with a line between them, of which the second goes on over the page, two that share a box without
+    // one, and one that is only shaded.
+    check("pages-boxes", doc(rows(u'a', 1, divided), rows(u'b', 4, divided), rows(u'c', 1, props),
+                             rows(u'd', 1, props), rows(u'e', 1, last), rows(u'f', 1)));
 }
 
 TEST_CASE("golden pages: containers, and what stands in for tables, pictures, notes and unknown content") {

@@ -161,10 +161,50 @@ void checkPageEnds(const LayoutState& state, const std::vector<Shown>& lines,
     }
 }
 
+// Each part of a box goes around its lines, and meets the parts above and below of the same box.
+std::size_t checkBoxes(const LayoutState& state) {
+    std::size_t joined = 0;
+    const auto topOf = [](const PlacedFragment& item) { return item.origin.y + item.fragment->box->rect.y; };
+    const auto endOf = [&](const PlacedFragment& item) {
+        return topOf(item) + item.fragment->box->rect.height;
+    };
+    for (const Ref<PageLayout>& page : state.pages) {
+        for (std::size_t i = 0; i < page->items.size(); ++i) {
+            const PlacedFragment& item = page->items[i];
+            const Fragment& shown = *item.fragment;
+            REQUIRE(shown.box.has_value() == (shown.props && hasBox(*shown.props)));
+            const PlacedFragment* above = i > 0 ? &page->items[i - 1] : nullptr;
+            const bool isBelowBox = above && above->fragment->box;
+            if (!shown.box)
+                continue;
+            const PlacedLine& last = shown.lines.back();
+            REQUIRE(topOf(item) <= item.origin.y);
+            REQUIRE(endOf(item) >= item.origin.y + last.y + last.line->height);
+            if (!above) {
+                REQUIRE(shown.box->goesOn == (page->start.isInBox || page->start.offset > 0));
+                REQUIRE((!shown.box->goesOn || topOf(item) == page->body.rect.y));
+            } else if (shown.box->goesOn) {
+                REQUIRE(isBelowBox);
+                const ParagraphBox& upper = *above->fragment->box;
+                REQUIRE(endOf(*above) == topOf(item));
+                REQUIRE(upper.bottom == Border{});
+                REQUIRE((upper.rect.x == shown.box->rect.x && upper.rect.width == shown.box->rect.width));
+                REQUIRE((upper.left == shown.box->left && upper.right == shown.box->right));
+                ++joined;
+            } else if (isBelowBox) {
+                REQUIRE(endOf(*above) <= topOf(item));
+                const Border bottom = above->fragment->props->borderBottom.value_or(Border());
+                REQUIRE(above->fragment->box->bottom == bottom);
+            }
+        }
+    }
+    return joined;
+}
+
 } // namespace
 
 TEST_CASE("the pages of random documents have all text in order and keep to the rules") {
-    std::size_t pages = 0, unbroken = 0, hidden = 0;
+    std::size_t pages = 0, unbroken = 0, hidden = 0, joined = 0;
     for (std::uint32_t seed = 1; seed <= 300; ++seed) {
         INFO("seed " << seed);
         std::mt19937 random(seed);
@@ -175,6 +215,7 @@ TEST_CASE("the pages of random documents have all text in order and keep to the 
         const std::vector<Shown> lines = linesOf(state, leaves);
         checkText(lines, leaves, document);
         checkPageEnds(state, lines, leaves);
+        joined += checkBoxes(state);
         for (std::size_t i = 0; i < lines.size(); ++i) {
             const Rect& page = state.pages[lines[i].page]->body.rect;
             const bool isAlone = (i == 0 || lines[i - 1].page != lines[i].page) &&
@@ -196,4 +237,5 @@ TEST_CASE("the pages of random documents have all text in order and keep to the 
     CHECK(pages > 3000);
     CHECK(unbroken > 1000);
     CHECK(hidden > 200);
+    CHECK(joined > 50);
 }

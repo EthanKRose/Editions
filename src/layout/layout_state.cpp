@@ -8,12 +8,12 @@ bool operator==(const PlacedLine& a, const PlacedLine& b) { return a.y == b.y &&
 
 bool operator==(const Fragment& a, const Fragment& b) {
     return a.block == b.block && isEqual(a.props, b.props) && a.lines == b.lines &&
-           isEqual(a.content, b.content) && isEqual(a.labelLook, b.labelLook);
+           isEqual(a.content, b.content) && isEqual(a.labelLook, b.labelLook) && a.box == b.box;
 }
 
 bool operator==(const Checkpoint& a, const Checkpoint& b) {
     return a.block == b.block && a.offset == b.offset && a.linesBefore == b.linesBefore &&
-           a.notesBefore == b.notesBefore && a.isAfterBreak == b.isAfterBreak &&
+           a.notesBefore == b.notesBefore && a.isInBox == b.isInBox && a.isAfterBreak == b.isAfterBreak &&
            isEqual(a.section, b.section);
 }
 

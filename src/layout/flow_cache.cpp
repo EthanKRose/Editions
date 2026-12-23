@@ -86,14 +86,14 @@ bool FlowCache::hasSameLines(const Entry& a, const Entry& b) {
 Flow FlowCache::get(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
                     std::uint32_t notesBefore) {
     if (!leaf.paragraph)
-        return {emptyOf<ParagraphProps>(), nullptr,
+        return {props(document, leaf), nullptr,
                 std::make_shared<const ParagraphLayout>(
                     ParagraphLayout{{boxFor(document, *leaf.opaque, width)}})};
     const Paragraph& paragraph = **leaf.paragraph;
     const ListLabel* label = derived.label(paragraph.id);
     Entry entry;
     entry.paragraph = *leaf.paragraph;
-    entry.flow.props = resolver_.paragraph(document, paragraph.props, leaf.place);
+    entry.flow.props = props(document, leaf);
     entry.flow.content = content(document, derived, leaf);
     entry.mark = resolver_.run(document, paragraph.props, paragraph.mark.props, leaf.place);
     if (label) {
@@ -128,6 +128,11 @@ bool FlowCache::isHidden(const Document& document, const DerivedData& derived, c
     return resolver_.run(document, paragraph.props, paragraph.mark.props, leaf.place)
                ->hidden.value_or(false) &&
            content(document, derived, leaf)->text.empty();
+}
+
+Ref<ParagraphProps> FlowCache::props(const Document& document, const Leaf& leaf) {
+    return leaf.paragraph ? resolver_.paragraph(document, (*leaf.paragraph)->props, leaf.place)
+                          : emptyOf<ParagraphProps>();
 }
 
 Ref<InlineContent> FlowCache::content(const Document& document, const DerivedData& derived,

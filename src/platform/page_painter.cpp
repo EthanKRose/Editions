@@ -243,6 +243,10 @@ std::optional<Rect> changedArea(const PageLayout& before, const PageLayout& afte
             top = std::min(top, start - reach);
             bottom = std::max(bottom, start + line.line->height + reach);
         }
+        if (const std::optional<ParagraphBox>& box = placed.fragment->box) {
+            top = std::min(top, placed.origin.y + box->rect.y);
+            bottom = std::max(bottom, placed.origin.y + box->rect.y + box->rect.height);
+        }
     };
     std::for_each(oldFrom, oldTo.base(), add);
     std::for_each(newFrom, newTo.base(), add);
@@ -260,8 +264,11 @@ public:
         pixel_ = scale > 0 ? 1 / scale : 1;
     }
 
-    // All that is behind text goes first: lines may overlap.
+    // All that is behind text goes first: lines may overlap. Borders lie over the shading of neighbours.
     void run() {
+        for (const bool isShading : {true, false})
+            for (const PlacedFragment& placed : page_.items)
+                drawParagraphBox(placed, isShading);
         for (const bool isBehind : {true, false})
             for (const PlacedFragment& placed : page_.items)
                 for (const PlacedLine& line : placed.fragment->lines)
@@ -270,6 +277,23 @@ public:
     }
 
 private:
+    void drawParagraphBox(const PlacedFragment& placed, bool isShading) {
+        const std::optional<ParagraphBox>& box = placed.fragment->box;
+        if (!box)
+            return;
+        const Rect& rect = box->rect;
+        const Emu top = placed.origin.y + rect.y;
+        const std::optional<Rect>& area = options_.area;
+        if (area && (top >= area->y + area->height || top + rect.height <= area->y))
+            return;
+        const QRectF place(toPoints(placed.origin.x + rect.x), toPoints(top), toPoints(rect.width),
+                           toPoints(rect.height));
+        if (isShading)
+            fillBox(painter_, place, colorOf(placed.fragment->props->shading.value_or(Shading())));
+        else
+            drawBorders(painter_, place, *box);
+    }
+
     // ---- Lines ----
 
     bool canShow(const Line& line, Emu top) const {
@@ -390,7 +414,9 @@ private:
             return QColor::fromRgb(color.rgb);
         const QColor marked = colorOf(look.props->highlight.value_or(Highlight::None));
         const QColor behind = marked.isValid() ? marked : colorOf(look.props->shading.value_or(Shading()));
-        return isDark(behind) ? Qt::white : Qt::black;
+        const QColor ground =
+            fragment_->props ? colorOf(fragment_->props->shading.value_or(Shading())) : QColor();
+        return isDark(behind.isValid() ? behind : ground) ? Qt::white : Qt::black;
     }
 
     // ---- Glyphs ----

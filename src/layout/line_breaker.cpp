@@ -104,6 +104,12 @@ private:
     std::optional<Emu> beforePeriod_;
 };
 
+// What indents leave for text: half an inch, or a quarter of a narrow region.
+Emu leastRoom(Emu width) { return std::min(fromPoints(36), width / 4); }
+Emu limitOf(const ParagraphProps& props, Emu width) {
+    return width - std::min(limited(props.indentEnd.value_or(0), -maxLength), width - leastRoom(width));
+}
+
 class Breaker {
 public:
     Breaker(const ParagraphInput& input, TextShaper& shaper, Emu width, std::uint32_t from)
@@ -299,12 +305,8 @@ private:
         return result;
     }
 
-    // What indents leave for text: half an inch, or a quarter of a narrow region.
-    Emu leastRoom() const { return std::min(fromPoints(36), width_ / 4); }
-    Emu limit() const {
-        return width_ - std::min(limited(props_.indentEnd.value_or(0), -maxLength), width_ - leastRoom());
-    }
-    Emu lastStart() const { return limit() - leastRoom(); }
+    Emu limit() const { return limitOf(props_, width_); }
+    Emu lastStart() const { return limit() - leastRoom(width_); }
 
     // Adds the atom to the line, and says whether it is a tab to a stop behind the end of the line, which
     // goes to the next line if it is not the first on this one.
@@ -622,6 +624,13 @@ private:
 ParagraphLayout breakLines(const ParagraphInput& input, TextShaper& shaper, Emu width,
                            std::uint32_t fromOffset) {
     return Breaker(input, shaper, width, fromOffset).run();
+}
+
+TextEdges textEdges(const ParagraphProps& props, Emu width) {
+    width = limited(width);
+    const Emu end = limitOf(props, width), last = end - leastRoom(width);
+    const Emu indent = std::min(limited(props.indentStart.value_or(0), -maxLength), last);
+    return {indent + std::min<Emu>(limited(props.indentFirstLine.value_or(0), -maxLength), 0), end};
 }
 
 Emu shownEnd(const Line& line, const InlineContent& content, Emu width, bool isRightToLeft) {

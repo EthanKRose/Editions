@@ -245,6 +245,47 @@ TEST_CASE("paragraphs that hide and show again") {
     CHECK(editing.state.pages.size() == 3);
 }
 
+TEST_CASE("a change of borders reaches the neighbours, also on other pages") {
+    // Each paragraph fills most of a page, so that neighbours are on two pages.
+    const Document document = pages(with(boxed(), rows(1)), with(boxed(), rows(1)), with(boxed(), rows(4)),
+                                    with(boxed(), rows(4)), hidden(p()), with(boxed(), rows(2)), rows(1));
+    Editing editing(document);
+    ParagraphProps shaded = boxed(), indented = boxed();
+    shaded.shading = filled();
+    indented.indentStart = pt(5);
+    for (const std::uint64_t block : {1U, 2U, 3U, 4U, 6U, 7U})
+        for (const ParagraphProps& props : {ParagraphProps(), shaded, indented, boxed()}) {
+            INFO("block " << block);
+            editing.to(withProps(document, block, props));
+            editing.to(document);
+        }
+    // The page before is made again, as its last paragraph gets its own border below.
+    ParagraphProps spaced = boxed();
+    spaced.spaceBefore = pt(2);
+    const Document full = pages(with(spaced, rows(4)), with(spaced, rows(4)), with(spaced, rows(4)), rows(1));
+    editing.to(full);
+    REQUIRE(editing.state.pages.size() == 4);
+    CHECK(editing.to(withProps(full, 3, {})) >= 2);
+    CHECK(editing.state.pages.at(1)->items.at(0).fragment->box->bottom == line());
+}
+
+TEST_CASE("typing in a box of many paragraphs lays out no more than two pages") {
+    std::vector<Block> list;
+    for (std::uint64_t id = 1; id <= 100; ++id) {
+        Paragraph each = with(boxed(), rows(2));
+        each.id = {id};
+        list.push_back(block(std::move(each)));
+    }
+    const Document document = withBody(pages(p()), BlockList(list));
+    Editing editing(document);
+    REQUIRE(editing.state.pages.size() > 30);
+    for (const std::uint64_t block : {2U, 50U, 99U}) {
+        const std::size_t before = editing.shaper.shapings;
+        CHECK(editing.to(withText(editing.state.document, block, u"xy\nx")) <= 2);
+        CHECK(editing.shaper.shapings == before + 2);
+    }
+}
+
 TEST_CASE("sections") {
     const auto ending = [](Paragraph paragraph, const SectionProps& props) {
         paragraph.mark.sectionBreak = ref(props);

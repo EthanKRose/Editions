@@ -297,6 +297,117 @@ TEST_CASE("paint: shading of text lies behind it and behind its highlight") {
     CHECK(colored(painted(*dark.pages.at(0)), white, {12, 14, 30, 30}));
 }
 
+TEST_CASE("paint: borders and shading of a paragraph lie around and behind it") {
+    ParagraphProps props = boxed();
+    for (const auto side : {&ParagraphProps::borderTop, &ParagraphProps::borderBottom,
+                            &ParagraphProps::borderStart, &ParagraphProps::borderEnd})
+        (props.*side)->color = redText;
+    props.shading = filled();
+    const QImage image = paintedPage(with(props, p(u"H")), p(u"H"));
+    const LayoutState state = laidOut(doc(with(props, p(u"H")), p(u"H")));
+    const Box text = placeOf(state, 0);
+    const Box frame = found(colored(image, red)), ground = found(colored(image, yellow));
+    CHECK(frame.left == 5);
+    CHECK(frame.right == 315);
+    CHECK(frame.top == 10);
+    CHECK(std::abs(frame.bottom - (text.bottom + 5)) <= 1.0 / zoom);
+    CHECK(ground.left == 7); // the lines are 2 points thick
+    CHECK(ground.right == 313);
+    CHECK(ground.top == 12);
+    CHECK(colored(image, black, text));
+    CHECK_FALSE(ink(image, {5, frame.bottom + 0.5, 9, 1e4}));
+    CHECK_FALSE(ink(image, {200, frame.bottom + 0.5, 1e4, 1e4}));
+    // Automatic text on a dark ground is white here too, but not on a light highlight.
+    ParagraphProps dark = only(&ParagraphProps::shading, filled(0));
+    const LayoutState night =
+        laidOut(doc(with(dark, p({r(u"HH"), r(u"HH", only(&RunProps::highlight, Highlight::Yellow))}))));
+    const QImage seen = painted(*night.pages.at(0));
+    CHECK(colored(seen, white, {11, 12, 30, 34}));
+    const Box marked = found(colored(seen, yellow));
+    CHECK(colored(seen, black, {marked.left + 1, marked.top + 1, marked.right - 1, marked.bottom - 1}));
+    CHECK_FALSE(colored(seen, white, {marked.left + 1, marked.top + 1, marked.right - 1, marked.bottom - 1}));
+}
+
+TEST_CASE("paint: the styles of borders") {
+    const auto styled = [](BorderStyle style) {
+        ParagraphProps props;
+        props.borderTop = props.borderBottom = props.borderStart = props.borderEnd = props.borderBetween =
+            line(style);
+        return props;
+    };
+    const auto rows = [&](BorderStyle style) {
+        return rowsAt(paintedPage(with(styled(style), p(u"H")), with(styled(style), p(u"H"))), 200);
+    };
+    CHECK(rows(BorderStyle::Single) == 3);
+    CHECK(rows(BorderStyle::Thick) == 3);
+    CHECK(rows(BorderStyle::Double) == 6);
+    CHECK(rows(BorderStyle::Triple) == 9);
+    // The line between them ends at the sides, and lines that are nested meet at the corners.
+    const QImage two = paintedPage(with(styled(BorderStyle::Double), p(u"H")));
+    const double left = 10 - 9; // two lines and a gap of 2 points, and a space of 3
+    const auto isInk = [&](double x, double y) { return bool(ink(two, {x, y, x + 1, y + 1})); };
+    CHECK(isInk(left + 0.5, 10.5));
+    CHECK_FALSE(isInk(left + 2.5, 12.5)); // the gap goes around the corner
+    CHECK_FALSE(isInk(left + 20.5, 12.5));
+    CHECK(isInk(left + 4.5, 14.5));
+
+    // The ones with a pattern have gaps, on all sides.
+    for (const BorderStyle style : {BorderStyle::Dotted, BorderStyle::Dashed, BorderStyle::DotDash,
+                                    BorderStyle::DotDotDash, BorderStyle::Wave}) {
+        INFO("style " << static_cast<int>(style));
+        const QImage image = paintedPage(with(styled(style), p(u"H\nH\nH\nH")));
+        const Box frame = found(ink(image));
+        const double thick = style == BorderStyle::Wave ? 6 : 2;
+        CHECK(frame.top >= 10);
+        CHECK(frame.top < 10.5);
+        CHECK(std::abs(frame.left - (10 - 3 - thick)) <= 0.5);
+        const auto count = [&](bool isAcross) {
+            int changes = 0;
+            bool wasInk = false;
+            for (int i = 20 * zoom; i < 80 * zoom; ++i) {
+                const int at = static_cast<int>((isAcross ? 10.5 : frame.left + 0.5) * zoom);
+                const QRgb pixel = isAcross ? image.pixel(i, at) : image.pixel(at, i);
+                const bool isDark = qGray(pixel) < 128;
+                changes += isDark != wasInk ? 1 : 0;
+                wasInk = isDark;
+            }
+            return changes;
+        };
+        CHECK(count(true) > 6);
+        CHECK(count(false) > 6);
+    }
+}
+
+TEST_CASE("paint: borders are whole pixels thick on each side at any zoom") {
+    ParagraphProps props;
+    props.borderTop = props.borderBottom = props.borderStart = props.borderEnd =
+        Border{BorderStyle::Double, 4, pt(1), {}};
+    const LayoutState state = laidOut(doc(with(props, p(u"H"))));
+    for (const double scale : {0.3, 1.0, 4.0 / 3, 1.7, 2.0, 2.9}) {
+        INFO("scale " << scale);
+        const QImage image = painted(*state.pages.at(0), scale);
+        // The first run of ink on the way in from each side, half way along it.
+        const auto thickness = [&](QPoint at, QPoint step) {
+            const auto isInk = [&](QPoint each) {
+                return image.rect().contains(each) && isClose(image.pixel(each), black);
+            };
+            while (image.rect().contains(at) && !isInk(at))
+                at += step;
+            int count = 0;
+            for (; isInk(at); at += step)
+                ++count;
+            return count;
+        };
+        const int x = image.width() / 2, expected = std::max(1, static_cast<int>(std::lround(scale / 2)));
+        const Rect& box = item(state, 0).fragment->box->rect;
+        const int y = static_cast<int>(toPoints(item(state, 0).origin.y + box.y + box.height / 2) * scale);
+        CHECK(thickness({x, 0}, {0, 1}) == expected);
+        CHECK(thickness({x, image.height() - 1}, {0, -1}) == expected);
+        CHECK(thickness({0, y}, {1, 0}) == expected);
+        CHECK(thickness({image.width() - 1, y}, {-1, 0}) == expected);
+    }
+}
+
 TEST_CASE("paint: lines under and through text") {
     // The gap between two letters, in which only lines can be.
     const auto gap = [](const RunProps& props) {
@@ -674,9 +785,16 @@ TEST_CASE("paint: the changed area of a page is enough to bring its picture up t
     CHECK(area.y + area.height < before.items.at(3).origin.y + before.items.at(3).fragment->lines[0].y +
                                      2 * before.items.at(3).fragment->lines[0].line->height);
 
+    const auto framed = [](std::optional<Shading> shading) { // the box of the first two, or of the second
+        ParagraphProps props = boxed();
+        props.borderTop = line(BorderStyle::Triple);
+        props.shading = shading;
+        return *laidOut(doc(with(props, p(u"One")), with(props, p(u"Two\nlines")), p(u"Three"))).pages.at(0);
+    };
     for (const PageLayout& after :
          {typed, text(r(u"One line")), text(r(u"Two\nlines", only(&RunProps::color, redText))),
-          text(r(u"Larger", only(&RunProps::size, pt(40)))), *laidOut(doc(p(u"One"))).pages.at(0)}) {
+          text(r(u"Larger", only(&RunProps::size, pt(40)))), *laidOut(doc(p(u"One"))).pages.at(0),
+          framed(filled()), framed({})}) {
         const Rect changed = found(changedArea(before, after));
         QImage image = painted(before);
         QPainter painter(&image);

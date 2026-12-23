@@ -20,6 +20,7 @@ struct Checkpoint {
     std::uint32_t offset = 0; // where the first line begins, in the display text
     std::uint32_t linesBefore = 0; // lines of the paragraph on earlier pages
     std::uint32_t notesBefore = 0; // numbered notes before this place
+    bool isInBox = false;          // the box of the paragraph before goes on in the one that begins here
     bool isAfterBreak = true;  // the start of the document, or behind a page or section break: space is kept
     Ref<SectionProps> section; // of the block; null at the end
 };

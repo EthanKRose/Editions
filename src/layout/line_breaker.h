@@ -89,6 +89,14 @@ struct ParagraphInput {
 ParagraphLayout breakLines(const ParagraphInput& input, TextShaper& shaper, Emu width,
                            std::uint32_t fromOffset = 0);
 
+// Where the lines of a paragraph with these resolved properties begin and end in a region of this width, from
+// the side where its text starts. A first line that hangs out counts, one that is indented does not.
+struct TextEdges {
+    Emu start = 0, end = 0;
+    bool operator==(const TextEdges&) const = default;
+};
+TextEdges textEdges(const ParagraphProps& props, Emu width);
+
 // How far a line shows to the side where the paragraph ends, from the left edge of a region of this width: to
 // the edge of the region, or to the text that reaches out of it. Farther out there are only spaces at the end
 // of the line.

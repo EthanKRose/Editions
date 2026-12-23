@@ -4,7 +4,9 @@
 #include "core/model/properties.h"
 #include "layout/inline_content.h"
 #include "layout/line_breaker.h"
+#include "layout/paragraph_box.h"
 
+#include <optional>
 #include <vector>
 
 namespace de {
@@ -22,10 +24,11 @@ bool operator==(const PlacedLine&, const PlacedLine&); // deep
 // region, whose glyphs are its label; then `props` and `content` are null.
 struct Fragment {
     BlockId block;
-    Ref<ParagraphProps> props;     // resolved; for borders, shading and bar tabs
-    Ref<InlineContent> content;    // what the offsets of the lines refer to, and the looks of the text
-    std::vector<PlacedLine> lines; // at least one; the next one begins where one ends
-    Ref<RunProps> labelLook = {};  // resolved, of the list label; null without one
+    Ref<ParagraphProps> props;            // resolved; for shading and bar tabs
+    Ref<InlineContent> content;           // what the offsets of the lines refer to, and the looks of the text
+    std::vector<PlacedLine> lines;        // at least one; the next one begins where one ends
+    Ref<RunProps> labelLook = {};         // resolved, of the list label; null without one
+    std::optional<ParagraphBox> box = {}; // if it has borders or shading
 };
 bool operator==(const Fragment&, const Fragment&); // deep
 
