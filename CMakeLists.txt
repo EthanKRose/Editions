@@ -84,6 +84,7 @@ if(BUILD_TESTING)
     add_executable(de_layout_tests
         tests/unit/layout/derived_data_test.cpp
         tests/unit/layout/fake_shaper_test.cpp
+        tests/unit/layout/inline_content_test.cpp
         tests/unit/layout/offset_map_test.cpp)
     target_include_directories(de_layout_tests PRIVATE tests)
     target_link_libraries(de_layout_tests PRIVATE de_layout Catch2::Catch2WithMain)
