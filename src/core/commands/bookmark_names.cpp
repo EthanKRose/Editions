@@ -180,7 +180,8 @@ std::optional<std::u16string> PastedBookmarks::renamed(std::u16string_view name)
     const auto found = referred_.find(folded);
     if (found != referred_.end())
         return found->second;
-    if (isSame_)
+    // Word needs no bookmark for `_top`, the start of the document.
+    if (isSame_ || folded == u"_top")
         return {};
     return referred_.emplace(std::move(folded), names_.next(prefixOf(name))).first->second;
 }

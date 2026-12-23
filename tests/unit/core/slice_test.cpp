@@ -813,6 +813,13 @@ TEST_CASE("a reference from another document whose hidden bookmark stays behind 
     CHECK(std::get<Ref<Field>>(last.objects.back())->spec.target == old);
 }
 
+TEST_CASE("a pasted link to the top of the document stays one") {
+    Piece top = r(u"up");
+    top.run.link = ref(Link{{}, u"_top", {}, {}});
+    const Document result = pasted(doc(p()), copyAll(doc(p({top}))));
+    CHECK(get<Paragraph>(body(result), 0).runs.at(0).link->anchor == u"_top");
+}
+
 TEST_CASE("a hidden bookmark from another document does not capture what refers to its name") {
     const std::u16string name = u"_Toc000000001";
     const Document source = withBookmark(parse(u"{Heading} {}").document, 1, {{1}, 0}, {{1}, 7}, name);
