@@ -553,15 +553,19 @@ TEST_CASE("a mark or joiner behind a tab or an object takes nothing from the tex
     for (const std::u16string silent : {u"\t", u"\n", u"\uFFFC"}) {
         for (const std::u16string mark :
              {u"\u0301", u"\u0301\u0323", u"\u200D", u"\u200C", u"\u20DD", u"\uFE0F", u"\U000E0100",
-              u"\U0001D165", u"\U0001D167", u"\U0001F3FD", u"\u200D\u0301"}) {
+              u"\U0001D165", u"\U0001D167", u"\U0001F3FD", u"\u200D\u0301",
+              // Extending characters that are no marks, a mark that does not extend, and marks that no font
+              // has.
+              u"\uFF9E", u"\uFF9F", u"\U000E0041", u"\u102B", u"\U0001E8D0", u"\U00011D45"}) {
             const std::u16string text = silent + mark + u"To";
             const auto shaped = shaper->shape(text, all(font(u"Noto Sans")), ltr);
             const auto clusters = shaper->clusters(*shaped);
             const auto alone = shaper->shape(mark, all(font(u"Noto Sans")), ltr);
             const LineGlyphs line = shaper->line(*shaped, 1, clusters[2].begin);
             const LineGlyphs expected = shaper->line(*alone, 0, toEnd);
-            INFO("mark U+" << std::hex << static_cast<unsigned>(mark[0]) << std::dec << print(line)
-                           << print(expected));
+            INFO("mark U+" << std::hex << static_cast<unsigned>(mark[0]) << '.'
+                           << static_cast<unsigned>(mark.back()) << std::dec << " T " << clusters[2].advance
+                           << " o " << clusters[3].advance << print(line) << print(expected));
             REQUIRE(clusters.size() == 4);
             CHECK(clusters[0].advance == 0);
             CHECK(clusters[1].advance == expected.width);

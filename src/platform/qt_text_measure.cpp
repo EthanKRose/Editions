@@ -1,3 +1,4 @@
+#include "core/text/graphemes.h"
 #include "platform/qt_text_shaper_parts.h"
 
 #include <QChar>
@@ -18,14 +19,16 @@ namespace de::shaping {
 
 namespace {
 
-// Whether the code point at the offset joins what is before it: a mark or a zero width joiner.
+// Whether Qt joins the code point at the offset with what is before it. It does so with all that extends a
+// grapheme, and also with the marks that do not, such as some vowels of Myanmar.
 bool joinsBefore(const std::u16string& text, std::size_t offset) {
-    char32_t c = text[offset];
-    if (QChar::isHighSurrogate(c) && offset + 1 < text.size() && QChar::isLowSurrogate(text[offset + 1]))
-        c = QChar::surrogateToUcs4(text[offset], text[offset + 1]);
+    const bool isPair = QChar::isHighSurrogate(text[offset]) && offset + 1 < text.size() &&
+                        QChar::isLowSurrogate(text[offset + 1]);
+    const char32_t c = isPair ? QChar::surrogateToUcs4(text[offset], text[offset + 1]) : text[offset];
     const QChar::Category category = QChar::category(c);
-    return c == U'\u200D' || category == QChar::Mark_NonSpacing || category == QChar::Mark_SpacingCombining ||
-           category == QChar::Mark_Enclosing;
+    return category == QChar::Mark_NonSpacing || category == QChar::Mark_SpacingCombining ||
+           category == QChar::Mark_Enclosing ||
+           nextGrapheme(u'a' + text.substr(offset, isPair ? 2 : 1), 0) > 1;
 }
 
 // Letters, marks and punctuation of European scripts. None of them is invisible, unlike joiners and the
