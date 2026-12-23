@@ -4,7 +4,9 @@
 #include "platform/qt_text_shaper_parts.h"
 
 #include <QColor>
+#include <QFont>
 #include <QGlyphRun>
+#include <QImage>
 #include <QLineF>
 #include <QList>
 #include <QPainter>
@@ -102,30 +104,32 @@ struct Stretch {
 struct PagePainter::Known {
     struct Font {
         FontId id;
-        QRawFont font; // not valid: this thread does not have it
+        QRawFont font;    // not valid: this thread does not have it
+        double scale = 1; // to draw it with
     };
     std::vector<Font> fonts;
     std::vector<std::u16string> authors;           // in the order of their colors
     std::unique_ptr<shaping::QtTextShaper> shaper; // for text in fonts that this thread does not have
 
     // Of this thread; not valid if it does not have the face.
-    const QRawFont& font(const FontId& id) {
+    const Font& font(const FontId& id) {
         auto found = std::ranges::find(fonts, id, &Font::id);
         if (found == fonts.end()) {
             constexpr std::size_t most = 256;
             if (fonts.size() == most)
                 fonts.clear();
-            const QRawFont made =
-                QRawFont::fromFont(shaping::toFont({id.family, id.size, id.weight, id.italic}));
+            QFont named = shaping::toFont({id.family, id.size, id.weight, id.italic});
+            named.setPixelSize(static_cast<int>(std::ceil(toPoints(id.size)))); // whole only
+            const QRawFont made = QRawFont::fromFont(named);
             const bool isSame = shaping::headChecksum(made) == id.headChecksum &&
                                 made.styleName().toStdU16String() == id.style;
-            fonts.push_back({id, resized(isSame ? made : QRawFont(), id.size)});
+            fonts.push_back(sized(id, isSame ? made : QRawFont()));
             found = std::prev(fonts.end());
         }
         if (!found->font.isValid() && shaper)
             if (const QRawFont* shaped = shaper->find(id))
-                found->font = resized(*shaped, id.size);
-        return found->font;
+                *found = sized(id, *shaped);
+        return *found;
     }
 
     // shortcut: more authors than colors share them; choose more colors with the list of changes in M6.
@@ -138,10 +142,33 @@ struct PagePainter::Known {
     }
 
 private:
-    static QRawFont resized(QRawFont font, Emu size) {
-        if (font.isValid())
-            font.setPixelSize(toPoints(size));
-        return font;
+    // The font in the size of the id. The exact size is best, but with FreeType a QRawFont whose size was
+    // changed draws nothing from 64 device pixels on, where Qt takes outlines instead of images. Such a font
+    // keeps its size and is drawn with a scale. That is right for all fonts, but slow for large letters.
+    static Font sized(const FontId& id, const QRawFont& made) {
+        if (!made.isValid())
+            return {id, made};
+        QRawFont exact = made;
+        exact.setPixelSize(toPoints(id.size));
+        if (drawsLarge(exact))
+            return {id, exact};
+        return {id, made, toPoints(id.size) / made.pixelSize()};
+    }
+
+    static bool drawsLarge(const QRawFont& font) {
+        constexpr int size = 80; // in device pixels
+        QImage image(size, size, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QGlyphRun run;
+        run.setRawFont(font);
+        run.setGlyphIndexes(font.glyphIndexesForString(QStringLiteral("n")));
+        run.setPositions({QPointF()});
+        QPainter painter(&image);
+        painter.scale(size / font.pixelSize(), size / font.pixelSize());
+        painter.drawGlyphRun(QPointF(0, font.pixelSize()), run);
+        painter.end();
+        const auto* pixels = image.constBits();
+        return std::any_of(pixels, pixels + image.sizeInBytes(), [](uchar each) { return each != 0; });
     }
 };
 
@@ -323,18 +350,23 @@ private:
                  const QColor& color) {
         if (first == last)
             return;
+        const Known::Font& font = known_.font(span.font);
         QList<quint32> glyphs;
         QList<QPointF> positions;
         for (std::size_t i = first; i < last; ++i) {
             glyphs.push_back(span.glyphs[i]);
-            positions.emplace_back(toPoints(span.positions[i].x), toPoints(span.positions[i].y));
+            positions.push_back(QPointF(toPoints(span.positions[i].x), toPoints(span.positions[i].y)) /
+                                font.scale);
         }
         QGlyphRun run;
-        run.setRawFont(known_.font(span.font));
+        run.setRawFont(font.font);
         run.setGlyphIndexes(glyphs);
         run.setPositions(positions);
         painter_.setPen(color);
-        painter_.drawGlyphRun(origin, run);
+        const QTransform before = painter_.transform();
+        painter_.scale(font.scale, font.scale);
+        painter_.drawGlyphRun(origin / font.scale, run);
+        painter_.setTransform(before);
     }
 
     // A cluster of a part that has several colors, in points on the page.
@@ -406,8 +438,9 @@ private:
     }
 
     bool hasFonts(const LinePart& part) {
-        return std::ranges::all_of(
-            part.glyphs.visual, [this](const GlyphSpan& span) { return known_.font(span.font).isValid(); });
+        return std::ranges::all_of(part.glyphs.visual, [this](const GlyphSpan& span) {
+            return known_.font(span.font).font.isValid();
+        });
     }
 
     // The glyphs of the part in fonts of this thread, each cluster at its old place. Empty if shaping brought

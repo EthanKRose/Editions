@@ -187,6 +187,17 @@ TEST_CASE("paint: zoom changes only the size") {
         CHECK(std::abs(a.*edge - b.*edge) <= 2.0 / zoom);
 }
 
+TEST_CASE("paint: a font size between two whole ones is exact at any zoom") {
+    const LayoutState state = laidOut(doc(p({r(u"H", only(&RunProps::size, pt(10.5)))})), 40, 40);
+    const double capital = 0.714;     // of the size, in Noto Sans
+    for (const int times : {5, 10}) { // more than 64 pixels, where Qt takes outlines
+        const Box seen = found(ink(painted(*state.pages.at(0), zoom * times)));
+        CHECK(std::abs((seen.bottom - seen.top) / times - 10.5 * capital) < 0.5 / times);
+    }
+    const Box small = found(ink(painted(*state.pages.at(0), zoom)));
+    CHECK(std::abs(small.bottom - small.top - 10.5 * capital) < 0.5);
+}
+
 TEST_CASE("paint: color, highlight and automatic color") {
     RunProps marked = only(&RunProps::color, redText);
     marked.highlight = Highlight::Yellow;

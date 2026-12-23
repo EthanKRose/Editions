@@ -123,6 +123,10 @@ if(BUILD_TESTING)
     de_set_warnings(de_platform_tests)
     # The debug run on Windows takes up to 110 s for 100,000 letters that change direction; quadratic time takes hours.
     catch_discover_tests(de_platform_tests TEST_PREFIX "platform: " PROPERTIES TIMEOUT 400)
+    if(APPLE)  # offscreen draws with CoreText there; Linux and offscreen on Windows with FreeType
+        add_test(NAME platform_freetype COMMAND de_platform_tests "paint: *")
+        set_tests_properties(platform_freetype PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=cocoa:fontengine=freetype)
+    endif()
     if(WIN32)  # offscreen shapes with FreeType there, but the app with DirectWrite
         foreach(part RANGE 3)
             add_test(NAME platform_directwrite_${part}
