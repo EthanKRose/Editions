@@ -89,6 +89,7 @@ if(BUILD_TESTING)
         tests/unit/layout/derived_data_test.cpp
         tests/unit/layout/fake_shaper_test.cpp
         tests/unit/layout/flow_cache_test.cpp
+        tests/unit/layout/geometry_test.cpp
         tests/unit/layout/golden_test.cpp
         tests/unit/layout/inline_content_cache_test.cpp
         tests/unit/layout/inline_content_random_test.cpp
@@ -108,7 +109,7 @@ if(BUILD_TESTING)
     de_set_warnings(de_layout_tests)
     catch_discover_tests(de_layout_tests TEST_PREFIX "layout: " PROPERTIES TIMEOUT 120)
 
-    add_executable(de_platform_tests tests/platform/lines_test.cpp tests/platform/main.cpp
+    add_executable(de_platform_tests tests/platform/geometry_test.cpp tests/platform/lines_test.cpp tests/platform/main.cpp
         tests/platform/shaping_hostile_test.cpp tests/platform/shaping_paths_test.cpp
         tests/platform/shaping_test.cpp tests/support/golden.cpp)
     target_include_directories(de_platform_tests PRIVATE tests)
