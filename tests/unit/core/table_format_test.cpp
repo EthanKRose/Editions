@@ -181,16 +181,19 @@ TEST_CASE("a new width of a table alone leaves no record, since rejecting would 
 }
 
 TEST_CASE("setting column widths takes the widths of cells and of the table along") {
-    const tables::Case start =
-        tables::withWidths(tables::parse(u". a- @b / c d- e / f g h i"),
-                           {fromPoints(10), fromPoints(20), fromPoints(30), fromPoints(40)});
+    tables::Case start = tables::withWidths(tables::parse(u". a- @b / c d- e / f g h i"),
+                                            {fromPoints(10), fromPoints(20), fromPoints(30), fromPoints(40)});
+    Table wide = get<Table>(body(start.document), 1);
+    wide.props = ref(only(&TableProps::width, TableWidth{WidthKind::Length, fromPoints(100)}));
+    start.document = withBody(start.document, body(start.document).replace(1, ref(wide)));
     for (const std::u16string_view author : {u"", u"Ann"}) {
         Session s(start, author);
-        const std::vector<Emu> widths{fromPoints(40), fromPoints(20), fromPoints(35), fromPoints(5)};
+        const std::vector<Emu> widths{fromPoints(40), fromPoints(20), fromPoints(35), fromPoints(25)};
         const Transaction transaction = setColumnWidths(s.editor.context(), widths).value();
         CHECK(transaction.steps.size() == 2); // the table, and its rows
         REQUIRE(s.editor.run(transaction).ok());
         CHECK(s.table().grid == widths);
+        CHECK(s.table().props->width == TableWidth{WidthKind::Length, fromPoints(120)});
         CHECK(tables::areWidthsOfGrid({s.editor.document(), {}}));
         CHECK(validate(s.editor.document()).empty());
         CHECK_FALSE(s.table().propsChange);
