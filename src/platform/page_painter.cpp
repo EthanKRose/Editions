@@ -163,8 +163,8 @@ private:
     // Whether the face itself lacks the look that was asked for, by the style bits of its header.
     static bool isImitated(const FontId& id, const QRawFont& font) {
         const QByteArray head = font.fontTable("head");
-        const int bits = head.size() > 45 ? head.at(45) : 0;
-        return (id.italic && (bits & 2) == 0) || (id.weight >= QFont::DemiBold && (bits & 1) == 0);
+        const unsigned bits = head.size() > 45 ? static_cast<unsigned char>(head.at(45)) : 0;
+        return (id.italic && (bits & 2U) == 0) || (id.weight >= QFont::DemiBold && (bits & 1U) == 0);
     }
 
     static bool drawsLarge(const QRawFont& font) {

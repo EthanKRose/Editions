@@ -58,10 +58,11 @@ LayoutController::LayoutController(QObject* parent, LayoutTools tools)
 
 LayoutController::~LayoutController() = default;
 
-void LayoutController::setDocument(Document document) {
+void LayoutController::setDocument(const Document& document) {
+    const Document kept = document; // it may be the one of state_
     complete_ = state_ = {};
     job_.reset();
-    layOut(document, true);
+    layOut(kept, true);
 }
 
 void LayoutController::documentChanged(const Change& change) { layOut(change.after, false); }

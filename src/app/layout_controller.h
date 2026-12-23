@@ -56,7 +56,7 @@ public:
     LayoutController& operator=(LayoutController&&) = delete;
 
     // The first version of the document, in the place of any other.
-    void setDocument(Document document);
+    void setDocument(const Document& document);
     // The next version. Lays out at once until the pages agree with the old ones, or else to the end of the
     // visible pages or of the budget, but at least the paragraph where the change begins.
     void documentChanged(const Change& change);
