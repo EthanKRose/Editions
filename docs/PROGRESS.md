@@ -1,9 +1,9 @@
 # Progress
 
-**Milestone:** M2, editing on a page, planned in `docs/plans/M2.md`. M1 is finished and tagged `m1`.
-**Current task:** M2.15, close M2
-**Last verified commit:** 9adc5c2 (M2.11; CI on three systems)
-**Next action:** close M2 (M2.15): the workflow `milestone-review` on `m1..HEAD` was started on 2026-12-23; then fix what it confirms, CI, merge, tag `m2`, write `docs/plans/M3.md`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
+**Milestone:** M3, everyday formatting, planned in `docs/plans/M3.md`. M2 is finished and tagged `m2`.
+**Current task:** M3.1, the missing commands
+**Last verified commit:** a244ada (end of M2; CI run 51338550660, all six jobs)
+**Next action:** go on with `docs/plans/M3.md` on the branch `m3-everyday-formatting`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
 
 ## M2: editing on a page
 
@@ -15,7 +15,7 @@
 - [x] M2.10 Canvas, M2.11 typing, caret, selection
 - [x] M2.12 Input methods, M2.13 clipboard
 - [x] M2.14 Benchmarks
-- [ ] M2.15 Close M2
+- [x] M2.15 Close M2
 
 Times from an event to the end of painting: `editions_bench`, Release, `cocoa`, pixel ratio 2, 103 pages, 2026-12-23, on an M4 MacBook Air, in ms. Budgets: key p95 16, scroll frame 33, first page 2000.
 
@@ -43,7 +43,7 @@ Times from an event to the end of painting: `editions_bench`, Release, `cocoa`, 
 | Keystroke p95 < 16 ms | `editions_bench`, the table above | Passed; exceptions are in Known problems |
 | Golden layout tests pass | `tests/golden`, in every test run | Passed |
 | Incremental layout equals full layout on random edits, also before the worker finishes | `layout_job_random_test`, `layout_controller_test`; 36,582 more random jobs in a review | Passed |
-| Shaping checks pass on three systems | `tests/platform` in CI, on Windows with FreeType and with DirectWrite | See the CI run below |
+| Shaping checks pass on three systems | `tests/platform` in CI, on Windows with FreeType and with DirectWrite | Passed, CI run 51338550660 |
 
 The milestone review confirmed 12 findings, 4 of them important. All are fixed, except one of tracked changes that waits for M6.
 
@@ -102,6 +102,7 @@ The milestone review confirmed 8 minor findings. All are fixed.
 - With tracking on, text that an input method puts beside a selection, which it replaces as well, can be in another paragraph or look different once accepted than without tracking. Cause: `insertComposed` joins two edits, and the second does not see what the paragraphs will be. Tracking cannot be turned on before M6; fix it there. Until then the accept law leaves out the generator command "input method beside a selection" (seeds 20261612 and 20261415).
 - Beyond about 500 pages, an edit that moves all lines shapes again, on the worker, what does not fit in the line store: 0.5 s on 902 pages.
 - Undo that gives back a selection out of sight does not scroll there. To do in M3.6.
+- After a command over a long selection, seen far down in the document, the highlight is missing until the worker is done: 0.25 s on 82 pages, 1.3 s on 443. To do in M3.6.
 - Over the key budget: a paragraph of 100,000 letters (44 ms a key; SPEC 7.10 allows it), and a document all in 28 points at 400% on a Retina screen (52 ms). High zoom on sharp screens under Windows and Linux is not measured.
 - The slowest paste that is allowed, 2 million characters that change direction all the time, takes 6 s and 1 GB. A formatted paste between two windows of the app has no limit.
 - Linux CI does not run 18 results of `input_method_test`, which need Qt's private headers; macOS and Windows do.
