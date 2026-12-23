@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include <iterator>
+#include <optional>
 #include <random>
 #include <set>
 #include <string>
@@ -47,15 +48,19 @@ public:
             if (value && (!isMissing || value->text == u"Missing reference")) {
                 SpanLook look = lookOf(units[i], {}, isMissing);
                 look.props = lookOfValue(**field, look.props);
-                text += value->text;
-                looks.resize(text.size(), look);
+                isJoined_ = false;
+                for (const char16_t c : value->text)
+                    addText(c, look);
+                isJoined_ = false;
                 continue;
             }
             add(units[i], {}, isMissing);
             const bool isReference = field && (*field)->spec.kind == FieldKind::Ref;
             if ((isMissing || isReference) && isShown(units[i], view) && text.size() == before) {
-                text += u"Missing reference";
-                looks.resize(text.size(), lookOf(units[i], {}, true));
+                isJoined_ = false;
+                for (const char16_t c : std::u16string_view(u"Missing reference"))
+                    addText(c, lookOf(units[i], {}, true));
+                isJoined_ = false;
             }
         }
         places.push_back(static_cast<std::uint32_t>(text.size()));
@@ -102,7 +107,24 @@ private:
         return own;
     }
 
+    // In capitals, if the look asks for it. A mark is as small as the letter before it in the same run.
+    void addText(char16_t c, SpanLook look) {
+        const RunProps& props = *look.props;
+        const bool isSmall = props.smallCaps.value() && !props.caps.value();
+        const std::u16string shown =
+            props.caps.value() || isSmall ? upperCase({&c, 1}).text : std::u16string(1, c);
+        const bool isMark = (c >= 0x300 && c < 0x370) || (c >= 0x591 && c < 0x5BE) || c == 0x200D;
+        look.isSmall = isSmall && (isMark && isJoined_ ? looks.back().isSmall : shown[0] != c);
+        text += shown;
+        looks.resize(text.size(), look);
+        isJoined_ = true;
+    }
+
     void add(const Unit& unit, AllMarks around, bool isMissing) {
+        isJoined_ = isJoined_ && last_ && sameAttributes(*last_, unit.attributes);
+        last_ = unit.attributes;
+        if (unit.character == objectCharacter)
+            isJoined_ = false;
         if (!isShown(unit, view_))
             return;
         const auto* field = std::get_if<Ref<Field>>(&unit.object);
@@ -112,7 +134,10 @@ private:
             const InlineSlice& saved = (*field)->cached;
             for (const Unit& inner : unitsOf(saved.text, saved.runs, saved.objects))
                 add(inner, around, isMissing);
-        } else if (unit.character != objectCharacter || !opaque || (*opaque)->role == MarkerRole::None) {
+            isJoined_ = false;
+        } else if (unit.character != objectCharacter) {
+            addText(unit.character, lookOf(unit, around, isMissing));
+        } else if (!opaque || (*opaque)->role == MarkerRole::None) {
             text += unit.character;
             looks.push_back(lookOf(unit, around, isMissing));
         }
@@ -122,6 +147,8 @@ private:
     const Paragraph& paragraph_;
     RevisionView view_;
     StyleResolver resolver_;
+    std::optional<Run> last_; // of the last unit
+    bool isJoined_ = false;   // the next unit goes on in the text of the last one
 };
 
 // With a character style and a paragraph style that hide text; in both at once it shows (SPEC 4.4).
@@ -146,8 +173,9 @@ void hideSome(Paragraph& paragraph, std::mt19937& random) {
     for (std::size_t count = pick(4); count > 0; --count) {
         std::vector<Piece> pieces;
         for (std::size_t left = 1 + pick(5); left > 0; --left) {
-            static const std::vector<std::u16string> texts{u"\u0301", u"\u200D", u"\U0001F469",
-                                                           u"x",      u"\u05B0", u"\t"};
+            static const std::vector<std::u16string> texts{u"\u0301", u"\u200D",  u"\U0001F469",
+                                                           u"x",      u"\u05B0",  u"\t",
+                                                           u"\u00DF", u"X\uFB03", u"\u0390"};
             Piece piece = r(texts[pick(texts.size())]);
             const std::size_t kind = pick(6);
             if (kind == 0) {
@@ -159,6 +187,8 @@ void hideSome(Paragraph& paragraph, std::mt19937& random) {
             }
             if (pick(3) == 0)
                 piece.run.props = ref(only(&RunProps::hidden, true));
+            else if (pick(2) == 0)
+                piece.run.props = ref(only(pick(3) == 0 ? &RunProps::caps : &RunProps::smallCaps, true));
             else if (pick(3) == 0)
                 piece.run.props = ref(bold());
             if (pick(6) == 0)
@@ -351,7 +381,7 @@ void checkItems(const InlineContent& content) {
 } // namespace
 
 TEST_CASE("the display text of random documents agrees with a plain walk") {
-    std::size_t hidden = 0, fields = 0;
+    std::size_t hidden = 0, fields = 0, small = 0;
     std::array<std::size_t, 3> kinds{}; // what the Refs show: saved text, that they are missing, or a value
     InlineContentCache cache;
     for (std::uint32_t seed = 1; seed <= 150; ++seed) {
@@ -395,11 +425,13 @@ TEST_CASE("the display text of random documents agrees with a plain walk") {
                 checkSpans(*content, walk);
                 checkItems(*content);
                 fields += content->fields.size();
+                small += std::ranges::any_of(content->looks, &SpanLook::isSmall) ? 1 : 0;
                 hidden += walk.text.size() < paragraph->text.size() ? 1 : 0;
             }
         }
     }
     CHECK(hidden > 100);
+    CHECK(small > 100);
     CHECK(fields > 100);
     CHECK(kinds[0] > 20);
     CHECK(kinds[1] > 20);

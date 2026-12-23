@@ -250,17 +250,16 @@ private:
         const ListLabel& label = *input_.label;
         const bool isSpaced = label.suffix == LabelSuffix::Space;
         const std::u16string text = label.text + (isSpaced ? u" " : u"");
-        StyledSpan span = spanFor(*input_.labelLook,
-                                  fontSlot(text.empty() ? u' ' : text.front()).value_or(FontSlot::Ascii));
-        span.end = static_cast<std::uint32_t>(text.size());
-        const Ref<ShapedText> shaped = shaper_.shape(text, {&span, 1}, direction());
+        const LabelText shown = labelText(text, *input_.labelLook);
+        const auto length = static_cast<std::uint32_t>(shown.text.size());
+        const Ref<ShapedText> shaped = shaper_.shape(shown.text, shown.spans, direction());
         const Emu space = isSpaced ? shaper_.clusters(*shaped).back().advance : 0;
         label_.emplace();
         label_->part.kind = LinePart::Kind::Label;
-        label_->part.glyphs = shaper_.line(*shaped, 0, span.end);
+        label_->part.glyphs = shaper_.line(*shaped, 0, length);
         label_->part.width = label_->part.glyphs.width;
-        label_->metrics = shaper_.metrics(span.font);
-        label_->shift = baselineShift(*input_.labelLook, span.font.size);
+        label_->metrics = shaper_.metrics(shown.font);
+        label_->shift = baselineShift(*input_.labelLook, shown.font.size);
         for (GlyphSpan& each : label_->part.glyphs.visual)
             for (Point& position : each.positions)
                 position.y -= label_->shift;
@@ -446,9 +445,14 @@ private:
                     --span;
                 while (content_.spans[span].end <= each.clusters[i])
                     ++span;
-                each.positions[i].y -=
-                    baselineShift(*content_.looks[span].props, content_.spans[span].font.size);
+                each.positions[i].y -= shiftOf(span);
             }
+    }
+
+    // How far a span is raised.
+    Emu shiftOf(std::size_t span) const {
+        const SpanLook& look = content_.looks[span];
+        return baselineShift(*look.props, fullSize(content_.spans[span].font.size, look.isSmall));
     }
 
     LineGlyphs textOf(std::uint32_t index, std::uint32_t begin, std::uint32_t end) {
@@ -474,7 +478,7 @@ private:
         while (lineSpan_ < content_.spans.size() && content_.spans[lineSpan_].end <= line.begin)
             ++lineSpan_;
         for (std::size_t i = lineSpan_; i < content_.spans.size() && content_.spans[i].begin < line.end; ++i)
-            count(metricsOf(i), baselineShift(*content_.looks[i].props, content_.spans[i].font.size));
+            count(metricsOf(i), shiftOf(i));
         for (const LinePart& part : line.parts) {
             ascent = std::max({ascent, part.glyphs.ascent, part.height});
             descent = std::max(descent, part.glyphs.descent);

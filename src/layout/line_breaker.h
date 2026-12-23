@@ -33,7 +33,7 @@ struct LinePart {
     // RunProps::raise. Clusters are offsets in the display text, except for a label.
     LineGlyphs glyphs = {};
     Emu height = 0;            // of an object, above the baseline
-    std::u16string shown = {}; // the text of a label or an object, which is not in the paragraph
+    std::u16string shown = {}; // the text of an object, or of a label before labelText()
     TabLeader leader = TabLeader::None;
     bool operator==(const LinePart&) const = default;
 };

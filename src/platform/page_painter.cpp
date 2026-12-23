@@ -102,11 +102,15 @@ std::size_t spanAt(const InlineContent& content, std::uint32_t offset) {
     return static_cast<std::size_t>(std::distance(content.spans.begin(), next)) - 1;
 }
 
+Emu fullSizeOf(const InlineContent& content, std::size_t span) {
+    return fullSize(content.spans[span].font.size, content.looks[span].isSmall);
+}
+
 // Text or an object on a line in one look, in points on the page.
 struct Stretch {
     double left = 0, right = 0;
     const SpanLook* look = nullptr;
-    double size = 0;      // of the font
+    double size = 0;      // of the font, without small capitals
     bool isSpace = false; // if that matters
     double strikeAt = 0;  // above the baseline
 };
@@ -337,7 +341,7 @@ private:
         if (part.kind == LinePart::Kind::Label) {
             labelLook_.props = fragment_->labelLook;
             result.push_back({left, left + toPoints(part.width), &labelLook_,
-                              toPoints(spanFor(*labelLook_.props, FontSlot::Ascii).font.size)});
+                              toPoints(labelText(part.shown, *labelLook_.props).font.size)});
         } else if (fragment_->content) {
             const InlineContent& content = *fragment_->content;
             const auto add = [&](std::uint32_t begin, double from, double to) {
@@ -347,7 +351,7 @@ private:
                 if (result.empty() || result.back().look != &content.looks[span] ||
                     result.back().isSpace != isSpace)
                     result.push_back(
-                        {from, to, &content.looks[span], toPoints(content.spans[span].font.size), isSpace});
+                        {from, to, &content.looks[span], toPoints(fullSizeOf(content, span)), isSpace});
                 result.back().right = to;
             };
             if (part.kind != LinePart::Kind::Text)
@@ -519,6 +523,7 @@ private:
         const bool isText = part.kind == LinePart::Kind::Text;
         const FontId& font = part.glyphs.visual.front().font;
         std::u16string_view text = part.shown;
+        LabelText label;
         std::vector<StyledSpan> spans{
             {0, static_cast<std::uint32_t>(text.size()), {font.family, font.size, font.weight, font.italic}}};
         if (isText) {
@@ -531,7 +536,11 @@ private:
                 spans.back().begin = std::max(spans.back().begin, part.begin) - part.begin;
                 spans.back().end -= part.begin;
             }
-        } else if (part.kind == LinePart::Kind::Object && content) {
+        } else if (part.kind == LinePart::Kind::Label) {
+            label = labelText(part.shown, *fragment_->labelLook);
+            text = label.text;
+            spans = label.spans;
+        } else if (content) {
             spans.front().font = content->spans[spanAt(*content, part.begin)].font;
         }
 
@@ -555,11 +564,10 @@ private:
                 if (isText)
                     span.positions[i].x += moved[span.clusters[i]];
                 if (part.kind == LinePart::Kind::Label) {
-                    span.positions[i].y -= baselineShift(*fragment_->labelLook, span.font.size);
+                    span.positions[i].y -= baselineShift(*fragment_->labelLook, label.font.size);
                 } else if (content) {
                     const std::size_t at = spanAt(*content, span.clusters[i]);
-                    span.positions[i].y -=
-                        baselineShift(*content->looks[at].props, content->spans[at].font.size);
+                    span.positions[i].y -= baselineShift(*content->looks[at].props, fullSizeOf(*content, at));
                 }
             }
         return std::move(result.visual);

@@ -323,6 +323,34 @@ TEST_CASE("list labels stand before the first line") {
     CHECK(boxes(listed(Alignment::Start, Tab, 0, 0)) == Boxes{{0, 20}, {36, 20}}); // the next default stop
 }
 
+TEST_CASE("small capitals stand on one line, also when they are raised, and in a list label") {
+    RunProps props = only(&RunProps::smallCaps, true);
+    props.size = pt(15);
+    props.verticalPosition = VerticalPosition::Superscript;
+    const Broken shown = lines(p({r(u"Ab", props)}), 100);
+    const LinePart& text = shown.layout.lines[0]->parts.at(0);
+    REQUIRE(text.glyphs.visual.size() == 2);
+    CHECK(text.glyphs.visual[0].font.size == pt(10));
+    CHECK(text.glyphs.visual[1].font.size == pt(8));
+    CHECK(text.glyphs.visual[0].positions[0].y == -pt(5));
+    CHECK(text.glyphs.visual[1].positions[0].y == -pt(5));
+
+    Document document = doc(with(only(&ParagraphProps::numbering, NumId{1}), p(u"x")));
+    NumberingLevel level;
+    level.text = u"Ab\u00DF";
+    level.suffix = LabelSuffix::Nothing;
+    level.run = ref(only(&RunProps::smallCaps, true));
+    Numbering numbering;
+    numbering.abstracts.push_back({{0}, {level}, {}, {}, {}});
+    numbering.instances.push_back({{1}, {0}, {}});
+    document.numbering = ref(numbering);
+    const Broken listed = lines(document, 100);
+    const LinePart& label = listed.layout.lines[0]->parts.at(0);
+    CHECK(label.width == pt(5 + 3 * 4));
+    REQUIRE(label.glyphs.visual.size() == 2);
+    CHECK(label.glyphs.visual[1].glyphs == std::vector<std::uint32_t>{u'B', u'S', u'S'});
+}
+
 TEST_CASE("justified text widens its spaces but for the last line") {
     const ParagraphProps props = aligned(Alignment::Justify);
     const Broken shown = lines(with(props, p(u"a b c ddddd e f")), 32);

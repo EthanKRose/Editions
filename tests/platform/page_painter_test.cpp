@@ -497,18 +497,44 @@ TEST_CASE("paint: grey boxes stand for images and opaque content, and notes show
     CHECK_FALSE(colored(number, 0xFFE6E6E6, {placeOf(note, 1).left, 0, placeOf(note, 1).right, 12}));
 }
 
+TEST_CASE("paint: small capitals are lower than capitals and stand on the same line") {
+    RunProps props = underlined(UnderlineStyle::Single);
+    props.smallCaps = true;
+    const LayoutState state = laidOut(doc(p({r(u"H", props), r(u"\t", props), r(u"h\u00DF", props)})));
+    const QImage image = painted(*state.pages.at(0));
+    const double baseline = baselineOf(state);
+    const auto above = [&](std::size_t index) {
+        Box place = placeOf(state, index);
+        place.bottom = baseline + 0.5;
+        return baseline - found(ink(image, place)).top;
+    };
+    const double capital = 0.714 * 20; // Noto Sans
+    CHECK(std::abs(above(0) - capital) < 0.6);
+    CHECK(std::abs(above(2) - capital * 0.8) < 0.6);
+    // The line below is straight through all of it.
+    const Box large = placeOf(state, 0), small = placeOf(state, 2);
+    const Box first = found(ink(image, {large.left, baseline + 1, large.right, 1e4}));
+    const Box last = found(ink(image, {small.left, baseline + 1, small.right, 1e4}));
+    CHECK(first.top == last.top);
+    CHECK(first.bottom == last.bottom);
+}
+
 TEST_CASE("paint: text whose font is another one here is shaped again") {
     NumberingLevel level;
-    level.text = u"%1.";
+    level.text = u"%1Ab.";
     level.run = ref(only(&RunProps::verticalPosition, VerticalPosition::Superscript));
+    RunProps raised = *level.run;
+    raised.smallCaps = true;
+    level.run = ref(raised);
     Numbering numbering;
     numbering.abstracts.push_back({{0}, {level}, {}, {}, {}});
     numbering.instances.push_back({{1}, {0}, {}});
     ParagraphProps props = only(&ParagraphProps::numbering, NumId{1});
     props.alignment = Alignment::Justify;
-    Document document = doc(with(
-        props, p({r(u"office "), r(u"2", only(&RunProps::verticalPosition, VerticalPosition::Superscript)),
-                  r(u" and \u0645\u0631\u062D\u0628\u0627 so ex\u00ADtra\u00ADordi\u00ADnary")})));
+    Document document =
+        doc(with(props, p({r(u"office "), r(u"Ab", only(&RunProps::smallCaps, true)),
+                           r(u"2", only(&RunProps::verticalPosition, VerticalPosition::Superscript)),
+                           r(u" \u0645\u0631\u062D\u0628\u0627 so ex\u00ADtra\u00ADordi\u00ADnary")})));
     document.numbering = ref(numbering);
     const LayoutState state = laidOut(document, 250);
     REQUIRE(item(state, 0).fragment->lines.size() == 2);

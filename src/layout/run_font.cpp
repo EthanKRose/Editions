@@ -1,10 +1,12 @@
 #include "layout/run_font.h"
 
 #include "core/model/inline.h"
+#include "core/text/graphemes.h"
 #include "layout/region.h"
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 namespace de {
 
@@ -66,7 +68,7 @@ std::optional<FontSlot> fontSlot(char32_t codePoint) {
     return range->slot;
 }
 
-StyledSpan spanFor(const RunProps& run, FontSlot slot) {
+StyledSpan spanFor(const RunProps& run, FontSlot slot, bool isSmall) {
     const bool isComplex = slot == FontSlot::Complex, isEastAsian = slot == FontSlot::EastAsia;
     StyledSpan result;
     result.font.family = valueOf(isComplex                    ? run.fontComplex
@@ -77,12 +79,39 @@ StyledSpan spanFor(const RunProps& run, FontSlot slot) {
     // The usual size where the font does not say one. Divided first: the size may be any number.
     if (run.verticalPosition.value_or(VerticalPosition::Baseline) != VerticalPosition::Baseline)
         result.font.size = result.font.size / 3 * 2;
+    if (isSmall)
+        result.font.size = result.font.size / 5 * 4;
     result.font.weight = valueOf(isComplex ? run.boldComplex : run.bold) ? 700 : 400;
     result.font.italic = valueOf(isComplex ? run.italicComplex : run.italic);
     result.letterSpacing = valueOf(run.letterSpacing);
     result.language = valueOf(isComplex     ? run.languageComplex
                               : isEastAsian ? run.languageEastAsia
                                             : run.language);
+    return result;
+}
+
+Emu fullSize(Emu size, bool isSmall) { return isSmall ? size / 4 * 5 : size; }
+
+LabelText labelText(std::u16string_view text, const RunProps& look) {
+    const FontSlot slot = fontSlot(text.empty() ? u' ' : text.front()).value_or(FontSlot::Ascii);
+    const auto lengthOf = [](std::u16string_view part) { return static_cast<std::uint32_t>(part.size()); };
+    LabelText result{std::u16string(text), {}, spanFor(look, slot).font};
+    const bool isCaps = look.caps.value_or(false);
+    std::vector<UpperText::Part> parts;
+    if (isCaps || look.smallCaps.value_or(false)) {
+        UpperText upper = upperCase(text);
+        result.text = std::move(upper.text);
+        parts = std::move(upper.parts);
+    } else if (!text.empty()) {
+        parts.push_back({lengthOf(text), lengthOf(text), false});
+    }
+    std::uint32_t end = 0;
+    for (const UpperText::Part& part : parts) {
+        StyledSpan span = spanFor(look, slot, part.isChanged && !isCaps);
+        span.begin = end;
+        span.end = end += part.upperLength;
+        result.spans.push_back(std::move(span));
+    }
     return result;
 }
 

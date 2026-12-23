@@ -200,6 +200,50 @@ TEST_CASE("a mark in a run of its own keeps the script of its letter") {
     CHECK(content.spans[1].font.family == u"C");
 }
 
+TEST_CASE("capitals are the text in upper case, and a letter that gets longer is one step") {
+    const RunProps caps = only(&RunProps::caps, true);
+    const InlineContent content = shown({r(u"a\u00DFb\t1 ", caps), r(u"x\u00DF")});
+    CHECK(content.text == u"ASSB\t1 x\u00DF");
+    CHECK(ends(content) == Ends{7, 9});
+    CHECK(content.items.at(0).offset == 4);
+    CHECK(content.map.toDisplay(1) == 1);
+    CHECK(content.map.toDisplay(2) == 3);
+    CHECK(content.map.toDisplay(6) == 7);
+    CHECK(content.map.toModel(2, Side::Before) == 1); // between the two S
+    CHECK(content.map.toModel(2, Side::After) == 2);
+    CHECK(content.map.toModel(3) == 2);
+    CHECK(content.map.toModel(8) == 7);
+}
+
+TEST_CASE("small capitals are smaller where the letter was no capital") {
+    RunProps props = only(&RunProps::smallCaps, true);
+    props.size = props.sizeComplex = fromPoints(10);
+    const InlineContent content = shown({r(u"Ab\u00DF 1e\u0301.", props)});
+    CHECK(content.text == u"ABSS 1E\u0301.");
+    REQUIRE(ends(content) == Ends{1, 4, 6, 8, 9});
+    for (std::size_t i = 0; i < 5; ++i) {
+        CHECK(content.looks[i].isSmall == (i % 2 == 1));
+        CHECK(content.spans[i].font.size == fromPoints(i % 2 == 1 ? 8 : 10));
+    }
+    props.caps = true; // goes before them
+    const InlineContent all = shown({r(u"Ab", props)});
+    CHECK(all.text == u"AB");
+    CHECK(ends(all) == Ends{2});
+    CHECK_FALSE(all.looks[0].isSmall);
+}
+
+TEST_CASE("the value of a field is in capitals too, and is still one unit") {
+    Field number = saved(FieldKind::Page, {r(u"1", only(&RunProps::smallCaps, true))});
+    const Document document = doc(p({r(u"a"), obj(number), r(u"b")}));
+    DerivedData derived = computeDerivedData(document);
+    derived.pageValues[{{1}, 1}] = {u"Xi\u00DF", false};
+    const InlineContent content = shown(document, derived);
+    CHECK(content.text == u"aXISSb");
+    CHECK(content.fields.at(0) == InlineField{1, 1, 5, false, false});
+    CHECK(content.map.toDisplay(2) == 5);
+    CHECK(content.map.toModel(3) == 1);
+}
+
 TEST_CASE("superscript and subscript are two thirds as large") {
     RunProps props = only(&RunProps::size, fromPoints(12));
     props.verticalPosition = VerticalPosition::Superscript;

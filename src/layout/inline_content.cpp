@@ -1,6 +1,7 @@
 #include "layout/inline_content.h"
 
 #include "core/base/document_limits.h"
+#include "core/text/graphemes.h"
 #include "layout/run_font.h"
 
 #include <algorithm>
@@ -94,8 +95,7 @@ private:
             while (offset < run.end) {
                 const std::u16string_view rest = text.substr(offset, run.end - offset);
                 const std::size_t plain = std::min(rest.find(objectCharacter), rest.size());
-                addText(rest.substr(0, plain), *look);
-                map(plain, plain);
+                addText(rest.substr(0, plain), *look, depth == 0);
                 offset += static_cast<std::uint32_t>(plain);
                 if (plain == rest.size())
                     break;
@@ -130,7 +130,7 @@ private:
             addSaved(field, look, 0);
             const bool isReference = missingTarget_ || field.spec.kind == FieldKind::Ref;
             if (isReference && length() == shown.begin)
-                addText(missingReference, {look.props, look.marks, true});
+                addText(missingReference, {look.props, look.marks, true, false});
         } else {
             SpanLook own = look;
             own.missingTarget = missingTarget_;
@@ -154,8 +154,29 @@ private:
         add(saved.text, saved.runs, saved.objects, look.marks, depth + 1);
     }
 
-    // Text without objects.
-    void addText(std::u16string_view text, const SpanLook& look) {
+    // Text without objects. `isMapped`: it stands in the paragraph itself.
+    void addText(std::u16string_view text, const SpanLook& look, bool isMapped = false) {
+        const bool isCaps = look.props->caps.value_or(false);
+        if (!isCaps && !look.props->smallCaps.value_or(false)) {
+            addShown(text, look);
+            if (isMapped)
+                content_.map.append(static_cast<std::uint32_t>(text.size()),
+                                    static_cast<std::uint32_t>(text.size()));
+            return;
+        }
+        const UpperText upper = upperCase(text);
+        std::size_t at = 0;
+        for (const UpperText::Part& part : upper.parts) {
+            SpanLook own = look;
+            own.isSmall = part.isChanged && !isCaps;
+            addShown(std::u16string_view(upper.text).substr(at, part.upperLength), own);
+            at += part.upperLength;
+            if (isMapped)
+                content_.map.append(part.length, part.upperLength);
+        }
+    }
+
+    void addShown(std::u16string_view text, const SpanLook& look) {
         for (std::size_t i = 0; i < text.size(); ++i)
             if (text[i] == u'\t' || text[i] == u'\n')
                 content_.items.push_back({length() + static_cast<std::uint32_t>(i),
@@ -200,7 +221,7 @@ private:
             return;
         }
         spanSlot_ = slot_;
-        StyledSpan span = spanFor(*look.props, slot_);
+        StyledSpan span = spanFor(*look.props, slot_, look.isSmall);
         if (isSameLook && spans.back().font == span.font && spans.back().language == span.language) {
             spans.back().end = end; // the spacing is the same for all scripts
             return;
@@ -226,7 +247,8 @@ private:
 } // namespace
 
 bool operator==(const SpanLook& a, const SpanLook& b) {
-    return a.missingTarget == b.missingTarget && isEqual(a.props, b.props) && isEqual(a.marks, b.marks);
+    return a.missingTarget == b.missingTarget && a.isSmall == b.isSmall && isEqual(a.props, b.props) &&
+           isEqual(a.marks, b.marks);
 }
 
 bool InlineItem::isNumberedNote() const {
@@ -240,6 +262,11 @@ bool operator==(const InlineItem& a, const InlineItem& b) {
 bool operator==(const InlineContent& a, const InlineContent& b) {
     return a.text == b.text && a.spans == b.spans && a.looks == b.looks && a.items == b.items &&
            a.fields == b.fields && a.map == b.map;
+}
+
+std::u16string shownText(std::u16string_view text, const RunProps& run) {
+    return run.caps.value_or(false) || run.smallCaps.value_or(false) ? upperCase(text).text
+                                                                     : std::u16string(text);
 }
 
 bool showsSaved(const FieldValue* value) {

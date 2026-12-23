@@ -17,7 +17,9 @@ enum class Side : std::uint8_t { Before, After };
 // The paragraph is a row of parts, each of one of three kinds:
 //   shown as it is     n units of the model are n units of the display
 //   hidden             n units of the model are none: hidden or deleted text, field markers, empty fields
-//   a field            1 unit of the model is any number of units, which belong to the field as a whole
+//   a field            1 unit of the model is any number of units, which belong to the field as a whole. So
+//   does
+//                      a letter whose capital is several letters
 //
 // To the display: the place behind all that is shown of the text before the offset. So an offset before a
 // field is where the text of the field begins, one behind it is where that ends, and all offsets in and

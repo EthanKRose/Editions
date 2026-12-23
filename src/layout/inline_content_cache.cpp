@@ -25,8 +25,12 @@ bool showsValues(const InlineContent& content, BlockId paragraph, const DerivedD
         const bool isMissing = value && value->missingTarget;
         if (field.isSaved != showsSaved(value) || field.missingTarget != isMissing)
             return false;
-        return field.isSaved || // that of the paragraph
-               value->text == std::u16string_view(content.text).substr(field.begin, field.end - field.begin);
+        if (field.isSaved || field.begin == field.end) // the saved result is that of the paragraph
+            return field.isSaved || value->text.empty();
+        const auto span = std::ranges::upper_bound(content.spans, field.begin, {}, &StyledSpan::end);
+        return shownText(value->text,
+                         *content.looks[static_cast<std::size_t>(span - content.spans.begin())].props) ==
+               std::u16string_view(content.text).substr(field.begin, field.end - field.begin);
     });
 }
 

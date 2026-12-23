@@ -316,6 +316,23 @@ TEST_CASE("a mark that joins the value of a field, and hidden text") {
     CHECK(Geometry(state).moveCaret(at(2, 4), Move::Left).position.offset == 1);
 }
 
+TEST_CASE("a letter that becomes two capitals has no caret inside and is selected whole") {
+    const RunProps caps = only(&RunProps::caps, true);
+    const LayoutState state =
+        laidOut(pages(p({r(u"a\u00DFb", caps)}), p({r(std::u16string(19, u'x') + u"\u00DFy", caps)})));
+    CHECK(spot(state, at(1, 1)) == Spot{0, 5, 0});
+    CHECK(spot(state, at(1, 2)) == Spot{0, 15, 0});
+    CHECK(click(state, 9, 5) == at(1, 1));
+    CHECK(click(state, 11, 5) == at(1, 2, Before));
+    CHECK(selected(state, {{1}, 1}, {{1}, 2}) == std::vector<Box>{{5, 0, 10, 10}});
+    CHECK(offsets(walk(Geometry(state), at(1, 0), Move::Right, 3)) == Offsets{0, 1, 2, 3});
+    // The two are on two lines.
+    CHECK(spot(state, at(2, 19)) == Spot{0, 95, 10});
+    CHECK(spot(state, at(2, 20)) == Spot{0, 5, 20});
+    CHECK(selected(state, {{2}, 19}, {{2}, 20}) == std::vector<Box>{{95, 10, 5, 10}, {0, 20, 5, 10}});
+    checkClicks(state);
+}
+
 TEST_CASE("images, tabs, notes and boxes") {
     Image image;
     image.width = pt(30);

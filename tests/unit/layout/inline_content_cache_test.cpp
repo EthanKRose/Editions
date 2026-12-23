@@ -52,6 +52,17 @@ TEST_CASE("the same paragraph gives the same object, another one its own") {
     CHECK(asked.cache.size() == 2);
 }
 
+TEST_CASE("a field in capitals is known again") {
+    const RunProps caps = only(&RunProps::caps, true);
+    Field number;
+    number.spec = {FieldKind::Seq, u" SEQ a \\* alphabetic ", u"a", false};
+    number.cached = slice({r(u"x", caps)});
+    Asked asked(doc(p({r(u"x"), obj(number)})));
+    const Ref<InlineContent> first = asked.get();
+    CHECK(first->text == u"xA");
+    CHECK(asked.get() == first);
+}
+
 TEST_CASE("the cache keeps its keys alive") {
     Asked asked(doc(p(u"a")));
     const std::weak_ptr<const Paragraph> paragraph = asked.paragraph = ref(p(u"b"));

@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace de {
@@ -26,6 +27,7 @@ struct SpanLook {
     Ref<RunProps> props;        // resolved: every value is set (StyleResolver). Never null
     Ref<RevisionMarks> marks;   // null: no tracked change, or RevisionView::Final
     bool missingTarget = false; // a cross-reference to nothing, to be shown as an error
+    bool isSmall = false;       // small capitals of letters that were none: see fullSize() in run_font.h
 };
 bool operator==(const SpanLook&, const SpanLook&); // deep
 
@@ -67,7 +69,10 @@ struct InlineField {
 // Fonts. A run names up to four fonts, for different scripts. Each character gets the one for its script, and
 // marks and joiners that of the character before them. Text in superscript or subscript has two thirds of its
 // size; moving it up or down is left to the painter.
-// Not shown yet: capitals (`caps`, `smallCaps`), `scalePercent` and `kerningFrom`. The looks have them.
+//
+// Capitals. Text in `caps` or `smallCaps`, that of fields too, is here in upper case. Of small capitals, the
+// letters that were none are spans of their own in a smaller font. `caps` goes before `smallCaps`.
+// Not shown yet: `scalePercent` and `kerningFrom`. The looks have them.
 struct InlineContent {
     std::u16string text;
     // They cover the text without gaps; neighbours differ in the span or in the look. None if it is empty.
@@ -79,6 +84,9 @@ struct InlineContent {
 };
 
 bool operator==(const InlineContent&, const InlineContent&); // deep
+
+// Text without objects as a run with these properties shows it: in upper case, or as it is.
+std::u16string shownText(std::u16string_view text, const RunProps& run);
 
 // Whether a field shows its saved result: it has no value, which is null, or its target is missing. If the
 // target is only hidden, the value is `missingReference`, which it shows.
