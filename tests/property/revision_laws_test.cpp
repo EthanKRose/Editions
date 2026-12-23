@@ -199,12 +199,40 @@ bool pastesInLine(const Editor& editor) {
     return isInControl(copy.document(), caret.block, caret.offset, caret.offset);
 }
 
+// The document with each hidden bookmark's name used once more, outside the story with the selection. Text
+// that a tracked paste replaces keeps its bookmarks until that is accepted, so what is pasted gets new names
+// (SPEC 5.5), while an untracked paste can use the old ones again. With this both have to give new ones.
+Document withNamesTaken(const Document& document, const Selection& selection) {
+    std::vector<AnchorRecord> records;
+    std::uint64_t last = 0;
+    for (std::size_t i = 0; i < document.anchors->size(); ++i) {
+        records.push_back(document.anchors->at(i));
+        last = std::max(last, records.back().anchor.id.value);
+    }
+    BlockId elsewhere;
+    for (const StoryText& text : storyTexts(document))
+        if (!text.paragraphs.empty() &&
+            std::ranges::find(text.paragraphs, selection.head.block, &Paragraph::id) == text.paragraphs.end())
+            elsewhere = text.paragraphs.front()->id;
+    for (std::size_t i = 0; i < document.anchors->size(); ++i)
+        if (const Ref<AnchorPayload>& payload = document.anchors->payload(i); payload->name.starts_with(u'_'))
+            records.push_back({{{++last}, AnchorKind::Bookmark, {elsewhere, 0}, {elsewhere, 0}}, payload});
+    Document result = document;
+    result.anchors = ref(AnchorTable(std::move(records)));
+    return result;
+}
+
 // Runs a command on a new editor with this document, and accepts it if it is tracked. Null if something is
 // wrong.
 std::optional<Edited> editedBy(const EditCommand& command, Session& session, const Choices& choices,
                                bool isTracking) {
     Session::Time now;
-    Editor editor(session.editor.document(), [&now] { return now; }, [&now] { return wallTime(now); });
+    const Selection& selection = session.editor.selection();
+    const bool pastesOver = command.name.starts_with("paste") && selection.anchor != selection.head;
+    const Document& before = session.editor.document();
+    Editor editor(
+        pastesOver ? withNamesTaken(before, selection) : before, [&now] { return now; },
+        [&now] { return wallTime(now); });
     editor.setTracking(isTracking);
     editor.setAuthor(u"Ann");
     if (!editor.setSelection(session.editor.selection()))

@@ -673,6 +673,25 @@ TEST_CASE("a bookmark is not pasted beside one whose name differs only in case")
     CHECK(values.find({2}, 0)->text == u"Original");
 }
 
+TEST_CASE("a hidden bookmark can take the place of itself, but not of a tracked deletion") {
+    const Document document =
+        withBookmark(parse(u"{Alpha} {Beta}").document, 1, {{1}, 0}, {{1}, 5}, u"_Toc000000007");
+    const Slice copied = copyAll(document);
+    for (const bool tracking : {false, true}) {
+        Editor editor(document);
+        editor.setTracking(tracking);
+        REQUIRE(editor.setSelection({{{1}, 0}, {{2}, 4}}).ok());
+        const Result<Transaction> paste = pasteSlice(editor.context(), copied);
+        REQUIRE(paste.ok());
+        REQUIRE(editor.run(paste.value()).ok());
+        const AnchorTable& anchors = *editor.document().anchors;
+        REQUIRE(anchors.size() == (tracking ? 2 : 1));
+        CHECK(anchors.payload(0)->name == u"_Toc000000007");
+        if (tracking)
+            CHECK(anchors.payload(1)->name != u"_Toc000000007");
+    }
+}
+
 TEST_CASE("a hidden bookmark whose name is taken gets a new one, with what refers to it") {
     // The names differ in their case.
     const Document target = withBookmark(parse(u"{old}").document, 1, {{1}, 0}, {{1}, 3}, u"_Ref000000001");
