@@ -2,10 +2,14 @@
 #include "core/commands/revisions.h"
 #include "core/commands/slice.h"
 #include "core/commands/slice_prepare.h"
+#include "core/derived/field_instruction.h"
 #include "core/edit/block_path.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -41,6 +45,22 @@ void pasteText(Draft& draft, PreparedSlice& slice, const Range& range, Revisions
         draft.add(SetBlockAttrs{target->id, revisions.formatted(attrsOf(*target), text.props)});
     draft.moveCaret({range.from.block, range.from.offset + static_cast<std::uint32_t>(text.text.size())});
     moveAnchors(slice.anchors, text.id, range.from);
+}
+
+// Removes the bookmarks that would be gone if the text had been deleted first, and so are not among `left`,
+// if a pasted one has got their name.
+void removeReplaced(Draft& draft, const AnchorTable& left, const std::vector<AnchorRecord>& pasted) {
+    std::unordered_set<std::u16string> names;
+    for (const AnchorRecord& record : pasted)
+        if (record.anchor.kind == AnchorKind::Bookmark)
+            names.insert(foldedName(record.payload->name));
+    const Ref<AnchorTable> anchors = draft.document().anchors; // steps replace the document's
+    for (std::size_t i = 0; !names.empty() && i < anchors->size(); ++i) {
+        const Anchor& anchor = anchors->anchors()[i];
+        if (anchor.kind == AnchorKind::Bookmark && !left.find(anchor.id) &&
+            names.contains(foldedName(anchors->payload(i)->name)))
+            draft.add(SetAnchor{anchor.id});
+    }
 }
 
 void join(Draft& draft, BlockId first, BlockId second) {
@@ -133,6 +153,7 @@ Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, D
         draft = Draft(context.document, from);
         pasteText(draft, prepared, *range, revisions);
         if (draft.touchesMarkers()) {
+            removeReplaced(draft, *target.anchors, prepared.anchors);
             for (const AnchorRecord& record : std::exchange(prepared.anchors, {}))
                 draft.add(SetAnchor{record.anchor.id, record});
             deleteLoneMarkers(draft, context.document);

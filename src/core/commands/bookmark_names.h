@@ -62,6 +62,7 @@ private:
     BookmarkNames& names_;
     bool isSame_;                                         // both are versions of one document
     std::unordered_set<std::u16string> taken_;            // folded: in the target, and new ones
+    std::unordered_set<std::u16string> brought_;          // folded: the hidden ones of the slice
     std::unordered_map<AnchorId, std::u16string> hidden_; // all hidden ones of the slice, as they are now
     std::unordered_map<std::u16string, std::optional<std::u16string>> referred_; // new names by folded old
 };

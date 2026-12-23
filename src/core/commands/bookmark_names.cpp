@@ -158,6 +158,7 @@ PastedBookmarks::PastedBookmarks(const Document& slice, const Document& target, 
         if (!payload || anchor.kind != AnchorKind::Bookmark || !isHidden(payload->name))
             continue;
         const std::u16string folded = foldedName(payload->name);
+        brought_.insert(folded);
         const bool isFree = taken_.insert(folded).second;
         const std::u16string name = isFree ? payload->name : names.next(prefixOf(payload->name));
         hidden_.emplace(anchor.id, name);
@@ -192,9 +193,11 @@ void PastedBookmarks::renameIn(FieldSpec& spec) {
     // The part of the document that a contents list covers.
     const FieldInstruction parsed = parseInstruction(spec.instruction, u"b");
     const FieldSwitch* range = spec.kind == FieldKind::Toc ? parsed.find(u'b') : nullptr;
+    const bool isNote = parsed.words.size() > 1 && equalIgnoringCase(parsed.words[0], u"NOTEREF");
     // A word may also be something else, such as the frame `_blank`.
     const auto isName = [&](std::u16string_view word) {
-        return referred_.contains(foldedName(word)) || equalIgnoringCase(word, spec.target) ||
+        return brought_.contains(foldedName(word)) || equalIgnoringCase(word, spec.target) ||
+               (isNote && equalIgnoringCase(word, parsed.words[1])) ||
                (range && range->value && equalIgnoringCase(word, *range->value)) || isGenerated(word);
     };
     std::u16string instruction =

@@ -813,6 +813,57 @@ TEST_CASE("a reference from another document whose hidden bookmark stays behind 
     CHECK(std::get<Ref<Field>>(last.objects.back())->spec.target == old);
 }
 
+TEST_CASE("a paste over part of a field never gives two bookmarks one name") {
+    const Document plain = parse(u"{a<1b=1c>1d}").document;
+    constexpr std::uint32_t size = 7;
+    const auto eachRange = [](const auto& use) {
+        for (std::uint32_t from = 0; from < size; ++from)
+            for (std::uint32_t to = from + 1; to <= size; ++to)
+                use(Position{{1}, from}, Position{{1}, to});
+    };
+    for (const std::u16string name : {u"_Toc000000001", u"seen"})
+        eachRange([&](Position start, Position end) {
+            const Document document = withBookmark(plain, 1, start, end, name);
+            const Slice copied = copyAll(document);
+            eachRange([&](Position from, Position to) {
+                INFO(start.offset << " to " << end.offset << ", over " << from.offset << " to " << to.offset);
+                Editor editor(document);
+                REQUIRE(editor.setSelection({from, to}).ok());
+                const Result<Transaction> paste = pasteSlice(editor.context(), copied);
+                REQUIRE(paste.ok());
+                REQUIRE(editor.run(paste.value()).ok());
+                const AnchorTable& anchors = *editor.document().anchors;
+                std::size_t count = 0;
+                for (std::size_t i = 0; i < anchors.size(); ++i)
+                    count += anchors.payload(i)->name == name ? 1U : 0U;
+                CHECK(count == 1);
+                REQUIRE(editor.undo());
+                CHECK(editor.document() == document);
+            });
+        });
+}
+
+TEST_CASE("the order of pasted fields does not decide which names change") {
+    const auto field = [](FieldKind kind, std::u16string instruction, std::u16string bookmark) {
+        Field result;
+        result.spec = {kind, std::move(instruction), std::move(bookmark), false};
+        return obj(result);
+    };
+    const Piece note = field(FieldKind::Unknown, u"NOTEREF _custom \\h", {});
+    const Piece other = field(FieldKind::Unknown, u"OTHER _custom", {});
+    const Piece known = field(FieldKind::Ref, u"REF _custom", u"_custom");
+    const Document result = pasted(doc(p()), copyAll(doc(p({note, other, known, note, other}))));
+    std::vector<FieldSpec> specs;
+    for (const InlineObject& object : get<Paragraph>(body(result), 0).objects)
+        specs.push_back(std::get<Ref<Field>>(object)->spec);
+    REQUIRE(specs.size() == 5);
+    CHECK(specs[2].target != u"_custom");
+    for (const std::size_t i : {0U, 3U})
+        CHECK(specs[i].instruction == u"NOTEREF " + specs[2].target + u" \\h");
+    for (const std::size_t i : {1U, 4U})
+        CHECK(specs[i].instruction == u"OTHER _custom"); // it may be no name there
+}
+
 TEST_CASE("a pasted link to the top of the document stays one") {
     Piece top = r(u"up");
     top.run.link = ref(Link{{}, u"_top", {}, {}});
