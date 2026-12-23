@@ -908,6 +908,60 @@ private slots:
         QVERIFY(inactive.lightness() - stillText > 120);
     }
 
+    void theCaretAndTheSelectionAreSeenOnDarkShading() {
+        QApplication::setCursorFlashTime(0);
+        const Shading dark{ShadingPattern::Clear, 0, {}, {false, 0x101010}};
+        Document document = text({u"HHHHHHHH", u"HHHHHHHH", u"HHHHHHHH"});
+        BlockList blocks = body(document);
+        blocks = withParagraph(
+            blocks, {1}, [&](Paragraph& each) { each.props = ref(only(&ParagraphProps::shading, dark)); });
+        blocks = withParagraph(blocks, {2}, [&](Paragraph& each) {
+            each = withRuns(each, [&](RunProps& run) { run.shading = dark; });
+        });
+        MainWindow window(withBody(document, blocks), fakeTools());
+        QVERIFY(isReady(window));
+        for (const double zoom : {1.0, 3.0})
+            for (const std::uint64_t paragraph : {1U, 2U, 3U}) {
+                window.canvas().setZoom(zoom);
+                click(window, at(paragraph, 2));
+                const bool isDark = paragraph != 3;
+                QCOMPARE(showsCaret(window), !isDark);
+                QCOMPARE(showsCaret(window, Qt::white), isDark);
+            }
+        for (const std::uint64_t paragraph : {1U, 2U}) { // where the shading begins, beside the paper
+            click(window, at(paragraph, 0));
+            const QRectF place = placeOf(window, window.canvas().caret());
+            const QImage image = shown(window);
+            const double x = std::round(place.x());
+            const auto isLight = [&](double beside) {
+                return colorAt(image, {x + beside + 0.1, place.center().y()}).lightness() > 128;
+            };
+            QVERIFY(!isLight(0) && isLight(1) && !isLight(2));
+        }
+        for (const std::uint64_t paragraph : {1U, 2U}) {
+            click(window, at(paragraph, 2));
+            const QRectF from = placeOf(window, {at(paragraph, 4), Affinity::After});
+            const QPointF back = from.topLeft() + QPointF(1, 1), middle = from.center();
+            const auto lightest = [&] { // of the letter
+                const QImage image = shown(window);
+                int result = 0;
+                for (int x = 0; x < 10; ++x)
+                    result = std::max(result, colorAt(image, middle + QPointF(x, 0)).lightness());
+                return result;
+            };
+            const int ground = colorAt(shown(window), back).lightness();
+            QVERIFY(ground < 30);
+            press(window, "selectAll");
+            for (const bool hasFocus : {true, false}) {
+                hasFocus ? window.canvas().setFocus() : window.canvas().clearFocus();
+                const int marked = colorAt(shown(window), back).lightness();
+                QVERIFY(marked > ground + 25);
+                QVERIFY(lightest() > marked + 90); // it can be read
+            }
+            window.canvas().setFocus();
+        }
+    }
+
     void aWindowWithoutTheFocusHasNoCaret() {
         QApplication::setCursorFlashTime(0);
         MainWindow window(text({u"one"}), fakeTools());

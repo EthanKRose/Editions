@@ -113,13 +113,13 @@ inline QColor colorAt(const QImage& image, QPointF place) {
     return image.pixelColor((place * image.devicePixelRatio()).toPoint());
 }
 // Whether the caret is painted at its place, all the way down.
-inline bool showsCaret(MainWindow& window) {
+inline bool showsCaret(MainWindow& window, const QColor& color = Qt::black) {
     const QRectF place = placeOf(window, window.canvas().caret());
     if (place.isNull())
         return false;
     const QImage image = shown(window);
     for (const double part : {0.1, 0.5, 0.9})
-        if (colorAt(image, {std::round(place.x()) + 0.1, place.top() + place.height() * part}) != Qt::black)
+        if (colorAt(image, {std::round(place.x()) + 0.1, place.top() + place.height() * part}) != color)
             return false;
     return true;
 }

@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QGuiApplication>
+#include <QImage>
 #include <QNativeGestureEvent>
 #include <QPaintEvent>
 #include <QPainter>
@@ -59,7 +60,7 @@ PageCanvas::PageCanvas(DocumentSession& session, QWidget* parent)
     connect(&session_.layout(), &LayoutController::layoutChanged, this, &PageCanvas::showLayout);
     connect(&blink_, &QTimer::timeout, this, [this] {
         isCaretOn_ = !isCaretOn_;
-        viewport()->update(caretArea());
+        updateCaret();
     });
     dragScroll_.setInterval(std::chrono::milliseconds{30});
     connect(&dragScroll_, &QTimer::timeout, this, &PageCanvas::scrollWhileDragging);
@@ -277,15 +278,39 @@ void PageCanvas::drawPage(QPainter& painter, const PageLayout& page, const QRect
         {Rect{length(whole.x()), length(whole.y()), length(whole.width()), length(whole.height())}});
 }
 
-// The ink of the page stays as it is, and the paper gets the color.
+bool PageCanvas::isDark(std::size_t page, const QRectF& area) const {
+    const auto known = pictures_.find(page);
+    if (known == pictures_.end() || known->second.pixmap.isNull())
+        return false;
+    const Picture& picture = known->second;
+    const QImage image = picture.pixmap.toImage(); // shares the pixels
+    const double pixels = picture.scale / scale();
+    const QPointF corner = pageRect(page).topLeft() * pixels + picture.part.topLeft().toPointF();
+    constexpr int across = 16, down = 3;
+    int seen = 0, dark = 0;
+    for (int y = 0; y < down; ++y)
+        for (int x = 0; x < across; ++x) {
+            const QPointF place(area.left() + area.width() * (x + 0.5) / across,
+                                area.top() + area.height() * (y + 0.5) / down);
+            const QPoint at((place * pixels - corner).toPoint());
+            if (!image.valid(at))
+                continue;
+            ++seen;
+            dark += qGray(image.pixel(at)) < 100 ? 1 : 0; // as the painter decides on white text
+        }
+    return 2 * dark > seen;
+}
+
+// The ink of the page stays as it is, and the paper gets the color. Where the paper is dark, it gets lighter.
 void PageCanvas::shade(QPainter& painter, std::size_t page, const std::vector<PageRect>& rects,
                        const QColor& color) {
-    QPainterPath path; // one, so that no place gets the color twice
+    QPainterPath path, darkPath; // no more, so that no place gets the color twice
     path.setFillRule(Qt::WindingFill);
+    darkPath.setFillRule(Qt::WindingFill);
     for (const PageRect& each : rects)
-        if (each.page == page)
-            path.addRect(toViewport(page, each.rect));
-    if (path.isEmpty())
+        if (const QRectF place = toViewport(page, each.rect); each.page == page)
+            (isDark(page, place) ? darkPath : path).addRect(place);
+    if (path.isEmpty() && darkPath.isEmpty())
         return;
     // Mixed with white until black text can be read on it, and more in a window without the focus.
     const float white = std::max(hasFocus() ? 0.F : 0.5F, 1 - 0.3F / std::max(1 - color.lightnessF(), 0.3F));
@@ -295,6 +320,12 @@ void PageCanvas::shade(QPainter& painter, std::size_t page, const std::vector<Pa
     painter.setCompositionMode(QPainter::CompositionMode_Multiply);
     painter.fillPath(path,
                      QColor::fromRgbF(mixed(color.redF()), mixed(color.greenF()), mixed(color.blueF())));
+    const auto dimmed = [strength = hasFocus() ? 1.F : 0.7F](float part) {
+        return strength * (0.2F + 0.25F * part); // white text can be read on it
+    };
+    painter.setCompositionMode(QPainter::CompositionMode_Screen);
+    painter.fillPath(darkPath,
+                     QColor::fromRgbF(dimmed(color.redF()), dimmed(color.greenF()), dimmed(color.blueF())));
     painter.restore();
 }
 
@@ -307,6 +338,27 @@ QRect PageCanvas::caretArea() const {
     const int top = qRound(place.top());
     return {qRound(place.left()), top, style()->pixelMetric(QStyle::PM_TextCursorWidth, nullptr, this),
             qRound(place.bottom()) - top};
+}
+
+// It can be drawn beside its place: see drawCaret().
+void PageCanvas::updateCaret() {
+    const QRect area = caretArea();
+    viewport()->update(area.adjusted(0, 0, area.width(), 0));
+}
+
+// Black, or white where the page is dark. Between a dark and a light side it would look like the edge between
+// them, so there it moves to the right by its width.
+void PageCanvas::drawCaret(QPainter& painter) {
+    if (!caretRect_)
+        return;
+    const QRect area = caretArea();
+    const int beside = std::max(area.height() / 2, 1); // more than the letter that it touches
+    const auto isDarkFrom = [&](int left) {
+        return isDark(caretRect_->page, QRectF(left, area.top(), beside, area.height()));
+    };
+    const bool isDarkLeft = isDarkFrom(area.left() - beside), isDarkRight = isDarkFrom(area.left());
+    painter.fillRect(isDarkLeft == isDarkRight ? area : area.translated(area.width(), 0),
+                     isDarkRight ? Qt::white : Qt::black);
 }
 
 Caret PageCanvas::shownCaret() const {
@@ -328,9 +380,9 @@ void PageCanvas::measure() {
         viewport()->update();
     }
     if (const std::optional<PageRect> now = geometry.caretRect(shownCaret()); now != caretRect_) {
-        viewport()->update(caretArea());
+        updateCaret();
         caretRect_ = now;
-        viewport()->update(caretArea());
+        updateCaret();
     }
 }
 
@@ -362,7 +414,7 @@ void PageCanvas::showCaret(bool isScrolling) {
 
 void PageCanvas::restartBlinking() {
     isCaretOn_ = true;
-    viewport()->update(caretArea());
+    updateCaret();
     const int time = QGuiApplication::styleHints()->cursorFlashTime();
     if (hasFocus() && time > 1)
         blink_.start(time / 2);
@@ -410,7 +462,7 @@ void PageCanvas::paintEvent(QPaintEvent* event) {
     const Selection& selection = session_.editor().selection();
     const bool hasCaret = composition_ ? composition_->isCaretShown : selection.anchor == selection.head;
     if (isCaretOn_ && hasFocus() && hasCaret)
-        painter.fillRect(caretArea(), Qt::black);
+        drawCaret(painter);
     if (!gesture_.isActive())
         neighbours_.start(0);
 }

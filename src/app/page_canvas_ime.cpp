@@ -299,7 +299,7 @@ void PageCanvas::drawComposition(QPainter& painter, std::size_t page) {
             const QRectF place = toViewport(page, each.rect);
             const double height = std::max(1.0, std::round(thickness * scale()));
             painter.fillRect(QRectF(place.left(), qRound(place.bottom()) - height, place.width(), height),
-                             Qt::black);
+                             isDark(page, place) ? Qt::white : Qt::black);
         }
     };
     underline(rectsOf(0, static_cast<int>(composition_->text.size())), 0.75);

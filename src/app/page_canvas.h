@@ -145,11 +145,15 @@ private:
     void viewMoved();
     void showLayout(std::size_t first, std::size_t last); // these pages are new
     std::optional<Rect> refresh(std::size_t page);        // the picture; returns what changed on the page
+    // Whether the picture of the page is mostly dark there, in the viewport. Looks at a few pixels only.
+    bool isDark(std::size_t page, const QRectF& area) const;
     void shade(QPainter& painter, std::size_t page, const std::vector<PageRect>& rects, const QColor& color);
     void drawPage(QPainter& painter, const PageLayout& page, const QRectF& area);
 
     QRect caretArea() const; // empty if it is nowhere
-    void measure();          // where the caret and the visible part of the selection are
+    void updateCaret();      // draws it again soon
+    void drawCaret(QPainter& painter);
+    void measure(); // where the caret and the visible part of the selection are
     // After a change of the document or the selection. Lays out up to the caret, but if there is a selection
     // and the view stays, that can be far from what is seen.
     void showCaret(bool isScrolling);
