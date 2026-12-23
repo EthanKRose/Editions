@@ -4,6 +4,8 @@
 #include "property/generator.h"
 #include "property/marked_blocks.h"
 #include "property/start_document.h"
+#include "support/build.h"
+#include "support/notation.h"
 #include "support/revision_model.h"
 #include "support/tracked_edits.h"
 
@@ -50,7 +52,7 @@ std::map<std::string, std::size_t> runSequences(std::uint32_t part, bool hasRevi
         INFO("seed " << seed); // also printed when an assertion or a sanitizer stops the program
         const Document start = startDocument(seed, hasRevisions);
         RandomEdits edits(seed, commandsFor(start));
-        Editor editor(start, edits.clock());
+        Editor editor(start, edits.clock(), edits.wallClock());
         editor.setTracking(isTracking);
         editor.setAuthor(u"Ann");
         if (const std::optional<Failure> failure = edits.run(editor, length)) {
@@ -74,12 +76,22 @@ Commands editsWithout(const std::vector<std::string_view>& names) {
 
 // --- Comparing
 
-std::vector<Emu> widthsIn(const Document& document) {
-    std::vector<Emu> result;
+// All that revision_model::comparable() leaves out of a table, in reading order.
+std::vector<std::optional<TableWidth>> widthsIn(const Document& document) {
+    std::vector<std::optional<TableWidth>> result;
     for (const Ref<Story>& story : document.stories->all())
         eachNode(story->blocks, [&result]([[maybe_unused]] const auto& node) {
-            if constexpr (std::is_same_v<decltype(node), const Ref<Table>&>)
-                result.insert(result.end(), node->grid.begin(), node->grid.end());
+            using Node = std::remove_cvref_t<decltype(*node)>;
+            if constexpr (std::is_same_v<Node, Table>) {
+                result.push_back(node->props->width);
+                for (const Emu width : node->grid)
+                    result.push_back(TableWidth{WidthKind::Length, width});
+            } else if constexpr (std::is_same_v<Node, Row>) {
+                result.push_back(node->props->widthBefore);
+                result.push_back(node->props->widthAfter);
+            } else if constexpr (std::is_same_v<Node, Cell>) {
+                result.push_back(node->props->width);
+            }
         });
     return result;
 }
@@ -103,10 +115,23 @@ Document withoutAdditions(const Document& document, const Document& like) {
     return result;
 }
 
+// Whether both have the same of what withoutAdditions() leaves out, but for anchors.
+bool haveSameAdditions(const Document& a, const Document& b) {
+    return *a.styles == *b.styles && *a.numbering == *b.numbering && *a.comments == *b.comments &&
+           std::ranges::equal(a.stories->all(), b.stories->all(), {}, &Story::id, &Story::id);
+}
+
 // Widths that were scaled to make room and back are rounded, but not by more than this for each column.
 constexpr Emu nearly = 100;
 
-// What is different, or nothing. `like` is the document before the edits.
+bool isNear(const std::optional<TableWidth>& one, const std::optional<TableWidth>& other) {
+    if (!one || !other || one->kind != WidthKind::Length || other->kind != WidthKind::Length)
+        return one == other;
+    return one->value - other->value <= nearly && other->value - one->value <= nearly;
+}
+
+// What is different, or nothing only if nothing is. The comparison decides that, never the printed form.
+// `like` is the document before the edits.
 std::string difference(const Document& is, const Document& wanted, const Document& like, bool withAnchors) {
     Document a = withoutAdditions(is, like);
     Document b = withoutAdditions(wanted, like);
@@ -114,10 +139,7 @@ std::string difference(const Document& is, const Document& wanted, const Documen
         a.anchors = b.anchors = emptyOf<AnchorTable>();
     if (equalIgnoringBlockIds(a, b))
         return {};
-    const std::vector<Emu> widths = widthsIn(a);
-    const std::vector<Emu> others = widthsIn(b);
-    const bool areNear = std::ranges::equal(
-        widths, others, [](Emu one, Emu other) { return one - other <= nearly && other - one <= nearly; });
+    const bool areNear = std::ranges::equal(widthsIn(a), widthsIn(b), isNear);
     if (areNear) {
         const Ref<AnchorTable> anchorsA = a.anchors;
         const Ref<AnchorTable> anchorsB = b.anchors;
@@ -131,10 +153,11 @@ std::string difference(const Document& is, const Document& wanted, const Documen
     std::string result = areNear ? "" : " also in the widths,";
     std::istringstream left(printDocument(a, {}));
     std::istringstream right(printDocument(b, {}));
+    std::string lines;
     for (std::string one, other; std::getline(left, one) && std::getline(right, other);)
         if (one != other)
-            result.append("\nis        ").append(one).append("\nshould be ").append(other);
-    return result;
+            lines.append("\nis        ").append(one).append("\nshould be ").append(other);
+    return result + (lines.empty() ? " in something that the printed form does not show" : lines);
 }
 
 // --- The laws
@@ -181,7 +204,7 @@ bool pastesInLine(const Editor& editor) {
 std::optional<Edited> editedBy(const EditCommand& command, Session& session, const Choices& choices,
                                bool isTracking) {
     Session::Time now;
-    Editor editor(session.editor.document(), [&now] { return now; });
+    Editor editor(session.editor.document(), [&now] { return now; }, [&now] { return wallTime(now); });
     editor.setTracking(isTracking);
     editor.setAuthor(u"Ann");
     if (!editor.setSelection(session.editor.selection()))
@@ -246,6 +269,8 @@ EditCommand compared(const EditCommand& edit) {
             difference(tracked->document, plain->document, plain->document, !isReplacement);
         if (!wrong.empty())
             session.fail("the accepted edit is not the untracked one:" + wrong);
+        else if (!haveSameAdditions(tracked->document, plain->document))
+            session.fail("the accepted edit has other styles, lists, comments or stories");
     };
     return result;
 }
@@ -513,6 +538,49 @@ void resolveInParts(Session& session, const Choices& choices) {
 }
 
 } // namespace
+
+// Each is one thing that the generator changes and the printed form once did not show.
+TEST_CASE("the laws see every difference between two documents") {
+    const auto changed = [](const auto& change) {
+        const Document like = parse(u"{a} T({b}) {c}").document;
+        Paragraph paragraph = get<Paragraph>(body(like), 0);
+        Table table = get<Table>(body(like), 1);
+        change(paragraph, table);
+        const Document other = withBody(
+            like, body(like).replace(0, ref(std::move(paragraph))).replace(1, ref(std::move(table))));
+        REQUIRE_FALSE(equalIgnoringBlockIds(other, like));
+        return difference(other, like, like, true);
+    };
+    const auto withLook = [&changed](const RunProps& look) {
+        return changed([&look](Paragraph& paragraph, Table&) { paragraph.runs.at(0).props = ref(look); });
+    };
+    const auto withProps = [&changed](const ParagraphProps& props) {
+        return changed([&props](Paragraph& paragraph, Table&) { paragraph.props = ref(props); });
+    };
+    CHECK(withLook(only(&RunProps::size, fromPoints(18))).find("18") != std::string::npos);
+    CHECK(withLook(only(&RunProps::highlight, Highlight::Yellow)).find("h7") != std::string::npos);
+    CHECK(withLook(only(&RunProps::style, "Strong")).find("Strong") != std::string::npos);
+    CHECK(withProps(only(&ParagraphProps::indentFirstLine, -fromPoints(18))).find("-18") !=
+          std::string::npos);
+    CHECK(withProps(only(&ParagraphProps::spaceBefore, fromPoints(12))).find("12") != std::string::npos);
+    // What the notation has no sign for.
+    CHECK_FALSE(withLook(only(&RunProps::strike, true)).empty());
+    CHECK_FALSE(changed([](Paragraph&, Table& table) {
+                    table.props = ref(only(&TableProps::alignment, Alignment::Center));
+                }).empty());
+    // Widths may be off by a little rounding, but not be missing.
+    const auto withCell = [&changed](Emu width) {
+        return changed([width](Paragraph&, Table& table) {
+            Row row = *table.rows.at(0);
+            Cell cell = *row.cells.at(0);
+            cell.props = ref(only(&CellProps::width, TableWidth{WidthKind::Length, width}));
+            row.cells.at(0) = ref(std::move(cell));
+            table.rows.at(0) = ref(std::move(row));
+        });
+    };
+    CHECK_FALSE(withCell(fromPoints(72)).empty());
+    CHECK(changed([](Paragraph&, Table& table) { table.grid.at(0) += 1; }).empty());
+}
 
 TEMPLATE_TEST_CASE_SIG("rejecting all tracked edits gives the document from before", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {

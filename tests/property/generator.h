@@ -151,6 +151,9 @@ private:
     bool hasEffect_ = false;
 };
 
+// The date and time that go with a time of the editor's other clock. A run must not depend on when it is.
+std::chrono::system_clock::time_point wallTime(Session::Time now);
+
 struct EditCommand {
     std::string name;
     std::uint32_t weight = 1; // how often it is chosen, relative to the others
@@ -175,9 +178,12 @@ class RandomEdits {
 public:
     explicit RandomEdits(std::uint32_t seed, std::vector<EditCommand> commands = editCommands());
 
-    // Of the editor to run on, which must be constructed with it: commands let time pass.
+    // Of the editor to run on, which must be constructed with both: commands let time pass.
     Clock clock() const {
         return [now = now_] { return *now; };
+    }
+    WallClock wallClock() const {
+        return [now = now_] { return wallTime(*now); };
     }
     // Runs `count` random commands, then undoes and redoes everything. On failure it shrinks the sequence,
     // on editors of its own, and returns the report.
@@ -185,7 +191,7 @@ public:
 
     // Runs the calls of a report instead, on an editor with the start document of its seed:
     //     RandomEdits edits(seed);
-    //     Editor editor(startDocument(seed), edits.clock());
+    //     Editor editor(startDocument(seed), edits.clock(), edits.wallClock());
     //     CHECK(edits.replay(editor, {call("select nearby", {1U, 2U, 3U}), call("enter")}) == std::nullopt);
     // Returns what is wrong.
     std::optional<std::string> replay(Editor& editor, const Calls& calls);

@@ -54,7 +54,7 @@ TEMPLATE_TEST_CASE_SIG("random edits stay valid and can all be undone and redone
         RandomEdits edits(seed);
         const Document start = startDocument(seed);
         REQUIRE(validate(start).empty());
-        Editor editor(start, edits.clock());
+        Editor editor(start, edits.clock(), edits.wallClock());
         // Field values that were kept from change to change are those that a new start gives.
         FieldValues values = computeFieldValues(start);
         bool areSame = true;

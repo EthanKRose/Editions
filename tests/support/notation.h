@@ -390,7 +390,9 @@ private:
 class Printer {
 public:
     // Without `tellsAuthors`, text and paragraph ends with any tracked change just get a +, and nothing else
-    // tells of one: the reports of tests/property are pinned in that form.
+    // tells of one. This is the form for the reports of tests/property. It cannot be parsed, and also has all
+    // the other formatting that their edits use: f and a length for the indent of the first line, s
+    // for the space before, and {18pt h7 Strong} where the size, the highlight or the style of text changes.
     Printer(const Document& document, const Selection& selection, bool tellsAuthors = false)
         : document_(document), selection_(selection), tellsAuthors_(tellsAuthors) {}
 
@@ -435,15 +437,36 @@ private:
             result += "l" + std::to_string(*props.numberingLevel);
         if (props.indentStart)
             result += 'i';
+        if (!tellsAuthors_ && props.indentFirstLine)
+            result += "f" + points(*props.indentFirstLine);
+        if (!tellsAuthors_ && props.spaceBefore)
+            result += "s" + points(*props.spaceBefore);
         result += "{" + content(node) + "}";
         if (node.mark.sectionBreak)
             result += 'S';
         if (node.mark.props->bold == true)
             result += 'b';
+        if (const std::string look = otherLook(*node.mark.props); !tellsAuthors_ && look != "{}")
+            result += look;
         result += signs(node.mark.marks);
         if (tellsAuthors_ && node.propsChange)
             result += node.propsChange->info->author == u"Bo" ? 'q' : 'p';
         return result;
+    }
+    // Whole points, or else the length itself: random documents have tiny ones to tell paragraphs apart.
+    static std::string points(Emu length) {
+        const bool isWhole = length % fromPoints(1) == 0;
+        return isWhole ? std::to_string(length / fromPoints(1)) + "pt" : std::to_string(length) + "emu";
+    }
+    static std::string otherLook(const RunProps& props) {
+        std::string result;
+        if (props.size)
+            result += " " + points(*props.size);
+        if (props.highlight)
+            result += " h" + std::to_string(static_cast<int>(*props.highlight));
+        if (props.style)
+            result += " " + *props.style;
+        return "{" + (result.empty() ? result : result.substr(1)) + "}";
     }
     RevisionFlags shown(const Ref<RevisionMarks>& marks) const {
         return tellsAuthors_ ? flagsOf(marks) : RevisionFlags{marks != nullptr};
@@ -473,6 +496,9 @@ private:
             for (const auto& [index, sign] : {std::pair{0U, '*'}, std::pair{1U, '$'}})
                 if (look(last)[index] != look(now)[index])
                     result += sign;
+            if (const std::string other = otherLook(*now.props);
+                !tellsAuthors_ && other != otherLook(*last.props))
+                result += other;
             const RevisionFlags before = shown(last.marks);
             const RevisionFlags flags = shown(now.marks);
             for (std::size_t sign = 0; sign < flags.size(); ++sign)

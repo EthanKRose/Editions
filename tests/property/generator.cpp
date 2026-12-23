@@ -163,6 +163,11 @@ std::vector<std::string> placesOf(const Document& before, const Selection& selec
     return result;
 }
 
+std::chrono::system_clock::time_point wallTime(Session::Time now) {
+    return std::chrono::sys_days(std::chrono::year(2026) / 12 / 22) +
+           std::chrono::duration_cast<std::chrono::system_clock::duration>(now.time_since_epoch());
+}
+
 // --- Session
 
 Session::Session(Editor& tested, const Document& otherDocument, Time& time)
@@ -557,7 +562,7 @@ std::optional<Failure> RandomEdits::run(Editor& editor, std::size_t count) {
 
     const auto again = [&](const Calls& candidate, std::ostringstream* log) -> std::optional<Problem> {
         Session::Time now;
-        Editor fresh(start, [&now] { return now; });
+        Editor fresh(start, [&now] { return now; }, [&now] { return wallTime(now); });
         if (!fresh.setSelection(selection))
             return Problem{0, "the first selection was refused"};
         fresh.setTracking(isTracking);

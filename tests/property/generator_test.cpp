@@ -23,7 +23,7 @@ constexpr std::uint32_t firstTestSeed = 20261222;
 
 std::optional<Failure> runSeed(std::uint32_t seed, const std::vector<EditCommand>& commands) {
     RandomEdits edits(seed, commands);
-    Editor editor(startDocument(seed), edits.clock());
+    Editor editor(startDocument(seed), edits.clock(), edits.wallClock());
     return edits.run(editor, 100);
 }
 
@@ -162,7 +162,7 @@ TEST_CASE("a wrong edit is reported with its seed and a short sequence") {
         // The calls can be run again as data.
         CHECK(failure->report.find("call(\"" + commands.back().name + "\", {") != std::string::npos);
         RandomEdits edits(seed, commands);
-        Editor editor(startDocument(seed), edits.clock());
+        Editor editor(startDocument(seed), edits.clock(), edits.wallClock());
         const std::optional<std::string> again = edits.replay(editor, failure->calls);
         REQUIRE(again);
         CHECK(failure->report.find(again.value_or("no problem")) != std::string::npos);
@@ -354,7 +354,7 @@ TEST_CASE("a seed gives the same report everywhere") {
         REQUIRE_FALSE(report.empty());
         hash.add(report);
     }
-    CHECK(hash.value() == 1229864043472918734U);
+    CHECK(hash.value() == 15651554452969524211U);
 }
 
 TEST_CASE("a seed gives the same documents everywhere, with every command of M1.8") {
@@ -374,7 +374,7 @@ TEST_CASE("a seed gives the same documents everywhere, with every command of M1.
         INFO((failure ? failure->report : std::string()));
         REQUIRE_FALSE(failure);
     }
-    CHECK(hash.value() == 5122693536997288797U);
+    CHECK(hash.value() == 12109595194916563506U);
 }
 
 } // namespace de::test::property
