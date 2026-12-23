@@ -1,9 +1,14 @@
 #include "layout/inline_content_cache.h"
 
+#include "core/base/document_limits.h"
+
 #include <algorithm>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace de {
 
@@ -24,10 +29,54 @@ bool showsValues(const InlineContent& content, BlockId paragraph, const DerivedD
     });
 }
 
-// About what an entry keeps in memory. The properties are counted for each span, though many share them.
+// About how much memory content takes, in time in proportion to it. Neither the bytes of images count, which
+// the document and its history share, nor what is unknown in properties of runs and fields.
+std::size_t sizeOf(const Ref<OpaqueXml>& xml) {
+    if (!xml)
+        return 0;
+    std::size_t result =
+        sizeof(OpaqueXml) + xml->xml.size() + (xml->label.size() + xml->plainText.size()) * sizeof(char16_t);
+    for (const NamespaceBinding& each : xml->namespaces)
+        result += sizeof(NamespaceBinding) + each.prefix.size() + each.uri.size();
+    for (const RelationshipRef& each : xml->relationships)
+        result += sizeof(RelationshipRef) + each.attribute.size() + each.originalId.size() +
+                  each.type.size() + each.target.size();
+    return result;
+}
+
+std::size_t sizeOf(const std::u16string& text, const std::vector<Run>& runs,
+                   const std::vector<InlineObject>& objects, std::size_t depth);
+
+std::size_t sizeOf(const Ref<Image>& image, std::size_t /*depth*/) {
+    return sizeof(Image) + image->altText.size() * sizeof(char16_t) + sizeOf(image->original);
+}
+std::size_t sizeOf(const Ref<Field>& field, std::size_t depth) {
+    const InlineSlice& saved = field->cached;
+    return sizeof(Field) + (field->spec.instruction.size() + field->spec.target.size()) * sizeof(char16_t) +
+           (depth > DocumentLimits().fieldNesting // no command or importer goes deeper
+                ? 0
+                : sizeOf(saved.text, saved.runs, saved.objects, depth + 1));
+}
+std::size_t sizeOf(const Ref<NoteRef>& /*note*/, std::size_t /*depth*/) { return sizeof(NoteRef); }
+std::size_t sizeOf(const Ref<Break>& /*object*/, std::size_t /*depth*/) { return sizeof(Break); }
+std::size_t sizeOf(const Ref<OpaqueInline>& opaque, std::size_t /*depth*/) {
+    return sizeof(OpaqueInline) + sizeOf(opaque->xml);
+}
+
+std::size_t sizeOf(const std::u16string& text, const std::vector<Run>& runs,
+                   const std::vector<InlineObject>& objects, std::size_t depth) {
+    std::size_t result =
+        text.size() * sizeof(char16_t) + runs.size() * sizeof(Run) + objects.size() * sizeof(InlineObject);
+    for (const InlineObject& object : objects)
+        result += std::visit([depth](const auto& held) { return sizeOf(held, depth); }, object);
+    return result;
+}
+
+// Of an entry. The properties are counted for each span, though many share them. Text is counted twice, since
+// it may have room to grow.
 std::size_t sizeOf(const Paragraph& paragraph, const InlineContent& content) {
-    return 1000 + (paragraph.text.size() + content.text.size()) * 2 * sizeof(char16_t) +
-           paragraph.runs.size() * sizeof(Run) + paragraph.objects.size() * sizeof(InlineObject) +
+    return 1000 + sizeOf(paragraph.text, paragraph.runs, paragraph.objects, 0) +
+           (paragraph.text.size() + 2 * content.text.size()) * sizeof(char16_t) +
            content.spans.size() * (sizeof(StyledSpan) + sizeof(SpanLook) + sizeof(RunProps)) +
            content.items.size() * sizeof(InlineItem) + content.fields.size() * sizeof(InlineField);
 }

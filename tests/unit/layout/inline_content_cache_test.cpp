@@ -11,6 +11,7 @@
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 using namespace de;
 using namespace de::test;
@@ -121,6 +122,28 @@ TEST_CASE("each number of a place in a table counts") {
         ++(other.*number);
         CHECK(asked.get(AllMarkup, other) != before);
     }
+}
+
+TEST_CASE("the size counts what the paragraph holds but does not show") {
+    const auto bytes = [](const std::vector<Piece>& pieces) {
+        Asked asked(doc(p(pieces)));
+        asked.get();
+        return asked.cache.bytes();
+    };
+    constexpr std::size_t large = 100'000;
+    OpaqueXml xml;
+    xml.xml = std::string(large, 'x');
+    CHECK(bytes({obj(OpaqueInline{ref(xml), MarkerRole::None, {}})}) > large);
+    Image image;
+    image.original = ref(xml);
+    CHECK(bytes({obj(image)}) > large);
+
+    Piece inner = field(FieldKind::Unknown, u"X", {}, std::u16string(large, u'x'));
+    inner.run.props = ref(only(&RunProps::hidden, true));
+    Field outer;
+    outer.cached = slice({inner});
+    CHECK(bytes({obj(outer)}) > 2 * large);
+    CHECK(bytes({r(u"x")}) < 10'000);
 }
 
 TEST_CASE("the cache stays within its size, and the results outlive it") {
