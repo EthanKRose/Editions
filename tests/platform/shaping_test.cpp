@@ -529,6 +529,19 @@ TEST_CASE("spans that differ in nothing or in language only are shaped as one") 
     }
 }
 
+TEST_CASE("a mark behind a tab or an object takes nothing from the text after it") {
+    const auto shaper = makeQtTextShaper();
+    for (const char16_t* text : {u"\t\u0301To", u"\uFFFC\u0301To"}) {
+        const auto shaped = shaper->shape(text, all(font(u"Noto Sans")), ltr);
+        const auto clusters = shaper->clusters(*shaped);
+        REQUIRE(clusters.size() == 4);
+        CHECK(clusters[0].advance == 0);
+        const auto plain = shaper->shape(u"To", all(font(u"Noto Sans")), ltr);
+        CHECK(clusters[2].advance == shaper->clusters(*plain)[0].advance);
+        CHECK(clusters[3].advance == shaper->clusters(*plain)[1].advance);
+    }
+}
+
 TEST_CASE("the metrics come from the font") {
     const auto shaper = makeQtTextShaper();
     const FontMetrics sans = shaper->metrics(font(u"Noto Sans"));

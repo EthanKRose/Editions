@@ -173,6 +173,12 @@ bool isSilent(char16_t c) {
     return c < 0x20 || (c >= 0x7F && c < 0xA0) || c == u'\u2028' || c == u'\u2029' || c == u'\uFFFC';
 }
 
+bool isMark(char16_t c) {
+    const QChar::Category category = QChar::category(c);
+    return category == QChar::Mark_NonSpacing || category == QChar::Mark_SpacingCombining ||
+           category == QChar::Mark_Enclosing;
+}
+
 bool isSpace(char16_t c) { return isSilent(c) || QChar(c).isSpace(); }
 
 bool hasRightToLeft(const QString& text) {
@@ -457,7 +463,11 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
             } else if (!isSilent(shaped.text[from])) {
                 bool cut = false;
                 double width = read(line, from, to, font, widths[i], cut);
-                while (cut && next < count && shaped.end(next - 1) == to && to < lineEnd) {
+                // Qt joins a mark with the space that stands for a tab before it: always cut, whatever
+                // follows.
+                const bool joinedBefore =
+                    from > 0 && isSilent(shaped.text[from - 1]) && isMark(shaped.text[from]);
+                while (cut && !joinedBefore && next < count && shaped.end(next - 1) == to && to < lineEnd) {
                     to = std::min(shaped.end(next), lineEnd);
                     shaped.details[next].ligature = static_cast<std::uint32_t>(i);
                     ++next;
