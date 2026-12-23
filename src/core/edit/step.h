@@ -141,10 +141,10 @@ struct SetAnchor {
 };
 
 // Replaces one part of the document. Of stories, positions behave as in ReplaceChildren without a fallback;
-// in a removed one they map to Position{}.
+// in a removed one they map to Position{}. Of anchors, each that changes has to be as SetAnchor says.
 struct SetPart {
     std::variant<Ref<StyleSheet>, Ref<Numbering>, Ref<DocSettings>, Ref<SectionProps>, // the final section
-                 Ref<CommentTable>, SetStory, RemoveStory>
+                 Ref<CommentTable>, Ref<AnchorTable>, SetStory, RemoveStory>
         value; // never null
 };
 

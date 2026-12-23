@@ -248,24 +248,56 @@ Result<std::vector<AnchorPatch>> mapAnchors(const AnchorTable& table, const Docu
     return patches;
 }
 
-Result<void> checkRecord(const Document& document, AnchorId id, const AnchorRecord& record) {
-    const auto& [anchor, payload] = record;
-    if (anchor.id != id || !payload)
-        return invalid(id, "the record has another ID or no payload");
-    Places places{{anchor.start.block, {}}, {anchor.end.block, {}}};
+// Whether each anchor can be as it is after its patch. Walks the document once.
+Result<void> check(const Document& document, const std::vector<AnchorPatch>& patches) {
+    Places places;
+    for (const auto& [id, before, after] : patches)
+        if (after)
+            places.insert({{after->anchor.start.block, {}}, {after->anchor.end.block, {}}});
     locate(document, places);
-    for (const Position& end : {anchor.start, anchor.end}) {
-        const Paragraph* paragraph = places.at(end.block).paragraph;
-        if (!paragraph || end.offset > paragraph->text.size() ||
-            insideSurrogatePair(paragraph->text, end.offset))
-            return invalid(id, "an end is not a place in a paragraph");
+    for (const auto& [id, before, after] : patches) {
+        if (!after)
+            continue;
+        const auto& [anchor, payload] = *after;
+        if (id == AnchorId{} || anchor.id != id || !payload)
+            return invalid(id, "the record has no ID, another one, or no payload");
+        for (const Position& end : {anchor.start, anchor.end}) {
+            const Paragraph* paragraph = places.at(end.block).paragraph;
+            if (!paragraph || end.offset > paragraph->text.size() ||
+                insideSurrogatePair(paragraph->text, end.offset))
+                return invalid(id, "an end is not a place in a paragraph");
+        }
+        if (places.at(anchor.start.block).story != places.at(anchor.end.block).story ||
+            isReversed(places, anchor.start, anchor.end))
+            return invalid(id, "the ends are in two stories or in the wrong order");
+        if (anchor.kind == AnchorKind::InlineWrapper && anchor.start.block != anchor.end.block)
+            return invalid(id, "a content control in a line of text cannot span paragraphs");
     }
-    if (places.at(anchor.start.block).story != places.at(anchor.end.block).story ||
-        isReversed(places, anchor.start, anchor.end))
-        return invalid(id, "the ends are in two stories or in the wrong order");
-    if (anchor.kind == AnchorKind::InlineWrapper && anchor.start.block != anchor.end.block)
-        return invalid(id, "a content control in a line of text cannot span paragraphs");
     return {};
+}
+
+// What differs between two tables, sorted by ID.
+std::vector<AnchorPatch> difference(const AnchorTable& before, const AnchorTable& after) {
+    std::vector<AnchorPatch> result;
+    for (std::size_t i = 0, j = 0; i < before.size() || j < after.size();) {
+        const bool isOld =
+            i < before.size() && (j == after.size() || before.anchors()[i].id <= after.anchors()[j].id);
+        const bool isNew =
+            j < after.size() && (i == before.size() || after.anchors()[j].id <= before.anchors()[i].id);
+        const bool isSame = isOld && isNew && before.anchors()[i] == after.anchors()[j] &&
+                            (before.payload(i) == after.payload(j) || before.at(i) == after.at(j));
+        if (!isSame) {
+            AnchorPatch& patch = result.emplace_back();
+            if (isOld)
+                patch.before = before.at(i);
+            if (isNew)
+                patch.after = after.at(j);
+            patch.id = isOld ? before.anchors()[i].id : after.anchors()[j].id;
+        }
+        i += isOld ? 1U : 0U;
+        j += isNew ? 1U : 0U;
+    }
+    return result;
 }
 
 // The tree change of a step alone, then the recorded state of the anchors. For undo and redo.
@@ -290,14 +322,27 @@ Result<Applied> apply(Document& working, const SetAnchor& step) {
     std::optional<AnchorRecord> old = working.anchors->find(step.id);
     if (!step.record && !old)
         return invalid(step.id, "there is no such anchor");
-    if (step.record)
-        if (const auto checked = checkRecord(working, step.id, *step.record); !checked)
-            return checked.error();
+    std::vector<AnchorPatch> patches{{step.id, old, step.record}};
+    if (const auto checked = check(working, patches); !checked)
+        return checked.error();
     Applied applied{step, SetAnchor{step.id, old}, {}};
     if (old != step.record) {
-        applied.anchors.push_back({step.id, std::move(old), step.record});
+        applied.anchors = std::move(patches);
         working.anchors = patched(*working.anchors, applied.anchors, &AnchorPatch::after);
     }
+    return applied;
+}
+
+Result<Applied> applyAnchors(Document& working, const Ref<AnchorTable>& table) {
+    if (!table)
+        return invalid(AnchorId{}, "there is no table");
+    const auto isSame = [](const Anchor& a, const Anchor& b) { return a.id == b.id; };
+    if (std::ranges::adjacent_find(table->anchors(), isSame) != table->anchors().end())
+        return invalid(AnchorId{}, "two anchors have the same ID");
+    Applied applied{SetPart{table}, SetPart{working.anchors}, {}, difference(*working.anchors, *table)};
+    if (const auto checked = check(working, applied.anchors); !checked)
+        return checked.error();
+    working.anchors = table;
     return applied;
 }
 

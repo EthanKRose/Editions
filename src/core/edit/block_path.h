@@ -119,5 +119,6 @@ Result<Applied> apply(Document& working, const SetBlockAttrs& step);
 Result<Applied> apply(Document& working, const ReplaceChildren& step);
 Result<Applied> apply(Document& working, const SetPart& step);
 Result<Applied> apply(Document& working, const SetAnchor& step);
+Result<Applied> applyAnchors(Document& working, const Ref<AnchorTable>& table);
 
 } // namespace de

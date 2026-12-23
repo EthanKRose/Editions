@@ -184,7 +184,7 @@ int checkOrder(const Flat& before, const Flat& after, const Mapping& mapping, st
     return reordered;
 }
 
-// What became of the anchors that a step other than SetAnchor met.
+// What became of the anchors that a step met that does not set them.
 struct AnchorCounts {
     std::array<int, 4> lost{}, moved{}; // by kind
 };
@@ -335,7 +335,10 @@ TEST_CASE("random steps do what a plain model does, map every unit and undo exac
                     moves += keepsOrder(paragraphs, found->second) ? 0 : 1;
             if (!steps.fallback) // a named one may be anywhere
                 reordered += checkOrder(flatBefore, flatAfter, mapping, random);
-            if (!std::holds_alternative<SetAnchor>(step)) {
+            const auto* part = std::get_if<SetPart>(&step);
+            const bool setsAnchors = std::holds_alternative<SetAnchor>(step) ||
+                                     (part && std::holds_alternative<Ref<AnchorTable>>(part->value));
+            if (!setsAnchors) {
                 Ids movedAnywhere = steps.fallback ? steps.replaced : Ids();
                 for (const BlockId id : steps.added)
                     movedAnywhere.erase(id);

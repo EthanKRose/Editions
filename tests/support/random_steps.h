@@ -646,7 +646,7 @@ private:
 
     Step setPart(const Document& document) {
         touched.clear();
-        switch (pick(5)) {
+        switch (pick(6)) {
         case 0: {
             StyleSheet styles = *document.styles;
             styles.defaultRun = ref(bold());
@@ -661,6 +661,12 @@ private:
         }
         case 3:
             return SetPart{ref(only(&SectionProps::pageWidth, static_cast<Emu>(pick(1000))))};
+        case 4: {
+            Document changed = document;
+            for (int i = 0; i < 4; ++i)
+                static_cast<void>(applyStep(changed, anchors.next(changed)));
+            return SetPart{changed.anchors};
+        }
         default: {
             std::vector<Comment> comments(document.comments->all().begin(), document.comments->all().end());
             for (Comment& comment : comments)

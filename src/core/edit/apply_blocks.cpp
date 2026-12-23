@@ -501,6 +501,8 @@ Result<Applied> apply(Document& working, const SetPart& step) {
                 return applyPart(working, step, &Document::finalSection);
             else if constexpr (std::is_same_v<Value, Ref<CommentTable>>)
                 return applyPart(working, step, &Document::comments);
+            else if constexpr (std::is_same_v<Value, Ref<AnchorTable>>)
+                return applyAnchors(working, value);
             else
                 return applyPart(working, step, value);
         },

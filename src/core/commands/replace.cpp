@@ -7,13 +7,15 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -33,6 +35,7 @@ public:
           run_(static_cast<std::size_t>(std::ranges::upper_bound(paragraph.runs, from, {}, &Run::end) -
                                         paragraph.runs.begin())) {}
 
+    std::uint32_t at() const { return at_; }
     std::uint32_t length() const { return static_cast<std::uint32_t>(content_.text.size()); }
 
     // What is up to this offset, each run as `change` gives it; nothing leaves it out.
@@ -72,11 +75,15 @@ private:
     InlineSlice content_;
 };
 
-// How the places in replaced text move. New text is behind the first text that it replaces.
+using TextRange = std::pair<std::uint32_t, std::uint32_t>;
+
+// How the places in a paragraph, or in replaced text alone, move. New text is behind the first text that it
+// replaces.
 struct Moved {
     std::uint32_t from = 0, to = 0;
     // Where each old offset is now, as the end of what is before it and as the start of what is behind it.
     std::vector<std::uint32_t> ends = {}, starts = {};
+    std::vector<TextRange> matches = {}; // where they were
 };
 
 class Replacer {
@@ -84,30 +91,30 @@ public:
     Replacer(const EditContext& context, std::u16string text)
         : revisions_(context), text_(std::move(text)), draft_(context.document, context.selection.head) {
         for (const Anchor& anchor : context.document.anchors->anchors())
-            for (const Position end : {anchor.start, anchor.end}) {
-                places_[end.block].insert(end.offset);
-                anchors_[end.block].insert(anchor.id);
-            }
-        places_[context.selection.head.block].insert(context.selection.head.offset);
+            for (const Position end : {anchor.start, anchor.end})
+                places_.insert(end.block);
+        places_.insert(context.selection.head.block);
     }
 
     Draft& draft() { return draft_; }
     // The end of the text that replaceIn() has put in last.
     std::uint32_t behind() const { return behind_; }
-    bool hasPlaces(BlockId paragraph) const { return places_.contains(paragraph); }
     // Whether the match does not read like the new text already.
     bool changes(const SeenText& seen, const SeenMatch& match) const {
         return match.isReplaceable &&
                std::u16string_view(seen.text).substr(match.from, match.to - match.from) != text_;
     }
 
-    // The paragraph with all of these replaced.
+    // The paragraph with all of these replaced. Put it in the draft, and then call moveAnchors().
     Ref<Paragraph> replaced(const Paragraph& paragraph, const SeenText& seen,
                             const std::vector<SeenMatch>& matches) {
+        const auto length = static_cast<std::uint32_t>(paragraph.text.size());
+        Moved* const moved =
+            places_.contains(paragraph.id) ? &(moved_[paragraph.id] = Moved{0, length}) : nullptr;
         Copy copy(paragraph, 0);
         for (const SeenMatch& match : matches)
-            replace(copy, paragraph, seen, match);
-        copy.keep(static_cast<std::uint32_t>(paragraph.text.size()));
+            replace(copy, paragraph, seen, match, moved);
+        keep(copy, length, moved);
         InlineSlice content = copy.finish();
         Paragraph result = paragraph;
         result.text = std::move(content.text);
@@ -116,62 +123,95 @@ public:
         return shared(std::move(result));
     }
 
-    // Replaces them step by step, from the last to the first, since places in the paragraph have to move
-    // along. Matches with no place between them are one step.
-    void replaceIn(const Paragraph& paragraph, const SeenText& seen, const std::vector<SeenMatch>& matches) {
-        const std::set<std::uint32_t>& places = places_[paragraph.id];
-        for (std::size_t end = matches.size(); end > 0;) {
-            std::size_t first = end - 1;
-            const std::uint32_t to = matchIn(paragraph, seen, matches[first]).to.offset;
-            std::uint32_t from = matchIn(paragraph, seen, matches[first]).from.offset;
-            const auto isFree = [&](std::uint32_t start) {
-                const auto next = places.lower_bound(start);
-                return next == places.end() || *next > to;
-            };
-            const bool hasPlace = !isFree(from);
-            for (; !hasPlace && first > 0; --first) {
-                const std::uint32_t before = matchIn(paragraph, seen, matches[first - 1]).from.offset;
-                if (!isFree(before))
-                    break;
-                from = before;
+    // Replaces one match in the draft.
+    void replaceIn(const Paragraph& paragraph, const SeenText& seen, const SeenMatch& match) {
+        const TextMatch place = matchIn(paragraph, seen, match);
+        const std::uint32_t from = place.from.offset;
+        const std::uint32_t to = place.to.offset;
+        Copy copy(paragraph, from);
+        replace(copy, paragraph, seen, match, &(moved_[paragraph.id] = Moved{from, to}));
+        draft_.add(ReplaceText{paragraph.id, from, to, copy.finish()});
+    }
+
+    // Puts the ends of anchors and the caret where they belong, and brings back anchors that a step took out
+    // although something is left of them, or new text is in their place. In one step, since each looks at the
+    // whole document. `before` is the document without the replacements.
+    void moveAnchors(const Document& before) {
+        const AnchorTable& now = *draft_.document().anchors;
+        std::vector<AnchorRecord> records;
+        for (std::size_t i = 0; i < before.anchors->size(); ++i) {
+            const AnchorRecord old = before.anchors->at(i);
+            std::optional<AnchorRecord> record = now.find(old.anchor.id);
+            const Moved* const start = movedAt(old.anchor.start);
+            const Moved* const end = movedAt(old.anchor.end);
+            if (start || end) {
+                Anchor wanted = record ? record->anchor : old.anchor;
+                const bool isEmpty = old.anchor.start == old.anchor.end;
+                if (start)
+                    wanted.start.offset =
+                        (isEmpty ? start->ends : start->starts)[old.anchor.start.offset - start->from];
+                if (end)
+                    wanted.end.offset = end->ends[old.anchor.end.offset - end->from];
+                const bool isNothingLeft = !isEmpty && wanted.start.block == wanted.end.block &&
+                                           wanted.start.offset >= wanted.end.offset;
+                if (!isNothingLeft) {
+                    record = AnchorRecord{wanted, old.payload};
+                } else if (wanted.kind == AnchorKind::OpaqueRange && start) { // stays before the new text
+                    wanted.start.offset = beforeNew(*start, old.anchor.start.offset);
+                    wanted.end = wanted.start;
+                    record = AnchorRecord{wanted, old.payload};
+                } else {
+                    record.reset();
+                }
             }
-            Copy copy(paragraph, from);
-            std::optional<Moved> moved;
-            if (hasPlace)
-                moved = Moved{from, to};
-            for (std::size_t i = first; i < end; ++i)
-                replace(copy, paragraph, seen, matches[i], moved ? &*moved : nullptr);
-            const Ref<AnchorTable> before = draft_.document().anchors;
-            draft_.add(ReplaceText{paragraph.id, from, to, copy.finish()});
-            if (moved)
-                moveAnchors(paragraph.id, *moved, *before);
-            end = first;
+            if (record)
+                records.push_back(*std::move(record));
         }
+        if (AnchorTable table(std::move(records)); table != now)
+            draft_.add(SetPart{shared(std::move(table))});
+    }
+    Position placeOf(Position caret) const {
+        const Moved* const moved = movedAt(caret);
+        return moved ? Position{caret.block, beforeNew(*moved, caret.offset)} : caret;
     }
 
 private:
-    void replace(Copy& copy, const Paragraph& paragraph, const SeenText& seen, const SeenMatch& match,
-                 Moved* moved = nullptr) {
-        const auto& [from, to, isReplaceable] = matchIn(paragraph, seen, match);
-        copy.keep(from.offset);
-        const std::uint32_t begin = moved ? moved->from : 0;
-        const auto note = [&](std::uint32_t before, std::uint32_t after) {
-            if (moved) {
-                moved->ends.push_back(begin + before);
-                moved->starts.push_back(begin + after);
+    const Moved* movedAt(Position at) const {
+        const auto found = moved_.find(at.block);
+        return found != moved_.end() && found->second.from <= at.offset && at.offset <= found->second.to
+                   ? &found->second
+                   : nullptr;
+    }
+    // Where the place is now, or the start of the match that it is in.
+    static std::uint32_t beforeNew(const Moved& moved, std::uint32_t offset) {
+        const auto next = std::ranges::upper_bound(moved.matches, offset, {}, &TextRange::first);
+        const bool isInside = next != moved.matches.begin() && offset < std::prev(next)->second;
+        return moved.ends[(isInside ? std::prev(next)->first : offset) - moved.from];
+    }
+
+    // Keeps the text up to this offset.
+    static void keep(Copy& copy, std::uint32_t to, Moved* moved) {
+        if (moved)
+            for (std::uint32_t old = moved->from + static_cast<std::uint32_t>(moved->ends.size()); old <= to;
+                 ++old) {
+                moved->ends.push_back(moved->from + copy.length() + (old - copy.at()));
+                moved->starts.push_back(moved->ends.back());
             }
-        };
+        copy.keep(to);
+    }
+
+    void replace(Copy& copy, const Paragraph& paragraph, const SeenText& seen, const SeenMatch& match,
+                 Moved* moved) {
+        const auto& [from, to, isReplaceable] = matchIn(paragraph, seen, match);
+        keep(copy, from.offset, moved);
+        const std::uint32_t begin = moved ? moved->from : 0;
+        if (moved)
+            moved->matches.emplace_back(from.offset, to.offset);
         const Run look = lookFor(paragraph, seen, match);
-        note(copy.length(), copy.length());
         bool isAdded = false;
         for (std::size_t i = match.from; i < match.to; ++i) {
             const std::uint32_t offset = seen.offsets[i];
-            // What was passed over stays.
-            const std::uint32_t last = i > match.from ? seen.offsets[i - 1] + 1 : offset;
-            for (std::uint32_t kept = last; kept < offset; ++kept) {
-                copy.keep(kept + 1);
-                note(copy.length(), copy.length());
-            }
+            keep(copy, offset, moved); // what was passed over stays
             copy.take(offset + 1, [this](const Run& run) { return revisions_.deleted(run); });
             const std::uint32_t before = copy.length();
             if (!isAdded && (i + 1 == match.to || seen.offsets[i + 1] != offset + 1)) {
@@ -179,7 +219,10 @@ private:
                 copy.add(text_, look);
                 behind_ = begin + copy.length();
             }
-            note(offset + 1 == to.offset ? copy.length() : before, copy.length());
+            if (moved) {
+                moved->ends.push_back(begin + (offset + 1 == to.offset ? copy.length() : before));
+                moved->starts.push_back(begin + copy.length());
+            }
         }
     }
 
@@ -199,46 +242,12 @@ private:
         return result;
     }
 
-    // Puts the ends of anchors that were in the replaced text where they belong, and brings back an anchor
-    // that the step took out although something is left of it, or new text is in its place. `before` is from
-    // just before the step.
-    void moveAnchors(BlockId paragraph, const Moved& moved, const AnchorTable& before) {
-        for (const AnchorId id : anchors_[paragraph]) {
-            const std::optional<AnchorRecord> old = before.find(id);
-            const std::optional<AnchorRecord> now = draft_.document().anchors->find(id);
-            const auto isInside = [&](Position at) {
-                return at.block == paragraph && moved.from <= at.offset && at.offset <= moved.to;
-            };
-            if (!old || (!isInside(old->anchor.start) && !isInside(old->anchor.end)))
-                continue;
-            AnchorRecord wanted = now ? *now : *old;
-            const bool isEmpty = old->anchor.start == old->anchor.end;
-            if (isInside(old->anchor.start)) {
-                const std::uint32_t offset = old->anchor.start.offset - moved.from;
-                wanted.anchor.start = {paragraph, (isEmpty ? moved.ends : moved.starts)[offset]};
-            }
-            if (isInside(old->anchor.end))
-                wanted.anchor.end = {paragraph, moved.ends[old->anchor.end.offset - moved.from]};
-            const bool isNothingLeft = !isEmpty && wanted.anchor.start.block == wanted.anchor.end.block &&
-                                       wanted.anchor.start.offset >= wanted.anchor.end.offset;
-            if (!isNothingLeft && !(now && now->anchor == wanted.anchor))
-                draft_.add(SetAnchor{id, wanted});
-        }
-    }
-
     Revisions revisions_;
     std::u16string text_;
     Draft draft_;
     std::uint32_t behind_ = 0;
-    std::unordered_map<BlockId, std::set<std::uint32_t>> places_; // the ends of anchors, and the caret
-    std::unordered_map<BlockId, std::set<AnchorId>> anchors_;     // with an end there
-};
-
-// A paragraph in which matches are replaced step by step.
-struct Waiting {
-    const Paragraph* paragraph = nullptr; // of the context's document
-    SeenText seen;
-    std::vector<SeenMatch> matches;
+    std::unordered_set<BlockId> places_;       // the paragraphs with an end of an anchor or the caret
+    std::unordered_map<BlockId, Moved> moved_; // those of them in which something is replaced
 };
 
 } // namespace
@@ -250,18 +259,13 @@ Result<Transaction> replaceAll(const EditContext& context, const TextQuery& quer
     std::size_t count = 0;
     const auto isTooMuch = [&] { return !added.empty() && count > most / added.size(); };
     std::map<StoryId, std::map<BlockId, Ref<Paragraph>>> changed;
-    std::vector<Waiting> waiting;
     eachMatch(context.document, query,
               [&](const Story& story, const Paragraph& paragraph, const SeenText& seen,
                   std::vector<SeenMatch> matches) {
                   std::erase_if(matches,
                                 [&](const SeenMatch& each) { return !replacer.changes(seen, each); });
                   count += matches.size();
-                  if (matches.empty() || isTooMuch())
-                      return;
-                  if (replacer.hasPlaces(paragraph.id))
-                      waiting.push_back({&paragraph, seen, std::move(matches)});
-                  else
+                  if (!matches.empty() && !isTooMuch())
                       changed[story.id].emplace(paragraph.id, replacer.replaced(paragraph, seen, matches));
               });
     if (isTooMuch())
@@ -269,15 +273,15 @@ Result<Transaction> replaceAll(const EditContext& context, const TextQuery& quer
                      "new text of all replacements: at most " + std::to_string(most), "replace all"};
     if (count == 0)
         return Transaction{};
-    // One step for each story, since each step looks for its paragraph. No place is in these.
+    // One step for each story, since each step looks for its paragraph.
     for (auto& [id, paragraphs] : changed) {
         Story story = *context.document.stories->find(id);
         if (std::optional<BlockList> blocks = withParagraphs(story.blocks, paragraphs))
             story.blocks = *std::move(blocks);
         replacer.draft().add(SetPart{SetStory{shared(std::move(story))}});
     }
-    for (const Waiting& each : waiting)
-        replacer.replaceIn(*each.paragraph, each.seen, each.matches);
+    replacer.moveAnchors(context.document);
+    replacer.draft().moveCaret(replacer.placeOf(context.selection.head));
     return replacer.draft().finish(UndoLabel::ReplaceAll);
 }
 
@@ -299,13 +303,14 @@ Result<Transaction> replaceMatch(const EditContext& context, const TextQuery& qu
                       const TextMatch place = matchIn(paragraph, seen, match);
                       if (place.from.offset == from && place.to.offset == to &&
                           replacer.changes(seen, match)) {
-                          replacer.replaceIn(paragraph, seen, {match});
+                          replacer.replaceIn(paragraph, seen, match);
                           isDone = true;
                       }
                   }
               });
     if (!isDone)
         return Transaction{};
+    replacer.moveAnchors(context.document);
     replacer.draft().moveCaret({head.block, replacer.behind()});
     return replacer.draft().finish(UndoLabel::Replace);
 }

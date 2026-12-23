@@ -302,6 +302,32 @@ TEST_CASE("an anchor over several matches follows each of them") {
     CHECK(replacedIn(u"ab") == 6);
 }
 
+TEST_CASE("replace all is one step for the text of a story and one for all anchors") {
+    // Each step goes over the whole document, so one for each anchor would take seconds.
+    std::vector<Block> nodes;
+    std::vector<AnchorRecord> records;
+    for (std::uint64_t i = 1; i <= 50; ++i) {
+        Paragraph paragraph = p(u"a cat and a cat");
+        paragraph.id = {i};
+        nodes.push_back(ref(std::move(paragraph)));
+        AnchorPayload payload;
+        payload.name = u"m" + std::u16string(1, static_cast<char16_t>(0x4E00 + i));
+        records.push_back({{{i}, AnchorKind::Bookmark, {{i}, 3}, {{i}, 13}}, ref(std::move(payload))});
+    }
+    Document document = withBody(doc(p()), BlockList(nodes));
+    document.anchors = ref(AnchorTable(records));
+    Editor editor(document);
+    const Transaction transaction = replaceAll(editor.context(), {u"cat"}, u"horse").value();
+    CHECK(transaction.steps.size() == 2);
+    REQUIRE(editor.run(transaction).ok());
+    CHECK(editor.document().anchors->size() == 50);
+    const Anchor& last = editor.document().anchors->anchors().back(); // is now around "horse and a "
+    CHECK(last.start == Position{{50}, 2});
+    CHECK(last.end == Position{{50}, 14});
+    REQUIRE(editor.undo());
+    CHECK(editor.document() == document);
+}
+
 TEST_CASE("replace all takes the limit for new text") {
     Document document = doc(p(std::u16string(30'000, u'a')));
     Editor editor(document);

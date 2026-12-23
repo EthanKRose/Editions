@@ -536,3 +536,48 @@ TEST_CASE("setting an anchor that cannot be there fails and changes nothing") {
     CHECK(fails({{}, record(0, Bookmark, {{1}, 0}, {{1}, 0})}));
     CHECK(fails({{7}, AnchorRecord{{{7}, Bookmark, {{1}, 0}, {{1}, 0}}, nullptr}}));
 }
+
+TEST_CASE("the table of anchors is set as a whole, and each change of it is known") {
+    using enum AnchorKind;
+    const Document original = document("a[bc]d|e", {});
+    Document d = original;
+    for (const std::uint64_t id : {3U, 5U, 9U})
+        REQUIRE(applyStep(d, SetAnchor{{id}, record(id, Bookmark, {{1}, 0}, {{2}, 1})}).ok());
+    const Document before = d;
+    const AnchorRecord kept = d.anchors->at(0);
+    const AnchorRecord moved = record(5, Bookmark, {{1}, 1}, {{1}, 1});
+    const AnchorRecord added = record(7, InlineWrapper, {{2}, 0}, {{2}, 1});
+    const auto table = ref(AnchorTable({kept, moved, added, before.anchors->at(3)}));
+    const Result<Applied> applied = applyStep(d, SetPart{table});
+    REQUIRE(applied.ok());
+    CHECK(d.anchors == table);
+    CHECK(d.stories == before.stories);
+    CHECK(applied.value().mapping.map({{1}, 2}, Gravity::After) == Mapped{{{1}, 2}, false});
+    const std::vector<AnchorPatch>& patches = applied.value().anchors;
+    REQUIRE(patches.size() == 3); // the others are as they were
+    const std::uint64_t ids[] = {3, 5, 7};
+    for (std::size_t i = 0; i < 3; ++i) {
+        CHECK(patches[i].id == AnchorId{ids[i]});
+        CHECK(patches[i].before == before.anchors->find({ids[i]}));
+        CHECK(patches[i].after == table->find({ids[i]}));
+    }
+    const Document after = d;
+    REQUIRE(undoStep(d, applied.value()).ok());
+    CHECK(d == before);
+    REQUIRE(redoStep(d, applied.value()).ok());
+    CHECK(d == after);
+    REQUIRE(applyStep(d, applied.value().inverse).ok());
+    CHECK(d == before);
+
+    const auto fails = [&before](const Ref<AnchorTable>& bad) {
+        Document working = before;
+        return !applyStep(working, SetPart{bad}).ok() && working.anchors == before.anchors;
+    };
+    CHECK(fails(nullptr));
+    CHECK(fails(ref(AnchorTable({kept, record(5, Bookmark, {{9}, 0}, {{9}, 0})}))));      // no paragraph
+    CHECK(fails(ref(AnchorTable({kept, record(5, Bookmark, {{2}, 1}, {{1}, 0})}))));      // reversed
+    CHECK(fails(ref(AnchorTable({kept, record(5, InlineWrapper, {{1}, 0}, {{2}, 1})})))); // two paragraphs
+    CHECK(fails(ref(AnchorTable({moved, moved}))));                                       // the same ID
+    CHECK(fails(ref(AnchorTable({record(0, Bookmark, {{1}, 0}, {{1}, 0})}))));            // none
+    CHECK(fails(ref(AnchorTable({AnchorRecord{moved.anchor, nullptr}}))));
+}
