@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M1, document core, on the branch `m1-document-core`. M0 is finished and tagged `m0`.
-**Current task:** M1.12 in `docs/PLAN.md`: fields and comments
-**Last verified commit:** 1ae3a1c (M1.11; debug, asan and release locally)
-**Next action:** finish and review M1.12, then close M1 (M1.13). Ethan asked on 2026-12-21 for all of M1 to run without check-ins.
+**Current task:** M1.13 in `docs/PLAN.md`: close M1
+**Last verified commit:** a7091e9 (M1.12; debug, asan and release locally)
+**Next action:** milestone review of M1 (running), fix what it confirms, merge to `main` when CI passes, tag `m1`, write `docs/plans/M2.md`, start M2. Ethan asked on 2026-12-22 to go on into M2 without check-ins.
 
 ## M1: document core
 
@@ -18,7 +18,8 @@
 - [x] M1.9 Table commands
 - [x] M1.10 Editing with tracking on
 - [x] M1.11 Accept and reject
-- [ ] M1.12 and M1.13
+- [x] M1.12 Fields and comments
+- [ ] M1.13 Close M1
 
 ## M0: foundation
 

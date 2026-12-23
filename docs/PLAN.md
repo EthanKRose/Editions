@@ -297,8 +297,8 @@ editor.undo(); CHECK_FALSE(editor.isModified());
 
 **Produces:** `insertField`, `updateContents`, `addComment`, `replyToComment`, `resolveComment`, `deleteComment`; `computeOutline(const Document&)`; `FieldValues` for `Seq` and `Ref`.
 
-- [ ] Tests: caption numbers follow document order after a move; a `Ref` to a deleted bookmark reports `missingTarget` and keeps its cached text; updating contents replaces only the children of its `FieldBlock` and is one undo step; derived values never change `isModified()`; deleting commented text removes the thread, and undo restores it with its replies; `applyRunProps` over a `Field` also formats its saved result.
-- [ ] Implement, and add both to the generator. Commit: `Add fields and comment threads`.
+- [x] Tests: caption numbers follow document order after a move; a `Ref` to a deleted bookmark reports `missingTarget` and keeps its cached text; updating contents replaces only the children of its `FieldBlock` and is one undo step; derived values never change `isModified()`; deleting commented text removes the thread, and undo restores it with its replies; `applyRunProps` over a `Field` also formats its saved result.
+- [x] Implement, and add both to the generator. Commit: `Add fields and comment threads`.
 
 ### Task M1.13: Close M1
 
