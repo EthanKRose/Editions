@@ -9,6 +9,7 @@
 #include "layout/text_shaper.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 // Turns the display text of a paragraph into lines (docs/SPEC.md 7.2). Everything is a plain value in Emu.
@@ -31,7 +32,8 @@ struct LinePart {
     // Positions are from x and the baseline and already moved up or down for superscript, subscript and
     // RunProps::raise. Clusters are offsets in the display text, except for a label.
     LineGlyphs glyphs = {};
-    Emu height = 0; // of an object, above the baseline
+    Emu height = 0;            // of an object, above the baseline
+    std::u16string shown = {}; // the text of a label or an object, which is not in the paragraph
     TabLeader leader = TabLeader::None;
     bool operator==(const LinePart&) const = default;
 };

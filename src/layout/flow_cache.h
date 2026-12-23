@@ -13,9 +13,10 @@ namespace de {
 
 // A leaf with its lines, ready to be put on pages. Immutable; any thread may read what it holds.
 struct Flow {
-    Ref<ParagraphProps> props;   // resolved; those of a box for an opaque block are empty
-    Ref<InlineContent> content;  // null for a box
-    Ref<ParagraphLayout> layout; // never null
+    Ref<ParagraphProps> props;    // resolved; those of a box for an opaque block are empty
+    Ref<InlineContent> content;   // null for a box
+    Ref<ParagraphLayout> layout;  // never null
+    Ref<RunProps> labelLook = {}; // resolved, of the list label; null without one
 };
 
 // Makes the lines of leaves, and remembers them by the paragraph, which it keeps alive. The result is always
@@ -44,7 +45,7 @@ private:
     struct Entry {
         Ref<Paragraph> paragraph;
         Flow flow;
-        Ref<RunProps> mark, labelLook; // resolved; the look is null without a label
+        Ref<RunProps> mark; // resolved
         std::optional<ListLabel> label;
         Emu defaultTabStop = 0, width = 0;
         std::uint32_t notesBefore = 0;

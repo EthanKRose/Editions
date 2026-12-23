@@ -88,6 +88,14 @@ bool hasRightToLeft(const QString& text) {
 
 } // namespace
 
+std::uint32_t headChecksum(const QRawFont& font) {
+    std::uint32_t result = 2166136261U; // FNV-1a
+    const QByteArray head = font.fontTable("head");
+    for (const char byte : head)
+        result = (result ^ static_cast<unsigned char>(byte)) * 16777619U;
+    return result;
+}
+
 Emu scaled(double pixels, Emu size) {
     return static_cast<Emu>(
         std::llround(std::clamp(pixels, -maxPixels, maxPixels) * static_cast<double>(size) / shapingPixels));
@@ -125,15 +133,25 @@ std::size_t QtTextShaper::load(const QRawFont& font) {
     const QString family = familyInFile(font);
     LoadedFace face{font, (QFontDatabase::hasFamily(family) ? family : font.familyName()).toStdU16String(),
                     font.styleName().toStdU16String()};
-    face.headChecksum = 2166136261U; // FNV-1a
-    const QByteArray head = font.fontTable("head");
-    for (const char byte : head)
-        face.headChecksum = (face.headChecksum ^ static_cast<unsigned char>(byte)) * 16777619U;
+    face.headChecksum = headChecksum(font);
     face.ascent = font.ascent();
     face.descent = font.descent();
     face.leading = font.leading();
     loaded_.push_back(std::move(face));
     return loaded_.size() - 1;
+}
+
+const QRawFont* QtTextShaper::find(const FontId& id) const {
+    const QRawFont* result = nullptr;
+    for (const LoadedFace& face : loaded_) {
+        if (face.family != id.family || face.style != id.style || face.headChecksum != id.headChecksum)
+            continue;
+        const bool isAsked =
+            face.font.weight() == id.weight && (face.font.style() != QFont::StyleNormal) == id.italic;
+        if (!result || isAsked) // the system may imitate the weight that was asked for
+            result = &face.font;
+    }
+    return result;
 }
 
 std::shared_ptr<const ShapedParagraph>

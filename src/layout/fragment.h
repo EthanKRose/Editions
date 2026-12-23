@@ -25,6 +25,7 @@ struct Fragment {
     Ref<ParagraphProps> props;     // resolved; for borders, shading and bar tabs
     Ref<InlineContent> content;    // what the offsets of the lines refer to, and the looks of the text
     std::vector<PlacedLine> lines; // at least one; the next one begins where one ends
+    Ref<RunProps> labelLook = {};  // resolved, of the list label; null without one
 };
 bool operator==(const Fragment&, const Fragment&); // deep
 

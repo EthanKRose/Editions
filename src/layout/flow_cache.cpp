@@ -17,7 +17,8 @@ std::size_t sizeOf(const ParagraphLayout& layout) {
     for (const Ref<Line>& line : layout.lines) {
         result += sizeof(Line) + sizeof(Ref<Line>) + line->parts.size() * sizeof(LinePart);
         for (const LinePart& part : line->parts) {
-            result += part.glyphs.clusters.size() * sizeof(PlacedCluster);
+            result +=
+                part.glyphs.clusters.size() * sizeof(PlacedCluster) + part.shown.size() * sizeof(char16_t);
             for (const GlyphSpan& span : part.glyphs.visual)
                 result += sizeof(GlyphSpan) +
                           span.glyphs.size() * (sizeof(Point) + 2 * sizeof(std::uint32_t)) +
@@ -32,7 +33,7 @@ std::size_t sizeOf(const ParagraphLayout& layout) {
 bool FlowCache::hasSameLines(const Entry& a, const Entry& b) {
     return a.width == b.width && a.defaultTabStop == b.defaultTabStop && a.label == b.label &&
            isEqual(a.flow.props, b.flow.props) && isEqual(a.mark, b.mark) &&
-           isEqual(a.labelLook, b.labelLook) && isEqual(a.flow.content, b.flow.content) &&
+           isEqual(a.flow.labelLook, b.flow.labelLook) && isEqual(a.flow.content, b.flow.content) &&
            (a.notesBefore == b.notesBefore ||
             std::ranges::none_of(a.flow.content->items, &InlineItem::isNumberedNote));
 }
@@ -52,7 +53,7 @@ Flow FlowCache::get(const Document& document, const DerivedData& derived, const 
     entry.mark = resolver_.run(document, paragraph.props, paragraph.mark.props, leaf.place);
     if (label) {
         entry.label = *label;
-        entry.labelLook = resolver_.label(document, paragraph.props, paragraph.mark.props, leaf.place);
+        entry.flow.labelLook = resolver_.label(document, paragraph.props, paragraph.mark.props, leaf.place);
     }
     entry.defaultTabStop = document.settings->defaultTabStop;
     entry.width = width;
@@ -66,7 +67,7 @@ Flow FlowCache::get(const Document& document, const DerivedData& derived, const 
         return found->second.flow;
     }
     entry.flow.layout = std::make_shared<const ParagraphLayout>(
-        breakLines({*entry.flow.content, *entry.flow.props, *entry.mark, label, entry.labelLook.get(),
+        breakLines({*entry.flow.content, *entry.flow.props, *entry.mark, label, entry.flow.labelLook.get(),
                     entry.defaultTabStop, notesBefore},
                    shaper_, width));
     entry.bytes = sizeOf(*entry.flow.layout);
@@ -111,6 +112,7 @@ Ref<Line> FlowCache::boxFor(const Document& document, const OpaqueBlock& block, 
     LinePart part;
     part.kind = LinePart::Kind::Object;
     part.width = width;
+    part.shown = label.substr(0, end);
     part.glyphs = shaper_.line(*shaped, 0, end);
     Line line;
     line.height = part.height = 3 * (metrics.ascent + metrics.descent + metrics.leading);

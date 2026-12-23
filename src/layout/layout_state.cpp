@@ -8,7 +8,7 @@ bool operator==(const PlacedLine& a, const PlacedLine& b) { return a.y == b.y &&
 
 bool operator==(const Fragment& a, const Fragment& b) {
     return a.block == b.block && isEqual(a.props, b.props) && a.lines == b.lines &&
-           isEqual(a.content, b.content);
+           isEqual(a.content, b.content) && isEqual(a.labelLook, b.labelLook);
 }
 
 bool operator==(const Checkpoint& a, const Checkpoint& b) {

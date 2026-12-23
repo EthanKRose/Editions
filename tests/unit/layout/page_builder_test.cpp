@@ -203,6 +203,37 @@ TEST_CASE("the style of a table and list labels count") {
     CHECK(line.parts.at(0).kind == LinePart::Kind::Label);
 }
 
+TEST_CASE("a page has all that is needed to paint labels and what stands for an object") {
+    NumberingLevel level;
+    level.text = u"%1.";
+    RunProps look = only(&RunProps::size, pt(30));
+    look.verticalPosition = VerticalPosition::Superscript;
+    look.color = Color{false, 0xFF0000};
+    level.run = ref(look);
+    Numbering numbering;
+    numbering.abstracts.push_back({{0}, {level}, {}, {}, {}});
+    numbering.instances.push_back({{1}, {0}, {}});
+    OpaqueBlock chart = opaque();
+    chart.xml = ref(OpaqueXml{"<x/>", {}, {}, std::u16string(30, u'c'), {}});
+    Document document =
+        pages(with(only(&ParagraphProps::numbering, NumId{1}), p(u"a\nb")), p({obj(NoteRef{{2}, false})}),
+              chart, p(), story(StoryKind::Footnote, p(u"note")));
+    document.numbering = ref(numbering);
+
+    const LayoutState state = laidOut(document);
+    const auto fragment = [&](std::size_t page, std::size_t item) -> const Fragment& {
+        return *state.pages.at(page)->items.at(item).fragment;
+    };
+    REQUIRE(fragment(0, 0).labelLook);
+    CHECK(fragment(0, 0).labelLook->color == Color{false, 0xFF0000});
+    const LinePart& label = fragment(0, 0).lines.at(0).line->parts.at(0);
+    CHECK(label.shown == u"1.");
+    CHECK(label.glyphs.visual.at(0).positions.at(0) == Point{0, -pt(10)}); // a third of the size up
+    CHECK_FALSE(fragment(0, 1).labelLook);
+    CHECK(fragment(0, 1).lines.at(0).line->parts.at(0).shown == u"1");
+    CHECK(fragment(1, 0).lines.at(0).line->parts.at(0).shown == std::u16string(20, u'c'));
+}
+
 TEST_CASE("notes are numbered through the document") {
     const Piece note = obj(NoteRef{{2}, false});
     const LayoutState state = laidOut(pages(p({note, note}), p({note})));

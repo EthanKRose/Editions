@@ -329,8 +329,11 @@ private:
 
     Ref<Fragment> fragmentOf(const Piece& piece) {
         const Flow& flow = flowOf(piece.first.leaf);
-        Fragment result{
-            leaves()[piece.first.leaf].id(), flow.content ? flow.props : nullptr, flow.content, {}};
+        Fragment result{leaves()[piece.first.leaf].id(),
+                        flow.content ? flow.props : nullptr,
+                        flow.content,
+                        {},
+                        flow.labelLook};
         result.lines.reserve(piece.lines);
         Emu y = 0;
         for (std::size_t i = 0; i < piece.lines; ++i) {

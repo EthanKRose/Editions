@@ -88,6 +88,7 @@ struct LoadedFace {
     double ascent = 0, descent = 0, leading = 0;
 };
 
+std::uint32_t headChecksum(const QRawFont& font); // see FontId
 Emu scaled(double pixels, Emu size);
 FontMetrics scaled(const LoadedFace& face, Emu size);
 QFont toFont(const FontRequest& request, bool ligatures = true);
@@ -116,6 +117,10 @@ public:
         return scaled(loaded_[load(QRawFont::fromFont(toFont(font)))],
                       std::clamp(font.size, minSize, maxSize));
     }
+
+    // The font of a face in what this shaper made last, or null. Valid until the next call of another
+    // function.
+    const QRawFont* find(const FontId& id) const;
 
 private:
     std::shared_ptr<const ShapedParagraph> shapeParagraph(std::u16string_view text,

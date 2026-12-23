@@ -34,7 +34,8 @@ struct Atom {
 struct Segment {
     std::uint32_t begin = 0; // in the display text
     Ref<ShapedText> shaped;
-    std::uint32_t length = 0; // of the shaped text
+    std::uint32_t length = 0;  // of the shaped text
+    std::u16string shown = {}; // that text, if an item shows it
 };
 
 // Of a list item. Not inside Breaker, which has an optional one: Clang could not tell there that a member
@@ -219,7 +220,7 @@ private:
         span.begin = 0;
         span.end = static_cast<std::uint32_t>(text.size());
         atom.segment = static_cast<std::uint32_t>(segments_.size());
-        segments_.push_back({atom.begin, shaper_.shape(text, {&span, 1}, direction()), span.end});
+        segments_.push_back({atom.begin, shaper_.shape(text, {&span, 1}, direction()), span.end, text});
         return std::max<Emu>(shaper_.line(*segments_.back().shaped, 0, span.end).width, 0);
     }
 
@@ -260,6 +261,10 @@ private:
         label_->part.width = label_->part.glyphs.width;
         label_->metrics = shaper_.metrics(span.font);
         label_->shift = baselineShift(*input_.labelLook, span.font.size);
+        for (GlyphSpan& each : label_->part.glyphs.visual)
+            for (Point& position : each.positions)
+                position.y -= label_->shift;
+        label_->part.shown = text;
         const Emu width = label_->part.width - space;
         const Emu before = label.alignment == Alignment::Center ? width / 2
                            : label.alignment == Alignment::End  ? width
@@ -401,8 +406,10 @@ private:
                 part.kind = LinePart::Kind::Object;
                 if (atom.item->kind == ItemKind::Image)
                     part.height = limited(std::get<Ref<Image>>(atom.item->object)->height);
-                else if (atom.segment != Atom::noSegment)
+                else if (atom.segment != Atom::noSegment) {
                     part.glyphs = shownOf(atom);
+                    part.shown = segments_[atom.segment].shown;
+                }
             }
             part.x = used;
             used += part.width;
