@@ -184,10 +184,15 @@ if(BUILD_TESTING)
     de_set_warnings(layout_controller_test)
     catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
 
-    add_executable(main_window_test tests/ui/main_window_test.cpp)
-    target_link_libraries(main_window_test PRIVATE de_app Qt6::Widgets Qt6::Test)
-    de_set_warnings(main_window_test)
-    add_test(NAME ui_main_window COMMAND main_window_test)
+    foreach(name IN ITEMS main_window page_canvas)
+        add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h)
+        target_include_directories(${name}_test PRIVATE tests)
+        target_link_libraries(${name}_test PRIVATE de_app de_platform Qt6::Widgets Qt6::Test)
+        de_set_warnings(${name}_test)
+        add_test(NAME ui_${name} COMMAND ${name}_test)
+        list(APPEND ui_tests ui_${name})
+        list(APPEND ui_autogen ${name}_test_autogen)
+    endforeach()
     # Without the second variable, Windows sends Qt's test output to the debugger and CTest shows nothing.
     set(ui_test_environment QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1)
     if(WIN32)  # the offscreen platform does not look for the system's fonts there
@@ -204,7 +209,7 @@ if(BUILD_TESTING)
         COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:editions> "-DEXPECT=window shown: Editions" -DEXIT=zero
             -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
 
-    set_tests_properties(ui_main_window ui_editions_starts
+    set_tests_properties(${ui_tests} ui_editions_starts
         PROPERTIES ENVIRONMENT "${ui_test_environment}" RUN_SERIAL ON)  # their timers dislike a loaded machine
     set_property(TEST ui_editions_starts APPEND PROPERTY ENVIRONMENT
         QT_PLUGIN_PATH=${PROJECT_BINARY_DIR}/test_plugins QT_QPA_GENERIC_PLUGINS=startup_probe)
@@ -231,5 +236,5 @@ endif()
 
 include(cmake/Lint.cmake)
 if(BUILD_TESTING)
-    add_dependencies(tidy main_window_test_autogen startup_probe_autogen)  # clang-tidy reads the .moc the test includes
+    add_dependencies(tidy ${ui_autogen} startup_probe_autogen)  # clang-tidy reads the .moc the test includes
 endif()

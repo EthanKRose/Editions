@@ -1,0 +1,288 @@
+#include "app/page_canvas.h"
+
+#include <QNativeGestureEvent>
+#include <QPaintEvent>
+#include <QPainter>
+#include <QPalette>
+#include <QScrollBar>
+#include <QWheelEvent>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <functional>
+#include <iterator>
+#include <utility>
+
+namespace de {
+
+namespace {
+
+constexpr double margin = 24, gap = 16; // around and between the pages, in logical pixels
+constexpr double zoomSteps[] = {0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4};
+// For one page. Pages near this are higher than most screens, so there are few at once.
+constexpr double maxPictureBytes = 64.0 * 1024 * 1024;
+
+} // namespace
+
+PageCanvas::PageCanvas(DocumentSession& session, QWidget* parent)
+    : QAbstractScrollArea(parent), session_(session) {
+    setAccessibleName(tr("Document"));
+    setFocusPolicy(Qt::StrongFocus);
+    setFrameShape(QFrame::NoFrame);
+    viewport()->setBackgroundRole(QPalette::Dark);
+    horizontalScrollBar()->setSingleStep(20);
+    verticalScrollBar()->setSingleStep(20);
+
+    neighbours_.setSingleShot(true);
+    connect(&neighbours_, &QTimer::timeout, this, [this] {
+        const auto [first, last] = visiblePages();
+        if (first > 0)
+            refresh(first - 1);
+        if (last < places_.size())
+            refresh(last);
+    });
+    gesture_.setSingleShot(true);
+    gesture_.setInterval(std::chrono::milliseconds{150});
+    connect(&gesture_, &QTimer::timeout, viewport(), qOverload<>(&QWidget::update));
+    connect(&session_.layout(), &LayoutController::layoutChanged, this, &PageCanvas::showLayout);
+    arrange();
+}
+
+// ---- Where the pages are ----
+
+double PageCanvas::snapped(double length) const {
+    return std::round(length * devicePixelRatioF()) / devicePixelRatioF();
+}
+
+bool PageCanvas::arrange() {
+    std::vector<QRectF> places;
+    double top = margin, width = 0;
+    for (const Ref<PageLayout>& page : session_.layout().pages()) {
+        const QSizeF size(snapped(toPoints(page->width) * scale()),
+                          snapped(toPoints(page->height) * scale()));
+        places.emplace_back(QPointF(-size.width() / 2, top), size);
+        top += size.height() + gap;
+        width = std::max(width, size.width());
+    }
+    const bool isNew = places != places_;
+    places_ = std::move(places);
+
+    const auto setUp = [](QScrollBar& bar, double content, int view) {
+        bar.setPageStep(view);
+        bar.setRange(0, std::max(0, static_cast<int>(std::ceil(content)) - view));
+    };
+    setUp(*verticalScrollBar(), top - gap + margin, viewport()->height());
+    setUp(*horizontalScrollBar(), width + 2 * margin, viewport()->width());
+    return isNew;
+}
+
+QRectF PageCanvas::pageRect(std::size_t page) const {
+    if (page >= places_.size())
+        return {};
+    const QScrollBar& bar = *horizontalScrollBar();
+    const double middle = (viewport()->width() + bar.maximum()) / 2.0 - bar.value();
+    const QRectF& place = places_[page];
+    return {QPointF(snapped(middle + place.x()), snapped(place.y() - verticalScrollBar()->value())),
+            place.size()};
+}
+
+QRectF PageCanvas::toViewport(std::size_t page, const Rect& rect) const {
+    const QPointF corner(toPoints(rect.x), toPoints(rect.y));
+    return {pageRect(page).topLeft() + corner * scale(),
+            QSizeF(toPoints(rect.width), toPoints(rect.height)) * scale()};
+}
+
+PageCanvas::PageRange PageCanvas::visiblePages() const {
+    const double top = verticalScrollBar()->value();
+    const auto first = std::ranges::upper_bound(places_, top, {}, &QRectF::bottom);
+    const auto last = std::ranges::lower_bound(places_, top + viewport()->height(), {}, &QRectF::top);
+    const auto indexOf = [this](auto place) { return static_cast<std::size_t>(place - places_.begin()); };
+    return {indexOf(first), std::max(indexOf(first), indexOf(last))};
+}
+
+PageCanvas::Place PageCanvas::placeAt(QPointF at) const {
+    const double y = at.y() + verticalScrollBar()->value();
+    const auto next = std::ranges::upper_bound(places_, y + gap / 2, {}, &QRectF::top);
+    const auto page = static_cast<std::size_t>(std::max<std::ptrdiff_t>(next - places_.begin() - 1, 0));
+    const QPointF point = (at - pageRect(page).topLeft()) / scale();
+    return {page, {fromPoints(point.x()), fromPoints(point.y())}};
+}
+
+std::size_t PageCanvas::currentPage() const {
+    const QRectF view = viewport()->rect().toRectF();
+    const auto [first, last] = visiblePages();
+    for (std::size_t page = first; page < last; ++page)
+        if (view.contains(QPointF(view.center().x(), pageRect(page).center().y())))
+            return page;
+    return placeAt(view.center()).page;
+}
+
+void PageCanvas::viewMoved() {
+    session_.layout().setVisibleEnd(std::max<std::size_t>(visiblePages().last, 1));
+    Q_EMIT viewChanged();
+}
+
+void PageCanvas::showLayout(std::size_t first, std::size_t last) {
+    if (arrange()) {
+        viewport()->update();
+    } else {
+        const PageRange visible = visiblePages();
+        for (std::size_t page = std::max(first, visible.first); page < std::min(last, visible.last); ++page)
+            if (const std::optional<Rect> area = refresh(page))
+                viewport()->update(toViewport(page, *area).toAlignedRect());
+    }
+    viewMoved();
+}
+
+// ---- Zoom ----
+
+void PageCanvas::setZoom(double zoom, QPointF fixed) {
+    const Place place = placeAt(fixed);
+    zoom_ = std::clamp(zoom, minZoom, maxZoom);
+    arrange();
+    const QPointF moved = toViewport(place.page, {place.point.x, place.point.y, 0, 0}).topLeft() - fixed;
+    horizontalScrollBar()->setValue(horizontalScrollBar()->value() + qRound(moved.x()));
+    verticalScrollBar()->setValue(verticalScrollBar()->value() + qRound(moved.y()));
+    viewport()->update();
+    viewMoved();
+}
+
+void PageCanvas::setZoom(double zoom) { setZoom(zoom, viewport()->rect().toRectF().center()); }
+
+void PageCanvas::zoomIn() {
+    const auto* next = std::ranges::upper_bound(zoomSteps, zoom_);
+    if (next != std::end(zoomSteps))
+        setZoom(*next);
+}
+
+void PageCanvas::zoomOut() {
+    const auto* here = std::ranges::lower_bound(zoomSteps, zoom_);
+    if (here != std::begin(zoomSteps))
+        setZoom(*std::prev(here));
+}
+
+// ---- Pictures ----
+
+std::vector<std::size_t> PageCanvas::cachedPages() const {
+    std::vector<std::size_t> result;
+    for (const auto& [page, picture] : pictures_)
+        if (!picture.pixmap.isNull())
+            result.push_back(page);
+    return result;
+}
+
+std::optional<Rect> PageCanvas::refresh(std::size_t index) {
+    const Ref<PageLayout>& page = session_.layout().pages()[index];
+    Picture& picture = pictures_[index];
+    const double pixels = devicePixelRatioF();
+    const double exact = scale() * pixels;
+    Rect area{0, 0, page->width, page->height};
+    if (picture.page && picture.scale == exact && picture.page->width == page->width &&
+        picture.page->height == page->height) {
+        const Ref<PageLayout> before = std::exchange(picture.page, page);
+        const std::optional<Rect> changed = before == page ? std::nullopt : changedArea(*before, *page);
+        if (!changed)
+            return {};
+        area = *changed;
+    } else {
+        picture = {page, exact, {}};
+        const QSizeF size = places_[index].size() * pixels;
+        if (size.width() * size.height() * 4 <= maxPictureBytes) {
+            picture.pixmap = QPixmap(size.toSize());
+            picture.pixmap.setDevicePixelRatio(pixels);
+        }
+    }
+    if (!picture.pixmap.isNull()) {
+        QPainter painter(&picture.pixmap);
+        drawPage(painter, *page, toViewport(index, area).translated(-pageRect(index).topLeft()));
+    }
+    return area;
+}
+
+// The painter begins at the corner of the page. The area is in logical pixels from there.
+void PageCanvas::drawPage(QPainter& painter, const PageLayout& page, const QRectF& area) {
+    // Whole device pixels, or else an edge would mix the old picture with the new one.
+    const double pixels = devicePixelRatioF();
+    const QRectF all = QRectF(area.topLeft() * pixels, area.size() * pixels).toAlignedRect().toRectF();
+    const QRectF whole(all.topLeft() / pixels, all.size() / pixels);
+    painter.fillRect(whole, Qt::white);
+    painter.scale(scale(), scale());
+    const auto length = [this](double value) { return fromPoints(value / scale()); };
+    painter_.paint(
+        painter, page,
+        {Rect{length(whole.x()), length(whole.y()), length(whole.width()), length(whole.height())}});
+}
+
+// ---- Events ----
+
+void PageCanvas::paintEvent(QPaintEvent* event) {
+    const auto [first, last] = visiblePages();
+    std::erase_if(pictures_,
+                  [first, last](const auto& each) { return each.first + 1 < first || each.first > last; });
+    QPainter painter(viewport());
+    for (std::size_t page = first; page < last; ++page) {
+        const QRectF place = pageRect(page);
+        painter.fillRect(place.adjusted(-1, -1, 1, 1), palette().color(QPalette::Mid)); // a thin frame
+        const QRectF area = place & event->rect().toRectF();
+        if (area.isEmpty())
+            continue;
+        const auto known = pictures_.find(page);
+        if (gesture_.isActive() && known != pictures_.end() && !known->second.pixmap.isNull()) {
+            const QPixmap& pixmap = known->second.pixmap;
+            painter.setRenderHint(QPainter::SmoothPixmapTransform);
+            painter.drawPixmap(place, pixmap, pixmap.rect().toRectF());
+            continue;
+        }
+        refresh(page);
+        const Picture& picture = pictures_[page];
+        if (picture.pixmap.isNull()) {
+            painter.save();
+            painter.translate(place.topLeft());
+            painter.setClipRect(QRectF(QPointF(), place.size()));
+            drawPage(painter, *picture.page, area.translated(-place.topLeft()));
+            painter.restore();
+        } else {
+            painter.drawPixmap(place.topLeft(), picture.pixmap);
+        }
+    }
+    if (!gesture_.isActive())
+        neighbours_.start(0);
+}
+
+void PageCanvas::resizeEvent(QResizeEvent* /*event*/) {
+    arrange();
+    viewMoved();
+}
+
+void PageCanvas::scrollContentsBy(int /*dx*/, int /*dy*/) {
+    viewport()->update();
+    viewMoved();
+}
+
+void PageCanvas::wheelEvent(QWheelEvent* event) {
+    if (!event->modifiers().testFlag(Qt::ControlModifier)) {
+        QAbstractScrollArea::wheelEvent(event);
+        return;
+    }
+    gesture_.start();
+    setZoom(zoom_ * std::pow(1.1, event->angleDelta().y() / 120.0), event->position());
+    event->accept();
+}
+
+bool PageCanvas::viewportEvent(QEvent* event) {
+    if (event->type() == QEvent::NativeGesture) {
+        const auto& gesture = static_cast<const QNativeGestureEvent&>(*event);
+        if (gesture.gestureType() == Qt::ZoomNativeGesture) {
+            gesture_.start();
+            setZoom(zoom_ * (1 + gesture.value()), gesture.position());
+            return true;
+        }
+    } else if (event->type() == QEvent::DevicePixelRatioChange) {
+        arrange();
+        viewport()->update();
+    }
+    return QAbstractScrollArea::viewportEvent(event);
+}
+
+} // namespace de

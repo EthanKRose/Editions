@@ -1,27 +1,51 @@
 #include "app/main_window.h"
 
-#include <QAction>
-#include <QApplication>
-#include <QKeySequence>
+#include "app/action_registry.h"
+#include "app/page_canvas.h"
+
+#include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
+#include <QStatusBar>
+
+#include <utility>
 
 namespace de {
 
-MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+MainWindow::MainWindow(Document document, LayoutTools tools)
+    : session_(std::move(document), std::move(tools)), canvas_(new PageCanvas(session_, this)),
+      actions_(new ActionRegistry(*canvas_, this)), page_(new QLabel(this)), zoom_(new QLabel(this)) {
     setWindowTitle(tr("Editions"));
     resize(1024, 768);
+    setCentralWidget(canvas_);
+    canvas_->setFocus();
 
-    QMenu* file = menuBar()->addMenu(tr("&File"));
-    QAction* quit = file->addAction(tr("&Quit"));
-    quit->setMenuRole(QAction::QuitRole);
-    auto keys = QKeySequence::keyBindings(QKeySequence::Quit);
-    if (keys.isEmpty()) // Windows has no standard Quit key
-        keys = {QKeySequence(Qt::CTRL | Qt::Key_Q)};
-    quit->setShortcuts(keys);
-    // Asks every window to close first; one that refuses keeps the app open. Queued, so that no window
-    // closes inside its own menu's event handler.
-    connect(quit, &QAction::triggered, qApp, &QApplication::quit, Qt::QueuedConnection);
+    QMenu* menu = nullptr;
+    for (const ActionRegistry::Entry& entry : actions_->entries()) {
+        if (!menu || menu->title() != entry.menu)
+            menu = menuBar()->addMenu(entry.menu);
+        menu->addAction(entry.action);
+    }
+
+    statusBar()->addPermanentWidget(page_);
+    statusBar()->addPermanentWidget(zoom_);
+    connect(canvas_, &PageCanvas::viewChanged, this, &MainWindow::showView);
+    connect(&session_.layout(), &LayoutController::layoutFailed, this,
+            [this] { statusBar()->showMessage(tr("Not all pages can be shown. The text is safe.")); });
+    connect(&session_.layout(), &LayoutController::layoutChanged, this, [this] {
+        if (session_.layout().state().isComplete())
+            statusBar()->clearMessage();
+    });
+    showView();
+}
+
+// The canvas goes before the session that it shows.
+MainWindow::~MainWindow() { delete canvas_; }
+
+void MainWindow::showView() {
+    page_->setText(tr("Page %1 of %2").arg(canvas_->currentPage() + 1).arg(session_.layout().pages().size()));
+    zoom_->setText(tr("%1%").arg(qRound(canvas_->zoom() * 100)));
+    actions_->refresh();
 }
 
 } // namespace de
