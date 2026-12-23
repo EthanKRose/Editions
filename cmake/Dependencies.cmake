@@ -6,6 +6,10 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
 
 if(BUILD_TESTING)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
+    if(NOT TARGET Qt6::GuiPrivate)  # a package of its own since Qt 6.10
+        set(QT_NO_PRIVATE_MODULE_WARNING ON)  # one test needs it, the app does not
+        find_package(Qt6 6.8 REQUIRED COMPONENTS GuiPrivate)
+    endif()
 
     # SYSTEM keeps our warnings and clang-tidy out of Catch2's headers.
     FetchContent_Declare(Catch2

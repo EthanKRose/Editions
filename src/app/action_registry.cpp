@@ -38,7 +38,8 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
 
     add(
         "undo", edit, tr("&Undo"), QKeySequence::keyBindings(QKeySequence::Undo),
-        [&canvas] { canvas.undo(); }, [&session] { return session.editor().undoLabel().has_value(); });
+        [&canvas] { canvas.undo(); },
+        [&canvas, &session] { return canvas.isComposing() || session.editor().undoLabel().has_value(); });
     add(
         "redo", edit, tr("&Redo"), QKeySequence::keyBindings(QKeySequence::Redo),
         [&canvas] { canvas.redo(); }, [&session] { return session.editor().redoLabel().has_value(); });
@@ -64,9 +65,9 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
                              bool SelectionLook::* isOn, RunPropsPatch (*patchTo)(bool)) {
         QAction* action =
             add(id, format, text, QKeySequence::keyBindings(key), [&canvas, &session, isOn, patchTo] {
-                const Leaves& leaves = *session.layout().state().leaves;
                 canvas.run(
                     [&](const EditContext& context) {
+                        const Leaves& leaves = *session.layout().state().leaves;
                         return applyRunProps(context, patchTo(!(lookOf(context, leaves).*isOn)));
                     },
                     canvas.caret().affinity);

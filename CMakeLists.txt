@@ -187,8 +187,8 @@ if(BUILD_TESTING)
     de_set_warnings(layout_controller_test)
     catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
 
-    foreach(name IN ITEMS main_window page_canvas editing)
-        add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h)
+    foreach(name IN ITEMS main_window page_canvas editing input_method)
+        add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h tests/ui/editing.h)
         target_include_directories(${name}_test PRIVATE tests)
         target_link_libraries(${name}_test PRIVATE de_app de_platform Qt6::Widgets Qt6::Test)
         de_set_warnings(${name}_test)
@@ -196,6 +196,7 @@ if(BUILD_TESTING)
         list(APPEND ui_tests ui_${name})
         list(APPEND ui_autogen ${name}_test_autogen)
     endforeach()
+    target_link_libraries(input_method_test PRIVATE Qt6::GuiPrivate)  # to stand in for an input method
     # Without the second variable, Windows sends Qt's test output to the debugger and CTest shows nothing.
     set(ui_test_environment QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1)
     if(WIN32)  # the offscreen platform does not look for the system's fonts there

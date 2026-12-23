@@ -59,7 +59,10 @@ public:
     void setDocument(Document document);
     // The next version. Lays out at once until the pages agree with the old ones, or else to the end of the
     // visible pages or of the budget, but at least the paragraph where the change begins.
-    void documentChanged(const Change& change);
+    void documentChanged(const Change& change) { showVersion(change.after); }
+    // The same for any version, also one that the editor does not have, such as a preview. It becomes the
+    // base for the next one, which is right for all: only the pages count, not where they come from.
+    void showVersion(const Document& document) { layOut(document, false); }
     // Layout is urgent up to this page, which is not one of them.
     void setVisibleEnd(std::size_t page) { visibleEnd_ = page; }
     // Before a Geometry is asked about a click, a caret or a key, the place must be in state(). These two see

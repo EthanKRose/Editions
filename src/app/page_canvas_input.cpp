@@ -79,7 +79,8 @@ const Leaf* findLeaf(const LayoutState& state, BlockId block) {
 
 // ---- Commands ----
 
-void PageCanvas::run(const Command& command, Affinity caret) {
+bool PageCanvas::run(const Command& command, Affinity caret) {
+    endComposition();
     Editor& editor = session_.editor();
     QString reason;
     try {
@@ -90,18 +91,20 @@ void PageCanvas::run(const Command& command, Affinity caret) {
     }
     if (!reason.isEmpty()) {
         Q_EMIT message(tr("Nothing was changed: %1.").arg(reason));
-        return;
+        return false;
     }
     affinity_ = caret;
     wantedX_.reset();
     Q_EMIT message({});
     showCaret(true);
+    return true;
 }
 
 void PageCanvas::undo() { travel(true); }
 void PageCanvas::redo() { travel(false); }
 
 void PageCanvas::travel(bool isUndo) {
+    endComposition();
     Editor& editor = session_.editor();
     if (!(isUndo ? editor.undoLabel() : editor.redoLabel()))
         return;
@@ -126,6 +129,7 @@ void PageCanvas::select(Position anchor, Caret head, bool isScrolling) {
 }
 
 void PageCanvas::selectAll() {
+    endComposition();
     const auto isText = [](const Leaf& leaf) { return leaf.paragraph != nullptr; };
     const std::vector<Leaf>& leaves = session_.layout().state().leaves->all;
     const auto first = std::ranges::find_if(leaves, isText);
@@ -137,6 +141,7 @@ void PageCanvas::selectAll() {
 }
 
 void PageCanvas::move(Move move, bool isSelecting) {
+    endComposition();
     LayoutController& layout = session_.layout();
     const Selection selection = session_.editor().selection();
     if (!isSelecting && selection.anchor != selection.head && (move == Move::Left || move == Move::Right)) {
@@ -173,6 +178,7 @@ void PageCanvas::move(Move move, bool isSelecting) {
 }
 
 void PageCanvas::movePage(bool isDown, bool isSelecting) {
+    endComposition();
     session_.layout().ensureLaidOut(session_.editor().selection().head);
     if (!caretRect_)
         return;
@@ -229,7 +235,10 @@ void PageCanvas::focusInEvent(QFocusEvent* /*event*/) {
     viewport()->update();
 }
 
-void PageCanvas::focusOutEvent(QFocusEvent* /*event*/) {
+void PageCanvas::focusOutEvent(QFocusEvent* event) {
+    // Behind a menu the text can go on, and what is chosen there ends it if need be.
+    if (event->reason() != Qt::PopupFocusReason && event->reason() != Qt::MenuBarFocusReason)
+        endComposition();
     blink_.stop();
     viewport()->update();
 }
@@ -256,6 +265,7 @@ std::pair<Position, Position> PageCanvas::unitAt(const Caret& caret) const {
 }
 
 void PageCanvas::press(QPointF at, Unit unit) {
+    endComposition();
     const std::optional<Caret> caret = caretAt(at);
     if (!caret)
         return;
@@ -267,6 +277,7 @@ void PageCanvas::press(QPointF at, Unit unit) {
 }
 
 void PageCanvas::drag(QPointF to) {
+    endComposition();
     const std::optional<Caret> caret = caretAt(to);
     if (!caret || !dragged_)
         return;
@@ -291,6 +302,7 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
         (event->position() - doubleClickedAt_).manhattanLength() <= hints.mouseDoubleClickDistance();
     doubleClickTime_.reset();
     if (event->modifiers().testFlag(Qt::ShiftModifier)) {
+        endComposition();
         const Position anchor = session_.editor().selection().anchor;
         unit_ = Unit::Character;
         dragged_ = {anchor, anchor};

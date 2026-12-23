@@ -1,18 +1,21 @@
 #pragma once
 
 #include "app/document_session.h"
+#include "core/commands/text.h"
 #include "core/edit/editor.h"
 #include "layout/geometry.h"
 #include "layout/layout_state.h"
 #include "platform/page_painter.h"
 
 #include <QAbstractScrollArea>
+#include <QColor>
 #include <QPixmap>
 #include <QPointF>
 #include <QRect>
 #include <QRectF>
 #include <QString>
 #include <QTimer>
+#include <QVariant>
 
 #include <cstddef>
 #include <cstdint>
@@ -25,6 +28,20 @@
 class QPainter;
 
 namespace de {
+
+// Text of an input method that is not in the document yet: the pages show a copy of the document with it.
+struct Composition {
+    QString text;
+    std::optional<TextRange> replaced; // what it takes the place of; empty: the selection
+    Position start;                    // of the text in the copy
+    std::uint32_t caret = 0;           // from there
+    bool isCaretShown = true;
+    struct Marked { // a part that the input method points out
+        int from = 0, length = 0;
+        QColor color;
+    };
+    std::vector<Marked> marked;
+};
 
 // Shows the pages of a document below one another with the caret and the selection, scrolls and zooms them,
 // and turns keys and the mouse into commands (docs/SPEC.md 10). The caret of the document is the head of the
@@ -58,11 +75,14 @@ public:
     // Changes the document, as one undo step or as a part of the typing before, and shows the caret, which
     // then stands beside that character. If that is refused, it says so in message().
     using Command = std::function<Transaction(const EditContext&)>;
-    void run(const Command& command, Affinity caret = Affinity::After);
+    bool run(const Command& command, Affinity caret = Affinity::After); // false if it is refused
     void undo();
     void redo();
     void selectAll(); // without scrolling
     Caret caret() const { return {session_.editor().selection().head, affinity_}; }
+    // Whether an input method has text that is not in the document yet.
+    bool isComposing() const { return composition_.has_value(); }
+    QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 
 Q_SIGNALS:
     // The document, the selection, the zoom, the pages or the part of them that is shown may be others.
@@ -81,6 +101,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
+    void inputMethodEvent(QInputMethodEvent* event) override;
     void focusInEvent(QFocusEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
     bool focusNextPrevChild(bool next) override; // no: Tab is text here
@@ -111,13 +132,24 @@ private:
     void viewMoved();
     void showLayout(std::size_t first, std::size_t last); // these pages are new
     std::optional<Rect> refresh(std::size_t page);        // the picture; returns what changed on the page
-    void drawSelection(QPainter& painter, std::size_t page);
+    void shade(QPainter& painter, std::size_t page, const std::vector<PageRect>& rects, const QColor& color);
     void drawPage(QPainter& painter, const PageLayout& page, const QRectF& area);
 
     QRect caretArea() const;          // empty if it is nowhere
     void measure();                   // where the caret and the selection are
     void showCaret(bool isScrolling); // after a change of the document or the selection
     void restartBlinking();
+    Caret shownCaret() const; // that of the document or of the composed text
+
+    // Input methods, in page_canvas_ime.cpp. A composition ends before anything else happens to the document,
+    // the selection or the focus. Then its text is committed.
+    void compose(const QInputMethodEvent& event, std::optional<TextRange> replaced);
+    void commit(const QString& text, std::optional<TextRange> replaced);
+    void endComposition();
+    void dropComposition(); // and show the document
+    void resetInputMethod();
+    TextRange rangeOf(const QInputMethodEvent& event) const; // that it replaces
+    void drawComposition(QPainter& painter, std::size_t page);
 
     // What is selected at once: with the mouse, by one, two or three clicks.
     enum class Unit : std::uint8_t { Character, Word, Paragraph };
@@ -146,12 +178,16 @@ private:
     QPointF doubleClickedAt_;
     std::optional<std::uint64_t> doubleClickTime_; // of the event, in ms
 
+    std::optional<Composition> composition_;
+    bool isResetting_ = false; // what the input method sends now is not wanted
+
     PagePainter painter_;
     double zoom_ = 1;
     std::vector<QRectF> places_; // of the pages, from the top of the document and the middle of its width
     std::map<std::size_t, Picture> pictures_;
     QTimer neighbours_; // draws the pages beside the visible ones when there is time
     QTimer gesture_;    // runs while the user zooms: pictures are scaled, and drawn again when it ends
+    Subscription changes_;
 };
 
 } // namespace de

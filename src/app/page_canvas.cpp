@@ -35,6 +35,8 @@ PageCanvas::PageCanvas(DocumentSession& session, QWidget* parent)
     : QAbstractScrollArea(parent), session_(session) {
     setAccessibleName(tr("Document"));
     setFocusPolicy(Qt::StrongFocus);
+    setAttribute(Qt::WA_InputMethodEnabled);
+    setInputMethodHints(Qt::ImhMultiLine);
     setFrameShape(QFrame::NoFrame);
     viewport()->setBackgroundRole(QPalette::Dark);
     horizontalScrollBar()->setSingleStep(20);
@@ -59,6 +61,14 @@ PageCanvas::PageCanvas(DocumentSession& session, QWidget* parent)
     dragScroll_.setInterval(std::chrono::milliseconds{30});
     connect(&dragScroll_, &QTimer::timeout, this, &PageCanvas::scrollWhileDragging);
     viewport()->setCursor(Qt::IBeamCursor);
+    // Comes after the layout of the new version, for which the session registered first.
+    changes_ = session_.editor().onChange([this](const Change& /*change*/) {
+        if (!composition_)
+            return;
+        composition_.reset();
+        resetInputMethod();
+        showCaret(false);
+    });
     arrange();
     measure();
 }
@@ -134,6 +144,7 @@ std::size_t PageCanvas::currentPage() const {
 
 void PageCanvas::viewMoved() {
     session_.layout().setVisibleEnd(std::max<std::size_t>(visiblePages().last, 1));
+    updateMicroFocus(); // the caret may have moved
     Q_EMIT viewChanged();
 }
 
@@ -253,17 +264,16 @@ void PageCanvas::drawPage(QPainter& painter, const PageLayout& page, const QRect
 }
 
 // The ink of the page stays as it is, and the paper gets the color.
-void PageCanvas::drawSelection(QPainter& painter, std::size_t page) {
+void PageCanvas::shade(QPainter& painter, std::size_t page, const std::vector<PageRect>& rects,
+                       const QColor& color) {
     QPainterPath path; // one, so that no place gets the color twice
     path.setFillRule(Qt::WindingFill);
-    for (const PageRect& each : selected_)
+    for (const PageRect& each : rects)
         if (each.page == page)
             path.addRect(toViewport(page, each.rect));
     if (path.isEmpty())
         return;
     // Mixed with white until black text can be read on it, and more in a window without the focus.
-    const QColor color =
-        palette().color(hasFocus() ? QPalette::Active : QPalette::Inactive, QPalette::Highlight);
     const float white = std::max(hasFocus() ? 0.F : 0.5F, 1 - 0.3F / std::max(1 - color.lightnessF(), 0.3F));
     const auto mixed = [white](float part) { return part + (1 - part) * white; };
     painter.save();
@@ -285,14 +295,24 @@ QRect PageCanvas::caretArea() const {
             qRound(place.bottom()) - top};
 }
 
+Caret PageCanvas::shownCaret() const {
+    if (!composition_)
+        return caret();
+    Position place = composition_->start;
+    place.offset += composition_->caret;
+    return {place, composition_->caret > 0 ? Affinity::Before : Affinity::After};
+}
+
 void PageCanvas::measure() {
     const Geometry geometry(session_.layout().state());
-    std::vector<PageRect> selected = geometry.selectionRects(session_.editor().selection());
+    std::vector<PageRect> selected;
+    if (!composition_) // which takes the place of the selection
+        selected = geometry.selectionRects(session_.editor().selection());
     if (selected != selected_) {
         selected_ = std::move(selected);
         viewport()->update();
     }
-    if (const std::optional<PageRect> now = geometry.caretRect(caret()); now != caretRect_) {
+    if (const std::optional<PageRect> now = geometry.caretRect(shownCaret()); now != caretRect_) {
         viewport()->update(caretArea());
         caretRect_ = now;
         viewport()->update(caretArea());
@@ -300,9 +320,10 @@ void PageCanvas::measure() {
 }
 
 void PageCanvas::showCaret(bool isScrolling) {
-    session_.layout().ensureLaidOut(session_.editor().selection().head);
+    session_.layout().ensureLaidOut(shownCaret().position);
     measure();
     restartBlinking();
+    updateMicroFocus();
     if (isScrolling && caretRect_) {
         constexpr int around = 10;
         const auto scroll = [](QScrollBar& bar, int from, int to, int length) {
@@ -335,6 +356,12 @@ void PageCanvas::paintEvent(QPaintEvent* event) {
     std::erase_if(pictures_,
                   [first, last](const auto& each) { return each.first + 1 < first || each.first > last; });
     QPainter painter(viewport());
+    const QColor highlight =
+        palette().color(hasFocus() ? QPalette::Active : QPalette::Inactive, QPalette::Highlight);
+    const auto drawMarks = [&](std::size_t page) {
+        shade(painter, page, selected_, highlight);
+        drawComposition(painter, page);
+    };
     for (std::size_t page = first; page < last; ++page) {
         const QRectF place = pageRect(page);
         painter.fillRect(place.adjusted(-1, -1, 1, 1), palette().color(QPalette::Mid)); // a thin frame
@@ -350,17 +377,18 @@ void PageCanvas::paintEvent(QPaintEvent* event) {
             painter.drawPixmap(
                 QRectF(place.topLeft() + part.topLeft().toPointF() * larger, part.size().toSizeF() * larger),
                 pixmap, pixmap.rect().toRectF());
-            drawSelection(painter, page);
+            drawMarks(page);
             continue;
         }
         refresh(page);
         const Picture& picture = pictures_[page];
         painter.drawPixmap(place.topLeft() + picture.part.topLeft().toPointF() / devicePixelRatioF(),
                            picture.pixmap);
-        drawSelection(painter, page);
+        drawMarks(page);
     }
     const Selection& selection = session_.editor().selection();
-    if (isCaretOn_ && hasFocus() && selection.anchor == selection.head)
+    const bool hasCaret = composition_ ? composition_->isCaretShown : selection.anchor == selection.head;
+    if (isCaretOn_ && hasFocus() && hasCaret)
         painter.fillRect(caretArea(), Qt::black);
     if (!gesture_.isActive())
         neighbours_.start(0);

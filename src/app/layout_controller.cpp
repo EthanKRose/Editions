@@ -66,8 +66,6 @@ void LayoutController::setDocument(Document document) {
     layOut(document, true);
 }
 
-void LayoutController::documentChanged(const Change& change) { layOut(change.after, false); }
-
 void LayoutController::layOut(const Document& document, bool isAnother) try {
     ++generation_; // whatever the worker does is out of date
     const auto start = tools_.clock();
