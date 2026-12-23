@@ -75,7 +75,8 @@ public:
         }
 
         result.rows.clear();
-        // Where a merge of cells that went goes on: the next cell starts it.
+        // Below these places a merge starts again: its start went, or the cell above in a row that stays,
+        // whose place a neighbour gets.
         std::vector<std::pair<std::size_t, std::size_t>> lost;
         for (const Ref<Row>& old : table.rows) {
             Row row = *old;
@@ -96,6 +97,9 @@ public:
             gap(props.gridBefore);
             row.cells.clear();
             std::vector<std::pair<std::size_t, std::size_t>> nextLost;
+            const bool isRowLeft =
+                !goes(row.marks) &&
+                std::ranges::any_of(old->cells, [&](const Ref<Cell>& cell) { return !goes(cell->marks); });
             std::uint32_t spare = 0; // of cells that went before the first one left
             for (const Ref<Cell>& each : old->cells) {
                 Cell cell = *each;
@@ -105,7 +109,7 @@ public:
                 const bool isLost = look.verticalMerge == VerticalMerge::Continue &&
                                     std::ranges::find(lost, place) != lost.end();
                 if (goes(row.marks) || goes(cell.marks)) {
-                    if (isLost || look.verticalMerge != VerticalMerge::Continue)
+                    if (isRowLeft || isLost || look.verticalMerge != VerticalMerge::Continue)
                         nextLost.push_back(place);
                     if (row.cells.empty())
                         spare += span;

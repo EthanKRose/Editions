@@ -182,6 +182,35 @@ Ref<Row> withoutCells(const Ref<Row>& row, const std::unordered_set<BlockId>& go
     return shared(std::move(result));
 }
 
+// A merge that goes on below a cell which goes starts again there. Otherwise it could go on in the neighbour
+// that gets the cell's place, and hide its own text.
+void startMergesBelow(std::vector<Ref<Row>>& rows, const std::unordered_set<BlockId>& going) {
+    std::vector<Place> gone; // in the row above, in order
+    for (Ref<Row>& row : rows) {
+        const std::vector<Place> places = placesOf(*row);
+        std::vector<Place> now;
+        Row changed = *row;
+        bool isChanged = false;
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            Ref<Cell>& cell = changed.cells[i];
+            if (going.contains(cell->id)) {
+                now.push_back(places[i]);
+            } else if (cell->props->verticalMerge == VerticalMerge::Continue &&
+                       std::ranges::binary_search(gone, places[i])) {
+                CellProps props = *cell->props;
+                props.verticalMerge = VerticalMerge::Start;
+                Cell start = *cell;
+                start.props = shared(std::move(props));
+                cell = shared(std::move(start));
+                isChanged = true;
+            }
+        }
+        gone = std::move(now);
+        if (isChanged)
+            row = shared(std::move(changed));
+    }
+}
+
 // The table without these rows, cells and columns.
 Table withoutParts(Table table, const std::vector<bool>& isRowGoing, const std::vector<bool>& isColumnGoing,
                    const std::unordered_set<BlockId>& cells, bool keepsWidth, IdSource& ids) {
@@ -198,9 +227,11 @@ Table withoutParts(Table table, const std::vector<bool>& isRowGoing, const std::
         if (end == 0)
             break;
     }
-    if (!cells.empty())
+    if (!cells.empty()) {
+        startMergesBelow(table.rows, cells);
         for (Ref<Row>& row : table.rows)
             row = withoutCells(row, cells);
+    }
     return table;
 }
 

@@ -89,6 +89,11 @@ TEST_CASE("a merge goes on without the rows and cells that go") {
     checkTable(u"@x _a / y ~^b / z ^c", {accept()}, "@x _a / y- / z _c");
     checkTable(u"@_a ~b / ^c d", {accept()}, "@_a- / _c d");
     checkTable(u"@x ~_a / y ^b", {accept()}, "@x- / y _b");
+    // Not into the neighbour that gets the place of the merged cell above, which would hide the text.
+    checkTable(u"~_a @x / ^b ~y / c d", {accept()}, "@x- / _b- / c d");
+    checkTable(u"+_a @x / ^b +y / c d", {reject()}, "@x- / _b- / c d");
+    checkTable(u"_a @x / ~^b y / ^c ~z / d e", {accept()}, "_a @x / y- / _c- / d e");
+    checkTable(u"~_a @x / ^b ~y / ^c ~z / d e", {accept()}, "@x- / _b- / ^c- / d e");
 }
 
 // --- Cells and columns
