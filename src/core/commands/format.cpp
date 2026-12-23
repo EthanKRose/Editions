@@ -167,9 +167,9 @@ public:
         std::map<BlockId, Ref<Paragraph>> changed;
         for (const auto& [paragraph, steps] : changes_)
             changed.emplace(paragraph->id, changedBy(*paragraph, steps));
-        const std::optional<BlockPath> path = findNode(document, changes_.front().paragraph->id);
         Draft draft(document, {});
-        formatInTables(draft, *path->story, changed);
+        if (const std::optional<BlockPath> path = findNode(document, changes_.front().paragraph->id))
+            formatInTables(draft, *path->story, changed);
         std::vector<Step> result = draft.finish(UndoLabel::CharacterFormat).steps;
         for (auto& [paragraph, steps] : changes_)
             if (changed.contains(paragraph->id)) // it is in no table
