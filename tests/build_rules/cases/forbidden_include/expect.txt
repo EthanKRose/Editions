@@ -7,6 +7,7 @@ src/core rule: src/core/bad.cpp:7: forbidden include <windows.h>
 src/core rule: src/core/bad.cpp:8: forbidden include "vector"
 no include rule: src/other/stray.h
 src/core rule: src/core/text.cpp:1: forbidden include <utf8proc.h>
+src/core rule: src/core/text/graphemes.h:2: forbidden include <utf8proc.h>
 src/core rule: src/core/open.cpp:2: comment opened here is never closed
 src/io/docx rule: src/io/docx/reader.cpp:1: forbidden include <QString>
 src/platform rule: src/platform/shaper.cpp:1: forbidden include <QtWidgets/QWidget>

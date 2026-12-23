@@ -1,0 +1,17 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace de {
+
+// How far commands and importers let a document grow (SPEC 5.5, 8.6). Whoever nests blocks, adds columns or
+// inserts an image checks it at that moment and refuses. A plain value.
+struct DocumentLimits {
+    std::size_t blockNesting = 32; // tables, content controls and contents lists inside one another
+    std::size_t fieldNesting = 32; // fields in the saved results of others
+    std::size_t tableColumns = 1024;
+    std::uint64_t imagePixels = 100'000'000; // width times height
+};
+
+} // namespace de

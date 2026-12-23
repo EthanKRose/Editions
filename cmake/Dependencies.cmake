@@ -17,5 +17,19 @@ if(BUILD_TESTING)
     include(${catch2_SOURCE_DIR}/extras/Catch.cmake)
 endif()
 
+# SPEC 4.1: grapheme breaks and categories for core. Implements Unicode 18.0.0. Static, linked PRIVATE.
+# CACHE because utf8proc's old cmake_minimum_required lets its option() overwrite plain variables.
+set(UTF8PROC_INSTALL OFF CACHE BOOL "" FORCE)
+set(UTF8PROC_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+block()
+    set(BUILD_SHARED_LIBS OFF)
+    FetchContent_Declare(utf8proc
+        URL https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v2.12.0.tar.gz
+        URL_HASH SHA256=f564011d38b2888d583d510b08e69ffa15aa117155db1b9b49ef1dfe1fa25111
+        SYSTEM
+        EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(utf8proc)
+endblock()
+
 # After the fetched code, so only our targets run moc.
 set(CMAKE_AUTOMOC ON)

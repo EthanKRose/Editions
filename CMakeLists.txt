@@ -11,7 +11,8 @@ include(cmake/Warnings.cmake)
 include(cmake/Dependencies.cmake)
 include(cmake/AddLibrary.cmake)
 
-de_add_library(de_core DIR src/core)
+de_add_library(de_core DIR src/core ALLOWED utf8proc)
+target_link_libraries(de_core PRIVATE utf8proc)
 de_add_library(de_app DIR src/app ALLOWED Qt6::Widgets QT_ALLOWED)
 target_link_libraries(de_app PRIVATE Qt6::Widgets)
 
@@ -24,10 +25,100 @@ if(APPLE)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(de_core_tests tests/unit/core/units_test.cpp)
-    target_link_libraries(de_core_tests PRIVATE de_core Catch2::Catch2WithMain)
+    add_executable(de_core_tests
+        tests/unit/core/anchor_test.cpp
+        tests/unit/core/block_list_test.cpp
+        tests/unit/core/commands_random_test.cpp
+        tests/unit/core/comments_test.cpp
+        tests/unit/core/contents_test.cpp
+        tests/unit/core/default_document_test.cpp
+        tests/unit/core/document_test.cpp
+        tests/unit/core/editor_random_test.cpp
+        tests/unit/core/editor_test.cpp
+        tests/unit/core/equality_test.cpp
+        tests/unit/core/field_values_test.cpp
+        tests/unit/core/fields_test.cpp
+        tests/unit/core/format_commands_test.cpp
+        tests/unit/core/graphemes_test.cpp
+        tests/unit/core/legal_text_test.cpp
+        tests/unit/core/list_labels_test.cpp
+        tests/unit/core/mapping_test.cpp
+        tests/unit/core/outline_test.cpp
+        tests/unit/core/paste_random_test.cpp
+        tests/unit/core/paste_test.cpp
+        tests/unit/core/resolve_ranges_test.cpp
+        tests/unit/core/resolve_tables_test.cpp
+        tests/unit/core/resolve_test.cpp
+        tests/unit/core/resolver_test.cpp
+        tests/unit/core/result_test.cpp
+        tests/unit/core/revisions_paste_test.cpp
+        tests/unit/core/revisions_random_test.cpp
+        tests/unit/core/revisions_sequences_random_test.cpp
+        tests/unit/core/revisions_tables_test.cpp
+        tests/unit/core/revisions_test.cpp
+        tests/unit/core/slice_test.cpp
+        tests/unit/core/step_blocks_test.cpp
+        tests/unit/core/step_random_test.cpp
+        tests/unit/core/step_test.cpp
+        tests/unit/core/table_commands_random_test.cpp
+        tests/unit/core/table_commands_test.cpp
+        tests/unit/core/table_repair_test.cpp
+        tests/unit/core/table_style_test.cpp
+        tests/unit/core/text_commands_test.cpp
+        tests/unit/core/units_test.cpp
+        tests/unit/core/validate_random_test.cpp
+        tests/unit/core/validate_test.cpp
+        tests/unit/core/validate_touched_test.cpp)
+    target_include_directories(de_core_tests PRIVATE tests)  # support/build.h
+    # utf8proc: the grapheme property test compares against a plain walk from the start of the text.
+    target_link_libraries(de_core_tests PRIVATE de_core utf8proc Catch2::Catch2WithMain)
+    target_compile_definitions(de_core_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
     de_set_warnings(de_core_tests)
-    catch_discover_tests(de_core_tests EXTRA_ARGS --rng-seed=1)  # one token: a list arrives joined by ";"
+    # one token: a list arrives joined by ";". The timeout catches a grapheme walk that turns quadratic.
+    catch_discover_tests(de_core_tests EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
+
+    # Random edits. The sequences are shared out among several test cases, so that CTest runs them in parallel.
+    add_executable(de_property_tests
+        tests/property/edit_commands.cpp
+        tests/property/generator.cpp
+        tests/property/generator_test.cpp
+        tests/property/revision_laws_test.cpp
+        tests/property/start_document.cpp
+        tests/property/undo_test.cpp)
+    target_include_directories(de_property_tests PRIVATE tests)
+    target_link_libraries(de_property_tests PRIVATE de_core Catch2::Catch2WithMain)
+    target_compile_definitions(de_property_tests PRIVATE
+        DE_PROPERTY_SEQUENCES=$<IF:$<CONFIG:Debug>,200,2000>
+        $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)  # std::getenv
+    de_set_warnings(de_property_tests)
+    # With abort_on_error, Catch2 still prints the seed after a sanitizer report.
+    catch_discover_tests(de_property_tests TEST_PREFIX "property: " EXTRA_ARGS --rng-seed=1
+        PROPERTIES TIMEOUT 600 ENVIRONMENT "ASAN_OPTIONS=abort_on_error=1")
+
+    # Reading the wrong side of a Result aborts, so each way of doing it needs its own program. Assertions
+    # exist in Debug only; result_test.cpp covers the other builds.
+    foreach(side IN ITEMS 1 2 3 4 5)
+        add_executable(result_wrong_side_${side} tests/unit/core/result_wrong_side.cpp)
+        target_link_libraries(result_wrong_side_${side} PRIVATE de_core)
+        target_compile_definitions(result_wrong_side_${side} PRIVATE WRONG_SIDE=${side})
+        de_set_warnings(result_wrong_side_${side})
+        if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+            add_test(NAME core.result_wrong_side_${side}_asserts
+                COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:result_wrong_side_${side}> -DEXPECT=Assertion
+                    -DEXIT=nonzero -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
+        endif()
+    endforeach()
+
+    # An assertion, so there is something to see in Debug only.
+    add_executable(editor_destroyed_in_callback tests/unit/core/editor_destroyed_in_callback.cpp)
+    target_include_directories(editor_destroyed_in_callback PRIVATE tests)
+    target_link_libraries(editor_destroyed_in_callback PRIVATE de_core)
+    de_set_warnings(editor_destroyed_in_callback)
+    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+        add_test(NAME core.editor_destroyed_in_callback_asserts
+            COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:editor_destroyed_in_callback> -DEXPECT=Assertion
+                -DEXIT=nonzero -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
+    endif()
 
     add_executable(main_window_test tests/ui/main_window_test.cpp)
     target_link_libraries(main_window_test PRIVATE de_app Qt6::Widgets Qt6::Test)

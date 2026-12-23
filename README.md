@@ -14,7 +14,7 @@ The design is in [docs/SPEC.md](docs/SPEC.md) and the milestones are in [docs/PL
 ## Build
 
 You need CMake 3.28 or later, Ninja, a C++20 compiler and Qt 6.8 or later (CI uses 6.12.1). The first
-configure downloads Catch2 for the tests.
+configure downloads utf8proc, and Catch2 for the tests.
 
 Each command below configures, builds and tests. Use `release` instead of `debug` for an optimised build.
 On macOS and Linux, the `asan` preset builds with AddressSanitizer and UndefinedBehaviorSanitizer.

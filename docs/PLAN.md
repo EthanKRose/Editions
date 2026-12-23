@@ -259,18 +259,18 @@ editor.undo(); CHECK_FALSE(editor.isModified());
 
 **Produces:** `insertText` (with an optional replacement range, for IME), `deleteSelection`, `splitParagraph`, `applyRunProps`, `applyParagraphProps`, `applyStyle`, `setList`, `copySlice`, `prepareSlice`, `pasteSlice`; `DocumentLimits`; `RandomEdits(seed).run(editor, count)` with shrinking.
 
-- [ ] Unit tests for every rule in 5.5: properties after a join, a section break kept or removed, every row of the paste table, container and table edges, new IDs and renewed references on paste. Positions inside a grapheme cluster snap to its start.
-- [ ] Property test, 2,000 sequences of 20 to 200 commands in `release`, 200 in `debug` and `asan`: `validate` is empty after each transaction, undoing all equals the original, redoing all equals the final state.
-- [ ] Prove the generator can fail: with a deliberately wrong inverse in a local build it reports a seed and a shrunk sequence. Commit: `Add editing commands and random-edit tests`.
+- [x] Unit tests for every rule in 5.5: properties after a join, a section break kept or removed, every row of the paste table, container and table edges, new IDs and renewed references on paste. Positions inside a grapheme cluster snap to its start.
+- [x] Property test, 2,000 sequences of 20 to 200 commands in `release`, 200 in `debug` and `asan`: `validate` is empty after each transaction, undoing all equals the original, redoing all equals the final state.
+- [x] Prove the generator can fail: with a deliberately wrong inverse in a local build it reports a seed and a shrunk sequence. Commit: `Add editing commands and random-edit tests`.
 
 ### Task M1.9: Table commands and repair
 
 **Spec:** 4.3, 5.5. **Files:** `commands/tables.*`, tests, generator entries.
 
-**Produces:** `insertTable`, `insertRows`, `deleteRows`, `insertColumns`, `deleteColumns`, `repairTable`. Commands that merge and split cells come with their feature in M5; tests here build merged tables directly.
+**Produces:** `insertTable`, `insertRows`, `deleteRows`, `insertColumns`, `deleteColumns`. `repairTable` and `withoutRows` exist since M1.8; use them. Commands that merge and split cells come with their feature in M5; tests here build merged tables directly.
 
-- [ ] Tests: deleting the row that starts a vertical merge turns the next cell into a new start with its content kept; deleting a column inside a horizontal merge; deleting the last row removes the table; a selection from a paragraph into a table clears cell contents only.
-- [ ] Add these commands to the generator. All property tests pass. Commit: `Add table commands`.
+- [x] Tests: deleting the row that starts a vertical merge turns the next cell into a new start with its content kept; deleting a column inside a horizontal merge; deleting the last row removes the table; a selection from a paragraph into a table clears cell contents only.
+- [x] Add these commands to the generator. All property tests pass. Commit: `Add table commands`.
 
 ### Task M1.10: Editing with tracking on
 
@@ -278,8 +278,8 @@ editor.undo(); CHECK_FALSE(editor.isModified());
 
 **Produces:** `Editor::setTracking(bool)`, `EditContext{tracking, author, clock}`, tracked behaviour in every command from tasks 8 and 9.
 
-- [ ] One test for each row of the table in 6.4, using authors `Ann` and `Bo`. The generator switches tracking on and off and changes author.
-- [ ] Implement. All property tests pass. Commit: `Track insertions, deletions and formatting`.
+- [x] One test for each row of the table in 6.4, using authors `Ann` and `Bo`. The generator switches tracking on and off and changes author. (Table, row, cell and section properties wait for their first commands, in M3.)
+- [x] Implement. All property tests pass. Commit: `Track insertions, deletions and formatting`.
 
 ### Task M1.11: Accept and reject
 
@@ -287,9 +287,9 @@ editor.undo(); CHECK_FALSE(editor.isModified());
 
 **Produces:** `resolveRevisions(const EditContext&, const RevisionFilter&, Resolution)`.
 
-- [ ] Unit tests for each resolution rule and edge rule in 6.5: text with both marks, a deleted mark before a table, a deletion around a whole table, a removed cell inside a merge, both halves of a move at once, part of a run.
-- [ ] Laws on 2,000 random sequences, ignoring block IDs: `rejectAll(tracked(edit)) == original` and `acceptAll(tracked(edit)) == untracked(edit)`. Undoing the resolution restores the marked document exactly.
-- [ ] Implement. Commit: `Accept and reject tracked changes`.
+- [x] Unit tests for each resolution rule and edge rule in 6.5: text with both marks, a deleted mark before a table, a deletion around a whole table, a removed cell inside a merge, both halves of a move at once, part of a run.
+- [x] Laws on 2,000 random sequences, ignoring block IDs: `rejectAll(tracked(edit)) == original` and `acceptAll(tracked(edit)) == untracked(edit)`. Undoing the resolution restores the marked document exactly.
+- [x] Implement. Commit: `Accept and reject tracked changes`.
 
 ### Task M1.12: Fields and comments
 
@@ -297,15 +297,15 @@ editor.undo(); CHECK_FALSE(editor.isModified());
 
 **Produces:** `insertField`, `updateContents`, `addComment`, `replyToComment`, `resolveComment`, `deleteComment`; `computeOutline(const Document&)`; `FieldValues` for `Seq` and `Ref`.
 
-- [ ] Tests: caption numbers follow document order after a move; a `Ref` to a deleted bookmark reports `missingTarget` and keeps its cached text; updating contents replaces only the children of its `FieldBlock` and is one undo step; derived values never change `isModified()`; deleting commented text removes the thread, and undo restores it with its replies.
-- [ ] Implement, and add both to the generator. Commit: `Add fields and comment threads`.
+- [x] Tests: caption numbers follow document order after a move; a `Ref` to a deleted bookmark reports `missingTarget` and keeps its cached text; updating contents replaces only the children of its `FieldBlock` and is one undo step; derived values never change `isModified()`; deleting commented text removes the thread, and undo restores it with its replies; `applyRunProps` over a `Field` also formats its saved result.
+- [x] Implement, and add both to the generator. Commit: `Add fields and comment threads`.
 
 ### Task M1.13: Close M1
 
 **Owner:** orchestrator, with reviewer.
 
-- [ ] Run each exit criterion in `release` and `asan` and record command and result in `docs/PROGRESS.md`.
-- [ ] Run `milestone-review` on the M1 diff, fix confirmed problems, check CI, merge, tag `m1`, and write `docs/plans/M2.md`.
+- [x] Run each exit criterion in `release` and `asan` and record command and result in `docs/PROGRESS.md`.
+- [x] Run `milestone-review` on the M1 diff, fix confirmed problems, check CI, merge, tag `m1`, and write `docs/plans/M2.md`.
 
 ---
 

@@ -1,0 +1,29 @@
+#pragma once
+
+#include "core/base/result.h"
+#include "core/commands/props_patch.h"
+#include "core/edit/editor.h"
+#include "core/model/properties.h"
+
+namespace de {
+
+// Formatting commands (SPEC 5.5). See text.h for what holds for all commands. The selection stays.
+
+// Changes the selected text, one step per paragraph, and by further steps the saved result of each field in
+// it and the mark of each paragraph whose end is selected, or which is the empty last one of its story. All
+// that changes in a table is one step for the outermost one. Links and tracked changes stay. At a caret in an
+// empty paragraph it changes the mark; elsewhere it only sets how the next typed text looks
+// (EditContext::typingProps). Field::props stays as it was in the file: a tracked change could not give it
+// back.
+Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch);
+
+// Changes every paragraph that the selection touches, except a last one of which it only reaches the start.
+// The empty last paragraph of a story counts as touched.
+Transaction applyParagraphProps(const EditContext& context, const ParagraphPropsPatch& patch);
+
+// Gives those paragraphs a paragraph style in the place of all their direct formatting, lists included; what
+// Editions does not know about them is kept. A character style goes to the selected text as in
+// applyRunProps(). Refuses any other style, and one that is not in the document.
+Result<Transaction> applyStyle(const EditContext& context, const StyleId& style);
+
+} // namespace de

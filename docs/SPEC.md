@@ -66,7 +66,7 @@ Parts of the **layout** design that must exist from M2 although their features c
 - **Legal text.** `legalText()` replaces, one for one, with U+FFFD: unpaired surrogates, a literal U+FFFC, U+FFFE, U+FFFF, and every C0 control except tab and newline. XML 1.0 cannot hold most of these, not even escaped. Steps apply it to text and importers to everything they read, including authors, alternative text, bookmark names, field instructions and the text and attribute values of opaque XML. Importers first turn CR and CRLF into line or paragraph ends; the text importer turns a form feed into a page break.
 - A position is `(BlockId, offset)`. `BlockId` is a 64-bit counter value, unique in the open document, never reused, never saved to a file. Only undo brings an old ID back.
 
-**Graphemes without Qt.** Core uses **utf8proc (P)**: small, MIT, provides `utf8proc_grapheme_break_stateful` on code points, plus case folding and categories for find and word selection. Core decodes UTF-16 as it walks. ICU was rejected for size; a hand-generated table for upkeep. `core/text/graphemes.h` is the only file that includes it:
+**Graphemes without Qt.** Core uses **utf8proc (P)**: small, MIT, provides `utf8proc_grapheme_break_stateful` on code points, plus case folding and categories for find and word selection. Core decodes UTF-16 as it walks. ICU was rejected for size; a hand-generated table for upkeep. `core/text/graphemes.cpp` is the only file that includes it:
 
 ```cpp
 std::size_t nextGrapheme(std::u16string_view text, std::size_t offset);  // offset may be mid-cluster
@@ -85,7 +85,7 @@ template <class T> using Ref = std::shared_ptr<const T>;
 
 struct Run {                       // covers [previous end, end) of the paragraph text
   std::uint32_t   end;
-  Ref<RunProps>   props;           // direct formatting only; interned per document session
+  Ref<RunProps>   props;           // direct formatting only; equal results of one command share one object
   Ref<RevisionMarks> marks;        // null for untracked text
   Ref<Link>       link;            // hyperlink target; contiguous runs with one pointer are one link
 };
@@ -118,7 +118,8 @@ struct OpaqueInline { Ref<OpaqueXml> xml; MarkerRole role; PairId pair; };  // p
 using Block = std::variant<Ref<Paragraph>, Ref<Table>, Ref<FieldBlock>, Ref<Wrapper>, Ref<OpaqueBlock>>;
 using InlineObject = std::variant<Ref<Image>, Ref<Field>, Ref<NoteRef>, Ref<Break>, Ref<OpaqueInline>>;
 
-struct Story { StoryId id; StoryKind kind; BlockList blocks; };  // Body, Header, Footer, Footnote, Comment
+struct Story { StoryId id; StoryKind kind; BlockList blocks;    // Body, Header, Footer, Footnote, Comment
+               std::string docxId; };                           // note ID or part name in the file; empty if new
 
 struct Document {                  // cheap to copy: a handful of shared pointers
   Ref<StoryMap> stories;  Ref<StyleSheet> styles;  Ref<Numbering> numbering;
@@ -129,7 +130,7 @@ struct Document {                  // cheap to copy: a handful of shared pointer
 
 `BlockList` is a two-level list: a spine of chunks of at most 128 `{BlockId, Block}` entries. Replacing one paragraph in a 10,000-block body copies one chunk and the spine, not 10,000 reference counts. It is one small class; nothing else knows about the chunks.
 
-Finding a block by ID: `Editor` keeps a mutable `BlockId -> parent BlockId` hash map, updated by each step. Finding the child in its parent is a linear scan of contiguous IDs. Snapshots used on other threads do not need the map; they walk the tree.
+Finding a block by ID walks the tree; in a list it is a linear scan of contiguous IDs. Measured in M1.4: 0.009 ms in the last of 10,000 paragraphs, 0.084 ms in the last cell of 1,000 tables. A parent map is added only if a measurement asks for it.
 
 Neighbouring rows (or cells) that hold the same shell pointer are inside one content control, as runs with the same `Link` pointer are one link. A row inserted between two rows gets the shells both have.
 
@@ -138,9 +139,9 @@ Neighbouring rows (or cells) that hold the same shell pointer are inside one con
 `validate(const Document&)` checks these for the whole document. It runs after every import in all builds, and after every transaction in debug and test builds. In release builds a transaction runs `validateTouched`, which checks the same rules for the nodes the transaction created, the tables that contain them, and the anchors and references in them.
 
 1. A story, a cell, a `Wrapper` and a `FieldBlock` contain at least one paragraph. Their last block is a paragraph, or a `Wrapper` or `FieldBlock` whose last descendant is one. The first block of a `FieldBlock` obeys the same rule.
-2. Runs cover the text exactly, none is empty, equal neighbours are merged. Objects match U+FFFC characters in number and order.
+2. Runs cover the text exactly, none is empty, equal neighbours are merged, and none ends inside a surrogate pair. Objects match U+FFFC characters in number and order.
 3. Block IDs are unique. A section break appears only on a paragraph whose ancestors up to the body are all `Wrapper` or `FieldBlock`; in a `FieldBlock`, only on its last paragraph.
-4. Anchor positions exist, and start is not after end.
+4. Anchor positions exist, are not inside a surrogate pair, and start is not after end. Two `InlineWrapper` ranges are nested or apart, never crossing: XML cannot express that.
 5. Row spans fit the grid: `gridBefore` + sum of `gridSpan` + `gridAfter` ≤ number of grid columns. A `vMerge` continuation has a cell of the same span above it.
 6. Every numbering, comment and note ID that is used exists. A style ID may be unknown: it resolves as the default style and is kept.
 
@@ -152,6 +153,7 @@ Files that break these rules but are valid or common are repaired on import, not
 
 - `RunProps`, `ParagraphProps`, `TableProps`, `RowProps`, `CellProps` and `SectionProps` are structs of `std::optional` fields plus `UnknownProps unknown` (section 8.4). An empty optional means "inherit".
 - Effective value order: document defaults, table style (with its conditional parts), paragraph style chain, numbering level, character style chain, direct formatting.
+- The paragraph properties of a numbering level sit directly below the place that names the list. If the paragraph names it, they override every style. If a style names it, that style's own properties override them. The level's run properties format only the label. `NumId` 0 means "no list" and overrides a style's list.
 - Bold, italic, caps and the other docx toggle properties combine by exclusive-or across the table, paragraph and character style levels; direct formatting is absolute. This follows the docx rule and is easy to miss.
 - `StyleSheet` keeps docx style IDs and names. `basedOn` chains stop at depth 64 and cycles are cut on import. `StyleResolver` caches effective properties by (style sheet pointer, property pointers).
 - `Numbering` mirrors docx: abstract definitions, instances, level overrides. List labels are **derived data**, never stored: `computeListLabels(doc)` walks list paragraphs in order. The same module derives the heading outline and caption numbers.
@@ -169,10 +171,11 @@ One model for contents, cross-references, page numbers and captions:
 enum class FieldKind { Page, NumPages, PageRef, Ref, Seq, Toc, Unknown };
 struct FieldSpec { FieldKind kind; std::u16string instruction;       // full text, including unknown switches
                    std::u16string target;  bool locked; };           // target: bookmark name or sequence name
+                   // also UnknownProps unknown, as in every struct the exporter writes (8.4)
 struct Field     { FieldSpec spec; InlineSlice cached; Ref<RunProps> props; };  // inline, one offset unit
 struct FieldValue { std::u16string text; bool missingTarget; };
 class FieldValues {                       // derived, immutable, replaced as a whole
- public: const FieldValue* find(const Field&, PageContext) const; };
+ public: const FieldValue* find(BlockId, uint32_t offset) const; };   // by place: equal fields may share one object
 ```
 
 | Kind | Value comes from | When it refreshes |
@@ -182,8 +185,14 @@ class FieldValues {                       // derived, immutable, replaced as a w
 | Toc | headings or TC-style switches | **entries** on "Update contents", and offered before save, print and PDF export when stale; **page numbers** always live, because each entry contains a `PageRef` |
 | Unknown | the cached result | never |
 
+- Tracked deleted text does not count for outline, contents, `Seq` and `Ref`. A `Ref` whose bookmark holds the `Ref` itself, directly or through others, shows its cached text. Values that depend on the page are added by layout (M2).
+- **Supported switches.** `Seq`: `\n \c \r \h` and the number formats of `\*`. `Ref`: `\h \n \r \w`; a paragraph without a number gives `0`. Contents: `\o \t \u \h \n`; a list that asks for something else than headings (`\a \b \c \f \l`) or is locked is not updated, and the user is told. A field with any other switch that changes its value shows its saved text.
+- Each story counts its captions on its own. All `Ref`s together show at most 2^20 characters; past that they keep their saved text.
+- A value is drawn with the look of the saved result (its first run), and with the run properties at the field if there is none. `Field::props` only keeps what the file said, for the exporter; formatting does not change it.
+- "Update contents" is not tracked, since a `FieldBlock` has no marks (6.4).
+- If only some markers of a group in a saved result go, the rest of that group goes and the outer field stays, with its text.
 - Displayed values are never written into the model by layout, so refreshing creates no undo step and no dirty flag. The exporter writes the current value as the cached result.
-- Updating a contents list is one ordinary transaction that replaces the children of its `FieldBlock`. A section break on the last paragraph moves to the new last paragraph. Headings get hidden `_Toc` bookmarks when missing, as docx does.
+- Updating a contents list is one ordinary transaction that replaces the children of its `FieldBlock`. A section break on the last paragraph moves to the new last paragraph. Headings get hidden `_Toc` bookmarks when missing, as docx does. A new name is never one that a bookmark, field or link in the document already uses, and the numbers start from the wall clock, so that two documents rarely share names.
 - A `Ref` or `PageRef` with no target shows its last cached text with an error style and a tooltip. It never shows blank.
 - An inline field is atomic for the caret. A contents list is a block container, so its text can be selected, copied and edited; edits last until the next update.
 - A docx `HYPERLINK` field becomes a run link.
@@ -199,7 +208,7 @@ class FieldValues {                       // derived, immutable, replaced as a w
 | Everything else: nested fields in the instruction, form data, other fields across paragraphs, contents fields that share a paragraph with other text | Paired `OpaqueInline` markers: begin, separate, end |
 
 - The begin marker stores everything from begin up to separate, nested fields included. The result between the markers is ordinary editable content. Such a field is never updated by us, and "Update contents" is not offered for it.
-- Markers have zero width and the caret skips them. Deleting any marker deletes its partners in the same transaction, or marks them deleted when tracking is on, so the file never contains an unbalanced field.
+- Markers have zero width and the caret skips them. Backspace and Delete at a caret step over markers to the next visible content and leave them alone; only a selection deletes them. Deleting any marker deletes its partners in the same transaction, or marks them deleted when tracking is on, so the file never contains an unbalanced field.
 - For a `FieldBlock` the exporter writes begin, instruction and separate at the start of its first paragraph and end at the end of its last paragraph.
 
 ## 5. Commands, transactions and undo (M1)
@@ -225,7 +234,11 @@ class FieldValues {                       // derived, immutable, replaced as a w
 | `SetAnchor{id, record or none}` | Adds, changes, renames or removes an anchor explicitly, payload included | identity |
 | `SetPart{part, value}` | Replaces styles, numbering, settings, final section, comments table, or one story | identity; for a story, as for removed blocks |
 
+`SplitParagraph` and `JoinParagraphs` take the attributes as `ParagraphAttrs` (properties, property change, mark). Their inverses also carry the old nodes, which are put back themselves when they equal the result, so that the layout cache still knows them. `ReplaceChildren` names its parent as a story or a block, because a story has no `BlockId`; its children are blocks, rows or cells. `SetBlockAttrs` has one attribute struct per node type. `SetPart` is a variant whose type names the part, with `SetStory` and `RemoveStory` for stories. Without a fallback named by its creator, a step sends the positions of each removed paragraph to the end of the nearest surviving paragraph before it in the old reading order, else to the start of the nearest one after it, in the same story. So positions keep their order as long as the surviving blocks do. When none of the old paragraphs survives, such positions go to the start of the story's first paragraph; when the story itself is gone, they map to no block, with `deleted` set.
+
 Nine steps are enough for the 1.0 commands. Typing uses only the first. A new step type needs an entry in `DECISIONS.md` and in the property-test generator.
+
+A replaced range keeps its edges: a position at `from` stays there and one at `to` moves to the end of the new text, whatever the gravity. Gravity decides only for a pure insertion and for positions strictly inside the range, which are reported as deleted.
 
 ```cpp
 enum class Gravity { Before, After };          // which side to stay on when text is inserted at the position
@@ -241,9 +254,12 @@ using Step = std::variant<ReplaceText, SetRuns, ReplaceObject, SplitParagraph, J
 struct AnchorPatch { AnchorId id; std::optional<AnchorRecord> before, after; };  // 6.1
 struct Applied { Step step; Step inverse; Mapping mapping; std::vector<AnchorPatch> anchors; };
 Result<Applied> applyStep(Document& working, const Step&);     // `working` is a private copy of the root
+Result<void>    undoStep(Document& working, const Applied&);   // the inverse on the tree, then anchors `before`
+Result<void>    redoStep(Document& working, const Applied&);   // the step on the tree, then anchors `after`
 
 struct Transaction { std::vector<Step> steps; std::optional<Selection> selectionAfter;
-                     UndoLabel label; CoalesceKey coalesce; };
+                     UndoLabel label; CoalesceKey coalesce;
+                     Ref<RunProps> typingProps; };  // formatting chosen at the caret
 ```
 
 ### 5.3 Undo
@@ -253,6 +269,7 @@ struct Transaction { std::vector<Step> steps; std::optional<Selection> selection
 - ID counters are never rolled back.
 - Typing coalesces while it is contiguous, in the same paragraph, with the same attributes, with pauses under 1 s, and stops at a word boundary after whitespace. **(P)** This matches common editors.
 - The selection before and after is stored with each transaction and restored.
+- Both ends of a selection are in one story, at valid positions. If a transaction would leave them in different stories, the selection collapses to its head.
 - Not in history: selection, zoom, view mode, the tracking switch, displayed field values. Everything else that changes `Document` is in history.
 - **Modified flag.** Every document state in the history has a `StateId` that is never reused; each `run`, also one that coalesces, creates a new one, and undo and redo return to the old ones. `takeSaveSnapshot()` returns the document with its `StateId` and ends coalescing. When that save succeeds, `markSaved(id)` records it. Modified means current ID ≠ saved ID. A counter or list index would be wrong: after undo and new edits it can have the saved value for another document.
 
@@ -261,7 +278,7 @@ struct Transaction { std::vector<Step> steps; std::optional<Selection> selection
 A mapping alone cannot restore an anchor whose surroundings were deleted: all positions in the range collapse to one point. So:
 
 1. When a step is applied, every anchor that has an end in a touched block is mapped. The rules per anchor kind (6.1), including removal, are part of `applyStep`, so no invalid anchor exists between steps. If the anchor changed in any way, `{id, before, after}` is recorded in that step's `anchors`. A record includes the payload, so a removed bookmark returns with its name.
-2. Undo of the step applies the inverse to the tree, then sets each recorded anchor to `before`. It does not map document anchors through the inverse at all.
+2. Undo of the step applies the inverse to the tree, then sets each recorded anchor to `before`. It does not map document anchors through the inverse at all, so undo and redo have their own functions: `applyStep(inverse)` would map them, and could move an anchor that the step had left alone.
 3. Redo applies the step, then sets each recorded anchor to `after`.
 
 This is exact because undo is strictly linear: the document before undoing a step is precisely the one the step produced. Selective undo or collaboration would need a different rule; nothing is built for them.
@@ -270,38 +287,53 @@ Mapping is still used for positions outside the document: other views' selection
 
 ### 5.5 Edit policies
 
-- **Join** (Backspace at a paragraph start, Delete at an end, deleting across paragraphs): if the first paragraph is empty, the result takes the second one's properties, otherwise the first one's. The result always has the second one's mark, so a section break on the second survives and one on the first is removed. **(P)** Users expect the text they join onto to keep its look.
-- **Enter:** both halves copy the paragraph properties. The second half keeps the original mark, including its section break and its revision marks. At the end of a paragraph the new one uses the style's `next` style.
-- **Edges.** Cells, `Wrapper` and `FieldBlock` have edges that no join crosses. A deletion across an edge removes the selected contents and leaves the structure, with one empty paragraph if nothing is left. Backspace or Delete with the caret at an edge only moves the caret. Otherwise a heading could be pulled into the contents list above it and vanish at the next update.
+- **Join** (Backspace at a paragraph start, Delete at an end, deleting across paragraphs): if the first paragraph is empty, the result takes the second one's properties, otherwise the first one's. The result always has the second one's mark, so a section break on the second survives and one on the first is removed. **(P)** Users expect the text they join onto to keep its look. Field markers that go with a deletion do not count: they are removed before the paragraphs join, so a paragraph with nothing else is empty.
+- **Typing or pasting over a selection:** first delete the whole selection and join, then insert. In any other order a bookmark or comment over the selection would survive around the new text, or not, depending on whether the selection crosses a paragraph. A replacement inside one paragraph is one `ReplaceText`.
+- **Enter:** both halves copy the paragraph properties. The second half keeps the original mark, including its section break and its revision marks. At the end of a paragraph the new one uses the style's `next` style; if that is another style, the new paragraph has no direct formatting. Otherwise its mark takes the formatting that typing would have had there, so that bold continues after Enter, also when Enter replaces a selection. Field markers after the caret do not count: it is still the end.
+- **Lists (P).** Enter in an empty list item adds no item: it moves the item up one level, and at the top level ends the list there. Backspace at the start of a list item first removes its list formatting, and joins only when pressed again. Both match common editors.
+- **Text typed over a selection** looks like the first selected character that is neither in a link nor a note reference; if there is none, the rule for new text applies. Text typed inside a link, with the selection strictly inside it, stays in the link.
+- **New text** looks like the character before it, or at the start of a paragraph like the one after it; in an empty paragraph it takes the mark's properties. It continues a link only strictly inside the link, and never inherits revision marks. Directly after a link or a note reference it looks like the nearest text before it in the paragraph that is neither, or like the paragraph's style if there is none. Field markers never give their look to text. Formatting chosen with no selection is kept by the `Editor` for the next typed text and dropped when the caret moves; it is not in history.
+- **Paragraph style (P).** Applying one replaces the direct paragraph formatting, list included, and keeps the formatting of the text.
+- **Edges.** Cells, `Wrapper` and `FieldBlock` have edges that no join crosses. A deletion across an edge removes the selected contents and leaves the structure, with one empty paragraph if nothing is left. Backspace or Delete with the caret at an edge otherwise only moves the caret. Otherwise a heading could be pulled into the contents list above it and vanish at the next update.
+- A selection from the first to the last position of a story covers everything in it, also when a table is first or last: deleting leaves one empty paragraph. If both ends are in the same paragraph this rule does not apply, so that typing over the text of a content control that is all of a header keeps the control.
+- Backspace or Delete in an empty paragraph next to a table, `Wrapper` or `FieldBlock` removes the paragraph if the edge rules in 6.5 allow it and it is not the only thing between two tables; the caret moves into the neighbour. The key counts: Backspace needs the neighbour before the paragraph, Delete the one after it.
+- **Input methods** may replace a range inside a grapheme cluster: such a range snaps only out of surrogate pairs. Everything else snaps to whole clusters.
 - A selection that contains a whole table, `Wrapper` or `FieldBlock` removes it. The paragraphs on both sides are then joined if they have the same parent.
 - When a deleted paragraph mark has nothing to join with, the edge rules in 6.5 apply. Tracked and untracked deletion call the same function for this.
+- **Table commands (P)** work on the innermost table that holds both ends of the selection, and on the rows and columns the selection touches; without such a table they do nothing. As many rows or columns are inserted as are touched, but only one if both ends of the selection are in the same cell, also when that cell is merged. New rows and columns copy the properties of the touched row or column they are next to, without content or tracking. A row inserted above a header row is a header row too, so that the header still starts at the top; any other new row is not; an insertion inside a merge extends the merge. Inserting columns keeps the width of the table by scaling the columns; deleting them makes it narrower. Deleting all rows or all columns removes the table. A new table goes in place of an empty paragraph's position or between the two halves of a split one, has columns of equal width that fill the space available there, and is refused inside an inline content control.
 - **Inside an inline content control,** Enter and the paragraph ends of a paste become line breaks, and pasted tables become text, because such a control cannot span paragraphs.
 - **Size limits.** Commands that nest tables, add columns or insert images enforce `DocumentLimits` (block nesting, table columns, image size; same values as in 8.6) and refuse with a message at that moment, not at the next save.
 
-**Paste.** A `Slice` holds blocks, open ends, its own anchors, and the styles, numbering definitions, note stories and comment threads it refers to. `prepareSlice(slice, target, position)` runs before every paste and drop, and returns the slice plus the steps for the definitions it needs:
+**Paste.** Text of one paragraph goes into the target paragraph and leaves its properties alone. If a slice holds all the text of one paragraph and the target paragraph is empty, in the default style and without direct paragraph formatting (so in no list), it brings the paragraph's properties too. Of a longer slice the first paragraph always continues the text before the caret, whose paragraph keeps its properties; if there is no text before the caret, the pasted paragraph brings its own. The text after the caret continues the last pasted paragraph if that was selected without its mark, and otherwise starts a paragraph of its own. The paragraphs between keep their properties. Copying takes the text as if its tracked changes were accepted, without revision marks. A partly selected table is copied with all cells of the touched rows, unselected cells empty; a partly selected content control or contents list only gives its content. A paste that exceeds `DocumentLimits` is refused as a whole. A slice knows its document by `Document::id`, a number unique in the process that is neither saved nor compared; a new document made from a copy gets a new one. **(P)**
+
+A `Slice` holds blocks, open ends, its own anchors, and the styles, numbering definitions, note stories and comment threads it refers to. `prepareSlice(slice, target, position)` runs before every paste and drop, and returns the slice plus the steps for the definitions it needs:
 
 | Content | Result |
 |---|---|
 | Block IDs | Always new |
 | Note references | The note story is copied under a new ID. Where notes are not allowed (headers, notes, comments), the reference is removed |
 | Styles, numbering | From another document: an existing one with the same name is used, otherwise the definition is added with what it is based on |
-| Field markers | Complete groups get a new `PairId`; incomplete groups lose their markers and keep their text |
+| Field markers | Within one document, complete groups get a new `PairId`; incomplete groups lose their markers and keep their text. In another document all markers go and the text stays, because their XML can hold deleted text and names; this is reported |
 | Section breaks | Removed where rule 3 of 4.3 forbids them |
-| Bookmarks; comments | Kept only if the name is not in the document; copied as new threads |
+| Bookmarks; comments | Kept only if the name is not in the document, ignoring case, and a dropped one is reported. A hidden one (name starts with `_`) whose name is taken gets a new name instead, together with the pasted fields and links that refer to it. A field or link from another document that refers to a hidden bookmark which is not pasted along gets an unused name too, so it shows the missing target instead of a wrong one; `_top`, the start of the document in Word, stays. From another document, a name that something in the target only refers to counts as taken as well; within one document it does not, so that cut and paste keeps references. Comments are copied as new threads, and dropped and reported where none may be (6.2) |
 | Opaque content | Pasted within the same document, in any story (8.4). Elsewhere dropped with a status message, because it depends on parts of its package |
+| Tables without rows | Dropped with a status message |
+| A block that is left out between two tables | An empty paragraph takes its place, so that the tables do not touch |
 
 ### 5.6 Editor interface
 
 ```cpp
 class Editor {                              // owns one open document; UI thread only
  public:
-  explicit Editor(Document initial);
+  explicit Editor(Document initial, Clock = steadyClock, WallClock = systemClock);   // pauses in typing; dates of changes
   const Document& document() const;         // copy it to take a snapshot
-  const Selection& selection() const;
+  const Selection& selection() const;  Result<void> setSelection(Selection);
   SaveSnapshot takeSaveSnapshot();          // {Document, StateId}; ends coalescing
   void markSaved(StateId);  bool isModified() const;
-  Result<void> run(Transaction);            // on error nothing changed
-  bool undo();  bool redo();
+  Result<void> run(const Transaction&);     // on error nothing changed
+  bool undo();  bool redo();  std::optional<UndoLabel> undoLabel() const, redoLabel() const;
+  bool tracking() const;  void setTracking(bool);  const std::u16string& author() const;  void setAuthor(std::u16string_view);
+  EditContext context();                    // what commands read
   Subscription onChange(std::function<void(const Change&)>);
 };
 // core/commands/*.h, for example:
@@ -310,11 +342,12 @@ Transaction insertText(const EditContext&, std::u16string_view, std::optional<Te
 Transaction deleteSelection(const EditContext&, DeleteUnit);
 Transaction applyRunProps(const EditContext&, const RunPropsPatch&);
 Transaction resolveRevisions(const EditContext&, const RevisionFilter&, Resolution);
-PreparedSlice prepareSlice(Slice, const Document& target, Position);
+Result<Transaction> pasteSlice(const EditContext&, const Slice&, DropReport* = nullptr);
+Result<PreparedSlice> prepareSlice(const Slice&, const Document& target, Position, IdSource&, WallClock = systemClock);   // fails beyond DocumentLimits
 Result<Document> applyToCopy(const Document&, const Transaction&);   // previews; no history, no editor
 ```
 
-`EditContext` is a read-only view: document, selection, tracking on or off, author, clock. The clock is injected so that tests are deterministic.
+`EditContext` is a read-only view: document, selection, tracking on or off, author, both clocks, the formatting chosen at the caret (`typingProps`), and the source of new IDs. A command with nothing to do returns a transaction without steps, which leaves the modified flag and redo alone. An observer must not destroy the `Editor` from inside its callback; a window that closes itself does so afterwards. The clock is injected so that tests are deterministic.
 
 ## 6. Anchors and revisions (M1; UI in M6 and M7)
 
@@ -323,7 +356,7 @@ Result<Document> applyToCopy(const Document&, const Transaction&);   // previews
 ```cpp
 enum class AnchorKind { Bookmark, CommentRange, InlineWrapper, OpaqueRange };
 struct Anchor { AnchorId id; AnchorKind kind; Position start, end; };   // trivially copyable
-struct AnchorPayload { std::u16string name; Ref<OpaqueXml> xml; CommentId comment; };  // what the kind needs
+struct AnchorPayload { std::u16string name; Ref<OpaqueXml> xml; CommentId comment; UnknownProps unknown; };  // what the kind needs
 struct AnchorRecord  { Anchor anchor; Ref<AnchorPayload> payload; };
 class AnchorTable;    // immutable: a flat sorted vector of Anchor, and the payloads behind a second pointer
 ```
@@ -337,20 +370,28 @@ A flat vector copied when an anchor moves costs about 240 KB for 5,000 anchors, 
 | InlineWrapper (inline content control) | Before, After | Deleted: removed. Replaced: kept around the new text, so a control can be filled in |
 | OpaqueRange (permission ranges, unknown range markers) | After, Before | Collapses to a point before any new text (both ends map with `Before`) and is kept |
 
+- **Whole range.** An anchor that covered something before a step and nothing after it has lost its whole range. This is decided per step by comparing its range before and after, not from `deleted`: a paragraph break counts as content, so the join that ends a deletion across paragraphs can be the step that removes a bookmark.
+- One `ReplaceText` with new text that covers the whole range counts as "replaced". An `InlineWrapper` is kept only if exactly its range is replaced; if more is replaced, it is removed. An `OpaqueRange` moves to `from`, before the new text, although 5.2 keeps edges.
+- Meeting ends always mean a lost range, also when a named fallback or a reordering brings them together while blocks from the middle survive elsewhere.
+- `SetAnchor` refuses to remove an anchor that does not exist, and to create an `InlineWrapper` over more than one paragraph.
+- An anchor whose end maps to no block is removed, whatever its kind: its story is gone. If the ends are reversed after a step, whatever the cause, they are swapped. Resolving tracked changes avoids that: a start that would come behind its end goes to the first remaining place after its old one, so the anchor covers what is left of its range and nothing new.
+- An end that a rebuilt paragraph leaves inside a surrogate pair moves to the start of the pair. `validate` reports anchors inside a pair (rule 4).
 - A collapsed anchor uses `Before` for both ends, so that inserting text at it cannot reverse the ends.
-- An `InlineWrapper` lies in one paragraph. A split at its start moves it to the second half; a split at its end leaves it on the first. A split strictly inside is refused by the step, and commands insert a line break instead (5.5).
+- Two `InlineWrapper` ranges that were apart stay apart: if the later one's start would come before the earlier one's end, it moves to that end. So text inserted between touching ones, or typed over the end of one and the start of the next, belongs to the first.
+- An `InlineWrapper` lies in one paragraph. A split at its start moves it to the second half; a split at its end leaves it on the first. This goes before gravity. An empty control at the very start of another stays on the first half. A split strictly inside is refused by the step, and commands insert a line break instead (5.5).
+- When a deletion removes a whole paragraph or table without joining it to what follows, ends of anchors in it that are kept move to the end of the paragraph before it if the deletion reaches back into that one, otherwise to the start of the next block. This is the same inside containers and when a tracked deletion is accepted.
 - With tracking on, deleted text is still in the document, so anchors do not move until the deletion is accepted.
 - **Footnote references** and **cross-references** are inline objects. They move with the text by construction and need no mapping. A cross-reference finds its target by bookmark name.
 - A footnote's story stays in `StoryMap` when its reference is deleted, and a comment thread stays in `CommentTable` when its anchor is removed. Unreferenced ones are neither shown nor exported. Undo of the deletion is then trivial.
 
 ### 6.2 Comments
 
-`CommentTable` maps a comment ID to `{author, initials, date, parent, resolved, StoryId, preserved docx IDs}`. A thread is a root and its replies; replies have one level, as in docx. The root owns the `CommentRange` anchor. All changes go through `SetPart` and `SetAnchor`.
+`CommentTable` maps a comment ID to `{author, initials, date, parent, resolved, StoryId, preserved docx IDs}`. A thread is a root and its replies; replies have one level, as in docx. The root owns the `CommentRange` anchor. All changes go through `SetPart` and `SetAnchor`. Deleting the root deletes its thread and its anchor; deleting a reply deletes only that. A reply to a reply joins the thread of the root. `resolved` belongs to the root. Comments are not tracked, and they can be added over deleted text too. A comment needs a selection; with only a caret it takes the word at it, and in an empty place it is refused with a message. Headers, footers and comments cannot have comments.
 
 ### 6.3 Revision attributes
 
 ```cpp
-struct RevisionInfo { std::u16string author; std::string dateText; };  // imported text kept as is
+struct RevisionInfo { std::u16string author; std::string dateText; UnknownProps unknown; };  // imported text kept as is
 struct ChangeMark   { Ref<RevisionInfo> info; std::optional<MoveId> move; };  // move set: half of a move
 template <class P> struct PropsChange { Ref<RevisionInfo> info; Ref<P> old; }; // old: complete old properties
 
@@ -361,7 +402,7 @@ struct RevisionMarks {
 };
 ```
 
-One user action shares one `RevisionInfo` pointer; the importer gives equal author and date the same pointer. The UI lists neighbouring marks of the same kind and author as one change. Text can be inserted by one author **and** deleted by another; docx allows this one nesting and no deeper.
+*Me* is the author name set in the editor, compared as text. Dates are UTC in the form `2026-12-22T14:05:09Z`. New text directly next to text that I inserted in the same minute takes over its `RevisionInfo`, so that typing makes one run and not one per second. One user action shares one `RevisionInfo` pointer; the importer gives equal author and date the same pointer. The UI lists neighbouring marks of the same kind and author as one change. Text can be inserted by one author **and** deleted by another; docx allows this one nesting and no deeper.
 
 ### 6.4 Editing while tracking is on (author *me*)
 
@@ -371,18 +412,19 @@ One user action shares one `RevisionInfo` pointer; the importer gives equal auth
 | Delete | untracked text | `deleted = me` |
 | Delete | text inserted by me | Removed for real |
 | Delete | text inserted by another author | `deleted = me`, `inserted` kept |
-| Delete | text already deleted | No change; the caret moves past it |
+| Delete | text already deleted | No change; with a caret, a key press moves past one character or word of it |
 | Format | text inserted by me | Formatting changes directly, no record |
 | Format | other text, first time | `formatted = {me, old properties}` |
 | Format | text with a formatting change | Properties change; the **first** old properties stay; author and date become mine. If the result equals the old properties, the record is dropped **(P)**: docx holds only one record per run |
 | Paragraph format | paragraph | `propsChange`, by the same rules |
-| Enter | paragraph | The first half's **new** mark gets `inserted = me`; the second half keeps the original mark. If the second half gets other properties (the `next` style), it also gets `propsChange = {me, original properties}` with the **same** `RevisionInfo`: the two are one change, shown and resolved together. Later formatting by me keeps that `RevisionInfo` |
+| Enter | paragraph | The first half's **new** mark gets `inserted = me`; the second half keeps the original mark. If the second half gets other properties (the `next` style), it also gets `propsChange = {me, original properties}` with the **same** `RevisionInfo`: the two are one change, shown and resolved together. Later formatting by me keeps that `RevisionInfo`. If the `next` style only gives back the old properties of an older record, the record of Enter stays although nothing differs from its old properties; so a missing record always means that Enter changed nothing here. The same holds for the look of the paragraph end (`formatted` on the mark). When Backspace takes back such an Enter, the paragraph is as it was before it, and formatting given to the new paragraph since then goes with it |
 | Delete across paragraphs | range | Text marked; every paragraph mark inside the range gets `deleted = me`. No join. A mark inserted by me is handled as if its insertion were rejected (6.5), which joins |
-| Insert or delete rows | table | `marks` on rows, and on the cell contents |
-| Insert or delete a column | table | `marks` on cells (`w:cellIns`, `w:cellDel`) |
+| Insert or delete rows | table | `marks` on rows, and on the cell contents. Rows that I inserted are removed for real |
+| Insert or delete a column | table | `marks` on cells (`w:cellIns`, `w:cellDel`). A cell that only widens gets no mark. A deletion marks the cells that lie wholly in the deleted columns, or in these and columns deleted before, and leaves wider ones alone. Cells that I inserted are removed for real if that empties their columns in every row and nothing in them is marked as somebody else's (text, paragraph ends, rows, cells), and are marked otherwise |
 | Merge or split cells, resize an image, change styles or numbering definitions, headers' existence | | Not tracked. The status bar says so. docx has no reliable record for these |
 | Table, row, cell, section properties | | `propsChange` on the owner |
-| Paste | | Pasted content enters as if its own changes were accepted, then is marked `inserted = me` |
+| Delete | whole `Wrapper`, `FieldBlock` or opaque block | These have no marks: the structure and opaque blocks stay, the text inside is marked. The status bar says so |
+| Paste | | Pasted content enters as if its own changes were accepted, then is marked `inserted = me`. A `Wrapper`, `FieldBlock` or opaque block has no mark, so it could not be rejected: it is left out, what is in a `Wrapper` or `FieldBlock` is pasted, and the status bar says so |
 | Replace a selection | | Delete rules, then insertion after the deleted text |
 
 The author name is a setting. **(P)** It is asked for when tracking or commenting is first used, prefilled from the system account, since it is personal data that ends up in files.
@@ -391,9 +433,9 @@ The author name is a setting. **(P)** It is asked for when tracking or commentin
 
 `resolveRevisions(range or all, filter by author and kind, Accept or Reject)` builds one transaction. The order is fixed:
 
-1. **Property changes.** Accept drops the record; reject restores the old properties.
+1. **Property changes.** Accept drops the record; reject restores the old properties. The structure of a table is not among them: `gridSpan`, `vMerge`, `gridBefore`, `gridAfter` and all widths of rows, cells and the table stay as they are now, because table commands may have changed them since. Otherwise rejecting a new cell colour could hide text in a merge.
 2. **Content.** Accept inserted: clear the mark. Accept deleted: remove. Reject inserted: remove. Reject deleted: clear the mark. Text with both marks: rejecting the insertion removes it whatever happens to the deletion; accepting the insertion leaves an ordinary tracked deletion; accepting the deletion removes it.
-3. **Rows, cells, tables.** Rows go; a table with no rows goes. A removed cell gives its width to its left neighbour, or to the right one if it is first. Then `repairTable` runs once per changed table.
+3. **Rows, cells, tables.** Rows go; a table with no rows goes. The grid columns covered by removed cells go, except those that a remaining cell lying wholly within them also covers; cells that reach across them narrow. After an accepted deletion the table becomes narrower, as with `deleteColumns`; after a rejected insertion the other columns are scaled back to the table's width. A cell can be marked because several deletions together took its columns (6.4), so resolving one of them must not take its text: rejecting the deletion of a cell also clears the deletion of every wider cell that reaches over its columns, before anything is removed; and if an accepted deletion takes only some columns of a marked cell, because the deletion of the others is still open, the cell narrows and stays marked. A removed cell whose columns stay gives its width to its left neighbour, or to the right one if it is first; a `vMerge` that goes on below it starts again there, so it never goes on in that neighbour. Then `repairTable` runs once per changed table.
 4. **Paragraph marks,** from the last to the first. When a mark goes away (accepted deletion or rejected insertion), the paragraph joins the next one by the join policy in 5.5. This comes after step 3, so that paragraphs around a removed table are neighbours again.
 
 Edge rules:
@@ -401,10 +443,11 @@ Edge rules:
 - If a mark goes away but what follows is not a paragraph under the same parent (a table, an opaque block, the start or end of a `Wrapper` or `FieldBlock`, the end of the cell or story), there is nothing to join. If the paragraph is now empty and is not the last block of its container, it is removed. Otherwise it stays and its mark becomes untracked.
 - Rejecting an inserted mark also restores the `propsChange` of the next paragraph if it has the same `RevisionInfo`; accepting it drops that record. This holds even if the filter names only insertions.
 - Rejecting an inserted table row that contains text someone else inserted removes that text too.
+- A row or cell whose text is all in the range is covered with its last paragraph end too, so nothing in it stays marked.
 - Resolving part of a run splits the run.
 - Resolving a paragraph-crossing deletion by selection affects only what is selected.
 
-Two properties are tested on random edits: `rejectAll(tracked(edit)) == original` and `acceptAll(tracked(edit)) == untracked(edit)`, starting from documents without revisions, for text, paragraph, row and formatting commands. Comparison ignores block IDs.
+Two properties are tested on random edits: `rejectAll(tracked(edit)) == original` and `acceptAll(tracked(edit)) == untracked(edit)`, starting from documents without revisions, for text, paragraph, row and formatting commands. The second one leaves out deletions that cover a whole `Wrapper`, `FieldBlock` or opaque block (6.4). Comparison ignores block IDs. For a replacement, the second property also ignores the ranges of anchors: tracked, the new text comes after the deleted text and so after an anchor that ends there; untracked, it takes the place of the old text inside the anchor. For a replacement, an old anchor may also be left only in one of the two results. The first property includes the anchors that were there before. Anchors, notes and comments that a paste brings are not tracked: rejecting it can leave an anchor that covers no text, and a note's story that nothing refers to; neither is visible. A comment that was added stays, with its range.
 
 ### 6.6 Moves
 
@@ -680,6 +723,7 @@ Not opened, with a clear message: encrypted files and `.doc` (both start with th
 | Story, cell or container that does not end with a paragraph as rule 1 of 4.3 asks | An empty paragraph is added |
 | `w:numId="0"`; `w:numId` without a definition | No numbering |
 | `w:pStyle`, `w:rStyle` or `w:tblStyle` naming an unknown style | Default style; the ID is kept and written back |
+| Two styles with one ID | The first is kept |
 | Note reference without a note; comment range without a comment | An empty note; the range is dropped |
 
 An element that no rule of this section consumed is reported as `Lost`, so a gap in the importer cannot stay silent.
