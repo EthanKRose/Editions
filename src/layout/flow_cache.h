@@ -22,7 +22,9 @@ struct Flow {
     Ref<RunProps> labelLook = {}; // resolved, of the list label; null without one
 };
 
-// Remembered lines, for FlowCaches on any threads. It is emptied when it is full. Its mutex is held only to
+// Remembered lines, for FlowCaches on any threads. When it is full, those go that the document at hand does
+// not have, and if that is not enough, new ones are not kept: a pass goes from the front to the back, so to
+// drop old ones for them would lose each line just before the next pass wants it. Its mutex is held only to
 // look something up or to put it in.
 class LineStore {
 public:
@@ -43,11 +45,12 @@ private:
         std::uint32_t notesBefore = 0;
         std::size_t bytes = 0;
     };
-    Ref<Entry> find(const Paragraph& paragraph) const; // null if there is none
-    void put(Ref<Entry> entry);
+    Ref<Entry> find(const Paragraph& paragraph) const;    // null if there is none
+    void put(Ref<Entry> entry, const Document& document); // which the paragraph is of
 
-    mutable std::mutex mutex_; // of the next two
+    mutable std::mutex mutex_; // of the next three
     std::size_t bytes_ = 0;
+    std::size_t offered_ = 0; // bytes since lines were last looked for that can go
     std::unordered_map<const Paragraph*, Ref<Entry>> entries_;
     const std::size_t maxBytes_;
 };

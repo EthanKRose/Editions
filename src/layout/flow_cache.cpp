@@ -41,7 +41,7 @@ Ref<LineStore::Entry> LineStore::find(const Paragraph& paragraph) const {
     return found == entries_.end() ? nullptr : found->second;
 }
 
-void LineStore::put(Ref<Entry> entry) {
+void LineStore::put(Ref<Entry> entry, const Document& document) {
     if (entry->bytes > maxBytes_)
         return;
     std::unordered_map<const Paragraph*, Ref<Entry>> old; // goes when the mutex is free again
@@ -50,11 +50,26 @@ void LineStore::put(Ref<Entry> entry) {
         bytes_ -= found->second->bytes;
         old.insert(entries_.extract(found));
     }
-    if (bytes_ + entry->bytes > maxBytes_) {
-        old.swap(entries_);
-        bytes_ = 0;
-    }
     const std::size_t bytes = entry->bytes;
+    offered_ += bytes;
+    // Not each time, because that takes a look at the whole document.
+    if (bytes_ + bytes > maxBytes_ && offered_ >= maxBytes_ / 2) {
+        std::unordered_map<const Paragraph*, Ref<Entry>> kept;
+        std::size_t keptBytes = 0;
+        for (const Leaf& leaf : Leaves(document).all) {
+            const auto found = leaf.paragraph ? entries_.find(leaf.paragraph->get()) : entries_.end();
+            if (found == entries_.end())
+                continue;
+            keptBytes += found->second->bytes;
+            kept.insert(entries_.extract(found));
+        }
+        old.merge(entries_);
+        entries_ = std::move(kept);
+        bytes_ = keptBytes;
+        offered_ = 0;
+    }
+    if (bytes_ + bytes > maxBytes_)
+        return;
     const Paragraph* key = entry->paragraph.get(); // which the entry keeps alive
     entries_.emplace(key, std::move(entry));
     bytes_ += bytes;
@@ -102,7 +117,7 @@ Flow FlowCache::get(const Document& document, const DerivedData& derived, const 
     }
     Flow result = entry.flow;
     // Known lines too, so that the next comparison finds the same objects.
-    lines_->put(std::make_shared<const Entry>(std::move(entry)));
+    lines_->put(std::make_shared<const Entry>(std::move(entry)), document);
     return result;
 }
 

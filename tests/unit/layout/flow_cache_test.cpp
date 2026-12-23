@@ -173,3 +173,72 @@ TEST_CASE("the cache of lines is bounded and keeps its keys alive") {
     CHECK(asked.makes(large));
     CHECK(asked.makes(large)); // larger than all of it, so it is not kept
 }
+
+TEST_CASE("a full store keeps the lines of the newest document") {
+    const auto textOf = [](std::size_t version) {
+        std::vector<Block> list;
+        for (std::uint64_t i = 1; i <= 100; ++i) {
+            Paragraph each = p(std::u16string(40, u'x'));
+            each.id = {i};
+            list.push_back(block(std::move(each)));
+        }
+        list.front() = [version] {
+            Paragraph edited = p(std::u16string(version % 40 + 1, u'y'));
+            edited.id = {1};
+            return block(std::move(edited));
+        }();
+        return withBody(doc(p()), BlockList(list));
+    };
+    // The next version: only the first paragraph is another object.
+    const auto edited = [&textOf](const Document& document, std::size_t version) {
+        std::vector<Block> list;
+        for (const Leaf& leaf : Leaves(document).all)
+            list.push_back(*leaf.paragraph);
+        list.front() = *Leaves(textOf(version)).all.front().paragraph;
+        return withBody(document, BlockList(list));
+    };
+    // How many paragraphs had to be shaped from this one on.
+    const auto pass = [](Asked& asked, const Document& document, std::size_t first = 0) {
+        const std::size_t before = asked.shaper.shapings;
+        const DerivedData derived = computeDerivedData(document);
+        const Leaves leaves(document);
+        for (std::size_t i = first; i < leaves.all.size(); ++i)
+            asked.cache.get(document, derived, leaves.all[i], pt(100), 0);
+        return asked.shaper.shapings - before;
+    };
+    Document document = textOf(0);
+    Asked all(std::size_t{100} << 20U);
+    CHECK(pass(all, document) == 100);
+    const std::size_t needed = all.lines->bytes();
+
+    SECTION("of one that is larger than the store, as many as fit") {
+        const std::size_t most = needed * 3 / 4;
+        Asked asked(most);
+        CHECK(pass(asked, document) == 100);
+        for (std::size_t version = 1; version < 10; ++version) {
+            document = edited(document, version);
+            CHECK(pass(asked, document) < 40);
+            CHECK(asked.lines->bytes() <= most);
+        }
+    }
+    SECTION("while old versions fill it") {
+        const std::size_t most = needed * 5 / 4;
+        Asked asked(most);
+        CHECK(pass(asked, document) == 100);
+        for (std::size_t version = 1; version < 200; ++version) {
+            document = edited(document, version);
+            const DerivedData derived = computeDerivedData(document);
+            const Leaves leaves(document);
+            asked.cache.get(document, derived, leaves.all.front(), pt(100), 0);
+            CHECK(asked.lines->bytes() <= most);
+        }
+        CHECK(pass(asked, document, 1) == 0);
+    }
+    SECTION("and those of another document go") {
+        Asked asked(needed * 5 / 4);
+        pass(asked, document);
+        document = textOf(5);
+        CHECK(pass(asked, document) == 100);
+        CHECK(pass(asked, document) == 0);
+    }
+}
