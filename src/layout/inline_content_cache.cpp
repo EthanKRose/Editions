@@ -17,10 +17,10 @@ bool isSame(const TablePlace& a, const TablePlace& b) {
 bool showsValues(const InlineContent& content, BlockId paragraph, const DerivedData& derived) {
     return std::ranges::all_of(content.fields, [&](const InlineField& field) {
         const FieldValue* value = derived.value(paragraph, field.model);
-        if (!value || field.isSaved)
-            return !value && field.isSaved;
-        return value->missingTarget == field.missingTarget &&
-               value->text == std::u16string_view(content.text).substr(field.begin, field.end - field.begin);
+        const bool isMissing = value && value->missingTarget;
+        if (!value || isMissing || field.isSaved) // the saved result is that of the paragraph
+            return field.isSaved == (!value || isMissing) && field.missingTarget == isMissing;
+        return value->text == std::u16string_view(content.text).substr(field.begin, field.end - field.begin);
     });
 }
 

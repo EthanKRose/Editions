@@ -6,6 +6,7 @@
 #include "core/model/inline.h"
 #include "core/model/nodes.h"
 #include "core/model/properties.h"
+#include "core/style/resolver.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -44,6 +45,7 @@ struct FieldSummary {
         bool isDeleted;             // in a row or cell that is marked so
         std::size_t firstUse, lastUse;
         std::size_t firstObject, lastObject;
+        TablePlace place = {}; // in the innermost table
     };
     // The IDs and properties of all nodes: with the lists and styles all that list labels depend on.
     using Shape = std::vector<std::pair<BlockId, std::shared_ptr<const void>>>;

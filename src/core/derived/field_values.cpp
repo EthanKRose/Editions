@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -72,7 +73,7 @@ struct Target {
     std::vector<Part> parts;
     bool isRead = false;       // to its end; else there was too much, and `parts` must not be shown
     bool isDeleted = false;    // all of it, and it is not empty
-    bool hasContent = false;   // that is not deleted, as far as it was read
+    bool hasContent = false;   // that is neither deleted nor hidden, as far as it was read
     std::size_t circle = none; // the same number for all targets that hold each other
     std::optional<std::u16string> text;
 };
@@ -81,13 +82,13 @@ struct Target {
 class Evaluator {
 public:
     explicit Evaluator(const Document& document, const std::vector<StorySummary>& stories)
-        : document_(document), stories_(stories) {
+        : document_(document), stories_(stories), hidden_(document) {
         for (const StorySummary& story : stories)
             for (const auto& piece : story.pieces) {
                 firstUse_.emplace(piece.get(), uses_.size());
                 for (const FieldSummary::Place& place : piece->paragraphs)
                     for (std::size_t i = place.firstUse; i < place.lastUse; ++i)
-                        uses_.push_back({&piece->uses[i], place.paragraph->id, Target::none, {}});
+                        uses_.push_back({&piece->uses[i], &place, place.paragraph->id, Target::none, {}});
             }
     }
 
@@ -113,6 +114,7 @@ public:
 private:
     struct Use {
         const FieldUse* field;
+        const FieldSummary::Place* place;
         BlockId block;
         std::size_t target; // of a Ref, in targets_
         std::optional<FieldValue> value;
@@ -232,17 +234,20 @@ private:
                 if (!take(toRead_, 1 + static_cast<std::uint64_t>(last - first)))
                     return;
                 for (const Run& run : std::ranges::subrange(first, last)) {
-                    const bool isGone = place.isDeleted || (run.marks && run.marks->deleted);
-                    (isGone ? isAnyDeleted : target.hasContent) = true;
+                    if (place.isDeleted || (run.marks && run.marks->deleted))
+                        isAnyDeleted = true;
+                    else if (!target.hasContent && !isHidden(run.props, place))
+                        target.hasContent = true;
                 }
                 if (!take(toRead_, to - from))
                     return;
                 if (!place.isDeleted)
-                    appendVisible(text, paragraph, from, to, firstObject(piece, place, from),
+                    appendVisible(text, paragraph, place.place, hidden_, from, to,
+                                  firstObject(piece, place, from),
                                   [&](std::uint32_t offset, const Field& field) -> std::u16string {
                                       const std::size_t use = find(piece, place, offset);
                                       if (use == Target::none) {
-                                          const std::u16string& saved = savedOnce(field);
+                                          const std::u16string& saved = savedOnce(field, place);
                                           toRead_ -= std::min<std::uint64_t>(toRead_, saved.size());
                                           return saved;
                                       }
@@ -257,17 +262,23 @@ private:
                     return;
                 }
                 const Ref<RevisionMarks>& mark = paragraph.mark.marks;
-                if (!place.isDeleted && !(mark && mark->deleted))
+                if (!place.isDeleted && !(mark && mark->deleted) && !isHidden(paragraph.mark.props, place))
                     text += u'\n';
             }
         }
     }
 
-    // savedText(), read once however many bookmarks the field is in: a short one can take long to read.
-    const std::u16string& savedOnce(const Field& field) {
-        const auto [found, isNew] = saved_.try_emplace(&field);
+    bool isHidden(const Ref<RunProps>& run, const FieldSummary::Place& place) {
+        return hidden_.isHidden(run, place.paragraph->props, place.place);
+    }
+    std::u16string savedIn(const Field& field, const FieldSummary::Place& place) {
+        return savedText(field, place.paragraph->props, place.place, hidden_);
+    }
+    // The same, read once however many bookmarks the field is in: a short one can take long to read.
+    const std::u16string& savedOnce(const Field& field, const FieldSummary::Place& place) {
+        const auto [found, isNew] = saved_.try_emplace({&field, &place});
         if (isNew)
-            found->second = savedText(field);
+            found->second = savedIn(field, place);
         return found->second;
     }
 
@@ -376,7 +387,7 @@ private:
                 }
                 const std::u16string& shown = other && *other ? **other
                                               : use.value     ? use.value->text
-                                                              : savedOnce(*use.field->field);
+                                                              : savedOnce(*use.field->field, *use.place);
                 if (!take(toRead_, 1 + shown.size())) {
                     isWhole = false;
                     break;
@@ -395,7 +406,7 @@ private:
             const Target& target = targets_[use.target];
             const bool isEmpty = target.text && target.text->empty() && !target.hasContent;
             if (!target.anchor || target.isDeleted || (use.field->number == Number::None && isEmpty))
-                use.value = FieldValue{savedText(*use.field->field), true};
+                use.value = FieldValue{savedIn(*use.field->field, *use.place), true};
             else if (isText(use) && !isInCircle[i] && target.text && !target.text->empty() &&
                      take(toShow_, target.text->size()))
                 use.value = FieldValue{*target.text, false};
@@ -407,7 +418,8 @@ private:
     std::vector<Use> uses_; // of all stories, in document order
     std::unordered_map<const FieldSummary*, std::size_t> firstUse_;
     std::vector<Target> targets_;
-    std::unordered_map<const Field*, std::u16string> saved_;
+    HiddenRuns hidden_;
+    std::map<std::pair<const Field*, const FieldSummary::Place*>, std::u16string> saved_;
     std::vector<std::size_t> order_;
     std::uint64_t toRead_ = maxReferredText, toShow_ = maxReferredText;
 };
@@ -422,6 +434,11 @@ std::vector<Entry> Evaluator::takeEntries() {
 }
 
 } // namespace
+
+HiddenRuns::HiddenRuns(const FieldValues& values) {
+    if (values.state_)
+        *this = HiddenRuns(values.state_->styles, values.state_->numbering);
+}
 
 const FieldValue* FieldValues::find(BlockId block, std::uint32_t offset) const {
     if (!state_)

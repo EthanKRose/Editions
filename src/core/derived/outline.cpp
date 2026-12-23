@@ -9,9 +9,28 @@
 
 namespace de {
 
+namespace {
+
+std::u16string textOf(const Paragraph& paragraph, const TablePlace& place, const FieldValues& values,
+                      HiddenRuns& hidden) {
+    std::u16string result;
+    appendVisible(result, paragraph, place, hidden, 0, static_cast<std::uint32_t>(paragraph.text.size()), 0,
+                  [&](std::uint32_t offset, const Field& field) {
+                      const FieldValue* value = values.find(paragraph.id, offset);
+                      return value ? value->text : savedText(field, paragraph.props, place, hidden);
+                  });
+    std::ranges::replace_if(result, [](char16_t c) { return c == u'\n' || c == u'\t'; }, u' ');
+    if (result.find_first_not_of(u' ') == std::u16string::npos)
+        result.clear();
+    return result;
+}
+
+} // namespace
+
 std::vector<OutlineEntry> computeOutline(const Document& document, const FieldValues& values) {
     std::vector<OutlineEntry> result;
     StyleResolver resolver;
+    HiddenRuns hidden(document);
     walkPlaced(
         document.stories->body()->blocks, {},
         [&](const Paragraph& paragraph, const TablePlace& place) {
@@ -22,7 +41,7 @@ std::vector<OutlineEntry> computeOutline(const Document& document, const FieldVa
                 resolver.paragraph(document, paragraph.props, place)->outlineLevel.value_or(bodyText);
             if (level >= bodyText)
                 return;
-            if (std::u16string text = headingText(paragraph, values); !text.empty())
+            if (std::u16string text = textOf(paragraph, place, values, hidden); !text.empty())
                 result.push_back({{paragraph.id, 0}, level, std::move(text)});
         },
         [](const auto& node) { return hasHeadings(node); });
@@ -30,16 +49,8 @@ std::vector<OutlineEntry> computeOutline(const Document& document, const FieldVa
 }
 
 std::u16string headingText(const Paragraph& paragraph, const FieldValues& values) {
-    std::u16string result;
-    appendVisible(result, paragraph, 0, static_cast<std::uint32_t>(paragraph.text.size()), 0,
-                  [&](std::uint32_t offset, const Field& field) {
-                      const FieldValue* value = values.find(paragraph.id, offset);
-                      return value ? value->text : savedText(field);
-                  });
-    std::ranges::replace_if(result, [](char16_t c) { return c == u'\n' || c == u'\t'; }, u' ');
-    if (result.find_first_not_of(u' ') == std::u16string::npos)
-        result.clear();
-    return result;
+    HiddenRuns hidden(values);
+    return textOf(paragraph, {}, values, hidden);
 }
 
 bool hasHeadings(const Row& row) { return !(row.marks && row.marks->deleted); }

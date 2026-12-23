@@ -66,6 +66,7 @@ private:
         if (view_ == RevisionView::Final && run.marks && run.marks->deleted)
             return {};
         SpanLook look;
+        look.missingTarget = missingTarget_;
         look.props = resolver_.run(document_, paragraph_.props, run.props, place_);
         if (look.props->hidden.value_or(false))
             return {};
@@ -125,19 +126,24 @@ private:
     // A field of the paragraph itself.
     void addField(const Field& field, const SpanLook& look, std::uint32_t offset) {
         const FieldValue* value = derived_.value(paragraph_.id, offset);
-        InlineField shown{offset, length(), 0, !value, value && value->missingTarget};
-        if (value) {
-            SpanLook own{look.props, look.marks, value->missingTarget};
-            for (const Run& run : field.cached.runs)
-                if (const auto first =
-                        run.marks && run.marks->deleted ? std::nullopt : lookOf(run, nullptr)) {
+        missingTarget_ = value && value->missingTarget;
+        InlineField shown{offset, length(), 0, !value || missingTarget_, missingTarget_};
+        if (shown.isSaved) {
+            addSaved(field, look, 0);
+            if (missingTarget_ && length() == shown.begin)
+                addText(missingReference, {look.props, look.marks, true});
+        } else {
+            SpanLook own = look;
+            for (const Run& run : field.cached.runs) {
+                const bool isDeleted = run.marks && run.marks->deleted;
+                if (const auto first = isDeleted ? std::nullopt : lookOf(run, nullptr)) {
                     own.props = first->props;
                     break;
                 }
+            }
             addText(value->text, own);
-        } else {
-            addSaved(field, look, 0);
         }
+        missingTarget_ = false;
         shown.end = length();
         content_.fields.push_back(shown);
     }
@@ -212,6 +218,7 @@ private:
     StyleResolver& resolver_;
     const TablePlace& place_;
     InlineContent content_;
+    bool missingTarget_ = false;          // while the saved result of a reference to nothing is added
     FontSlot slot_ = FontSlot::Ascii;     // of the last character
     FontSlot spanSlot_ = FontSlot::Ascii; // of the text that was last added to a span
 };

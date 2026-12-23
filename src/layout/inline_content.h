@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace de {
@@ -17,6 +18,9 @@ enum class RevisionView : std::uint8_t {
     AllMarkup, // deleted text is shown, and every change is marked
     Final,     // deleted text is hidden, and nothing is marked
 };
+
+// What a cross-reference to nothing shows if nothing of its saved result is visible: it is never blank.
+inline constexpr std::u16string_view missingReference = u"Missing reference";
 
 // How the text of a span looks, for painting.
 struct SpanLook {
@@ -39,8 +43,8 @@ struct InlineItem {
 struct InlineField {
     std::uint32_t model = 0;          // its offset in the paragraph
     std::uint32_t begin = 0, end = 0; // its text in the display text, which can be empty
-    bool isSaved = false;             // shows its saved result, for want of a value
-    bool missingTarget = false;
+    bool isSaved = false;             // shows its saved result, for want of a value or a target
+    bool missingTarget = false;       // a cross-reference to nothing
 };
 
 // A paragraph as it is shaped and shown (docs/SPEC.md 7.1). Its list label is not in it: see
@@ -48,12 +52,13 @@ struct InlineField {
 //
 // Fields. A field shows the text that DerivedData::value() has for it, in one look: that of the first run of
 // its saved result that is neither hidden nor deleted, or that of the field itself if there is none. Without
-// a value it shows its saved result as if that stood in the paragraph: with the look of each run, with its
-// tabs, breaks, images and other objects as items, without its hidden text and markers, and without its
-// deleted text in RevisionView::Final. Fields in a saved result show theirs, as deep as
-// DocumentLimits::fieldNesting; what is deeper shows nothing. Whether a field is hidden or deleted as a whole
-// is up to its place in the paragraph, and tracked changes there go before those in the saved result. For the
-// caret all of it is one unit: see OffsetMap.
+// a value, or if that says that the target is missing, it shows its saved result as if that stood in the
+// paragraph: with the look of each run, with its tabs, breaks, images and other objects as items, without its
+// hidden text and markers, and without its deleted text in RevisionView::Final. Fields in a saved result show
+// theirs, as deep as DocumentLimits::fieldNesting; what is deeper shows nothing. If all this leaves a
+// reference to a missing target blank, it shows `missingReference` in the look of the field. Whether a field
+// is hidden or deleted as a whole is up to its place in the paragraph, and tracked changes there go before
+// those in the saved result. For the caret all of it is one unit: see OffsetMap.
 //
 // Fonts. A run names up to four fonts, for different scripts. Each character gets the one for its script, and
 // marks and joiners that of the character before them. Text in superscript or subscript has two thirds of its

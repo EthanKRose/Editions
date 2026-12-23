@@ -182,6 +182,74 @@ TEST_CASE("a Ref to nothing visible has no target, but one to a picture keeps it
     CHECK(shown(document) == Shown{u"?saved", u"?saved", u"-", u"?saved", u"0"});
 }
 
+TEST_CASE("a Ref leaves out hidden text, also in saved results and if a style hides it", "[fields]") {
+    const RunProps hidden = only(&RunProps::hidden, true);
+    const auto valueOf = [](Document document) {
+        document = withBookmark(document, u"a", 1);
+        return shown(document);
+    };
+    CHECK(valueOf(builtIn(p({r(u"open "), r(u"SECRET", hidden)}), p({refTo(u"a")}))) == Shown{u"open "});
+
+    // In the saved results of fields and of fields in them.
+    const auto saved = [](const std::vector<Piece>& pieces) {
+        Field field;
+        field.cached = slice(pieces);
+        return obj(std::move(field));
+    };
+    const Piece nested = saved({r(u"b"), r(u"SECRET", hidden), saved({r(u"SECRET", hidden), r(u"c")})});
+    Piece hiddenField = saved({r(u"SECRET")});
+    hiddenField.run.props = ref(hidden);
+    CHECK(valueOf(builtIn(p({r(u"a"), nested, hiddenField, r(u"d")}), p({refTo(u"a")}))) ==
+          Shown{u"-", u"-", u"abcd"});
+
+    // By a character style, a paragraph style and a table style. Two styles that hide show the text (SPEC
+    // 4.4), and so does the run that says so itself.
+    const auto styledDocument = [&](Paragraph paragraph, bool isTableHidden = false) {
+        Table around = table(row(cell(std::move(paragraph))));
+        around.props = ref(only(&TableProps::style, "Table"));
+        Document document = builtIn(around, p({refTo(u"a")}));
+        StyleSheet sheet = *document.styles;
+        for (const auto& [id, kind] : {std::pair{"Secret", StyleKind::Character},
+                                       {"Dark", StyleKind::Paragraph},
+                                       {"Table", StyleKind::Table}}) {
+            Style style;
+            style.id = id;
+            style.kind = kind;
+            if (kind != StyleKind::Table || isTableHidden)
+                style.run = ref(hidden);
+            sheet.styles.push_back(ref(std::move(style)));
+        }
+        document.styles = ref(std::move(sheet));
+        return withBookmark(document, u"a", 4);
+    };
+    const RunProps secret = only(&RunProps::style, "Secret");
+    const RunProps open = only(&RunProps::hidden, false);
+    CHECK(shown(styledDocument(p({r(u"open "), r(u"SECRET", secret)}))) == Shown{u"open "});
+    CHECK(shown(styledDocument(styled("Dark", p({r(u"SECRET"), r(u"both", secret), r(u"own", open)})))) ==
+          Shown{u"bothown"});
+    CHECK(shown(styledDocument(p({r(u"SECRET"), r(u"both", secret), r(u"own", open)}), true)) ==
+          Shown{u"bothown"});
+}
+
+TEST_CASE("a Ref to hidden text only has no target, and a hidden paragraph leaves no empty line",
+          "[fields]") {
+    const RunProps hidden = only(&RunProps::hidden, true);
+    CHECK(shown(withBookmark(builtIn(p({r(u"SECRET", hidden)}), p({refTo(u"a")})), u"a", 1)) ==
+          Shown{u"?saved"});
+
+    Paragraph gone = p({r(u"SECRET", hidden)});
+    gone.mark.props = ref(hidden);
+    const Document document = builtIn(p(u"a"), gone, p(u"b"), p({refTo(u"a")}));
+    CHECK(shown(withBookmark(document, u"a", {{1}, 0}, {{3}, 1})) == Shown{u"a\nb"});
+}
+
+TEST_CASE("the text of a Ref without a target leaves out hidden text", "[fields]") {
+    Field field;
+    field.spec = {FieldKind::Ref, u"REF gone", u"gone", false};
+    field.cached = slice({r(u"open"), r(u"SECRET", only(&RunProps::hidden, true))});
+    CHECK(shown(builtIn(p({obj(field)}))) == Shown{u"?open"});
+}
+
 TEST_CASE("what stands before deleted text is not in its bookmark", "[fields]") {
     const Document document = doc(p({r(u"x"), deleted(r(u"gone")), r(u"y")}), p({refTo(u"b")}));
     CHECK(shown(withBookmark(document, u"b", {{1}, 1}, {{1}, 5})) == Shown{u"?saved"});

@@ -59,6 +59,25 @@ TEST_CASE("a heading shows its visible text in one line", "[outline]") {
     CHECK(computeOutline(document, computeFieldValues(document)) == Entries{entry(1, 0, u"a b c1")});
 }
 
+TEST_CASE("a heading leaves out hidden text, also if a style hides it", "[outline]") {
+    const RunProps hidden = only(&RunProps::hidden, true);
+    Field field;
+    field.cached = slice({r(u"b"), r(u"SECRET", hidden)});
+    Document document = builtIn(heading(1, p({r(u"a"), r(u"SECRET", hidden), obj(field),
+                                              r(u"SECRET", only(&RunProps::style, "Secret"))})),
+                                heading(1, p({r(u"SECRET", hidden)})));
+    StyleSheet sheet = *document.styles;
+    Style style;
+    style.id = "Secret";
+    style.kind = StyleKind::Character;
+    style.run = ref(hidden);
+    sheet.styles.push_back(ref(std::move(style)));
+    document.styles = ref(std::move(sheet));
+    CHECK(computeOutline(document) == Entries{entry(1, 0, u"ab")});
+    // As contents lists ask.
+    CHECK(headingText(get<Paragraph>(body(document), 0), computeFieldValues(document)) == u"ab");
+}
+
 TEST_CASE("fields inside a saved result show theirs, up to a depth", "[outline]") {
     Piece nested = r(u"deepest");
     for (std::size_t depth = 0; depth < 3 * DocumentLimits().fieldNesting; ++depth) {

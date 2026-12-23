@@ -25,8 +25,10 @@ struct OutlineEntry {
 // are given, or else their saved results.
 std::vector<OutlineEntry> computeOutline(const Document& document, const FieldValues& values = {});
 
-// What a reader sees of a heading, in one line: a space stands for each line break and tab. Without tracked
-// deleted text and without objects such as pictures. Empty if there is nothing but spaces.
+// What a reader sees of a heading, in one line: a space stands for each line break and tab. Without hidden
+// and tracked deleted text and without objects such as pictures. Empty if there is nothing but spaces. The
+// styles are those of the version that the values were computed from; only computeOutline() also sees text
+// that the style of a table hides.
 std::u16string headingText(const Paragraph& paragraph, const FieldValues& values);
 
 // Whether the reader of the outline and of contents lists gets to see what is in this row or cell, which is

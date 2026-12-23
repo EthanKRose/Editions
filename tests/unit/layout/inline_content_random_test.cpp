@@ -8,9 +8,14 @@
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <iterator>
 #include <random>
+#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -34,10 +39,14 @@ public:
             const FieldValue* value = units[i].character == objectCharacter && field && isShown(units[i])
                                           ? derived_.value(paragraph.id, static_cast<std::uint32_t>(i))
                                           : nullptr;
-            if (value)
+            if (value && !value->missingTarget) {
                 text += value->text;
-            else
+            } else {
+                const std::size_t before = text.size();
                 add(units[i]);
+                if (value && text.size() == before)
+                    text += u"Missing reference";
+            }
         }
         places.push_back(static_cast<std::uint32_t>(text.size()));
     }
@@ -75,6 +84,20 @@ private:
     StyleResolver resolver_;
 };
 
+// With a character style and a paragraph style that hide text; in both at once it shows (SPEC 4.4).
+Document withHidingStyles(Document document) {
+    StyleSheet sheet = *document.styles;
+    for (const StyleKind kind : {StyleKind::Character, StyleKind::Paragraph}) {
+        Style style;
+        style.id = kind == StyleKind::Character ? "Secret" : "Dark";
+        style.kind = kind;
+        style.run = ref(only(&RunProps::hidden, true));
+        sheet.styles.push_back(ref(std::move(style)));
+    }
+    document.styles = ref(std::move(sheet));
+    return document;
+}
+
 // Puts into a paragraph what start documents do not have: hidden text, clusters of which a part is hidden,
 // and fields in fields.
 void hideSome(Paragraph& paragraph, std::mt19937& random) {
@@ -107,7 +130,108 @@ void hideSome(Paragraph& paragraph, std::mt19937& random) {
             --at;
         units.insert(units.begin() + signedOf(at), fresh.begin(), fresh.end());
     }
+    for (Unit& unit : units)
+        if (pick(20) == 0 && (unit.character < 0xD800 || unit.character > 0xDFFF))
+            unit.attributes.props = ref(only(&RunProps::style, "Secret"));
     setContent(paragraph, units);
+    if (pick(5) == 0)
+        paragraph.props = ref(only(&ParagraphProps::style, "Dark"));
+}
+
+// What a Ref to a part of a paragraph must show, worked out from the paragraph alone.
+struct Expected {
+    std::u16string text; // of the reference
+    Position place;
+};
+
+// Adds a bookmark over a random part of a random paragraph, and a Ref to it at the end of another one, whose
+// saved result is "saved" or empty. The part has no field with a value of its own.
+Expected addReference(Document& document, std::uint32_t number, std::mt19937& random) {
+    std::set<BlockId> gone; // in rows and cells that are marked as deleted
+    for (const Ref<Story>& story : document.stories->all())
+        eachNode(story->blocks, [&gone]([[maybe_unused]] const auto& node) {
+            if constexpr (requires { node->cells; } || requires { node->shells; })
+                if (node->marks && node->marks->deleted) {
+                    Table holder;
+                    if constexpr (requires { node->cells; })
+                        holder.rows = {node};
+                    else
+                        holder.rows = {ref(row(*node))};
+                    eachNode(blocks(holder), [&gone](const auto& inner) { gone.insert(inner->id); });
+                }
+        });
+    const Paragraphs all = paragraphsOf(document);
+    const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
+    const Ref<Paragraph> source = std::next(all.begin(), signedOf(pick(all.size())))->second;
+    BlockId target = source->id; // deleted fields get no value
+    do
+        target = std::next(all.begin(), signedOf(pick(all.size())))->first;
+    while (gone.contains(target));
+    const std::u16string name = u"own" + std::u16string(1, static_cast<char16_t>(u'0' + number));
+
+    const Units units = unitsOf(source->text, source->runs, source->objects);
+    const auto isInPair = [&units](std::size_t at) {
+        return at < units.size() && units[at].character >= 0xDC00 && units[at].character <= 0xDFFF;
+    };
+    std::size_t from = pick(units.size() + 1);
+    from -= isInPair(from) ? 1 : 0;
+    std::size_t to = from;
+    std::u16string text;
+    bool isAnySeen = false;
+    StyleResolver resolver;
+    // Only text and what is in fields without a value; no objects, whatever they are.
+    const std::function<void(const Unit&)> add = [&](const Unit& unit) {
+        const Run& run = unit.attributes;
+        if (*resolver.run(document, source->props, run.props)->hidden || (run.marks && run.marks->deleted))
+            return;
+        isAnySeen = true;
+        const auto* field = std::get_if<Ref<Field>>(&unit.object);
+        if (unit.character != objectCharacter) {
+            text += unit.character;
+        } else if (field) {
+            const InlineSlice& saved = (*field)->cached;
+            for (const Unit& inner : unitsOf(saved.text, saved.runs, saved.objects))
+                add(inner);
+        }
+    };
+    for (const std::size_t end = from + pick(units.size() - from + 1); to < end || isInPair(to); ++to) {
+        const auto* field = std::get_if<Ref<Field>>(&units[to].object);
+        if (field && units[to].character == objectCharacter &&
+            ((*field)->spec.kind == FieldKind::Seq || (*field)->spec.kind == FieldKind::Ref))
+            break;
+        if (!gone.contains(source->id))
+            add(units[to]);
+    }
+
+    const bool isEmpty = pick(2) == 0;
+    const RunProps open = only(&RunProps::hidden, false); // whatever the style of the paragraph says
+    Field reference;
+    reference.spec = {FieldKind::Ref, u"REF " + name, name, false};
+    reference.cached = slice({r(isEmpty ? u"" : u"saved", open)});
+    const Document before = document;
+    for (const Ref<Story>& story : before.stories->all()) {
+        Story copy = *story;
+        copy.blocks = withParagraph(copy.blocks, target, [&reference, &open](Paragraph& paragraph) {
+            Units changed = unitsOf(paragraph.text, paragraph.runs, paragraph.objects);
+            Piece piece = obj(reference);
+            piece.run.props = ref(open);
+            const InlineSlice added = slice({piece});
+            const Units fresh = unitsOf(added.text, added.runs, added.objects);
+            changed.insert(changed.end(), fresh.begin(), fresh.end());
+            setContent(paragraph, changed);
+        });
+        document = withStory(document, std::move(copy));
+    }
+    const AnchorId id{5'000'000 + number};
+    const Position start{source->id, static_cast<std::uint32_t>(from)};
+    const Position end{source->id, static_cast<std::uint32_t>(to)};
+    REQUIRE(applyStep(document, SetAnchor{id, AnchorRecord{{id, AnchorKind::Bookmark, start, end},
+                                                           ref(AnchorPayload{name, {}, {}})}}));
+    while (!text.empty() && text.back() == u'\n') // as at the end of a paragraph
+        text.pop_back();
+    if (text.empty())
+        text = !isEmpty ? u"saved" : isAnySeen ? u"" : u"Missing reference";
+    return {text, {target, static_cast<std::uint32_t>(all.at(target)->text.size())}};
 }
 
 // Every rule of OffsetMap, by trying all offsets.
@@ -181,10 +305,11 @@ void checkItems(const InlineContent& content) {
 
 TEST_CASE("the display text of random documents agrees with a plain walk") {
     std::size_t hidden = 0, fields = 0;
+    std::array<std::size_t, 3> kinds{}; // what the Refs show: saved text, that they are missing, or a value
     InlineContentCache cache;
     for (std::uint32_t seed = 1; seed <= 150; ++seed) {
         std::mt19937 random(seed);
-        Document document = property::startDocument(seed);
+        Document document = withHidingStyles(property::startDocument(seed));
         const Document start = document;
         for (const Ref<Story>& story : start.stories->all()) {
             Story copy = *story;
@@ -193,7 +318,21 @@ TEST_CASE("the display text of random documents agrees with a plain walk") {
                                             [&random](Paragraph& changed) { hideSome(changed, random); });
             document = withStory(document, std::move(copy));
         }
+        std::vector<Expected> references;
+        for (std::uint32_t number = 0; number < 4; ++number)
+            references.push_back(addReference(document, number, random));
         DerivedData derived = computeDerivedData(document);
+        for (const Expected& expected : references) {
+            StyleResolver styles;
+            const InlineContent content =
+                inlineContent(document, *paragraphsOf(document).at(expected.place.block), derived,
+                              RevisionView::AllMarkup, styles);
+            const auto field = std::ranges::find(content.fields, expected.place.offset, &InlineField::model);
+            INFO("seed " << seed << " reference in " << expected.place.block.value);
+            REQUIRE(field != content.fields.end());
+            REQUIRE(content.text.substr(field->begin, field->end - field->begin) == expected.text);
+            ++kinds[expected.text == u"saved" ? 0 : expected.text == u"Missing reference" ? 1 : 2];
+        }
         StyleResolver resolver;
         for (const auto& [id, paragraph] : paragraphsOf(document)) {
             for (std::uint32_t at = 0; at < paragraph->text.size(); ++at)
@@ -214,4 +353,7 @@ TEST_CASE("the display text of random documents agrees with a plain walk") {
     }
     CHECK(hidden > 100);
     CHECK(fields > 100);
+    CHECK(kinds[0] > 20);
+    CHECK(kinds[1] > 20);
+    CHECK(kinds[2] > 100);
 }

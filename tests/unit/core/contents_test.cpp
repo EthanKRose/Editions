@@ -338,6 +338,12 @@ TEST_CASE("a heading shows the values of its fields in the list", "[contents]") 
           Entries{u"TOC1:Part 1\t" + mark(u'1')});
 }
 
+TEST_CASE("a contents list leaves out hidden text", "[contents]") {
+    const RunProps hidden = only(&RunProps::hidden, true);
+    CHECK(updated(builtIn(listOf(u"TOC"), heading(1, p({r(u"open"), r(u"SECRET", hidden)})),
+                          heading(1, p({r(u"SECRET", hidden)})))) == Entries{u"TOC1:open\t" + mark(u'1')});
+}
+
 TEST_CASE("a contents list that cannot be updated stays as it is", "[contents]") {
     for (const char16_t* instruction :
          {u"TOC \\c Figure", u"TOC \\f", u"TOC \\b part", u"TOC \\a Table", u"TOC \\l 1-3"}) {

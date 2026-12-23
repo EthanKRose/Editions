@@ -353,6 +353,50 @@ TEST_CASE("a cross-reference to nothing shows its saved text and says so") {
     CHECK(content.fields[0].missingTarget);
 }
 
+TEST_CASE("a cross-reference to nothing keeps the looks and objects of its saved result") {
+    Field field =
+        saved(FieldKind::Ref, {r(u"a", bold()), r(u"SECRET", hidden()), obj(Image{}), deleted(r(u"d"))});
+    field.spec.target = u"gone";
+    const Document document = doc(p({obj(field)}));
+    const InlineContent all = shown(document);
+    CHECK(all.text == u"a\uFFFCd");
+    REQUIRE(ends(all) == Ends{1, 2, 3});
+    CHECK(all.spans[0].font.weight == 700);
+    CHECK(all.looks[2].marks);
+    for (const SpanLook& look : all.looks)
+        CHECK(look.missingTarget);
+    REQUIRE(all.items.size() == 1);
+    CHECK(all.items[0].kind == Kind::Image);
+    CHECK(shown(document, Final).text == u"a\uFFFC");
+}
+
+TEST_CASE("a cross-reference to nothing is never blank") {
+    const auto missing = [](const std::vector<Piece>& result) {
+        Field field = saved(FieldKind::Ref, result);
+        field.spec.target = u"gone";
+        return doc(p({r(u"<"), obj(field), r(u">")}));
+    };
+    for (const Document& document : {missing({}), missing({r(u"SECRET", hidden())})}) {
+        const InlineContent content = shown(document);
+        CHECK(content.text == u"<Missing reference>");
+        REQUIRE(ends(content) == Ends{1, 18, 19});
+        CHECK(content.looks[1].missingTarget);
+        CHECK(content.fields.at(0).begin == 1);
+        CHECK(content.fields.at(0).end == 18);
+        CHECK(content.map.toModel(5) == 1);
+    }
+    const Document old = missing({deleted(r(u"old"))});
+    CHECK(shown(old).text == u"<old>");
+    CHECK(shown(old, Final).text == u"<Missing reference>");
+
+    // Only without a target: a value or a saved result may well be empty.
+    const Document page = doc(p({obj(saved(FieldKind::Page, {}))}));
+    CHECK(shown(page).text.empty());
+    DerivedData derived;
+    derived.pageValues[{BlockId{1}, 0}] = {u"", false};
+    CHECK(shown(page, derived).text.empty());
+}
+
 TEST_CASE("a saved result keeps its looks and objects, and loses its hidden text and markers") {
     const Field inner = saved(FieldKind::Seq, {r(u"in", red())});
     const Document document =
