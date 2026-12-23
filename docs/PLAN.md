@@ -304,8 +304,8 @@ editor.undo(); CHECK_FALSE(editor.isModified());
 
 **Owner:** orchestrator, with reviewer.
 
-- [ ] Run each exit criterion in `release` and `asan` and record command and result in `docs/PROGRESS.md`.
-- [ ] Run `milestone-review` on the M1 diff, fix confirmed problems, check CI, merge, tag `m1`, and write `docs/plans/M2.md`.
+- [x] Run each exit criterion in `release` and `asan` and record command and result in `docs/PROGRESS.md`.
+- [x] Run `milestone-review` on the M1 diff, fix confirmed problems, check CI, merge, tag `m1`, and write `docs/plans/M2.md`.
 
 ---
 

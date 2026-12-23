@@ -1,9 +1,9 @@
 # Progress
 
-**Milestone:** M1, document core, on the branch `m1-document-core`. M0 is finished and tagged `m0`.
-**Current task:** M1.13 in `docs/PLAN.md`: close M1
-**Last verified commit:** a7091e9 (M1.12; debug, asan and release locally)
-**Next action:** milestone review of M1 (running), fix what it confirms, merge to `main` when CI passes, tag `m1`, write `docs/plans/M2.md`, start M2. Ethan asked on 2026-12-22 to go on into M2 without check-ins.
+**Milestone:** M2, editing on a page, planned in `docs/plans/M2.md`. M1 is finished and tagged `m1`.
+**Current task:** M2.1, text shaping on three systems
+**Last verified commit:** 3da57fe (M1; debug, release and asan locally, CI on three systems)
+**Next action:** create the branch `m2-editing-on-a-page`, make sure that CI runs on it, and start M2.1. Ethan asked on 2026-12-22 to go on into M2 without check-ins.
 
 ## M1: document core
 
@@ -19,7 +19,20 @@
 - [x] M1.10 Editing with tracking on
 - [x] M1.11 Accept and reject
 - [x] M1.12 Fields and comments
-- [ ] M1.13 Close M1
+- [x] M1.13 Close M1
+
+**What works now:** the document engine without a screen: text, styles, lists, tables, notes, fields, comments, bookmarks, tracked changes, copy and paste, undo. The app still opens an empty window; M2 puts the document on a page.
+
+**How to try it:** only through the tests, `cmake --workflow --preset debug`.
+
+| Exit criterion | How it was checked on 3da57fe | Result |
+|---|---|---|
+| Random edits, then undoing all, restore the exact original, anchors included; redoing all restores the final state | `ctest --preset release` (689 tests), `ctest --preset debug` (694), `ctest --preset asan` (696) | Passed |
+| `validate` holds after every transaction | The same runs: the property tests check it after each step | Passed |
+| Accept and reject laws hold | The same, and `DE_PROPERTY_SEEDS=<range> ctest --preset release -R '^property: (random\|rejecting\|accepting\|resolving)'` with 81000000-81099999 and 90000000-90099999 | 3 of 200,000 sequences fail, each through the known problem with accents below |
+| CI | Run 51234410931: macOS, Windows, Linux, sanitizers, format and tidy | Passed |
+
+The milestone review confirmed 11 findings, 4 of them important. All are fixed. Later random runs found two more errors, also fixed: two bookmarks with one name after a paste over part of a field, and a merged cell that went on in the wrong neighbour after a change was resolved.
 
 ## M0: foundation
 
