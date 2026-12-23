@@ -67,6 +67,7 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Notes for later milestones
 
+- **M3, moved from M2.6 (SPEC 7.8):** page number fields, together with headers and footers. Tests: `Page`, `NumPages`, `PageRef` with number formats; a missing target; a reference that grows from 9 to 10 and moves its own target; at most 5 passes; the shown numbers match the final pages; the document and `isModified()` are untouched. `computeDerivedData` does not carry `pageValues` over.
 - **M6:** In the `Final` view, a paragraph whose mark is deleted should be shown joined to the next one. Layout takes one paragraph at a time and does not do that; the view cannot be chosen before M6.
 - **M3:** Capitals, small capitals, horizontal scaling and the kerning limit are resolved but not shown yet (`inline_content.h`). Capitals need an upper-case function in core. The commands that set them come with the font dialog.
 - **M3:** The first command that changes properties of a table, row, cell or section must record them when tracking is on (SPEC 6.4). No such command exists yet; accepting and rejecting such records works.
