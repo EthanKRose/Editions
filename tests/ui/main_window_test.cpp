@@ -81,7 +81,7 @@ private slots:
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QVERIFY(window.isVisible());
-        QCOMPARE(window.windowTitle(), QString("Editions"));
+        QCOMPARE(window.windowTitle(), QString("Editions (preview: cannot save)")); // until M4 (SPEC 2)
     }
 
     void menusShowTheTableOfActions() {

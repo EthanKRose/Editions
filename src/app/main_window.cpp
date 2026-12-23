@@ -16,7 +16,7 @@ MainWindow::MainWindow(Document document, LayoutTools tools)
     : session_(std::move(document), std::move(tools)), canvas_(new PageCanvas(session_, this)),
       actions_(new ActionRegistry(session_, *canvas_, this)), page_(new QLabel(this)),
       zoom_(new QLabel(this)) {
-    setWindowTitle(tr("Editions"));
+    setWindowTitle(tr("Editions (preview: cannot save)"));
     resize(1024, 768);
     setCentralWidget(canvas_);
     canvas_->setFocus();
