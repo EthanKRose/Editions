@@ -473,11 +473,17 @@ private slots:
             QCOMPARE(ask<int>(window, Qt::ImCursorPosition), caret);
             QCOMPARE(ask<int>(window, Qt::ImAnchorPosition), anchor);
             QCOMPARE(ask<QString>(window, Qt::ImCurrentSelection), selected);
+            // What Qt's plugin for macOS asks, answered as Qt's own text widgets do, but of one paragraph.
+            QCOMPARE(ask<int>(window, Qt::ImAbsolutePosition), caret);
+            QCOMPARE(ask<QString>(window, Qt::ImTextBeforeCursor), around.left(caret));
+            QCOMPARE(ask<QString>(window, Qt::ImTextAfterCursor), around.mid(caret));
         };
         click(window, at(2, 4));
         check("one two three", 4, 4, "");
         select(window, at(2, 7), at(2, 4));
         check("one two three", 4, 7, "two");
+        select(window, at(2, 4), at(2, 7));
+        check("one two three", 7, 4, "two");
         // Of a selection over several paragraphs, what is in that of the caret.
         select(window, at(1, 2), at(2, 3));
         check("one two three", 3, 0, "one");
@@ -511,6 +517,10 @@ private slots:
             QVERIFY(near.isValidUtf16());
             QCOMPARE(ask<int>(window, Qt::ImAnchorPosition), 0);
             QCOMPARE(ask<QString>(window, Qt::ImCurrentSelection), near.left(offset));
+            // Places in all of the paragraph, so that another caret is another place.
+            QCOMPARE(ask<int>(window, Qt::ImAbsolutePosition), static_cast<int>(caret));
+            QCOMPARE(ask<QString>(window, Qt::ImTextBeforeCursor), near.left(offset));
+            QCOMPARE(ask<QString>(window, Qt::ImTextAfterCursor), near.mid(offset));
             // What is selected counts in this part of the text.
             compose(window, "", {{QInputMethodEvent::Selection, offset, 0}});
             QCOMPARE(selection(window), (Selection{at(1, caret), at(1, caret)}));

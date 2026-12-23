@@ -244,6 +244,9 @@ QVariant PageCanvas::inputMethodQuery(Qt::InputMethodQuery query) const {
     case Qt::ImCursorPosition:
     case Qt::ImAnchorPosition:
     case Qt::ImCurrentSelection:
+    case Qt::ImAbsolutePosition: // Qt's plugin for macOS works with this and the next two
+    case Qt::ImTextBeforeCursor:
+    case Qt::ImTextAfterCursor:
         break;
     default:
         return QAbstractScrollArea::inputMethodQuery(query);
@@ -263,11 +266,20 @@ QVariant PageCanvas::inputMethodQuery(Qt::InputMethodQuery query) const {
         composition_ ? std::min(static_cast<std::size_t>(composition_->text.size()), text.size() - caret) : 0;
     const Surroundings around = surroundingsOf(text, caret, anchor, composed);
     const auto [from, to] = std::minmax(around.caret, around.anchor);
-    if (query == Qt::ImSurroundingText)
+    switch (query) {
+    case Qt::ImSurroundingText:
         return QString::fromStdU16String(around.text);
-    if (query == Qt::ImCurrentSelection)
+    case Qt::ImCurrentSelection:
         return QString::fromStdU16String(around.text.substr(from, to - from));
-    return static_cast<int>(query == Qt::ImCursorPosition ? around.caret : around.anchor);
+    case Qt::ImTextBeforeCursor:
+        return QString::fromStdU16String(around.text.substr(0, around.caret));
+    case Qt::ImTextAfterCursor:
+        return QString::fromStdU16String(around.text.substr(around.caret));
+    case Qt::ImAbsolutePosition: // in the paragraph, which is all of the text that an input method sees
+        return static_cast<int>(caret);
+    default:
+        return static_cast<int>(query == Qt::ImCursorPosition ? around.caret : around.anchor);
+    }
 }
 
 void PageCanvas::drawComposition(QPainter& painter, std::size_t page) {
