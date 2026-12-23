@@ -108,16 +108,27 @@ inline void redress(ParagraphProps& props, std::mt19937& random) {
 // pages of several sizes.
 inline Document withLayout(Document document, std::mt19937& random) {
     const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
+    const bool isBoxed = pick(2) == 0;             // so that boxes of many paragraphs are not rare,
+    const bool isOneBox = isBoxed && pick(2) == 0; // nor those with hidden ones in them
     const auto section = [&] {
         static constexpr double sizes[] = {3, 40, 75, 130};
         SectionProps result;
         result.pageWidth = pt(sizes[pick(4)] + 20);
-        result.pageHeight = pt(sizes[pick(4)] + 20);
+        result.pageHeight = pt(sizes[isOneBox ? 3 : pick(4)] + 20);
         result.marginLeft = result.marginRight = result.marginTop = result.marginBottom = pt(10);
         return ref(result);
     };
-    const bool isBoxed = pick(2) == 0; // so that boxes of many paragraphs are not rare
     Story story = *document.stories->body();
+    if (isOneBox) {
+        std::vector<Block> row; // of neighbours, which random documents rarely have
+        for (std::uint64_t i = 0; i < 8; ++i) {
+            Paragraph each = p(u"box");
+            each.id = {1'000'000 + i};
+            row.push_back(block(std::move(each)));
+        }
+        story.blocks = story.blocks.insert(0, row);
+        document = withStory(document, story);
+    }
     for (const auto& [id, paragraph] : paragraphsOf(document))
         story.blocks = withParagraph(story.blocks, id, [&](Paragraph& changed) {
             ParagraphProps props = *changed.props;
@@ -139,7 +150,7 @@ inline Document withLayout(Document document, std::mt19937& random) {
             if (isBoxed)
                 props = boxed(props);
             for (int i = 0; i < 2; ++i)
-                if (!isBoxed || maybe(4))
+                if (!isBoxed || maybe(isOneBox ? 16 : 4))
                     redress(props, random);
             changed.props = ref(props);
             std::vector<Piece> pieces;
@@ -168,7 +179,7 @@ inline Document withLayout(Document document, std::mt19937& random) {
                 if (maybe(3))
                     relook(look, random);
             });
-            if (maybe(5))
+            if (maybe(isOneBox ? 2 : 5))
                 changed = hidden(changed);
         });
     document = withStory(document, std::move(story));

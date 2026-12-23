@@ -161,9 +161,16 @@ void checkPageEnds(const LayoutState& state, const std::vector<Shown>& lines,
     }
 }
 
+struct Joined {
+    std::size_t all = 0, overHidden = 0; // those with a hidden paragraph between them
+};
+
 // Each part of a box goes around its lines, and meets the parts above and below of the same box.
-std::size_t checkBoxes(const LayoutState& state) {
-    std::size_t joined = 0;
+Joined checkBoxes(const LayoutState& state) {
+    Joined joined;
+    const auto leafOf = [&state](const PlacedFragment& item) {
+        return std::ranges::find(state.leaves->all, item.fragment->block, &Leaf::id);
+    };
     for (const Ref<PageLayout>& page : state.pages) {
         std::optional<ParagraphBox> above; // of the fragment before
         Emu aboveEnd = 0;
@@ -191,7 +198,8 @@ std::size_t checkBoxes(const LayoutState& state) {
                 REQUIRE(above->bottom == Border{});
                 REQUIRE((above->rect.x == box.rect.x && above->rect.width == box.rect.width));
                 REQUIRE((above->left == box.left && above->right == box.right));
-                ++joined;
+                ++joined.all;
+                joined.overHidden += leafOf(item) - leafOf(page->items[i - 1]) > 1 ? 1U : 0U;
             } else {
                 REQUIRE(aboveEnd <= top);
                 REQUIRE(above->bottom == aboveBottom);
@@ -207,7 +215,8 @@ std::size_t checkBoxes(const LayoutState& state) {
 } // namespace
 
 TEST_CASE("the pages of random documents have all text in order and keep to the rules") {
-    std::size_t pages = 0, unbroken = 0, hidden = 0, joined = 0;
+    std::size_t pages = 0, unbroken = 0, hidden = 0;
+    Joined joined;
     for (std::uint32_t seed = 1; seed <= 300; ++seed) {
         INFO("seed " << seed);
         std::mt19937 random(seed);
@@ -218,7 +227,9 @@ TEST_CASE("the pages of random documents have all text in order and keep to the 
         const std::vector<Shown> lines = linesOf(state, leaves);
         checkText(lines, leaves, document);
         checkPageEnds(state, lines, leaves);
-        joined += checkBoxes(state);
+        const Joined here = checkBoxes(state);
+        joined.all += here.all;
+        joined.overHidden += here.overHidden;
         for (std::size_t i = 0; i < lines.size(); ++i) {
             const Rect& page = state.pages[lines[i].page]->body.rect;
             const bool isAlone = (i == 0 || lines[i - 1].page != lines[i].page) &&
@@ -240,5 +251,6 @@ TEST_CASE("the pages of random documents have all text in order and keep to the 
     CHECK(pages > 3000);
     CHECK(unbroken > 1000);
     CHECK(hidden > 200);
-    CHECK(joined > 50);
+    CHECK(joined.all > 200);
+    CHECK(joined.overHidden > 60);
 }
