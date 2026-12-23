@@ -1,9 +1,14 @@
 # Progress
 
 **Milestone:** M2, editing on a page, planned in `docs/plans/M2.md`. M1 is finished and tagged `m1`.
-**Current task:** M2.1, text shaping on three systems
-**Last verified commit:** 3da57fe (M1; debug, release and asan locally, CI on three systems)
-**Next action:** create the branch `m2-editing-on-a-page`, make sure that CI runs on it, and start M2.1. Ethan asked on 2026-12-22 to go on into M2 without check-ins.
+**Current task:** M2.2, the display text of a paragraph
+**Last verified commit:** 9c25d93 (M2.1; CI on three systems)
+**Next action:** review M2.2, then M2.3, line breaking. Ethan asked on 2026-12-22 to go on through M2 without check-ins.
+
+## M2: editing on a page
+
+- [x] M2.1 Text shaping on three systems
+- [ ] M2.2 to M2.15, see `docs/plans/M2.md`
 
 ## M1: document core
 
