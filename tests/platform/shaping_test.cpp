@@ -529,6 +529,18 @@ TEST_CASE("the font ID names the face that was used, with a checksum of its head
     CHECK(closeTo(bold.width, fromUnits(787)));
 }
 
+TEST_CASE("a face has one ID, however its family is written in the document") {
+    const auto shaper = makeQtTextShaper();
+    const auto id = [&](std::u16string family) {
+        const LineGlyphs line = shaper->line(*shaper->shape(u"a", all(font(std::move(family))), ltr), 0, 1);
+        return line.visual.at(0).font;
+    };
+    CHECK(id(u"Noto Sans").family == u"Noto Sans");
+    CHECK(id(u"noto sans") == id(u"Noto Sans"));
+    CHECK(id(u"NOTO SANS") == id(u"Noto Sans"));
+    CHECK(id(u"Editions Missing Font") == id(u"Noto Serif"));
+}
+
 TEST_CASE("two shapers on two threads agree, and each reads the text of the other") {
     struct Result {
         Ref<ShapedText> shaped;

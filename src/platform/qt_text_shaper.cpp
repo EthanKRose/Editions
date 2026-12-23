@@ -4,6 +4,7 @@
 
 #include <QByteArray>
 #include <QFont>
+#include <QFontDatabase>
 #include <QGlyphRun>
 #include <QList>
 #include <QPointF>
@@ -111,6 +112,33 @@ struct LoadedFace {
     double ascent = 0, descent = 0, leading = 0;
 };
 
+// The family name that the font file itself gives in English, or an empty one. Qt names a face as it was
+// asked for on Linux and Windows, so one face could get several IDs.
+QString familyInFile(const QRawFont& font) {
+    const QByteArray table = font.fontTable("name");
+    const auto number = [&](qsizetype at) {
+        return at + 2 > table.size()
+                   ? 0
+                   : static_cast<unsigned char>(table[at]) * 256 + static_cast<unsigned char>(table[at + 1]);
+    };
+    constexpr int windows = 3, english = 0x409, family = 1, typographicFamily = 16;
+    QString result;
+    for (qsizetype i = 0; i < number(2); ++i) {
+        const qsizetype record = 6 + 12 * i;
+        const int name = number(record + 6);
+        if (number(record) != windows || number(record + 4) != english ||
+            (name != typographicFamily && (name != family || !result.isEmpty())))
+            continue;
+        const qsizetype start = number(4) + number(record + 10), length = number(record + 8);
+        if (start + length > table.size())
+            continue;
+        result.clear();
+        for (qsizetype at = start; at + 2 <= start + length; at += 2)
+            result += QChar(static_cast<char16_t>(number(at)));
+    }
+    return result;
+}
+
 Emu scaled(double pixels, Emu size) {
     return static_cast<Emu>(
         std::llround(std::clamp(pixels, -maxPixels, maxPixels) * static_cast<double>(size) / shapingPixels));
@@ -199,7 +227,9 @@ std::size_t QtTextShaper::load(const QRawFont& font) {
     for (std::size_t i = loaded_.size(); i > 0; --i)
         if (loaded_[i - 1].font == font)
             return i - 1;
-    LoadedFace face{font, font.familyName().toStdU16String(), font.styleName().toStdU16String()};
+    const QString family = familyInFile(font);
+    LoadedFace face{font, (QFontDatabase::hasFamily(family) ? family : font.familyName()).toStdU16String(),
+                    font.styleName().toStdU16String()};
     face.headChecksum = 2166136261U; // FNV-1a
     const QByteArray head = font.fontTable("head");
     for (const char byte : head)
