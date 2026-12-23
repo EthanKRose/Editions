@@ -41,11 +41,11 @@ struct FieldUse {
 
 struct FieldSummary {
     struct Place {
-        const Paragraph* paragraph; // the chunk keeps it alive
-        bool isDeleted;             // in a row or cell that is marked so
-        std::size_t firstUse, lastUse;
-        std::size_t firstObject, lastObject;
-        TablePlace place = {}; // in the innermost table
+        const Paragraph* paragraph = nullptr; // the chunk keeps it alive
+        bool isDeleted = false;               // in a row or cell that is marked so
+        std::size_t firstUse = 0, lastUse = 0;
+        std::size_t firstObject = 0, lastObject = 0;
+        TablePlace place; // in the innermost table
     };
     // The IDs and properties of all nodes: with the lists and styles all that list labels depend on.
     using Shape = std::vector<std::pair<BlockId, std::shared_ptr<const void>>>;

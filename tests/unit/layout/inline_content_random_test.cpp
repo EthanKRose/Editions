@@ -363,6 +363,7 @@ TEST_CASE("the display text of random documents agrees with a plain walk") {
             document = withStory(document, std::move(copy));
         }
         std::vector<Expected> references;
+        references.reserve(4);
         for (std::uint32_t number = 0; number < 4; ++number)
             references.push_back(addReference(document, number, random));
         DerivedData derived = computeDerivedData(document);
