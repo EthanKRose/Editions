@@ -14,7 +14,7 @@
 
 namespace de {
 
-// Internal to src/core/commands: where the cells of a table are in its grid, and how wide its columns are.
+// Where the cells of a table are in its grid, and how wide its columns are. For the commands, and for layout.
 
 // The columns of a cell. 64 bits, so that no span can overflow a sum.
 struct Place {
