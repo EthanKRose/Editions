@@ -53,6 +53,7 @@ public:
     currentPage() const; // the first one of which the middle is visible, or else the one in the middle
     QRectF pageRect(std::size_t page) const;
     std::vector<std::size_t> cachedPages() const; // those with a picture in memory
+    std::size_t pictureBytes() const;             // what these pictures take
 
     // Changes the document, as one undo step or as a part of the typing before, and shows the caret, which
     // then stands beside that character. If that is refused, it says so in message().
@@ -85,10 +86,11 @@ protected:
     bool focusNextPrevChild(bool next) override; // no: Tab is text here
 
 private:
-    // How a page was last shown. A page whose picture would be too large has none, and is drawn each time.
+    // How a page was last shown. If the picture would be too large, it has only the part that was visible.
     struct Picture {
         Ref<PageLayout> page;
         double scale = 0; // device pixels for a point
+        QRect part;       // what the picture has, in device pixels from the corner of the page
         QPixmap pixmap;
     };
     struct Place { // on a page or beside it

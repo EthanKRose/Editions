@@ -564,6 +564,14 @@ private slots:
         QTest::mouseClick(window.canvas().viewport(), Qt::LeftButton, {}, place);
         QCOMPARE(head(window), at(292, 2));
         QVERIFY(layout.state().pages.size() > 50);
+        // The keys go on where the new pages end.
+        QVERIFY(editor.setSelection({at(1, 2), at(1, 2)}).ok());
+        QVERIFY(editor.run(splitParagraph(editor.context())).ok());
+        QVERIFY(!layout.state().isComplete());
+        const Position end{layout.state().pages.back()->items.back().fragment->block, 0};
+        QVERIFY(editor.setSelection({end, end}).ok());
+        press(window, Qt::Key_Down);
+        QCOMPARE(head(window), at(end.block.value + 1, 0));
         // The end of the document is reached at once as well.
         QVERIFY(editor.setSelection({at(1, 2), at(1, 2)}).ok());
         QVERIFY(editor.run(splitParagraph(editor.context())).ok());
@@ -735,6 +743,24 @@ private slots:
         type(window, "z");
         QVERIFY(isSet(1, 6) && !isSet(1, 7));
         QCOMPARE(textOf(window), QString("one two|threexyz"));
+    }
+
+    // The next text in an empty paragraph would have its look, so it counts.
+    void anEmptyParagraphHasALookAsWell() {
+        MainWindow window(text({u"", u"two"}), fakeTools());
+        QVERIFY(isReady(window));
+        const auto isBold = [&] {
+            const auto& entries = window.registry().entries();
+            return std::ranges::find(entries, QLatin1String("bold"), &ActionRegistry::Entry::id)
+                ->action->isChecked();
+        };
+        doubleClick(window, at(2, 1));
+        press(window, "bold");
+        QVERIFY(isBold());
+        press(window, "selectAll");
+        QVERIFY(!isBold());
+        press(window, "bold");
+        QVERIFY(isBold());
     }
 
     void alignmentByKey() {

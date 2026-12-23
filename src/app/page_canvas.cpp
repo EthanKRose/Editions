@@ -7,6 +7,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
+#include <QRegion>
 #include <QScrollBar>
 #include <QStyle>
 #include <QStyleHints>
@@ -25,7 +26,7 @@ namespace {
 
 constexpr double margin = 24, gap = 16; // around and between the pages, in logical pixels
 constexpr double zoomSteps[] = {0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4};
-// For one page. Pages near this are higher than most screens, so there are few at once.
+// For one page. Of a larger one, there is a picture only of the part that is visible.
 constexpr double maxPictureBytes = 64.0 * 1024 * 1024;
 
 } // namespace
@@ -186,32 +187,55 @@ std::vector<std::size_t> PageCanvas::cachedPages() const {
     return result;
 }
 
+std::size_t PageCanvas::pictureBytes() const {
+    std::size_t result = 0;
+    for (const auto& [page, picture] : pictures_)
+        result += static_cast<std::size_t>(picture.pixmap.width()) *
+                  static_cast<std::size_t>(picture.pixmap.height()) * 4;
+    return result;
+}
+
 std::optional<Rect> PageCanvas::refresh(std::size_t index) {
     const Ref<PageLayout>& page = session_.layout().pages()[index];
     Picture& picture = pictures_[index];
     const double pixels = devicePixelRatioF();
     const double exact = scale() * pixels;
-    Rect area{0, 0, page->width, page->height};
+    const QPointF corner = pageRect(index).topLeft();
+    // Begins at a place in device pixels from the corner of the page.
+    const auto draw = [&](QPixmap& pixmap, QPoint from, const QRectF& area) {
+        QPainter painter(&pixmap);
+        painter.translate(-from.toPointF() / pixels);
+        drawPage(painter, *page, area);
+    };
+
+    std::optional<Rect> changed = Rect{0, 0, page->width, page->height};
     if (picture.page && picture.scale == exact && picture.page->width == page->width &&
         picture.page->height == page->height) {
         const Ref<PageLayout> before = std::exchange(picture.page, page);
-        const std::optional<Rect> changed = before == page ? std::nullopt : changedArea(*before, *page);
-        if (!changed)
-            return {};
-        area = *changed;
+        changed = before == page ? std::nullopt : changedArea(*before, *page);
+        if (changed && !picture.pixmap.isNull())
+            draw(picture.pixmap, picture.part.topLeft(), toViewport(index, *changed).translated(-corner));
     } else {
-        picture = {page, exact, {}};
-        const QSizeF size = places_[index].size() * pixels;
-        if (size.width() * size.height() * 4 <= maxPictureBytes) {
-            picture.pixmap = QPixmap(size.toSize());
-            picture.pixmap.setDevicePixelRatio(pixels);
-        }
+        picture = {page, exact, {}, {}};
     }
-    if (!picture.pixmap.isNull()) {
-        QPainter painter(&picture.pixmap);
-        drawPage(painter, *page, toViewport(index, area).translated(-pageRect(index).topLeft()));
-    }
-    return area;
+
+    const QRect whole(QPoint(), (places_[index].size() * pixels).toSize());
+    QRect part = whole;
+    if (static_cast<double>(whole.width()) * whole.height() * 4 > maxPictureBytes)
+        part &= QRectF(-corner * pixels, viewport()->size().toSizeF() * pixels).toAlignedRect();
+    if (part.isEmpty() || picture.part.contains(part))
+        return changed;
+    QPixmap next(part.size());
+    next.setDevicePixelRatio(pixels);
+    if (!picture.pixmap.isNull()) // the user scrolls: most of it is there
+        QPainter(&next).drawPixmap((picture.part.topLeft() - part.topLeft()).toPointF() / pixels,
+                                   picture.pixmap);
+    for (const QRect& missing : QRegion(part) - picture.part)
+        draw(next, part.topLeft(),
+             QRectF(missing.topLeft().toPointF() / pixels, missing.size().toSizeF() / pixels));
+    picture.part = part;
+    picture.pixmap = std::move(next);
+    return changed;
 }
 
 // The painter begins at the corner of the page. The area is in logical pixels from there.
@@ -319,23 +343,20 @@ void PageCanvas::paintEvent(QPaintEvent* event) {
             continue;
         const auto known = pictures_.find(page);
         if (gesture_.isActive() && known != pictures_.end() && !known->second.pixmap.isNull()) {
-            const QPixmap& pixmap = known->second.pixmap;
+            const auto& [layout, before, part, pixmap] = known->second;
+            const double larger = scale() / before; // logical pixels now for a device pixel then
+            painter.fillRect(place, Qt::white);     // a picture of a part may not reach everywhere
             painter.setRenderHint(QPainter::SmoothPixmapTransform);
-            painter.drawPixmap(place, pixmap, pixmap.rect().toRectF());
+            painter.drawPixmap(
+                QRectF(place.topLeft() + part.topLeft().toPointF() * larger, part.size().toSizeF() * larger),
+                pixmap, pixmap.rect().toRectF());
             drawSelection(painter, page);
             continue;
         }
         refresh(page);
         const Picture& picture = pictures_[page];
-        if (picture.pixmap.isNull()) {
-            painter.save();
-            painter.translate(place.topLeft());
-            painter.setClipRect(QRectF(QPointF(), place.size()));
-            drawPage(painter, *picture.page, area.translated(-place.topLeft()));
-            painter.restore();
-        } else {
-            painter.drawPixmap(place.topLeft(), picture.pixmap);
-        }
+        painter.drawPixmap(place.topLeft() + picture.part.topLeft().toPointF() / devicePixelRatioF(),
+                           picture.pixmap);
         drawSelection(painter, page);
     }
     const Selection& selection = session_.editor().selection();

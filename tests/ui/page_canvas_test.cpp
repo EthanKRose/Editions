@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <span>
 #include <string>
 #include <string_view>
@@ -42,8 +43,8 @@ bool isClose(QPointF a, QPointF b, double most) {
 QImage shown(const PageCanvas& canvas) { return canvas.viewport()->grab().toImage(); }
 
 // Whether the viewport shows this page as the painter draws it, wherever it is visible. The canvas must not
-// have the focus, because then there is a caret as well.
-bool showsPage(const PageCanvas& canvas, const LayoutState& state, std::size_t page) {
+// have the focus, because then there is a caret as well. `most` is by how much a gray may differ.
+bool showsPage(const PageCanvas& canvas, const LayoutState& state, std::size_t page, int most = 0) {
     const QImage view = shown(canvas).convertToFormat(QImage::Format_RGB32);
     const double pixels = view.devicePixelRatio();
     const QRectF place = canvas.pageRect(page);
@@ -55,7 +56,15 @@ bool showsPage(const PageCanvas& canvas, const LayoutState& state, std::size_t p
     PagePainter().paint(painter, *state.pages.at(page));
     painter.end();
     const QRect visible = area & view.rect();
-    return !visible.isEmpty() && view.copy(visible) == expected.copy(visible.translated(-area.topLeft()));
+    if (visible.isEmpty())
+        return false;
+    for (int y = visible.top(); y <= visible.bottom(); ++y)
+        for (int x = visible.left(); x <= visible.right(); ++x) {
+            const QRgb a = view.pixel(x, y), b = expected.pixel(QPoint(x, y) - area.topLeft());
+            if (a != b && (most == 0 || std::abs(qGray(a) - qGray(b)) > most))
+                return false;
+        }
+    return true;
 }
 
 void turnWheel(const PageCanvas& canvas, QPointF at, int angle, Qt::KeyboardModifiers modifiers) {
@@ -79,6 +88,22 @@ public:
     }
     QRegion painted;
 };
+
+// 1000 by 1500 points, with ten lines of text that all are near the top.
+Document largePage() {
+    std::vector<Block> list;
+    for (std::uint64_t i = 1; i <= 10; ++i) {
+        Paragraph each = p(u"Words that are long enough to go through the whole view, and then a few more");
+        each.id = {i};
+        list.push_back(block(std::move(each)));
+    }
+    SectionProps props;
+    props.pageWidth = pt(1000);
+    props.pageHeight = pt(1500);
+    Document result = withBody(newDocument(), BlockList(list));
+    result.finalSection = ref(props);
+    return result;
+}
 
 // A letter behind this place.
 void type(MainWindow& window, Position at) {
@@ -230,23 +255,39 @@ private slots:
         QVERIFY(canvas.cachedPages().front() > 0 && canvas.cachedPages().back() < 59);
     }
 
-    void aVeryLargePageIsDrawnWithoutAPicture() {
-        MainWindow window; // A4 or Letter
+    // A whole picture of this page would take 170 MB, and drawing the view for each frame takes too long.
+    void aVeryLargePageHasAPictureOfWhatIsVisible() {
+        MainWindow window(largePage());
         QVERIFY(isReady(window));
-        window.canvas().clearFocus();
-        type(window, {{1}, 0});
         PageCanvas& canvas = window.canvas();
-        QTRY_COMPARE(canvas.cachedPages().size(), std::size_t{1});
-        // The picture would have 8 million points at 400%, and four times as many on a sharp screen.
+        canvas.clearFocus();
+        const LayoutState& state = window.session().layout().state();
         canvas.setZoom(4);
-        canvas.resize(3000, 3000);
-        QVERIFY(showsPage(canvas, window.session().layout().state(), 0));
-        std::size_t bytes = 0;
-        const double pixels = canvas.devicePixelRatio();
-        for (const std::size_t page : canvas.cachedPages())
-            bytes += static_cast<std::size_t>(canvas.pageRect(page).width() * canvas.pageRect(page).height() *
-                                              pixels * pixels * 4);
-        QVERIFY(bytes <= std::size_t{64} * 1024 * 1024);
+        const auto isRight = [&] {
+            const QSizeF view = canvas.viewport()->size().toSizeF() * canvas.devicePixelRatioF();
+            // On a sharp screen, the edges of large letters are rounded in another way from another corner.
+            return showsPage(canvas, state, 0, 8) && canvas.cachedPages() == std::vector<std::size_t>{0} &&
+                   static_cast<double>(canvas.pictureBytes()) <= (view.width() + 2) * (view.height() + 2) * 4;
+        };
+        QVERIFY(isRight());
+        QScrollBar &down = *canvas.verticalScrollBar(), &right = *canvas.horizontalScrollBar();
+        down.setValue(400);
+        QVERIFY(isRight());
+        right.setValue(right.value() + 37);
+        down.setValue(371);
+        QVERIFY(isRight());
+        type(window, {{2}, 0});
+        QVERIFY(isRight());
+        down.setValue(down.value() + 55);
+        type(window, {{3}, 0});
+        QVERIFY(isRight());
+        right.setValue(right.value() - 90);
+        QVERIFY(isRight());
+        down.setValue(down.maximum()); // nothing of the old picture is left
+        QVERIFY(isRight());
+        down.setValue(300);
+        canvas.setZoom(3.9);
+        QVERIFY(isRight());
     }
 
     void anEditRepaintsOnlyWhatChanged() {
