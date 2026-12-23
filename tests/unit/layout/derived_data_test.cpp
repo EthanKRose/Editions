@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 using namespace de;
 using namespace de::test;
@@ -96,6 +97,34 @@ TEST_CASE("labels are computed again only if a paragraph, a style or a list chan
     other.numbering = ref(Numbering(*before.numbering));
     CHECK(label(other) == u"1.");
     CHECK(computeDerivedData(sample(), old).label({2})->text == u"1."); // another document
+}
+
+TEST_CASE("a paragraph that moves into a table or out of it, and nothing else, gets another label") {
+    Table around = table(row(cell(p(u"first"))));
+    around.props = ref(only(&TableProps::style, "Numbered"));
+    Paragraph moving = p(u"moving");
+    moving.id = {100};
+    Document outside = doc(around, moving, p(u"end"));
+    outside.numbering = sample().numbering;
+    Style style;
+    style.id = "Numbered";
+    style.kind = StyleKind::Table;
+    style.paragraph = item(u"").props;
+    StyleSheet sheet;
+    sheet.styles = {ref(style)};
+    outside.styles = ref(sheet);
+
+    Table wider = get<Table>(body(outside), 0); // with the same nodes in the same order
+    Row changedRow = *wider.rows[0];
+    Cell longer = *changedRow.cells[0];
+    longer.children = longer.children.insert(1, std::vector<Block>{body(outside).at(1)});
+    changedRow.cells = {ref(longer)};
+    wider.rows = {ref(changedRow)};
+    const Document inside = withBody(outside, body(outside).splice(0, 2, std::vector<Block>{ref(wider)}));
+
+    CHECK_FALSE(computeDerivedData(outside).label({100}));
+    CHECK(computeDerivedData(inside, computeDerivedData(outside)).label({100}));
+    CHECK_FALSE(computeDerivedData(outside, computeDerivedData(inside)).label({100}));
 }
 
 TEST_CASE("labels that differ in their suffix or alignment only are new") {

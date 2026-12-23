@@ -54,8 +54,8 @@ inline constexpr std::uint64_t maxReferredText = std::uint64_t{1} << 20U;
 // A Seq counts within its story, by its name without regard to case. It takes the switches \n, \c, \r, \h and
 // the formats of number_text.h. A Ref shows the visible text of its bookmark, or with \n, \r or \w the number
 // of the paragraph in which that starts, `0` if it has none, always without periods at the end. Of what is in
-// that text, a Seq and a Ref count with their values. Hidden and tracked deleted text never counts, nor does
-// it show in the saved results that go into a value.
+// that text, a Seq and a Ref show their values. Hidden and tracked deleted text never shows in a value, nor
+// does it in the saved results that go into one. A hidden Seq still counts, a deleted one does not.
 //
 // `previous`, from an earlier version of the same document, makes this faster and never changes the result.
 FieldValues computeFieldValues(const Document& document, const FieldValues& previous = {});

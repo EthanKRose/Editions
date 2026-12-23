@@ -47,7 +47,8 @@ struct FieldSummary {
         std::size_t firstObject = 0, lastObject = 0;
         TablePlace place; // in the innermost table
     };
-    // The IDs and properties of all nodes: with the lists and styles all that list labels depend on.
+    // The IDs and properties of all nodes, and nothing where a cell ends: with the lists and styles all that
+    // list labels depend on.
     using Shape = std::vector<std::pair<BlockId, std::shared_ptr<const void>>>;
 
     Ref<BlockList::Chunk> chunk;

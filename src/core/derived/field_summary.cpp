@@ -157,6 +157,8 @@ private:
         if constexpr (requires { node.children; })
             for (const Ref<BlockList::Chunk>& chunk : node.children.chunks())
                 add(*chunk, isDeleted);
+        if constexpr (std::is_same_v<Node, Cell>)
+            result_.shape.emplace_back();
     }
 
     void addFields(const Paragraph& paragraph, bool isDeleted) {
