@@ -1,12 +1,12 @@
 #include "layout/page_builder.h"
 
-#include "core/style/resolver.h"
+#include "layout/comparison.h"
+#include "layout/empty_page.h"
 #include "layout/line_breaker.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -17,108 +17,6 @@
 namespace de {
 
 namespace {
-
-// The page of a section, before anything is on it. A size that makes no sense is that of Word, and margins
-// that leave no room are none.
-PageLayout emptyPage(const SectionProps& section) {
-    const auto size = [](std::optional<Emu> asked, Emu usual) {
-        return asked.value_or(0) > 0 ? limited(*asked) : usual;
-    };
-    const auto margin = [](std::optional<Emu> asked) { // a negative one is as wide, but ignores the header
-        return std::abs(limited(asked.value_or(fromPoints(72)), -maxLength));
-    };
-    PageLayout page;
-    page.width = size(section.pageWidth, fromPoints(612));
-    page.height = size(section.pageHeight, fromPoints(792));
-    const Emu left = margin(section.marginLeft) + limited(section.gutter.value_or(0));
-    const Emu top = margin(section.marginTop);
-    page.body.rect = {left, top, page.width - left - margin(section.marginRight),
-                      page.height - top - margin(section.marginBottom)};
-    if (page.body.rect.width <= 0) {
-        page.body.rect.x = 0;
-        page.body.rect.width = page.width;
-    }
-    if (page.body.rect.height <= 0) {
-        page.body.rect.y = 0;
-        page.body.rect.height = page.height;
-    }
-    return page;
-}
-
-// How many leaves at the front and at the back of a document are the same in both versions, for all that
-// pages show of them. No leaf is in both counts.
-struct Unchanged {
-    std::size_t front = 0, back = 0;
-};
-
-class Comparison {
-public:
-    Comparison(const LayoutState& before, const LayoutState& after) : before_(before), after_(after) {}
-
-    Unchanged run() {
-        const std::vector<Leaf>&a = before_.leaves->all, &b = after_.leaves->all;
-        const std::size_t count = std::min(a.size(), b.size());
-        Unchanged result;
-        if (before_.document.styles != after_.document.styles ||
-            before_.document.settings->defaultTabStop != after_.document.settings->defaultTabStop)
-            return result;
-        while (result.front < count && isSame(a[result.front], b[result.front]))
-            ++result.front;
-        while (result.front + result.back < count &&
-               isSame(a[a.size() - 1 - result.back], b[b.size() - 1 - result.back]))
-            ++result.back;
-        return result;
-    }
-
-private:
-    bool isSame(const Leaf& a, const Leaf& b) {
-        if (!a.paragraph != !b.paragraph || !(a.place == b.place) ||
-            !isEqual(before_.leaves->sections[a.section], after_.leaves->sections[b.section]))
-            return false;
-        if (!a.paragraph)
-            return a.opaque == b.opaque;
-        return *a.paragraph == *b.paragraph && hasSameList(a) &&
-               (!a.hasFields || hasSameValues(**a.paragraph));
-    }
-
-    // Whether the lists do the same to a paragraph that is the same.
-    bool hasSameList(const Leaf& leaf) {
-        const Paragraph& paragraph = **leaf.paragraph;
-        if (before_.derived.labels != after_.derived.labels) {
-            const ListLabel* a = before_.derived.label(paragraph.id);
-            const ListLabel* b = after_.derived.label(paragraph.id);
-            if (!a != !b || (a && !(*a == *b)))
-                return false;
-        }
-        if (before_.document.numbering == after_.document.numbering)
-            return true;
-        const auto isSameIn = [&](const auto& resolve) {
-            return isEqual(resolve(resolverBefore_, before_.document),
-                           resolve(resolverAfter_, after_.document));
-        };
-        return isSameIn([&](StyleResolver& resolver, const Document& document) {
-                   return resolver.paragraph(document, paragraph.props, leaf.place);
-               }) &&
-               isSameIn([&](StyleResolver& resolver, const Document& document) {
-                   return resolver.label(document, paragraph.props, paragraph.mark.props, leaf.place);
-               });
-    }
-
-    bool hasSameValues(const Paragraph& paragraph) const {
-        for (std::uint32_t i = 0; i < paragraph.text.size(); ++i) {
-            if (paragraph.text[i] != u'\uFFFC')
-                continue;
-            const FieldValue* a = before_.derived.value(paragraph.id, i);
-            const FieldValue* b = after_.derived.value(paragraph.id, i);
-            if (!a != !b || (a && *a != *b))
-                return false;
-        }
-        return true;
-    }
-
-    const LayoutState &before_, &after_;
-    StyleResolver resolverBefore_, resolverAfter_;
-};
 
 // A line of a leaf, or the end of the document.
 struct Place {
@@ -134,7 +32,7 @@ public:
         state_.leaves = std::make_shared<const Leaves>(document);
         state_.document = std::move(document);
         state_.derived = std::move(derived);
-        const Unchanged unchanged = Comparison(base_, state_).run();
+        const Unchanged unchanged = unchangedLeaves(base_, state_);
         firstChange_ = unchanged.front;
         const std::size_t before = base_.leaves->all.size();
         backInBase_ = before - unchanged.back;

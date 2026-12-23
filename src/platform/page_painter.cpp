@@ -2,23 +2,18 @@
 
 #include "layout/run_font.h"
 #include "platform/box_painter.h"
-#include "platform/qt_text_shaper_parts.h"
+#include "platform/changed_area.h"
+#include "platform/page_painter_known.h"
 
-#include <QByteArray>
 #include <QColor>
-#include <QFont>
 #include <QGlyphRun>
-#include <QImage>
 #include <QLineF>
 #include <QList>
 #include <QPainter>
-#include <QPainterPath>
 #include <QPen>
 #include <QPointF>
 #include <QPolygonF>
-#include <QRawFont>
 #include <QRectF>
-#include <QString>
 #include <QTransform>
 #include <QtEnvironmentVariables>
 
@@ -28,9 +23,7 @@
 #include <cstdint>
 #include <functional>
 #include <iterator>
-#include <limits>
 #include <optional>
-#include <ranges>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -42,10 +35,6 @@ namespace de {
 namespace {
 
 constexpr QRgb boxFill = 0xFFE6E6E6, boxFrame = 0xFFA0A0A0, errorColor = 0xFFC00000;
-// Of authors; all can be read on white.
-constexpr QRgb authorColors[] = {0xFFB5082E, 0xFF2E5AAC, 0xFF1E7B34, 0xFF7B3FA0,
-                                 0xFFA65300, 0xFF00737A, 0xFFB0197E, 0xFF5B5B00};
-
 QColor colorOf(Highlight highlight) {
     switch (highlight) {
     case Highlight::None:
@@ -117,145 +106,6 @@ struct Stretch {
 };
 
 } // namespace
-
-struct PagePainter::Known {
-    struct Font {
-        FontId id;
-        QRawFont font;    // not valid: this thread does not have it
-        double scale = 1; // to draw it with
-        // An imitated bold that is missing in outlines: how far to the right they are drawn once more. In
-        // the unit of the font.
-        double boldShift = 0;
-    };
-    std::vector<Font> fonts;
-    std::vector<std::u16string> authors;           // in the order of their colors
-    std::unique_ptr<shaping::QtTextShaper> shaper; // for text in fonts that this thread does not have
-
-    // Of this thread; not valid if it does not have the face.
-    const Font& font(const FontId& id) {
-        auto found = std::ranges::find(fonts, id, &Font::id);
-        if (found == fonts.end()) {
-            constexpr std::size_t most = 256;
-            if (fonts.size() == most)
-                fonts.clear();
-            // Kerning does not matter for single glyphs, but Qt takes 15 ms to look a font up again with
-            // another setting, and most text has none.
-            QFont named = shaping::toFont({id.family, id.size, id.weight, id.italic, 100, false});
-            named.setPixelSize(static_cast<int>(std::ceil(toPoints(id.size)))); // whole only
-            const QRawFont made = QRawFont::fromFont(named);
-            const bool isSame = shaping::headChecksum(made) == id.headChecksum &&
-                                made.styleName().toStdU16String() == id.style;
-            fonts.push_back(sized(id, isSame ? made : QRawFont()));
-            found = std::prev(fonts.end());
-        }
-        if (!found->font.isValid() && shaper)
-            if (const QRawFont* shaped = shaper->find(id))
-                *found = sized(id, *shaped);
-        return *found;
-    }
-
-    // shortcut: more authors than colors share them; choose more colors with the list of changes in M6.
-    QColor colorOf(const std::u16string& author) {
-        auto found = std::ranges::find(authors, author);
-        if (found == authors.end())
-            found = authors.insert(authors.end(), author);
-        return QColor::fromRgb(
-            authorColors[static_cast<std::size_t>(found - authors.begin()) % std::size(authorColors)]);
-    }
-
-private:
-    // The font in the size of the id. The exact size is best, but with FreeType a QRawFont whose size was
-    // changed draws nothing from 64 device pixels on, where Qt takes outlines instead of images. Such a font
-    // keeps its size and is drawn with a scale. That is right for all fonts, but slow for large letters. The
-    // same goes for an italic or bold that the system imitates: CoreText loses it with a new size.
-    static Font sized(const FontId& id, const QRawFont& made) {
-        if (!made.isValid())
-            return {id, made};
-        QRawFont exact = made;
-        exact.setPixelSize(toPoints(id.size));
-        if (!isImitated(id, made) && drawsLarge(exact))
-            return {id, exact};
-        return {id, made, toPoints(id.size) / made.pixelSize(), missingBold(id, made)};
-    }
-
-    // CoreText imitates bold by drawing the image of a letter twice, half a line apart, but Qt's outlines of
-    // it are the regular ones. With FreeType they are bold.
-    static double missingBold(const FontId& id, const QRawFont& made) {
-        if (id.weight < QFont::DemiBold)
-            return 0;
-        QFont regular = shaping::toFont({id.family, id.size, QFont::Normal, id.italic, 100, false});
-        regular.setPixelSize(static_cast<int>(made.pixelSize()));
-        const QList<quint32> glyphs = made.glyphIndexesForString(QStringLiteral("n"));
-        const bool isRegular =
-            !glyphs.empty() &&
-            made.pathForGlyph(glyphs.front()) == QRawFont::fromFont(regular).pathForGlyph(glyphs.front());
-        return isRegular ? made.lineThickness() / 2 : 0;
-    }
-
-    // Whether the face itself lacks the look that was asked for, by the style bits of its header.
-    static bool isImitated(const FontId& id, const QRawFont& font) {
-        const QByteArray head = font.fontTable("head");
-        const unsigned bits = head.size() > 45 ? static_cast<unsigned char>(head.at(45)) : 0;
-        return (id.italic && (bits & 2U) == 0) || (id.weight >= QFont::DemiBold && (bits & 1U) == 0);
-    }
-
-    static bool drawsLarge(const QRawFont& font) {
-        constexpr int size = 80; // in device pixels
-        QImage image(size, size, QImage::Format_ARGB32_Premultiplied);
-        image.fill(Qt::transparent);
-        QGlyphRun run;
-        run.setRawFont(font);
-        run.setGlyphIndexes(font.glyphIndexesForString(QStringLiteral("n")));
-        run.setPositions({QPointF()});
-        QPainter painter(&image);
-        painter.scale(size / font.pixelSize(), size / font.pixelSize());
-        painter.drawGlyphRun(QPointF(0, font.pixelSize()), run);
-        painter.end();
-        const auto* pixels = image.constBits();
-        return std::any_of(pixels, pixels + image.sizeInBytes(), [](uchar each) { return each != 0; });
-    }
-};
-
-namespace {
-
-// How far something can reach out of the line, up or down.
-Emu reachOf(const Line& line) {
-    Emu result = 0;
-    for (const LinePart& part : line.parts) {
-        Emu moved = 0;
-        for (const GlyphSpan& span : part.glyphs.visual)
-            for (const Point& position : span.positions)
-                moved = std::max(moved, std::abs(position.y));
-        result = std::max({result, part.height, part.glyphs.ascent + part.glyphs.descent + moved});
-    }
-    return result;
-}
-
-} // namespace
-
-std::optional<Rect> changedArea(const PageLayout& before, const PageLayout& after) {
-    const auto [oldFrom, newFrom] = std::ranges::mismatch(before.items, after.items);
-    const auto [oldTo, newTo] =
-        std::ranges::mismatch(std::ranges::subrange(oldFrom, before.items.end()) | std::views::reverse,
-                              std::ranges::subrange(newFrom, after.items.end()) | std::views::reverse);
-    Emu top = std::numeric_limits<Emu>::max(), bottom = std::numeric_limits<Emu>::min();
-    const auto add = [&](const PlacedFragment& placed) {
-        for (const PlacedLine& line : placed.fragment->lines) {
-            const Emu reach = reachOf(*line.line), start = placed.origin.y + line.y;
-            top = std::min(top, start - reach);
-            bottom = std::max(bottom, start + line.line->height + reach);
-        }
-        if (const std::optional<ParagraphBox>& box = placed.fragment->box) {
-            top = std::min(top, placed.origin.y + box->rect.y);
-            bottom = std::max(bottom, placed.origin.y + box->rect.y + box->rect.height);
-        }
-    };
-    std::for_each(oldFrom, oldTo.base(), add);
-    std::for_each(newFrom, newTo.base(), add);
-    if (top > bottom)
-        return {};
-    return Rect{0, top, after.width, bottom - top};
-}
 
 // One call of paint().
 class PagePainter::Drawing {
