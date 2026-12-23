@@ -92,9 +92,9 @@ Ref<Paragraph> withObject(const Paragraph& paragraph, std::uint32_t offset, Inli
     return std::make_shared<const Paragraph>(std::move(result));
 }
 
-void deleteLoneMarkers(Draft& draft, const Document& before) {
+void deleteLoneMarkers(Draft& draft, const Document& before, bool isPart) {
     const std::optional<BlockPath> path =
-        draft.touchesMarkers() ? findNode(draft.document(), draft.caret().block) : std::nullopt;
+        isPart || draft.touchesMarkers() ? findNode(draft.document(), draft.caret().block) : std::nullopt;
     if (!path)
         return;
     const PairCounts complete = pairsIn(*before.stories->find(path->story->id));

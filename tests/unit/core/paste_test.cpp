@@ -131,10 +131,11 @@ TEST_CASE("whole tables are copied") {
 TEST_CASE("of a partly selected table the touched rows are copied, with what is selected in them") {
     checkPaste(u"T({z} / {a}|{b[c} / {d}|{e}) {f]g}", u"{^}", u"T({}|{c} / {d}|{e}) {f^}");
     checkPaste(u"{a[b} T({c}|{d]e}|{f} / {g}) {}", u"{^}", u"{b} T({c}|{d}|{}) {^}");
-    checkPaste(u"T({a}|{b[c}|{d} / {e}|{f]g}|{h} / {i}) {}", u"{^}", u"T({}|{c}|{d} / {e}|{f}|{}) {^}");
-    checkPaste(u"T({a}|{b[c}|{d]e}|{f}) {}", u"{x^}", u"{x} T({}|{c}|{d}|{}) {^}");
+    // Between two cells of one table whole cells are selected.
+    checkPaste(u"T({a}|{b[c}|{d} / {e}|{f]g}|{h} / {i}) {}", u"{^}", u"T({bc} / {fg}) {^}");
+    checkPaste(u"T({a}|{b[c}|{d]e}|{f}) {}", u"{x^}", u"{x} T({bc}|{de}) {^}");
     checkPaste(u"T({a[b} {c]d}) {}", u"{x^y}", u"{xb} {c^y}"); // inside one cell there is no table
-    checkPaste(u"T({a} T({b[c}) {d}|{e]f}) {}", u"{^}", u"T(T({c}) {d}|{e}) {^}");
+    checkPaste(u"T({a} T({b[c}) {d}|{e]f}) {}", u"{^}", u"T({a} T({bc}) {d}|{ef}) {^}");
     checkPaste(u"{a[b} T({c} T({d]e}) {f}|{g}) {}", u"{^}", u"{b} T({c} T({d}) {}|{}) {^}"); // in two tables
     checkPaste(u"T(c{a}|{[b}) {c]}", u"{^}", u"T(c{}|{b}) {c^}"); // an emptied cell keeps its look
 }

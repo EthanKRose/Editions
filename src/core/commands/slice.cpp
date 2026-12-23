@@ -1,6 +1,7 @@
 #include "core/commands/slice.h"
 
 #include "core/commands/accept_changes.h"
+#include "core/commands/cell_selection.h"
 #include "core/commands/draft.h"
 #include "core/commands/tables.h"
 #include "core/edit/block_path.h"
@@ -195,6 +196,9 @@ public:
             selected_.insert(paragraph->id);
         range_ = range;
     }
+    // For whole cells, so that no range cuts one of these paragraphs.
+    Collector(const Document& document, std::unordered_set<BlockId> paragraphs)
+        : document_(document), selected_(std::move(paragraphs)) {}
 
     // The slice's content without styles and numbering; `body` is its body.
     Document collect(Story body) {
@@ -260,7 +264,7 @@ private:
     }
 
     const Document& document_;
-    Range range_;
+    Range range_ = {};
     std::unordered_set<BlockId> selected_;
     std::unordered_set<StoryId> seen_;
     std::unordered_set<CommentId> threads_;
@@ -291,10 +295,23 @@ Slice copySlice(const Document& document, const Selection& selection) {
         return {};
     const StoryId story = from->story->id;
 
+    const std::optional<SelectedCells> cells = selectedCells(document, selection);
+
     Slice result;
-    result.content =
-        Collector(document, *range)
-            .collect({story, StoryKind::Body, BlockList(blocksIn(document, *range, *from, *to)), {}});
+    if (cells) {
+        std::unordered_set<BlockId> inCells = paragraphsOf(*cells);
+        const Position inside{*inCells.begin(), 0};
+        Draft part(Collector(document, std::move(inCells))
+                       .collect({story, StoryKind::Body, BlockList(std::vector<Block>{tableOf(*cells)}), {}}),
+                   inside);
+        // A field need not have all its markers in them although the first and the last one are there.
+        deleteLoneMarkers(part, document, true);
+        result.content = part.document();
+    } else {
+        result.content =
+            Collector(document, *range)
+                .collect({story, StoryKind::Body, BlockList(blocksIn(document, *range, *from, *to)), {}});
+    }
     result.content.styles = document.styles;
     result.content.numbering = document.numbering;
     result.content.id = document.id;

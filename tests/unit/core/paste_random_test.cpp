@@ -96,6 +96,58 @@ struct Taking {
     }
 };
 
+// The table with nothing but the cells of the rectangle.
+Node cut(const CellsBetween& area) {
+    Node result = *area.table;
+    result.columns = area.right - area.left;
+    result.children.clear();
+    for (std::size_t i = area.top; i < area.bottom; ++i) {
+        const Node& old = area.table->children[i];
+        Node line = old;
+        line.children.clear();
+        // How many of these columns are in the rectangle.
+        const auto widthOf = [&area](std::size_t first, std::size_t end) {
+            first = std::max(first, area.left);
+            end = std::min(end, area.right);
+            return static_cast<std::uint32_t>(end - std::min(first, end));
+        };
+        const auto orNone = [](std::uint32_t count, std::uint32_t least) {
+            return count < least ? std::nullopt : std::optional(count);
+        };
+        std::size_t column = old.row.gridBefore.value_or(0);
+        if (old.row.gridBefore)
+            line.row.gridBefore = orNone(widthOf(0, column), 1);
+        for (const Node& box : old.children) {
+            const std::size_t first = column;
+            column += box.cell.gridSpan.value_or(1);
+            const std::uint32_t width = widthOf(first, column);
+            if (width == 0)
+                continue;
+            Node copy = box;
+            if (i == area.top && box.cell.verticalMerge == VerticalMerge::Continue) {
+                // Its content is in the first row that it covers.
+                for (std::size_t above = i;
+                     copy.cell.verticalMerge == VerticalMerge::Continue && above-- > 0;) {
+                    std::size_t at = area.table->children[above].row.gridBefore.value_or(0);
+                    for (const Node& each : area.table->children[above].children) {
+                        if (at == first)
+                            copy = each;
+                        at += each.cell.gridSpan.value_or(1);
+                    }
+                }
+            }
+            if (width != column - first)
+                copy.cell.gridSpan = orNone(width, 2);
+            line.children.push_back(copy);
+        }
+        if (old.row.gridAfter)
+            line.row.gridAfter = orNone(widthOf(column, column + *old.row.gridAfter), 1);
+        if (!line.children.empty())
+            result.children.push_back(line);
+    }
+    return result;
+}
+
 struct Piece {
     Nodes nodes;
     bool openEnd = false;
@@ -103,7 +155,7 @@ struct Piece {
     bool isAllText = false; // and all that is in it
 };
 
-Piece take(const Nodes& source, Position from, Position to) {
+Piece take(Nodes source, Position from, Position to) {
     std::vector<Node> paragraphs;
     each(source, [&paragraphs](const Node& node) {
         if (node.kind == Kind::Paragraph)
@@ -117,7 +169,8 @@ Piece take(const Nodes& source, Position from, Position to) {
         if (result.nodes.back().kind == Kind::Paragraph)
             result.nodes.back().attributes.mark.sectionBreak = nullptr;
     } else {
-        result.nodes = Taking{from, to}.take(source);
+        const CellsBetween area = cellsBetween(source, from.block, to.block);
+        result.nodes = area.cells.empty() ? Taking{from, to}.take(source) : Nodes{cut(area)};
     }
     result.openEnd = result.nodes.back().id == to.block;
     if (result.nodes.size() > 1 && result.openEnd && result.nodes.back().units.empty()) {
@@ -476,6 +529,7 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
 
         // New anchors: those of which both ends were copied, around the same letters.
         const Placed old = placed(blocksOf(source, chooser.kind));
+        const std::set<BlockId> copied = paragraphsInCells(sourceNodes, from, to);
         std::multiset<Range> wantedRanges;
         std::multiset<Range> ranges;
         std::set<std::u16string> names;
@@ -485,8 +539,14 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
         for (std::size_t i = 0; i < source.anchors->size(); ++i) {
             const AnchorRecord record = source.anchors->at(i);
             std::optional<Range> range = rangeOf(record, old);
-            if (!range || ordered(sourceNodes, from, record.anchor.start).first != from ||
-                ordered(sourceNodes, record.anchor.end, to).second != to)
+            if (!range)
+                continue;
+            const bool isCopied =
+                copied.empty()
+                    ? ordered(sourceNodes, from, record.anchor.start).first == from &&
+                          ordered(sourceNodes, record.anchor.end, to).second == to
+                    : copied.contains(record.anchor.start.block) && copied.contains(record.anchor.end.block);
+            if (!isCopied)
                 continue;
             const auto kind = record.anchor.kind;
             if (!isSame && (kind == AnchorKind::InlineWrapper || kind == AnchorKind::OpaqueRange))

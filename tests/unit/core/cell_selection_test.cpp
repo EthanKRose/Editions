@@ -12,8 +12,8 @@
 #include <string_view>
 #include <utility>
 
-// A selection over several cells of a table means whole cells, those that layout shows as selected
-// (SPEC 5.5).
+// A selection over several cells of a table means whole cells, those that
+// layout shows as selected (SPEC 5.5).
 
 // A namespace of its own, so that no name in a header hides one from here.
 namespace de::test::cell_selection {
@@ -35,7 +35,8 @@ Command paste(std::u16string_view source) {
     };
 }
 
-// With tracking on: that it gives `marked`, and that accepting this gives what the command does without.
+// With tracking on: that it gives `marked`, and that accepting this gives what
+// the command does without.
 void checkTracked(std::u16string_view before, const Command& command, std::u16string_view marked) {
     check(before, command, marked, StoryKind::Body, u"Ann");
     const Marked start = parse(before);
@@ -58,13 +59,15 @@ void checkTracked(std::u16string_view before, const Command& command, std::u16st
     CHECK(resultOf(true) == resultOf(false));
 }
 
-// The second and the third column of two rows, from corner to corner in all directions.
+// The second and the third column of two rows, from corner to corner in all
+// directions.
 constexpr std::u16string_view corners[]{u"{x} T({a}|{b[b}|{cc} / {d}|{ee}|{f]f} / {g}|{h}|{i}) {y}",
                                         u"{x} T({a}|{b]b}|{cc} / {d}|{ee}|{f[f} / {g}|{h}|{i}) {y}",
                                         u"{x} T({a}|{bb}|{c[c} / {d}|{e]e}|{ff} / {g}|{h}|{i}) {y}",
                                         u"{x} T({a}|{bb}|{c]c} / {d}|{e[e}|{ff} / {g}|{h}|{i}) {y}"};
 
-// Two rows, of which the first cell or another one in this column goes over both.
+// Two rows, of which the first cell or another one in this column goes over
+// both.
 Document withMerge(const Document& document, std::size_t column) {
     Table table = get<Table>(body(document), 0);
     for (std::size_t i = 0; i < 2; ++i) {
@@ -87,7 +90,8 @@ TEST_CASE("deleting a selection over cells empties whole cells") {
     check(u"T({a[} H{b}|T({x}|{z}) c{y]}|{k}) {}", backspace, u"T(H{^}|c{}|{k}) {}");
     check(u"T({[}|{a}|{]}) {}", backspace, u"T({^}|{}|{}) {}");
     check(u"T({a}|T({b[b}|{c]c}|{d}) {e}) {}", backspace, u"T({a}|T({^}|{}|{d}) {e}) {}");
-    check(u"T({a[b} {c]d}|{e}) {}", backspace, u"T({a^d}|{e}) {}"); // in one cell it is a text selection
+    check(u"T({a[b} {c]d}|{e}) {}", backspace,
+          u"T({a^d}|{e}) {}"); // in one cell it is a text selection
 }
 
 TEST_CASE("new content in the place of cells comes into the first one") {
@@ -104,14 +108,17 @@ TEST_CASE("new content in the place of cells comes into the first one") {
             start, [](const EditContext& context) { return insertTable(context, 1, 1).value(); },
             u"{x} T({a}|T({^}) {}|{} / {d}|{}|{} / {g}|{h}|{i}) {y}");
     }
-    check(u"T({*[a*b}|{c]}) {}", type(u"x"), u"T({*x*^}|{}) {}"); // looks like the first character
+    check(u"T({*[a*b}|{c]}) {}", type(u"x"),
+          u"T({*x*^}|{}) {}"); // looks like the first character
     check(
         u"T(n1{[a}|{c]}) {}", [](const EditContext& context) { return splitParagraph(context); },
         u"T(n1{} n1{^}|{}) {}");
-    check(u"T({a[}|{b]}) {}", paste(u"{^}"), u"T({a[}|{b]}) {}"); // nothing to paste
+    check(u"T({a[}|{b]}) {}", paste(u"{^}"),
+          u"T({a[}|{b]}) {}"); // nothing to paste
 }
 
-TEST_CASE("a paste over cells gives no hidden bookmark the name of one that it takes away") {
+TEST_CASE("a paste over cells gives no hidden bookmark the name of one that it "
+          "takes away") {
     const Marked source = parse(u"{[x]}");
     const Slice slice =
         copySlice(withBookmark(source.document, 1, {{1}, 0}, {{1}, 1}, u"_Ref1"), source.selection);
@@ -134,6 +141,25 @@ TEST_CASE("tracked: the text of selected cells is marked as deleted") {
     checkTracked(corners[2], type(u"n"),
                  u"{x} T({a}|{-bb-+n+^}|{-cc-} / {d}|{-ee-}|{-ff-} / {g}|{h}|{i}) {y}");
     checkTracked(u"T({a[} {b}|T({x}) {y]}|{k}) {}", backspace, u"T({^-a-}- {-b-}|T(-{-x-}-) {-y-}|{k}) {}");
+}
+
+TEST_CASE("copying a selection over cells takes these cells") {
+    for (const std::u16string_view start : corners) {
+        const Marked marked = parse(start);
+        const Slice slice = copySlice(marked.document, marked.selection);
+        CHECK(print(slice.content, {}) == print(parse(u"T({bb}|{cc} / {ee}|{ff})").document, {}));
+        CHECK_FALSE(slice.openEnd);
+    }
+    // The middle one of the field's markers is in the column beside them.
+    const Marked field = parse(u"T({<1[a}|{x} / {b}|{=1} / {c>1]}|{y}) {}");
+    CHECK(print(copySlice(field.document, field.selection).content, {}) ==
+          print(parse(u"T({a} / {b} / {c})").document, {}));
+    const Slice named = copySlice(withBookmark(field.document, 1, {field.selection.anchor.block, 1},
+                                               {field.selection.anchor.block, 2}, u"a"),
+                                  field.selection);
+    REQUIRE(named.content.anchors->size() == 1);
+    CHECK(named.content.anchors->anchors()[0].start.offset == 0);
+    CHECK(named.content.anchors->anchors()[0].end.offset == 1);
 }
 
 TEST_CASE("a merged cell counts as a whole, and what it hides stays") {
@@ -166,6 +192,9 @@ TEST_CASE("a merged cell counts as a whole, and what it hides stays") {
     REQUIRE(editor.run(backspace(editor.context())).ok());
     CHECK(print(editor.document(), editor.selection()) ==
           print(parse(u"T({a}|{^}|{c} / {}|{hidden}|{}) {}")));
+    const Marked start = parse(above);
+    const Slice slice = copySlice(withMerge(start.document, 1), start.selection);
+    CHECK(print(slice.content, {}) == print(parse(u"T({d}|{b}|{e})").document, {}));
 }
 
 } // namespace de::test::cell_selection

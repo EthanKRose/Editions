@@ -211,7 +211,12 @@ inline void removeMark(Nodes& body, BlockId id, Position& caret) {
 
 // The cells that a selection between two paragraphs means, the first one first: all that show in the smallest
 // rectangle around the cells of both. None if both are in one cell or not in one table.
-inline std::vector<Node*> cellsBetween(Nodes& body, BlockId from, BlockId to) {
+struct CellsBetween {
+    std::vector<Node*> cells;
+    Node* table = nullptr;
+    std::size_t top = 0, bottom = 0, left = 0, right = 0; // rows and columns of the rectangle
+};
+inline CellsBetween cellsBetween(Nodes& body, BlockId from, BlockId to) {
     Node* table = nullptr; // the innermost one that holds both
     const auto holds = [](Node& node, BlockId id) {
         bool isFound = false;
@@ -263,18 +268,18 @@ inline std::vector<Node*> cellsBetween(Nodes& body, BlockId from, BlockId to) {
                std::max(all.right, box.right),
                false};
     }
-    std::vector<Node*> result;
+    CellsBetween result{{}, table, all.top, all.bottom, all.left, all.right};
     for (const Box& box : boxes)
         if (ends > 1 && box.top < all.bottom && box.bottom > all.top && box.left < all.right &&
             box.right > all.left)
-            result.push_back(box.cell);
+            result.cells.push_back(box.cell);
     return result;
 }
 
 // The paragraphs in the cells that such a selection means. None if it is one of text.
 inline std::set<BlockId> paragraphsInCells(Nodes nodes, Position from, Position to) {
     std::set<BlockId> result;
-    for (Node* cell : cellsBetween(nodes, from.block, to.block))
+    for (Node* cell : cellsBetween(nodes, from.block, to.block).cells)
         each(cell->children, [&result](const Node& node) { result.insert(node.id); });
     return result;
 }
@@ -311,7 +316,7 @@ inline Position removeRange(Nodes& body, Position from, Position to) {
             std::erase_if(node.units, isLone);
         });
     };
-    if (const std::vector<Node*> cells = cellsBetween(body, from.block, to.block); !cells.empty()) {
+    if (const std::vector<Node*> cells = cellsBetween(body, from.block, to.block).cells; !cells.empty()) {
         for (Node* cell : cells) {
             // Of those directly in the cell the first one stays, with the look of the last. If there are
             // none, of those in its containers.

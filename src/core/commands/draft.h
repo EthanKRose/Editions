@@ -300,7 +300,8 @@ Ref<Paragraph> withObject(const Paragraph& paragraph, std::uint32_t offset, Inli
 
 // Deletes the field markers in the caret's story that lost a partner since `before`, a version in which all
 // groups were complete. For edits that take out content by other means than deleteRange(). A field whose
-// saved result holds such a marker stays, without it (SPEC 4.6).
-void deleteLoneMarkers(Draft& draft, const Document& before);
+// saved result holds such a marker stays, without it (SPEC 4.6). `isPart`: the draft was made from a part of
+// that version, so that it is to look also if no step of it took a marker.
+void deleteLoneMarkers(Draft& draft, const Document& before, bool isPart = false);
 
 } // namespace de
