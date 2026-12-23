@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -40,6 +41,10 @@ const FieldBlock& listIn(const Document& document) {
     REQUIRE(result);
     return *result;
 }
+
+// Names of new bookmarks are numbered from the time of day; at this one, the first is 1.
+std::chrono::steady_clock::time_point steady() { return {}; }
+std::chrono::system_clock::time_point epoch() { return {}; }
 
 // Each entry as "style:text", with the bookmark of a page number in its place, and `!` before a link.
 std::vector<std::u16string> entriesOf(const Document& document) {
@@ -89,7 +94,7 @@ void update(Editor& editor) {
     CHECK(editor.document() == after);
 }
 Entries updated(const Document& document) {
-    Editor editor(document);
+    Editor editor(document, steady, epoch);
     update(editor);
     return entriesOf(editor.document());
 }
@@ -105,7 +110,7 @@ TEST_CASE("updating contents writes an entry for each heading", "[contents]") {
         heading(1, p({r(u"One\n"), deleted(r(u"gone")), r(u"two")})), p(u"text"),
         table(row(cell(heading(3, p(u"Cell"))))), wrapper(heading(2, p(u"Control"))), heading(4, p(u"Deep")),
         heading(1, p()));
-    Editor editor(document);
+    Editor editor(document, steady, epoch);
     update(editor);
     CHECK(entriesOf(editor.document()) == Entries{u"TOC1:!One two\t" + mark(u'1'),
                                                   u"TOC3:!Cell\t" + mark(u'2'),
@@ -133,7 +138,7 @@ TEST_CASE("updating contents again changes nothing, and keeps bookmarks and page
     document = withBookmark(document, u"_Toc5", 4);
     document = withBookmark(document, u"_toc000000001", {{5}, 0}, {{5}, 0}); // empty, but the name is taken
     document = withBookmark(document, u"_Toc000000003", 6);
-    Editor editor(document);
+    Editor editor(document, steady, epoch);
     update(editor);
     CHECK(entriesOf(editor.document()) ==
           Entries{u"TOC1:!One\t_Toc5", u"TOC2:!Two\t" + mark(u'2'), u"TOC2:!Three\t" + mark(u'3')});
@@ -191,7 +196,7 @@ TEST_CASE("a contents list keeps the section break at its end", "[contents]") {
         const Document document =
             builtIn(wrapper(listOf(u"TOC", blocks(p(u"x"), wrapper(last)))),
                     heading(hasHeadings ? 1 : 0, p(u"a")), heading(hasHeadings ? 2 : 0, p(u"b")));
-        Editor editor(document);
+        Editor editor(document, steady, epoch);
         update(editor);
         const BlockList& children = listIn(editor.document()).children;
         CHECK(children.size() == (hasHeadings ? 2 : 1));
@@ -215,7 +220,7 @@ TEST_CASE("missing entry styles are made", "[contents]") {
     sheet.styles.push_back(ref(own));
     document.styles = ref(sheet);
     document.finalSection = ref(only(&SectionProps::pageWidth, fromPoints(400)));
-    Editor editor(document);
+    Editor editor(document, steady, epoch);
     update(editor);
     CHECK(entriesOf(editor.document()) ==
           Entries{u"TOC5a:five\t" + mark(u'1'), u"Verzeichnis1:one\t" + mark(u'2')});
@@ -244,7 +249,7 @@ TEST_CASE("a new entry style is based on the default style, whatever its name", 
     special.name = u"special";
     sheet.styles.push_back(ref(special));
     document.styles = ref(sheet);
-    Editor editor(document);
+    Editor editor(document, steady, epoch);
     update(editor);
     CHECK(entriesOf(editor.document()) == Entries{u"TOC9:a\t" + mark(u'1'), u"TOC9:b\t" + mark(u'2')});
     const Ref<Style> made = editor.document().styles->find("TOC9");
@@ -262,11 +267,64 @@ TEST_CASE("only a _Toc bookmark over a heading is used again", "[contents]") {
     CHECK(updated(document) == Entries{u"TOC1:one\t" + mark(u'1'), u"TOC1:two\t_Toc8"});
 }
 
+TEST_CASE("a bookmark name that is still referred to is not given to another heading", "[contents]") {
+    Editor editor(
+        builtIn(listOf(u"TOC \\h"), listOf(u"TOC \\h"), heading(1, p(u"Alpha")), heading(1, p(u"Beta"))),
+        steady, epoch);
+    const auto lists = [&editor] {
+        std::vector<BlockId> result;
+        for (const Block& block : body(editor.document()))
+            if (std::holds_alternative<Ref<FieldBlock>>(block))
+                result.push_back(blockId(block));
+        return result;
+    };
+    for (const BlockId list : lists())
+        REQUIRE(editor.run(updateContents(editor.context(), list).value()).ok());
+    const Entries before = entriesOf(editor.document());
+    REQUIRE(before == Entries{u"TOC1:!Alpha\t" + mark(u'1'), u"TOC1:!Beta\t" + mark(u'2')});
+    // The text of Alpha goes with its bookmark, and another heading comes in its place.
+    REQUIRE(editor.setSelection({{{5}, 0}, {{5}, 5}}).ok());
+    REQUIRE(editor.run(deleteSelection(editor.context(), DeleteUnit::GraphemeAfter)).ok());
+    REQUIRE(editor.run(insertText(editor.context(), u"Gamma")).ok());
+    REQUIRE(editor.run(updateContents(editor.context(), lists().back()).value()).ok());
+    CHECK(entriesOf(editor.document()) == before); // whose Alpha has no target now
+    const AnchorTable& anchors = *editor.document().anchors;
+    REQUIRE(anchors.size() == 2);
+    CHECK(anchors.payload(0)->name == mark(u'2'));
+    CHECK(anchors.payload(1)->name == mark(u'3'));
+}
+
+TEST_CASE("a new bookmark name is one that nothing in the document uses", "[contents]") {
+    const auto xml = [](std::string text) { return ref(OpaqueXml{std::move(text), {}, {}, {}, {}}); };
+    Piece linked = r(u"link");
+    linked.run.link = ref(Link{{}, mark(u'1'), {}, {}});
+    Field outer;
+    outer.cached = slice({field(FieldKind::PageRef, u"PAGEREF _TOC000000002", u"_TOC000000002", u"1")});
+    const Document document =
+        builtIn(listOf(u"TOC \\h"), heading(1, p(u"Alpha")), p({linked, obj(outer)}),
+                p({deleted(refTo(mark(u'3'))),
+                   field(FieldKind::Unknown, u"PAGE \\x \"" + mark(u'4') + u"\"", {}, u"1")}),
+                table(row(cell(listOf(u"TOC \\b " + mark(u'5')), p()))),
+                p({obj(OpaqueInline{
+                    xml("<w:instrText> REF _Toc000000006 \\h</w:instrText>"), MarkerRole::None, {}})}),
+                OpaqueBlock{{}, xml("<w:hyperlink w:anchor=\"_Toc000000007\"/>")}, p(),
+                story(StoryKind::Header, p({refTo(mark(u'8'))})));
+    CHECK(updated(document) == Entries{u"TOC1:!Alpha\t" + mark(u'9')});
+}
+
+TEST_CASE("the numbers of new bookmarks start from the time", "[contents]") {
+    Editor editor(builtIn(listOf(u"TOC"), heading(1, p(u"Alpha"))), steady,
+                  [] { return epoch() + std::chrono::milliseconds(7'123'456'788); });
+    update(editor);
+    CHECK(entriesOf(editor.document()) == Entries{u"TOC1:Alpha\t_Toc123456789"});
+}
+
 TEST_CASE("a field with one end in the list goes, and the selection stays", "[contents]") {
     const auto marker = [](MarkerRole role) { return obj(OpaqueInline{emptyOf<OpaqueXml>(), role, {1}}); };
     const Paragraph start = p({r(u"a"), marker(MarkerRole::FieldBegin), marker(MarkerRole::FieldSeparate)});
     Editor editor(builtIn(start, listOf(u"TOC", blocks(p({r(u"x"), marker(MarkerRole::FieldEnd)}))),
-                          heading(1, p(u"b"))));
+                          heading(1, p(u"b"))),
+                  steady, epoch);
     const Selection selection{{{4}, 0}, {{4}, 1}};
     REQUIRE(editor.setSelection(selection).ok());
     REQUIRE(editor.run(updateContents(editor.context(), {2}).value()).ok());
@@ -283,7 +341,7 @@ TEST_CASE("a heading shows the values of its fields in the list", "[contents]") 
 TEST_CASE("a contents list that cannot be updated stays as it is", "[contents]") {
     for (const char16_t* instruction :
          {u"TOC \\c Figure", u"TOC \\f", u"TOC \\b part", u"TOC \\a Table", u"TOC \\l 1-3"}) {
-        Editor editor(builtIn(listOf(instruction), heading(1, p(u"a"))));
+        Editor editor(builtIn(listOf(instruction), heading(1, p(u"a"))), steady, epoch);
         CHECK(!updateContents(editor.context(), listIn(editor.document()).id));
     }
     FieldBlock locked = listOf(u"TOC");
@@ -294,7 +352,7 @@ TEST_CASE("a contents list that cannot be updated stays as it is", "[contents]")
     spec = *index.field;
     spec.kind = FieldKind::Unknown;
     index.field = ref(spec);
-    Editor editor(builtIn(locked, index, p(u"a")));
+    Editor editor(builtIn(locked, index, p(u"a")), steady, epoch);
     CHECK(!updateContents(editor.context(), {1}));
     CHECK(!updateContents(editor.context(), {3}));
     CHECK(!updateContents(editor.context(), {5}));  // a paragraph

@@ -201,18 +201,13 @@ private:
         });
         if (std::ranges::all_of(targets_, [](const Target& target) { return target.anchor.has_value(); }))
             return;
-        const auto folded = [](std::u16string_view name) {
-            std::u16string result(name);
-            std::ranges::transform(result, result.begin(), lowerCase);
-            return result;
-        };
         std::unordered_map<std::u16string, Anchor> known;
         each([&](const Anchor& anchor, const std::u16string& name) {
-            known.try_emplace(folded(name), anchor);
+            known.try_emplace(foldedName(name), anchor);
         });
         for (const auto& [name, index] : byName)
             if (!targets_[index].anchor)
-                if (const auto found = known.find(folded(name)); found != known.end())
+                if (const auto found = known.find(foldedName(name)); found != known.end())
                     targets_[index].anchor = found->second;
     }
 

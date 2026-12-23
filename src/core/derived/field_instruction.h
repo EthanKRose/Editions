@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,6 +28,11 @@ struct FieldInstruction {
 // \\ stand for one character.
 FieldInstruction parseInstruction(std::u16string_view text, std::u16string_view withValue);
 
+// The instruction with other words in the place of some, in quotes if they were. `renamed` gets each word
+// without quotes, and returns nothing if it stays.
+using RenameWord = std::function<std::optional<std::u16string>(std::u16string_view word)>;
+std::u16string withWords(std::u16string_view text, const RenameWord& renamed);
+
 // The number, if the text is digits only. One that is too large counts as the largest.
 std::optional<std::uint32_t> parseNumber(std::u16string_view text);
 
@@ -41,6 +47,7 @@ LevelRange parseLevels(std::u16string_view text);
 
 // Names in fields and of styles do not depend on the case of A to Z.
 char16_t lowerCase(char16_t c);
+std::u16string foldedName(std::u16string_view name); // in lower case, to look names up
 bool equalIgnoringCase(std::u16string_view a, std::u16string_view b);
 
 } // namespace de

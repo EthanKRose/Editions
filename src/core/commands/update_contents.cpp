@@ -1,3 +1,4 @@
+#include "core/commands/bookmark_names.h"
 #include "core/commands/draft.h"
 #include "core/commands/fields.h"
 #include "core/derived/field_instruction.h"
@@ -31,17 +32,8 @@ namespace {
 
 constexpr std::uint32_t levelCount = 9; // levels are 1 to 9 here, as in instructions and names of styles
 
-std::u16string folded(std::u16string_view name) {
-    std::u16string result(name);
-    std::ranges::transform(result, result.begin(), lowerCase);
-    return result;
-}
-
-std::u16string withNumber(std::u16string_view name, std::uint32_t number, std::size_t digits = 1) {
-    const std::u16string text = numberText(number, NumberFormat::Decimal);
-    std::u16string result(name);
-    result.append(digits - std::min(digits, text.size()), u'0');
-    return result + text;
+std::u16string withNumber(std::u16string_view name, std::uint32_t number) {
+    return std::u16string(name) + numberText(number, NumberFormat::Decimal);
 }
 
 std::u16string_view trimmed(std::u16string_view text) {
@@ -69,7 +61,7 @@ public:
                 byName.try_emplace(withNumber(u"heading ", level), level);
         for (const Ref<Style>& style : sheet.styles)
             if (style->kind == StyleKind::Paragraph)
-                if (const auto found = byName.find(folded(style->name)); found != byName.end())
+                if (const auto found = byName.find(foldedName(style->name)); found != byName.end())
                     byStyle_.try_emplace(style->id, found->second);
 
         isLinked_ = instruction.find(u'h') != nullptr;
@@ -104,7 +96,7 @@ private:
             const std::u16string_view name = next();
             const std::optional<std::uint32_t> level = text.empty() ? 1 : parseNumber(next());
             if (level && *level >= 1 && *level <= levelCount)
-                result.try_emplace(folded(name), *level);
+                result.try_emplace(foldedName(name), *level);
         }
     }
 
@@ -143,15 +135,13 @@ std::vector<Heading> headingsOf(const Document& document, const Selector& select
 // Finds the hidden bookmarks of headings, and makes those that are missing.
 class Bookmarks {
 public:
-    explicit Bookmarks(const AnchorTable& anchors) {
+    explicit Bookmarks(const EditContext& context) : names_(context.document, context.wallClock) {
+        const AnchorTable& anchors = *context.document.anchors;
         for (std::size_t i = 0; i < anchors.size(); ++i) {
             const Anchor& anchor = anchors.anchors()[i];
             const std::u16string& name = anchors.payload(i)->name;
-            if (anchor.kind != AnchorKind::Bookmark || !name.starts_with(u'_'))
-                continue;
-            used_.insert(folded(name));
-            if (name.starts_with(prefix) && anchor.start.block == anchor.end.block &&
-                anchor.start != anchor.end)
+            if (anchor.kind == AnchorKind::Bookmark && name.starts_with(prefix) &&
+                anchor.start.block == anchor.end.block && anchor.start != anchor.end)
                 byBlock_.try_emplace(anchor.start.block, name);
         }
     }
@@ -160,10 +150,7 @@ public:
     std::u16string in(Draft& draft, const Heading& heading, IdSource& ids) {
         if (const auto found = byBlock_.find(heading.block); found != byBlock_.end())
             return found->second;
-        std::u16string name;
-        do // as many digits as Word writes
-            name = withNumber(prefix, ++last_, 9);
-        while (used_.contains(folded(name)));
+        const std::u16string name = names_.next(prefix);
         AnchorPayload payload;
         payload.name = name;
         const AnchorId id = ids.next<AnchorId>();
@@ -177,8 +164,7 @@ private:
     static constexpr std::u16string_view prefix = u"_Toc";
 
     std::unordered_map<BlockId, std::u16string> byBlock_;
-    std::unordered_set<std::u16string> used_;
-    std::uint32_t last_ = 0;
+    BookmarkNames names_;
 };
 
 // The IDs of the entry styles for the levels that occur. Makes those that are missing.
@@ -250,7 +236,7 @@ Ref<Field> pageField(const std::u16string& bookmark, bool isLinked, std::u16stri
 
 std::vector<Paragraph> entriesFor(Draft& draft, const std::vector<Heading>& headings,
                                   const Selector& selector, const FieldBlock& old, Emu textWidth,
-                                  IdSource& ids) {
+                                  const EditContext& context) {
     if (headings.empty()) {
         Paragraph message;
         message.text = u"There are no headings to list yet.";
@@ -265,7 +251,7 @@ std::vector<Paragraph> entriesFor(Draft& draft, const std::vector<Heading>& head
         looks.at(level) = std::make_shared<const ParagraphProps>(std::move(props));
     }
     const auto pages = pageNumbers(old);
-    Bookmarks bookmarks(*draft.document().anchors);
+    Bookmarks bookmarks(context);
     std::vector<Paragraph> result;
     result.reserve(headings.size());
     for (const Heading& heading : headings) {
@@ -274,7 +260,7 @@ std::vector<Paragraph> entriesFor(Draft& draft, const std::vector<Heading>& head
         entry.text = heading.text;
         const bool hasPage = selector.hasPage(heading.level);
         const std::u16string bookmark =
-            hasPage || selector.isLinked() ? bookmarks.in(draft, heading, ids) : std::u16string();
+            hasPage || selector.isLinked() ? bookmarks.in(draft, heading, context.ids) : std::u16string();
         if (hasPage) {
             const auto page = pages.find(bookmark);
             entry.text += {u'\t', objectCharacter};
@@ -324,8 +310,8 @@ Result<Transaction> updateContents(const EditContext& context, BlockId contents)
     const Selector selector(instruction, *context.document.styles);
     const std::vector<Heading> headings = headingsOf(context.document, selector);
     Draft draft(context.document, context.selection.head);
-    std::vector<Paragraph> entries = entriesFor(
-        draft, headings, selector, old, availableWidth(context.document, path, contents), context.ids);
+    std::vector<Paragraph> entries =
+        entriesFor(draft, headings, selector, old, availableWidth(context.document, path, contents), context);
     walk(old.children, [&entries](BlockId /*id*/, const Paragraph* paragraph) {
         if (paragraph && paragraph->mark.sectionBreak) // only the last one can have it
             entries.back().mark.sectionBreak = paragraph->mark.sectionBreak;

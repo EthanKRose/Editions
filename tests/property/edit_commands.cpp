@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <type_traits>
 
@@ -466,6 +467,19 @@ void putField(Session& session, const Choices& choices) {
                 replacing(session));
 }
 
+// The bookmarks that fields and links refer to, also in saved results.
+void addReferences(const std::vector<Run>& runs, const std::vector<InlineObject>& objects,
+                   std::set<std::u16string>& names) {
+    for (const Run& run : runs)
+        if (run.link)
+            names.insert(run.link->anchor);
+    for (const InlineObject& object : objects)
+        if (const auto* field = std::get_if<Ref<Field>>(&object)) {
+            names.insert((*field)->spec.target);
+            addReferences((*field)->cached.runs, (*field)->cached.objects, names);
+        }
+}
+
 void updateList(Session& session, const Choices& choices) {
     std::vector<BlockId> lists;
     for (const StoryText& text : storyTexts(session.editor.document()))
@@ -477,7 +491,17 @@ void updateList(Session& session, const Choices& choices) {
         return;
     const BlockId list = lists.at(choices.pick(0, lists.size()));
     session.note("list " + std::to_string(list.value));
+    const Document before = session.editor.document();
     session.run(updateContents(session.editor.context(), list));
+    // No old reference may lead to a new bookmark (SPEC 4.6).
+    std::set<std::u16string> references;
+    for (const StoryText& text : storyTexts(before))
+        for (const Paragraph* paragraph : text.paragraphs)
+            addReferences(paragraph->runs, paragraph->objects, references);
+    const AnchorTable& anchors = *session.editor.document().anchors;
+    for (std::size_t i = 0; i < anchors.size(); ++i)
+        if (!before.anchors->find(anchors.anchors()[i].id) && references.contains(anchors.payload(i)->name))
+            session.fail("a new bookmark has a name that is referred to already");
 }
 
 // --- Comments

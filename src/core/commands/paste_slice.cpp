@@ -108,8 +108,9 @@ Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, D
         // Deleted bookmarks stay for now, and with them their names.
         target.anchors = context.document.anchors;
     }
+    BookmarkNames names(context.document, context.wallClock);
     Result<PreparedSlice> result =
-        prepareSlice(slice, target, caret, asLine, context.ids, place ? &*place : nullptr);
+        prepareSlice(slice, target, caret, asLine, context.ids, names, place ? &*place : nullptr);
     if (!result)
         return result.error();
     PreparedSlice& prepared = result.value();

@@ -62,6 +62,24 @@ FieldInstruction parseInstruction(std::u16string_view text, std::u16string_view 
     return result;
 }
 
+std::u16string withWords(std::u16string_view text, const RenameWord& renamed) {
+    std::u16string result;
+    for (std::size_t at = 0; at < text.size();) {
+        const std::size_t begin = at;
+        std::optional<std::u16string> now;
+        if (isSpace(text[at]))
+            ++at;
+        else if (text[at] == u'\\')
+            at = std::min(at + 2, text.size()); // a switch
+        else
+            now = renamed(wordAt(text, at));
+        if (now && text[begin] == u'"')
+            now = u'"' + *now + u'"';
+        result += now ? std::u16string_view(*now) : text.substr(begin, at - begin);
+    }
+    return result;
+}
+
 std::optional<std::uint32_t> parseNumber(std::u16string_view text) {
     if (text.empty())
         return {};
@@ -84,6 +102,12 @@ LevelRange parseLevels(std::u16string_view text) {
     if (!first || !last || *first < all.first || *first > std::min(*last, all.last))
         return all;
     return {*first, std::min(*last, all.last)};
+}
+
+std::u16string foldedName(std::u16string_view name) {
+    std::u16string result(name);
+    std::ranges::transform(result, result.begin(), lowerCase);
+    return result;
 }
 
 bool equalIgnoringCase(std::u16string_view a, std::u16string_view b) {

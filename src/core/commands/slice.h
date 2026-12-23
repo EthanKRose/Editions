@@ -7,6 +7,7 @@
 #include "core/model/block_list.h"
 #include "core/model/document.h"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -58,7 +59,7 @@ enum class Dropped : std::uint8_t {
     ImageDetails,      // effects of a picture, which is pasted; from another document
     Note,              // a reference where none may be, or without a note
     Comment,           // a thread where none may be, or that is not complete
-    Bookmark,          // its name is taken; not counted if that is hidden, that is, starts with `_`
+    Bookmark,          // its name is taken; a hidden one, whose name starts with `_`, gets a new name instead
     Field,             // only the field around text that is pasted; from another document, or not all copied,
                        // or a contents list with tracking on
     SectionBreak,      // where no section may end
@@ -85,7 +86,10 @@ struct PreparedSlice {
 //
 // The slice may come from a file: whatever is in it, the result is an Error or leads to a paste that the
 // Editor accepts or refuses. An Error names the limit in DocumentLimits that the paste would break.
-Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, Position at, IdSource& ids);
+// The time gives numbers to hidden bookmarks that need a new name.
+Result<PreparedSlice> prepareSlice(
+    const Slice& slice, const Document& target, Position at, IdSource& ids,
+    const WallClock& wallClock = [] { return std::chrono::system_clock::now(); });
 
 // Puts the slice in the place of the selection, as one undo step, with the caret behind it.
 // - Text of one paragraph goes into the target paragraph. That gets the properties of the copied one if the

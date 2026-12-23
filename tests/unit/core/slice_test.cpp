@@ -656,9 +656,59 @@ TEST_CASE("an anchor that is lost with its content is counted, but no bookmark w
           DropReport{{Dropped::OpaqueContent, 1}});
     CHECK(lost(withAnchor(text, AnchorKind::InlineWrapper, 1, {{1}, 1}, {{1}, 2}, payload)) ==
           DropReport{{Dropped::ContentControl, 1}});
+}
 
-    const Document hidden = withBookmark(parse(u"{ab}").document, 1, {{1}, 0}, {{1}, 1}, u"_Ref1");
-    CHECK(pasted(hidden, copyAll(hidden)).anchors->size() == 1);
+TEST_CASE("a hidden bookmark whose name is taken gets a new one, with what refers to it") {
+    // The names differ in their case.
+    const Document target = withBookmark(parse(u"{old}").document, 1, {{1}, 0}, {{1}, 3}, u"_Ref000000001");
+    Piece linked = r(u"link");
+    linked.run.link = ref(Link{{}, u"_ref000000001", {}, {}});
+    Piece outside = r(u"outside");
+    outside.run.link = ref(Link{u"https://example.org", u"_ref000000001", {}, {}});
+    const auto referring = [](std::u16string instruction, std::u16string bookmark) {
+        Field result;
+        result.spec = {FieldKind::Ref, std::move(instruction), std::move(bookmark), false};
+        return result;
+    };
+    Field outer = referring(u"IF \\_ref000000001 x", {});
+    outer.spec.kind = FieldKind::Unknown;
+    outer.cached = test::slice({obj(referring(u"REF  \"_REF000000001\"\\h ", u"_REF000000001"))});
+    FieldBlock list = contents(p(u"entry"));
+    list.field = ref(FieldSpec{FieldKind::Toc, u"TOC \\b _ref000000001", {}, false});
+    Document source = doc(p({r(u"new"), obj(referring(u"REF _ref000000001 \\h", u"_ref000000001")), linked,
+                             outside, obj(outer), obj(referring(u"REF _other", u"_other"))}),
+                          list, p(u"end"));
+    source = withBookmark(source, 5, {{1}, 0}, {{1}, 3}, u"_ref000000001");
+    source = withBookmark(source, 6, {{4}, 0}, {{4}, 3}, u"_free");
+
+    const Document result = pasted(target, copyAll(source)); // nothing is reported
+    REQUIRE(result.anchors->size() == 3);
+    CHECK(result.anchors->payload(0)->name == u"_Ref000000001");
+    const std::u16string name = result.anchors->payload(1)->name;
+    CHECK(name.starts_with(u"_ref"));
+    CHECK(name.size() == 13);
+    CHECK(name != u"_ref000000001");
+    CHECK(result.anchors->payload(2)->name == u"_free");
+    const Paragraph& text = get<Paragraph>(body(result), 0);
+    const auto specOf = [](const InlineObject& object) { return std::get<Ref<Field>>(object)->spec; };
+    CHECK(specOf(text.objects.at(0)).target == name);
+    CHECK(specOf(text.objects.at(0)).instruction == u"REF " + name + u" \\h");
+    const Field& now = *std::get<Ref<Field>>(text.objects.at(1));
+    CHECK(now.spec.instruction == u"IF \\_ref000000001 x"); // the switch _ and a word
+    CHECK(specOf(now.cached.objects.at(0)).target == name);
+    CHECK(specOf(now.cached.objects.at(0)).instruction == u"REF  \"" + name + u"\"\\h ");
+    CHECK(specOf(text.objects.at(2)).target == u"_other");
+    std::vector<std::u16string> links;
+    for (const Run& run : text.runs)
+        if (run.link)
+            links.push_back(run.link->anchor);
+    CHECK(links == std::vector<std::u16string>{name, u"_ref000000001"}); // the second is a place elsewhere
+    CHECK(get<FieldBlock>(body(result), 1).field->instruction == u"TOC \\b " + name);
+
+    // Within one document too, where the first one keeps its name.
+    const Document twice = pasted(source, copyAll(source));
+    CHECK(twice.anchors->size() == 4);
+    CHECK(get<Paragraph>(body(twice), 0) == get<Paragraph>(body(source), 0));
 }
 
 // --- Styles
