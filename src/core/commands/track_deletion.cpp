@@ -397,6 +397,28 @@ void Revisions::deleteRows(Draft& draft, const TableArea& area) {
     carryOut(draft, before, *path->story, deletion);
 }
 
+void Revisions::deleteCells(Draft& draft, const SelectedCells& selected) {
+    const Document before = draft.document(); // holds the paragraphs
+    const std::optional<BlockPath> path = findNode(before, selected.area.table->id);
+    if (!path)
+        return;
+    Deletion deletion;
+    deletion.tables.push_back(selected.area.table);
+    CoveredTables nested({}, true);
+    for (const Ref<Cell>& cell : selected.cells) {
+        nested.add(cell->children);
+        walk(cell->children, [&deletion](BlockId /*id*/, const Paragraph* paragraph) {
+            if (paragraph)
+                deletion.parts.push_back(
+                    {paragraph, 0, static_cast<std::uint32_t>(paragraph->text.size()), true});
+        });
+        deletion.parts.back().isEndGoing = false;
+    }
+    for (const Ref<Table>& table : nested.covered)
+        addRows(deletion, *table, {0, table->rows.size()});
+    carryOut(draft, before, *path->story, deletion);
+}
+
 void Revisions::addRows(Deletion& deletion, const Table& table, const Rows& rows) const {
     deletion.rows.emplace(table.id, rows);
     for (std::size_t i = rows.first; i < rows.end; ++i)

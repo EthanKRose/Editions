@@ -275,6 +275,13 @@ void selectFrom(Session& session, const Choices& choices, const std::vector<Bloc
     session.select({placeIn(anchor.paragraph(), choices, 1), placeIn(head.paragraph(), choices, 2)});
 }
 
+// For the commands after it, of which chance hardly ever finds one in such a selection.
+void selectCells(Session& session, const Choices& choices) {
+    selectFrom(session, choices,
+               paragraphsInCells(session.editor.document(),
+                                 [](const Row& /*row*/, const Cell& /*cell*/) { return true; }));
+}
+
 // From a paragraph in a row with vertically merged cells to one near it, mostly outside its cell, which
 // chance alone hardly ever selects.
 void deleteOverMergedRow(Session& session, const Choices& choices) {
@@ -690,6 +697,7 @@ const std::vector<EditCommand>& editCommands() {
             {"select in a paragraph", 8, selectInParagraph},
             {"select nearby", 10, selectNearby},
             {"select far", 2, selectFar},
+            {"select cells", 6, selectCells},
             {"select everything", 2, selectEverything},
             {"move into an inline control", 5, moveIntoControl},
             {"type", 8, type},

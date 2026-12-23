@@ -341,7 +341,7 @@ TEST_CASE("tracked: my paragraph ends in rows of others join from the last to th
     checkAnn(u"T({^a}|{x}+ T({y}+ {z}) {}) {}", noRows, u"T(-{^-a-}-|{-x-} T(-{-yz-}-) {}-) {}");
     // Where the range ends, an end that is deleted already may have to stay for one before it.
     checkAnn(u"T(T({[a}) {y} {]}- T({v}) {}) {}", backspace, u"T(T({^-a-}-) {-y-} {}- T({v}) {}) {}");
-    checkAnn(u"T({[a} / {x}+ {y} {]z}- {w}) {}", backspace, u"T({^-a-}- / {-xy-}- {z}- {w}) {}");
+    checkAnn(u"{[a} T({x}+ {y} {]z}- {w}) {}", backspace, u"{^-a-}- T({-xy-}- {z}- {w}) {}");
 }
 
 TEST_CASE("tracked: places in a table move with the text that goes for real around them") {
@@ -364,7 +364,8 @@ TEST_CASE("tracked: places in a table move with the text that goes for real arou
 }
 
 TEST_CASE("tracked: the caret moves with a field marker that goes before it") {
-    checkAnn(u"T({a}|{+<1+[b}|{x+>1+]yz}) {}", backspace, u"T({a}|{^-b-}-|{-x-yz}) {}");
+    checkAnn(u"{+<1+[b} T({x+>1+]yz}) {}", backspace, u"{^-b-}- T({-x-yz}) {}");
+    checkAnn(u"T({a}|{+<1+[b}|{x+>1+]yz}) {}", backspace, u"T({a}|{^-b-}|{-xyz-}) {}"); // whole cells
 }
 
 TEST_CASE("the steps of deleting a column do not grow with the fields that it cuts") {

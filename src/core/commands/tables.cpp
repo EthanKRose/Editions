@@ -144,4 +144,24 @@ std::optional<TableArea> touchedArea(const Document& document, const Selection& 
     return {};
 }
 
+std::optional<SelectedCells> selectedCells(const Document& document, const Selection& selection) {
+    if (selection.anchor.block == selection.head.block) // without two walks at each keystroke
+        return {};
+    std::optional<TableArea> area = touchedArea(document, selection);
+    if (!area || area->isOneCell)
+        return {};
+    SelectedCells result{*std::move(area), {}};
+    const auto& [table, firstRow, endRow, firstColumn, endColumn, isOneCell] = result.area;
+    for (std::size_t i = 0; i < endRow; ++i) {
+        const std::vector<Place> places = placesOf(*table->rows[i]);
+        for (std::size_t j = 0; j < places.size(); ++j) {
+            const Ref<Cell>& cell = table->rows[i]->cells[j];
+            if (places[j].column < endColumn && places[j].end() > firstColumn && !continues(*cell) &&
+                (i >= firstRow || mergedRows(table->rows, i, j).second > firstRow))
+                result.cells.push_back(cell);
+        }
+    }
+    return result;
+}
+
 } // namespace de

@@ -150,6 +150,10 @@ bool isInControl(const Document& document, BlockId paragraph, std::uint32_t from
 // either. The end of the run is not set.
 Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, bool overDeleted = false);
 
+// How the first selected character looks that is in no link and neither a note reference nor a field marker,
+// or null if there is none. With `overDeleted`, deleted characters do not count.
+Ref<RunProps> firstLook(const Document& document, const Range& range, bool overDeleted);
+
 // What a paragraph becomes when the next one is joined to it (SPEC 5.5): the properties of the first one that
 // has text, or else of the second, and always the mark of the second.
 JoinParagraphs joinOf(const Paragraph& first, const Paragraph& second);
@@ -260,6 +264,9 @@ void leaveControls(Draft& draft);
 bool deleteStory(Draft& draft, const Range& range);
 // Whether it would.
 bool coversStory(const Document& document, const Range& range);
+
+// What stays of all that is in a cell or container when it is deleted: one empty paragraph.
+BlockList emptied(const BlockList& blocks);
 
 // The document without the range, by deleteRange(), or deleteStory() if that is right for a selection. The
 // caret is where it was.

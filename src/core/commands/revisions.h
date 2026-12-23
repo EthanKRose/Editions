@@ -57,6 +57,8 @@ public:
     // The touched rows and all in them; the caret goes where the steps take it. Only with tracking on, as the
     // next three.
     void deleteRows(Draft& draft, const TableArea& area);
+    // All that is in the cells, which stay with the last paragraph end in each.
+    void deleteCells(Draft& draft, const SelectedCells& selected);
     // The touched columns: marks the cells that lie wholly in them. Cells of mine, or in rows of mine, go for
     // real if no other cell lies in their columns, but not with text that somebody else inserted. The others
     // then get their widths back, unless the whole table is mine.

@@ -1,6 +1,7 @@
 #include "core/commands/images.h"
 
 #include "core/base/document_limits.h"
+#include "core/commands/cell_selection.h"
 #include "core/commands/draft.h"
 #include "core/commands/revisions.h"
 #include "core/commands/table_grid.h"
@@ -57,6 +58,9 @@ Result<Transaction> insertImage(const EditContext& context, Image image) {
         return Error{ErrorCode::InvalidArgument, "a picture needs pixels", "insert a picture"};
     if (const Result<void> checked = checkSize(image.width, image.height); !checked.ok())
         return checked.error();
+    if (std::optional<Result<Transaction>> result =
+            inPlaceOfCells(context, [&](const EditContext& first) { return insertImage(first, image); }))
+        return *std::move(result);
     const std::optional<Range> range =
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range)

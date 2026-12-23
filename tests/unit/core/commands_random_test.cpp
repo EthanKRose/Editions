@@ -34,10 +34,10 @@ using namespace random_documents;
 
 namespace {
 
-// Checks each anchor after deleting from one place to a later one: it covers what is left of the units it
-// covered, no more, and it is lost only if nothing at
-// all is left in it.
-void checkAnchors(const Document& before, const Document& after, StoryKind kind, Position from, Position to) {
+// Checks each anchor after deleting from one place to a later one, or `inCells`: it covers what is left of
+// the units it covered, no more, and it is lost only if nothing at all is left in it.
+void checkAnchors(const Document& before, const Document& after, StoryKind kind, Position from, Position to,
+                  const std::set<BlockId>& inCells) {
     const Placed old = placed(blocksOf(before, kind));
     const Placed now = placed(blocksOf(after, kind));
     const std::set<std::pair<char16_t, const void*>> left(now.units.begin(), now.units.end());
@@ -68,7 +68,8 @@ void checkAnchors(const Document& before, const Document& after, StoryKind kind,
             const BlockId id = old.paragraphs[each];
             const Position mark{
                 id, static_cast<std::uint32_t>(old.starts.at(old.paragraphs[each + 1]) - old.starts.at(id))};
-            const bool isSelected = !isBefore(mark, from) && isBefore(mark, to);
+            const bool isSelected =
+                inCells.empty() ? !isBefore(mark, from) && isBefore(mark, to) : inCells.contains(id);
             const bool isCovered = !isBefore(mark, anchor.start) && isBefore(mark, anchor.end);
             hasMark = hasMark || (isCovered && !isSelected);
         }
@@ -127,6 +128,7 @@ std::u16string lettersOf(const Document& document, StoryKind kind) {
 TEST_CASE("deleting any range of any document does what a plain model does") {
     constexpr std::uint32_t firstSeed = 20261222;
     std::size_t across = 0; // ranges over more than one paragraph
+    std::size_t overCells = 0;
     for (std::uint32_t seed = firstSeed; seed < firstSeed + 400; ++seed) {
         Random random(seed);
         const Nodes nodes = random.body();
@@ -143,6 +145,8 @@ TEST_CASE("deleting any range of any document does what a plain model does") {
                                             [&](Position a, Position b) { return keyOf(a) < keyOf(b); });
         if (from == to)
             continue;
+        const std::set<BlockId> inCells = paragraphsInCells(nodes, from, to);
+        overCells += inCells.empty() ? 0U : 1U;
         across += from.block == to.block ? 0U : 1U;
         Nodes expected = nodes;
         const Position caret = removeRange(expected, from, to);
@@ -172,7 +176,7 @@ TEST_CASE("deleting any range of any document does what a plain model does") {
         REQUIRE(now.offset == caret.offset);
         REQUIRE(numberOf(placed(blocksOf(after, random.kind)), now.block) ==
                 numberOf(placed(toBlocks(expected)), caret.block));
-        checkAnchors(document, after, random.kind, from, to);
+        checkAnchors(document, after, random.kind, from, to, inCells);
 
         // What is outside is not even copied, unless a field marker in it lost its partner.
         const Paragraphs paragraphs = paragraphsOf(after);
@@ -180,8 +184,10 @@ TEST_CASE("deleting any range of any document does what a plain model does") {
         each(expected, [&lengths](const Node& node) { lengths.emplace(node.id, node.units.size()); });
         for (const auto& [id, old] : paragraphsOf(document)) {
             const auto found = order.find(id);
-            const bool isOutside = found == order.end() || found->second < order.at(from.block) ||
-                                   found->second > order.at(to.block);
+            const bool isOutside =
+                found == order.end() ||
+                (inCells.empty() ? found->second < order.at(from.block) || found->second > order.at(to.block)
+                                 : !inCells.contains(id));
             if (isOutside && (found == order.end() || lengths.at(id) == old->text.size()))
                 REQUIRE(paragraphs.at(id) == old);
         }
@@ -195,6 +201,7 @@ TEST_CASE("deleting any range of any document does what a plain model does") {
         REQUIRE(editor.document() == after);
     }
     CHECK(across > 250);
+    CHECK(overCells > 20);
 }
 
 TEST_CASE("any command at any selection gives a valid document and can be undone") {

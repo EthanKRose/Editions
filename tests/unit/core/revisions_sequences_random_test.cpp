@@ -166,7 +166,7 @@ bool isEnterTakenBack(const Document& before, const Document& after, StoryKind k
 
 TEST_CASE("many tracked edits accepted give the text of the same edits without tracking") {
     std::map<std::string, int> edits;
-    for (std::uint32_t seed = firstSeed; seed < firstSeed + 160; ++seed) {
+    for (std::uint32_t seed = firstSeed; seed < firstSeed + 200; ++seed) {
         Random random(seed);
         // Controls would lie around other text than without tracking, and so change what Enter does.
         // Mostly in little text, where paragraphs often get back what they had.

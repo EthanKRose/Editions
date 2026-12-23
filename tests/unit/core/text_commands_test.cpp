@@ -157,7 +157,7 @@ TEST_CASE("a table, container or opaque block between the ends goes, and the end
 TEST_CASE("a table with an end of the selection inside keeps all rows and cells") {
     check(u"{a[b} T({x} {y}|{z} / {u}|{v]w}) {e}", backspace, u"{a^} T({}|{} / {}|{w}) {e}");
     check(u"T({a[b}|{c} / {d}|{e}) {f]g}", backspace, u"T({a^}|{} / {}|{}) {g}");
-    check(u"T({a}|{b[c} / {d}|{e]f}|{g}) {}", backspace, u"T({a}|{b^} / {}|{f}|{g}) {}");
+    check(u"T({a}|T({b[c} / {d}) {}|{e}) {f]g}", backspace, u"T({a}|T({b^} / {}) {}|{}) {g}");
     check(u"T({[a}|{b]}) {}", backspace, u"T({^}|{}) {}");
     check(u"T({a[b}) T({c]d}) {}", backspace, u"T({a^}) T({d}) {}");
     check(u"T(T({a[b}) {c}|{d}) {e]}", backspace, u"T(T({a^}) {}|{}) {}");

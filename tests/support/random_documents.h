@@ -209,6 +209,76 @@ inline void removeMark(Nodes& body, BlockId id, Position& caret) {
         });
 }
 
+// The cells that a selection between two paragraphs means, the first one first: all that show in the smallest
+// rectangle around the cells of both. None if both are in one cell or not in one table.
+inline std::vector<Node*> cellsBetween(Nodes& body, BlockId from, BlockId to) {
+    Node* table = nullptr; // the innermost one that holds both
+    const auto holds = [](Node& node, BlockId id) {
+        bool isFound = false;
+        each(node.children, [&](const Node& child) { isFound = isFound || child.id == id; });
+        return isFound;
+    };
+    each(body, [&](Node& node) {
+        if (node.kind == Kind::Table && holds(node, from) && holds(node, to))
+            table = &node;
+    });
+    if (!table)
+        return {};
+    // What each cell covers on the grid, with the merged ones below it.
+    struct Box {
+        Node* cell;
+        std::size_t top, bottom, left, right;
+        bool hasEnd;
+    };
+    std::vector<Box> boxes;
+    std::size_t rowNumber = 0;
+    for (Node& line : table->children) {
+        std::size_t column = line.row.gridBefore.value_or(0);
+        for (Node& cell : line.children) {
+            const std::size_t right = column + cell.cell.gridSpan.value_or(1);
+            const bool hasEnd = holds(cell, from) || holds(cell, to);
+            const auto above = std::ranges::find_if(boxes, [&](const Box& box) {
+                return box.bottom == rowNumber && box.left == column && box.right == right;
+            });
+            if (cell.cell.verticalMerge == VerticalMerge::Continue && above != boxes.end()) {
+                ++above->bottom;
+                above->hasEnd = above->hasEnd || hasEnd;
+            } else {
+                boxes.push_back({&cell, rowNumber, rowNumber + 1, column, right, hasEnd});
+            }
+            column = right;
+        }
+        ++rowNumber;
+    }
+    Box all{nullptr, rowNumber, 0, table->columns, 0, false};
+    std::size_t ends = 0;
+    for (const Box& box : boxes) {
+        if (!box.hasEnd)
+            continue;
+        ++ends;
+        all = {nullptr,
+               std::min(all.top, box.top),
+               std::max(all.bottom, box.bottom),
+               std::min(all.left, box.left),
+               std::max(all.right, box.right),
+               false};
+    }
+    std::vector<Node*> result;
+    for (const Box& box : boxes)
+        if (ends > 1 && box.top < all.bottom && box.bottom > all.top && box.left < all.right &&
+            box.right > all.left)
+            result.push_back(box.cell);
+    return result;
+}
+
+// The paragraphs in the cells that such a selection means. None if it is one of text.
+inline std::set<BlockId> paragraphsInCells(Nodes nodes, Position from, Position to) {
+    std::set<BlockId> result;
+    for (Node* cell : cellsBetween(nodes, from.block, to.block))
+        each(cell->children, [&result](const Node& node) { result.insert(node.id); });
+    return result;
+}
+
 // Deletes from one place up to a later one. Returns where the caret is then.
 inline Position removeRange(Nodes& body, Position from, Position to) {
     std::vector<Node> paragraphs;
@@ -241,7 +311,27 @@ inline Position removeRange(Nodes& body, Position from, Position to) {
             std::erase_if(node.units, isLone);
         });
     };
-    if (from.block == to.block) {
+    if (const std::vector<Node*> cells = cellsBetween(body, from.block, to.block); !cells.empty()) {
+        for (Node* cell : cells) {
+            // Of those directly in the cell the first one stays, with the look of the last. If there are
+            // none, of those in its containers.
+            std::vector<Node> inCell;
+            std::ranges::copy_if(cell->children, std::back_inserter(inCell),
+                                 [](const Node& node) { return node.kind == Kind::Paragraph; });
+            if (inCell.empty())
+                each(cell->children, [&inCell](const Node& node) {
+                    if (node.kind == Kind::Paragraph)
+                        inCell.push_back(node);
+                });
+            Node rest = inCell.back();
+            rest.id = inCell.front().id;
+            rest.units.clear();
+            rest.attributes.mark.marks = nullptr;
+            cell->children = {rest};
+        }
+        caret = {cells.front()->children.front().id, 0};
+        removeLone();
+    } else if (from.block == to.block) {
         each(body, [&](Node& node) {
             if (node.id == from.block)
                 node.units.erase(node.units.begin() + from.offset, node.units.begin() + to.offset);

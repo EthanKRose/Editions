@@ -1,5 +1,6 @@
 #include "core/commands/text.h"
 
+#include "core/commands/cell_selection.h"
 #include "core/commands/draft.h"
 #include "core/commands/revisions.h"
 #include "core/edit/block_path.h"
@@ -108,22 +109,6 @@ bool isVisible(const Paragraph& paragraph, std::uint32_t offset, bool overDelete
            !(overDeleted && isDeleted(runAt(paragraph, offset)));
 }
 
-// How the first selected character looks that is in no link and neither a note reference nor a field marker,
-// or null if there is none. With `overDeleted`, deleted characters do not count.
-Ref<RunProps> firstLook(const Document& document, const Range& range, bool overDeleted) {
-    if (range.isEmpty())
-        return nullptr; // without a walk through the story at each keystroke
-    for (const Paragraph* paragraph : paragraphsIn(document, range)) {
-        const std::uint32_t start = paragraph->id == range.from.block ? range.from.offset : 0;
-        const auto end = paragraph->id == range.to.block ? range.to.offset
-                                                         : static_cast<std::uint32_t>(paragraph->text.size());
-        for (std::uint32_t i = start; i < end; ++i)
-            if (isVisible(*paragraph, i, overDeleted) && !hasOwnLook(*paragraph, i, nullptr))
-                return runAt(*paragraph, i).props;
-    }
-    return nullptr;
-}
-
 // The paragraph style that follows this paragraph's own, or nothing if that is the same one or none.
 std::optional<StyleId> nextStyle(const Document& document, const Paragraph& paragraph) {
     const StyleIndex styles(*document.styles);
@@ -198,6 +183,20 @@ void split(Draft& draft, const Draft& untracked, IdSource& ids, Revisions& revis
 
 } // namespace
 
+Ref<RunProps> firstLook(const Document& document, const Range& range, bool overDeleted) {
+    if (range.isEmpty())
+        return nullptr; // without a walk through the story at each keystroke
+    for (const Paragraph* paragraph : paragraphsIn(document, range)) {
+        const std::uint32_t start = paragraph->id == range.from.block ? range.from.offset : 0;
+        const auto end = paragraph->id == range.to.block ? range.to.offset
+                                                         : static_cast<std::uint32_t>(paragraph->text.size());
+        for (std::uint32_t i = start; i < end; ++i)
+            if (isVisible(*paragraph, i, overDeleted) && !hasOwnLook(*paragraph, i, nullptr))
+                return runAt(*paragraph, i).props;
+    }
+    return nullptr;
+}
+
 Draft replacedBy(const EditContext& context, const Range& range, bool isSelection,
                  const MakeContent& content) {
     const auto& [from, to] = range;
@@ -249,6 +248,13 @@ std::u16string typed(std::u16string_view text) {
 Transaction insertText(const EditContext& context, std::u16string_view text,
                        std::optional<TextRange> replace) {
     const bool isSelection = !replace;
+    if (isSelection && text.empty())
+        if (const std::optional<Draft> cleared = withoutCells(context, false))
+            return cleared->finish(UndoLabel::Typing);
+    if (isSelection)
+        if (std::optional<Transaction> result = inPlaceOfCells(
+                context, [&text](const EditContext& first) { return insertText(first, text); }))
+            return *std::move(result);
     const std::optional<Range> range =
         replace ? rangeBetween(context.document, replace->from, replace->to, Snap::SurrogatePair)
                 : rangeBetween(context.document, context.selection.anchor, context.selection.head);
@@ -302,11 +308,13 @@ Transaction insertComposed(const EditContext& context, std::u16string_view text,
 
 Transaction deleteSelection(const EditContext& context, DeleteUnit unit) {
     const Document& document = context.document;
+    const bool isBackwards = unit == DeleteUnit::GraphemeBefore || unit == DeleteUnit::WordBefore;
+    if (const std::optional<Draft> cleared = withoutCells(context, !isBackwards))
+        return cleared->finish(UndoLabel::Deletion);
     const std::optional<Range> range =
         rangeBetween(document, context.selection.anchor, context.selection.head);
     if (!range)
         return {};
-    const bool isBackwards = unit == DeleteUnit::GraphemeBefore || unit == DeleteUnit::WordBefore;
     const bool isWord = unit == DeleteUnit::WordBefore || unit == DeleteUnit::WordAfter;
     Revisions revisions(context);
     Draft draft(document, range->from);
@@ -353,6 +361,13 @@ Draft paragraphEndedAt(const EditContext& context, const Range& range, const Dra
 }
 
 Transaction splitParagraph(const EditContext& context) {
+    // Not by itself, since in an empty list item it would only end the list.
+    if (std::optional<Transaction> result = inPlaceOfCells(context, [](const EditContext& first) {
+            const Position caret = first.selection.head;
+            return paragraphEndedAt(first, {caret, caret}, Draft(first.document, caret))
+                .finish(UndoLabel::ParagraphSplit);
+        }))
+        return *std::move(result);
     const std::optional<Range> range =
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range)

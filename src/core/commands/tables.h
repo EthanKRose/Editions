@@ -42,6 +42,15 @@ struct TableArea {
 // Nothing if no table holds both ends. For the commands below, and for a UI that shows what they will do.
 std::optional<TableArea> touchedArea(const Document& document, const Selection& selection);
 
+// A selection over several cells of a table means these cells, and all that is in them (SPEC 5.5).
+struct SelectedCells {
+    TableArea area;
+    std::vector<Ref<Cell>> cells; // in reading order; at least two
+};
+// All cells of touchedArea() that show, also those that only reach into it, as layout draws the selection.
+// Nothing if the ends are in one cell, or no table holds both.
+std::optional<SelectedCells> selectedCells(const Document& document, const Selection& selection);
+
 // The table commands (SPEC 5.5). With tracking on they mark what they insert or delete as SPEC 6.4 says, and
 // the caret of a deletion goes to where it does without. They may throw std::bad_alloc. Those for rows and
 // columns work on touchedArea(), do nothing without one, and put newRows() or newColumns() in. Positions are

@@ -1,4 +1,5 @@
 #include "core/base/document_limits.h"
+#include "core/commands/cell_selection.h"
 #include "core/commands/draft.h"
 #include "core/commands/revisions.h"
 #include "core/commands/sections.h"
@@ -128,6 +129,9 @@ Result<Transaction> insertTable(const EditContext& context, std::size_t rows, st
         return exceeds("table columns", limits.tableColumns);
     if (rows > maxNewTableCells / columns)
         return exceeds("cells of a new table", maxNewTableCells);
+    if (std::optional<Result<Transaction>> result = inPlaceOfCells(
+            context, [&](const EditContext& first) { return insertTable(first, rows, columns); }))
+        return *std::move(result);
     const std::optional<Range> range =
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range)

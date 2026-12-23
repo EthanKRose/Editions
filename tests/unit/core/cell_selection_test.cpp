@@ -1,0 +1,171 @@
+#include "core/commands/resolve_revisions.h"
+#include "core/commands/slice.h"
+#include "core/commands/tables.h"
+#include "core/commands/text.h"
+#include "support/commands.h"
+#include "support/slices.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <initializer_list>
+#include <string>
+#include <string_view>
+#include <utility>
+
+// A selection over several cells of a table means whole cells, those that layout shows as selected
+// (SPEC 5.5).
+
+// A namespace of its own, so that no name in a header hides one from here.
+namespace de::test::cell_selection {
+
+namespace {
+
+Transaction backspace(const EditContext& context) {
+    return deleteSelection(context, DeleteUnit::GraphemeBefore);
+}
+Transaction forward(const EditContext& context) {
+    return deleteSelection(context, DeleteUnit::GraphemeAfter);
+}
+Command type(std::u16string text) {
+    return [text = std::move(text)](const EditContext& context) { return insertText(context, text); };
+}
+Command paste(std::u16string_view source) {
+    return [source = parse(source)](const EditContext& context) {
+        return pasteSlice(context, copySlice(source.document, source.selection)).value();
+    };
+}
+
+// With tracking on: that it gives `marked`, and that accepting this gives what the command does without.
+void checkTracked(std::u16string_view before, const Command& command, std::u16string_view marked) {
+    check(before, command, marked, StoryKind::Body, u"Ann");
+    const Marked start = parse(before);
+    const auto resultOf = [&](bool isTracking) {
+        Editor editor(start.document);
+        REQUIRE(editor.setSelection(start.selection).ok());
+        editor.setTracking(isTracking);
+        editor.setAuthor(u"Ann");
+        REQUIRE(editor.run(command(editor.context())).ok());
+        const Document edited = editor.document();
+        REQUIRE(editor.run(resolveRevisions(editor.context(), {}, Resolution::Reject)).ok());
+        if (isTracking) {
+            CHECK(print(editor.document(), {}) == print(start.document, {}));
+            REQUIRE(editor.undo());
+            REQUIRE(editor.run(resolveRevisions(editor.context(), {}, Resolution::Accept)).ok());
+            return print(editor.document(), {});
+        }
+        return print(edited, {});
+    };
+    CHECK(resultOf(true) == resultOf(false));
+}
+
+// The second and the third column of two rows, from corner to corner in all directions.
+constexpr std::u16string_view corners[]{u"{x} T({a}|{b[b}|{cc} / {d}|{ee}|{f]f} / {g}|{h}|{i}) {y}",
+                                        u"{x} T({a}|{b]b}|{cc} / {d}|{ee}|{f[f} / {g}|{h}|{i}) {y}",
+                                        u"{x} T({a}|{bb}|{c[c} / {d}|{e]e}|{ff} / {g}|{h}|{i}) {y}",
+                                        u"{x} T({a}|{bb}|{c]c} / {d}|{e[e}|{ff} / {g}|{h}|{i}) {y}"};
+
+// Two rows, of which the first cell or another one in this column goes over both.
+Document withMerge(const Document& document, std::size_t column) {
+    Table table = get<Table>(body(document), 0);
+    for (std::size_t i = 0; i < 2; ++i) {
+        Row row = *table.rows.at(i);
+        Cell cell = *row.cells.at(column);
+        cell.props =
+            ref(only(&CellProps::verticalMerge, i == 0 ? VerticalMerge::Start : VerticalMerge::Continue));
+        row.cells.at(column) = ref(cell);
+        table.rows.at(i) = ref(row);
+    }
+    return withBody(document, body(document).replace(0, ref(table)));
+}
+
+} // namespace
+
+TEST_CASE("deleting a selection over cells empties whole cells") {
+    for (const std::u16string_view start : corners)
+        for (const Command& command : std::initializer_list<Command>{backspace, forward, type(u"")})
+            check(start, command, u"{x} T({a}|{^}|{} / {d}|{}|{} / {g}|{h}|{i}) {y}");
+    check(u"T({a[} H{b}|T({x}|{z}) c{y]}|{k}) {}", backspace, u"T(H{^}|c{}|{k}) {}");
+    check(u"T({[}|{a}|{]}) {}", backspace, u"T({^}|{}|{}) {}");
+    check(u"T({a}|T({b[b}|{c]c}|{d}) {e}) {}", backspace, u"T({a}|T({^}|{}|{d}) {e}) {}");
+    check(u"T({a[b} {c]d}|{e}) {}", backspace, u"T({a^d}|{e}) {}"); // in one cell it is a text selection
+}
+
+TEST_CASE("new content in the place of cells comes into the first one") {
+    for (const std::u16string_view start : corners) {
+        check(start, type(u"new"), u"{x} T({a}|{new^}|{} / {d}|{}|{} / {g}|{h}|{i}) {y}");
+        check(
+            start, [](const EditContext& context) { return splitParagraph(context); },
+            u"{x} T({a}|{} {^}|{} / {d}|{}|{} / {g}|{h}|{i}) {y}");
+        check(start, paste(u"{[p} {q]}"), u"{x} T({a}|{p} {q^}|{} / {d}|{}|{} / {g}|{h}|{i}) {y}");
+        check(
+            start, [](const EditContext& context) { return pasteText(context, u"p\nq").value(); },
+            u"{x} T({a}|{p} {q^}|{} / {d}|{}|{} / {g}|{h}|{i}) {y}");
+        check(
+            start, [](const EditContext& context) { return insertTable(context, 1, 1).value(); },
+            u"{x} T({a}|T({^}) {}|{} / {d}|{}|{} / {g}|{h}|{i}) {y}");
+    }
+    check(u"T({*[a*b}|{c]}) {}", type(u"x"), u"T({*x*^}|{}) {}"); // looks like the first character
+    check(
+        u"T(n1{[a}|{c]}) {}", [](const EditContext& context) { return splitParagraph(context); },
+        u"T(n1{} n1{^}|{}) {}");
+    check(u"T({a[}|{b]}) {}", paste(u"{^}"), u"T({a[}|{b]}) {}"); // nothing to paste
+}
+
+TEST_CASE("a paste over cells gives no hidden bookmark the name of one that it takes away") {
+    const Marked source = parse(u"{[x]}");
+    const Slice slice =
+        copySlice(withBookmark(source.document, 1, {{1}, 0}, {{1}, 1}, u"_Ref1"), source.selection);
+    const Marked start = parse(u"T({[a}|{]b}) {}");
+    Editor editor(start.document);
+    std::u16string old;
+    for (int i = 0; i < 2; ++i) {
+        REQUIRE(editor.setSelection(start.selection).ok());
+        REQUIRE(editor.run(pasteSlice(editor.context(), slice).value()).ok());
+        REQUIRE(editor.document().anchors->size() == 1);
+        const std::u16string name = editor.document().anchors->payload(0)->name;
+        CHECK(name != old);
+        old = name;
+    }
+}
+
+TEST_CASE("tracked: the text of selected cells is marked as deleted") {
+    checkTracked(corners[0], backspace, u"{x} T({a}|{^-bb-}|{-cc-} / {d}|{-ee-}|{-ff-} / {g}|{h}|{i}) {y}");
+    checkTracked(corners[2], forward, u"{x} T({a}|{-bb-^}|{-cc-} / {d}|{-ee-}|{-ff-} / {g}|{h}|{i}) {y}");
+    checkTracked(corners[2], type(u"n"),
+                 u"{x} T({a}|{-bb-+n+^}|{-cc-} / {d}|{-ee-}|{-ff-} / {g}|{h}|{i}) {y}");
+    checkTracked(u"T({a[} {b}|T({x}) {y]}|{k}) {}", backspace, u"T({^-a-}- {-b-}|T(-{-x-}-) {-y-}|{k}) {}");
+}
+
+TEST_CASE("a merged cell counts as a whole, and what it hides stays") {
+    const auto resultOf = [](std::u16string_view text, std::size_t column, const Command& command) {
+        const Marked start = parse(text);
+        Editor editor(withMerge(start.document, column));
+        REQUIRE(editor.setSelection(start.selection).ok());
+        REQUIRE(editor.run(command(editor.context())).ok());
+        CHECK(validate(editor.document()).empty());
+        return print(editor.document(), editor.selection());
+    };
+    // One end is in the part that does not show.
+    constexpr std::u16string_view inside = u"T({a}|{b}|{c} / {hid[den}|{d]}|{e}) {}";
+    CHECK(resultOf(inside, 0, backspace) == print(parse(u"T({^}|{}|{c} / {hidden}|{}|{e}) {}")));
+    CHECK(resultOf(inside, 0, type(u"x")) == print(parse(u"T({x^}|{}|{c} / {hidden}|{}|{e}) {}")));
+    // The merged cell reaches into the selected row from above.
+    constexpr std::u16string_view above = u"T({a}|{b}|{c} / {[d}|{hidden}|{e]}) {}";
+    CHECK(resultOf(above, 1, backspace) == print(parse(u"T({a}|{^}|{c} / {}|{hidden}|{}) {}")));
+    // The cell above need not say that it starts a merge.
+    Document unsaid = withMerge(parse(above).document, 1);
+    Table table = get<Table>(body(unsaid), 0);
+    Row row = *table.rows.front();
+    Cell cell = *row.cells.at(1);
+    cell.props = ref(CellProps{});
+    row.cells.at(1) = ref(cell);
+    table.rows.front() = ref(row);
+    unsaid = withBody(unsaid, body(unsaid).replace(0, ref(table)));
+    Editor editor(unsaid);
+    REQUIRE(editor.setSelection(parse(above).selection).ok());
+    REQUIRE(editor.run(backspace(editor.context())).ok());
+    CHECK(print(editor.document(), editor.selection()) ==
+          print(parse(u"T({a}|{^}|{c} / {}|{hidden}|{}) {}")));
+}
+
+} // namespace de::test::cell_selection

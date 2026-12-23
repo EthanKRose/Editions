@@ -32,6 +32,7 @@ if(BUILD_TESTING)
     add_executable(de_core_tests
         tests/unit/core/anchor_test.cpp
         tests/unit/core/block_list_test.cpp
+        tests/unit/core/cell_selection_test.cpp
         tests/unit/core/commands_random_test.cpp
         tests/unit/core/comments_test.cpp
         tests/unit/core/contents_test.cpp

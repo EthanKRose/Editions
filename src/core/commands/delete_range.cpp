@@ -448,6 +448,8 @@ void deleteRange(Draft& draft, const Range& range, bool overDeleted) {
     }
 }
 
+BlockList emptied(const BlockList& blocks) { return BlockList(Clearing().blocks(blocks, {})); }
+
 Draft withoutRange(const Document& document, const Range& range, bool isSelection, bool overDeleted) {
     Draft result(document, range.from);
     if (!isSelection || !deleteStory(result, range))

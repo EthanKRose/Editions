@@ -1,5 +1,6 @@
 #include "core/commands/fields.h"
 
+#include "core/commands/cell_selection.h"
 #include "core/commands/draft.h"
 #include "core/commands/revisions.h"
 #include "core/derived/field_instruction.h"
@@ -19,6 +20,9 @@ Result<Transaction> insertField(const EditContext& context, FieldSpec spec, std:
     const FieldInstruction instruction = parseInstruction(spec.instruction, u"");
     if (instruction.words.empty() && instruction.switches.empty())
         return Error{ErrorCode::InvalidArgument, "a field needs an instruction", {}};
+    if (std::optional<Result<Transaction>> result = inPlaceOfCells(
+            context, [&](const EditContext& first) { return insertField(first, spec, saved); }))
+        return *std::move(result);
     const std::optional<Range> range =
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range)

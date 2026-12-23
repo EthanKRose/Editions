@@ -1,4 +1,5 @@
 #include "core/base/document_limits.h"
+#include "core/commands/cell_selection.h"
 #include "core/commands/draft.h"
 #include "core/commands/revisions.h"
 #include "core/commands/slice.h"
@@ -91,6 +92,9 @@ std::u16string plainText(const Slice& slice) {
 }
 
 Result<Transaction> pasteText(const EditContext& context, std::u16string_view text) {
+    if (std::optional<Result<Transaction>> result =
+            inPlaceOfCells(context, [&](const EditContext& first) { return pasteText(first, text); }))
+        return *std::move(result);
     if (text.size() > limits.pastedText)
         return tooLong("the text has", limits.pastedText, "characters");
     Result<std::vector<std::u16string>> made = paragraphsOf(text);

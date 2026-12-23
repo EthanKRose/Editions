@@ -523,10 +523,13 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
         std::map<BlockId, std::size_t> order;
         each(targetNodes, [&order](const Node& node) { order.emplace(node.id, order.size()); });
         const Paragraphs left = paragraphsOf(cleared.document());
+        const std::set<BlockId> inCells = paragraphsInCells(targetNodes, start, end);
         for (const auto& [id, paragraph] : paragraphsOf(target)) {
             const auto found = order.find(id);
-            const bool isOutside = found == order.end() || found->second < order.at(start.block) ||
-                                   found->second > order.at(end.block);
+            const bool isOutside =
+                found == order.end() || (inCells.empty() ? found->second < order.at(start.block) ||
+                                                               found->second > order.at(end.block)
+                                                         : !inCells.contains(id));
             if (isOutside && left.at(id) == paragraph)
                 REQUIRE(paragraphs.at(id) == paragraph);
         }
