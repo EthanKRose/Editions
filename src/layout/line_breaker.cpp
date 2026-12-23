@@ -25,6 +25,7 @@ struct Atom {
     bool isSpace = false;
     const InlineItem* item = nullptr;
     std::uint32_t segment = noSegment; // of text, or that an item shows; an index in segments_
+    bool isInLetter = false;           // a later part of a letter that is several capitals
 
     static constexpr std::uint32_t noSegment = 0xFFFFFFFF;
     bool endsLine() const { return breakAfter == LineBreak::Mandatory; }
@@ -118,6 +119,9 @@ public:
         for (const TabStop& stop : props_.tabs.value_or(std::vector<TabStop>()))
             if (stop.kind != TabKind::Bar && stop.kind != TabKind::Clear)
                 stops_.push_back(stop);
+        hasCapitals_ = std::ranges::any_of(content_.looks, [](const SpanLook& look) {
+            return look.props->caps.value_or(false) || look.props->smallCaps.value_or(false);
+        });
         addAtoms();
     }
 
@@ -188,9 +192,19 @@ private:
             const std::size_t next = i + 1 < clusters.size() ? clusters[i + 1].begin : text.size();
             const bool isBlank = next == cluster.begin + 1 && isSpace(text[cluster.begin]);
             atoms_.push_back({begin + cluster.begin, cluster.advance, cluster.breakAfter, isBlank, nullptr,
-                              static_cast<std::uint32_t>(segments_.size())});
+                              static_cast<std::uint32_t>(segments_.size()),
+                              hasCapitals_ && isInLetter(begin + cluster.begin)});
         }
         segments_.push_back({begin, shaped, end - begin});
+    }
+
+    // Whether a letter goes on here that is several capitals. A field is one unit of the model too, but can
+    // be long.
+    bool isInLetter(std::uint32_t offset) const {
+        if (content_.map.toDisplay(content_.map.toModel(offset)) == offset)
+            return false;
+        const auto field = std::ranges::upper_bound(content_.fields, offset, {}, &InlineField::end);
+        return field == content_.fields.end() || offset <= field->begin;
     }
 
     // `note` is its number if it is one.
@@ -333,7 +347,8 @@ private:
             const bool isLeft = add(ruler, atom);
             const bool needsRoom = !atom.isSpace && !atom.endsLine();
             if (i > first && (isLeft || (needsRoom && ruler.isTooLong())))
-                return lastBreak > first ? lastBreak : i;
+                if (const std::size_t end = lastBreak > first ? lastBreak : letterOf(i); end > first)
+                    return end;
             if (atom.endsLine())
                 return i + 1;
             if (atom.breakAfter == LineBreak::Allowed)
@@ -342,12 +357,20 @@ private:
         return atoms_.size();
     }
 
-    // The next possible end before `last`, or else the end of the cluster before.
+    // The first atom of the letter that this one is of.
+    std::size_t letterOf(std::size_t atom) const {
+        while (atoms_[atom].isInLetter)
+            --atom;
+        return atom;
+    }
+
+    // The next possible end before `last`, or else the end of the letter before, if there is one.
     std::size_t stepBack(std::size_t first, std::size_t last) const {
         for (std::size_t i = last - 1; i > first; --i)
             if (atoms_[i - 1].breakAfter != LineBreak::None)
                 return i;
-        return last - 1;
+        const std::size_t end = letterOf(last - 1);
+        return end > first ? end : last;
     }
 
     // ---- Building ----
@@ -606,6 +629,7 @@ private:
     std::uint32_t at_; // where the next line begins
     const bool isRight_;
 
+    bool hasCapitals_ = false;
     std::vector<TabStop> stops_; // by position
     std::vector<Atom> atoms_;    // from from_ on
     std::vector<Segment> segments_;

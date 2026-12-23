@@ -340,10 +340,11 @@ TEST_CASE("a letter that becomes two capitals has no caret inside and is selecte
     CHECK(click(state, 11, 5) == at(1, 2, Before));
     CHECK(selected(state, {{1}, 1}, {{1}, 2}) == std::vector<Box>{{5, 0, 10, 10}});
     CHECK(offsets(walk(Geometry(state), at(1, 0), Move::Right, 3)) == Offsets{0, 1, 2, 3});
-    // The two are on two lines.
-    CHECK(spot(state, at(2, 19)) == Spot{0, 95, 10});
-    CHECK(spot(state, at(2, 20)) == Spot{0, 5, 20});
-    CHECK(selected(state, {{2}, 19}, {{2}, 20}) == std::vector<Box>{{95, 10, 5, 10}, {0, 20, 5, 10}});
+    // There is room for one of the two at the end of a line, so both are on the next.
+    CHECK(spot(state, at(2, 19)) == Spot{0, 0, 20});
+    CHECK(spot(state, at(2, 19, Before)) == Spot{0, 95, 10});
+    CHECK(spot(state, at(2, 20)) == Spot{0, 10, 20});
+    CHECK(selected(state, {{2}, 19}, {{2}, 20}) == std::vector<Box>{{0, 20, 10, 10}});
     checkClicks(state);
 }
 

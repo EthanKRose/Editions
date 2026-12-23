@@ -344,6 +344,20 @@ TEST_CASE("list labels stand before the first line") {
     }
 }
 
+TEST_CASE("a letter that becomes several capitals stays on one line") {
+    const RunProps caps = only(&RunProps::caps, true);
+    // a, SS, SS, b in words wider than the line.
+    CHECK(startsOf(lines(p({r(u"a\u00DF\u00DFb", caps)}), 10).layout) == Starts{0, 1, 3, 5, 6});
+    CHECK(startsOf(lines(p({r(u"aa\u00DFb", caps)}), 15).layout) == Starts{0, 2, 5});
+    // Even if it is alone on a line that is too narrow for it, and with small capitals.
+    CHECK(startsOf(lines(p({r(u"\u00DF\u00DF", caps)}), 5).layout) == Starts{0, 2, 4});
+    CHECK(startsOf(lines(p({r(u"\uFB03x", only(&RunProps::smallCaps, true))}), 5).layout) == Starts{0, 3, 4});
+    // What a field shows may break anywhere, though it is one unit too.
+    Field number;
+    number.cached = slice({r(u"1234", caps)});
+    CHECK(startsOf(lines(p({obj(number)}), 10).layout) == Starts{0, 2, 4});
+}
+
 TEST_CASE("small capitals stand on one line, also when they are raised, and in a list label") {
     RunProps props = only(&RunProps::smallCaps, true);
     props.size = pt(15);
