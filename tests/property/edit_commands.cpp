@@ -1,6 +1,7 @@
 #include "property/generator.h"
 
 #include "core/commands/comments.h"
+#include "core/commands/draft.h"
 #include "core/commands/fields.h"
 #include "core/commands/format.h"
 #include "core/commands/list.h"
@@ -192,22 +193,44 @@ void typeKeys(Session& session, const Choices& choices) {
     }
 }
 
-// What an input method does: the range may lie inside a cluster or surrogate pair, and have any direction.
-void replaceByInputMethod(Session& session, const Choices& choices) {
-    const Position head = session.editor.selection().head;
-    const Chosen here = find(session.editor.document(), head.block);
-    const Chosen there = choices.pick(1, 4) == 3 ? nearby(here, 2, choices, 1) : here;
-    const auto anywhere = [&choices](const Paragraph& paragraph, std::size_t argument) {
-        return Position{paragraph.id,
-                        static_cast<std::uint32_t>(choices.pick(argument, paragraph.text.size() + 1))};
+// What an input method does, as PageCanvas::rangeOf() asks for it: over the selection a range that takes
+// along what is on both sides, and beside it, or if nothing is selected, one that ends before it or begins
+// behind it. The range may begin or end inside a cluster or surrogate pair.
+void composeOver(Session& session, const Choices& choices, bool isBeside) {
+    const Document& document = session.editor.document();
+    const auto& [anchor, head] = session.editor.selection();
+    const std::optional<Range> selected = rangeBetween(document, anchor, head);
+    if (!selected)
+        return;
+    const auto placeUpTo = [&choices](Position from, std::uint32_t last, std::size_t argument) {
+        const std::size_t length = choices.pick(argument, last - from.offset + 1);
+        return Position{from.block, from.offset + static_cast<std::uint32_t>(length)};
     };
-    const TextRange range{anywhere(here.paragraph(), 1), anywhere(there.paragraph(), 2)};
+    const auto& [from, to] = *selected;
+    const std::uint32_t length = lengthOf(find(document, to.block).paragraph());
+    TextRange range{placeUpTo({from.block, 0}, from.offset, 1), placeUpTo(to, length, 2)};
+    if (isBeside && choices.pick(0, 2) == 0)
+        range.to = placeUpTo(range.from, from.offset, 2);
+    else if (isBeside)
+        range.from = placeUpTo(to, range.to.offset, 1);
     const std::u16string text = chooseText(choices, 0);
     session.note(unitsOf(text) + " for block " + std::to_string(range.from.block.value) + " offset " +
                  std::to_string(range.from.offset) + " to block " + std::to_string(range.to.block.value) +
                  " offset " + std::to_string(range.to.offset));
-    session.run(insertText(session.editor.context(), text, range),
-                {{}, range.from != range.to && !text.empty()});
+    const bool isReplacing = range.from != range.to || !selected->isEmpty();
+    session.run(insertComposed(session.editor.context(), text, range), {{}, isReplacing && !text.empty()});
+}
+
+void replaceByInputMethod(Session& session, const Choices& choices) {
+    const auto& [anchor, head] = session.editor.selection();
+    composeOver(session, choices, anchor == head && choices.pick(1, 3) > 0);
+}
+
+// The selection goes, and the text comes elsewhere.
+void composeBesideSelection(Session& session, const Choices& choices) {
+    if (session.editor.selection().anchor == session.editor.selection().head)
+        selectNearby(session, choices);
+    composeOver(session, choices, true);
 }
 
 template <DeleteUnit unit> void erase(Session& session, const Choices& /*choices*/) {
@@ -654,7 +677,8 @@ const std::vector<EditCommand>& editCommands() {
         {"move into an inline control", 5, moveIntoControl},
         {"type", 8, type},
         {"type keys", 5, typeKeys},
-        {"input method", 4, replaceByInputMethod},
+        {"input method", 2, replaceByInputMethod},
+        {"input method beside a selection", 2, composeBesideSelection},
         {"backspace", 5, erase<DeleteUnit::GraphemeBefore>},
         {"delete", 3, erase<DeleteUnit::GraphemeAfter>},
         {"delete the word before", 2, erase<DeleteUnit::WordBefore>},
