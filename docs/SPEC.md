@@ -188,6 +188,7 @@ class FieldValues {                       // derived, immutable, replaced as a w
 - Tracked deleted text does not count for outline, contents, `Seq` and `Ref`. A `Ref` whose bookmark holds the `Ref` itself, directly or through others, shows its cached text. Values that depend on the page are added by layout (M2).
 - **Supported switches.** `Seq`: `\n \c \r \h` and the number formats of `\*`. `Ref`: `\h \n \r \w`; a paragraph without a number gives `0`. Contents: `\o \t \u \h \n`; a list that asks for something else than headings (`\a \b \c \f \l`) or is locked is not updated, and the user is told. A field with any other switch that changes its value shows its saved text.
 - Each story counts its captions on its own. All `Ref`s together show at most 2^20 characters; past that they keep their saved text.
+- A value is drawn with the look of the saved result (its first run), and with the run properties at the field if there is none. `Field::props` only keeps what the file said, for the exporter; formatting does not change it.
 - "Update contents" is not tracked, since a `FieldBlock` has no marks (6.4).
 - If only some markers of a group in a saved result go, the rest of that group goes and the outer field stays, with its text.
 - Displayed values are never written into the model by layout, so refreshing creates no undo step and no dirty flag. The exporter writes the current value as the cached result.
