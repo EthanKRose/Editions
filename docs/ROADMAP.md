@@ -10,3 +10,4 @@ Out of scope for 1.0. The architecture should not block these, but nothing is bu
 - `.doc`, the old binary format
 - Cloud storage
 - Mobile
+- Letter forms that depend on the language of the text (Serbian, Turkish); Qt cannot be told the language, so this needs HarfBuzz
