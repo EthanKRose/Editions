@@ -340,6 +340,37 @@ TEST_CASE("a section break over another one keeps the header, tracked as well") 
     }
 }
 
+TEST_CASE("text or a break put in before a deleted break leaves the header of the section") {
+    for (const int edit : {0, 1, 2}) {
+        Session s(u"{e^}S {aa}S {b}S {c}", u"Ann");
+        s.editor->setTracking(false);
+        s.edit(0);
+        s.type(u"k");
+        s.edit(2);
+        s.type(u"l"); // in a copy of the other one
+        CHECK(s.headers() == u"k k lk lk");
+        const auto caretIn = [&s](std::size_t paragraph, std::uint32_t offset) {
+            const Position place{blockId(body(s.document()).at(paragraph)), offset};
+            REQUIRE(s.editor->setSelection({place, place}).ok());
+        };
+        s.editor->setTracking(true);
+        caretIn(3, 0);
+        s.run(deleteSelection(s.editor->context(), DeleteUnit::GraphemeBefore));
+        s.editor->setTracking(edit != 2);
+        caretIn(1, 1);
+        if (edit == 0) {
+            const Document source = parse(u"{p} {q}").document;
+            s.run(pasteSlice(s.editor->context(), copySlice(source, {{{1}, 0}, {{2}, 1}})).value());
+            CHECK(s.headers() == u"k k lk lk");
+        } else {
+            s.run(sectionBreak(s.editor->context()));
+            CHECK(s.headers() == u"k k k lk lk");
+        }
+        s.run(resolveRevisions(s.editor->context(), {}, Resolution::Reject));
+        CHECK(s.headers() == (edit == 2 ? u"k k k lk lk" : u"k k lk lk"));
+    }
+}
+
 TEST_CASE("the section that stays when a break goes shows the header it did before") {
     const auto caretIn = [](Session& s, std::size_t paragraph) {
         const Position place{blockId(body(s.document()).at(paragraph)), 0};

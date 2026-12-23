@@ -262,17 +262,21 @@ void Draft::keepHeaders() {
     losesSection_ = false;
 }
 
-void nameHeadersOverDeleted(Draft& draft, const Document& before) {
+void Draft::nameHeadersOverDeleted(const Document& before) {
     std::set<BlockId> old;
     for (const SectionEnd& section : sectionsOf(before))
         old.insert(section.paragraph);
-    const std::vector<SectionEnd> sections = sectionsOf(draft.document());
+    const std::vector<SectionEnd> sections = sectionsOf(document_);
+    const auto isNew = [&](const SectionEnd& section) {
+        const std::optional<BlockId> end = sectionEndOf(section.paragraph);
+        return !end || !old.contains(*end);
+    };
     for (std::size_t first = 0; first < sections.size(); ++first) {
         std::size_t deleted = first; // behind the new ones that start here
-        while (deleted < sections.size() && !old.contains(sections[deleted].paragraph))
+        while (deleted < sections.size() && isNew(sections[deleted]))
             ++deleted;
         std::size_t end = deleted;
-        while (end + 1 < sections.size() && isEndDeleted(draft.document(), sections[end]))
+        while (end + 1 < sections.size() && isEndDeleted(document_, sections[end]))
             ++end;
         if (deleted == first || end == deleted)
             continue;
@@ -281,10 +285,9 @@ void nameHeadersOverDeleted(Draft& draft, const Document& before) {
             // The first new one is enough: the others are linked to it.
             if (!((*sections[first].props).*field) && shown &&
                 (first == 0 || shown != shownIn(sections, first - 1, field))) {
-                SectionProps props =
-                    *findParagraph(draft.document(), sections[first].paragraph)->mark.sectionBreak;
+                SectionProps props = *findParagraph(document_, sections[first].paragraph)->mark.sectionBreak;
                 props.*field = shown;
-                draft.add(stepFor(draft.document(), sections[first], std::move(props)));
+                add(stepFor(document_, sections[first], std::move(props)));
             }
         }
         first = end - 1;
@@ -380,7 +383,7 @@ Result<Transaction> insertSectionBreak(const EditContext& context) {
     draft.add(stepFor(draft.document(), {before->id, {}}, *section.props));
     if (next != *section.props)
         draft.add(stepFor(draft.document(), section, recorded(revisions, *section.props, next)));
-    nameHeadersOverDeleted(draft, context.document);
+    draft.nameHeadersOverDeleted(context.document);
     return draft.finish(UndoLabel::InsertSectionBreak);
 }
 

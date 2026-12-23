@@ -165,7 +165,7 @@ Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, D
             pasteText(draft, prepared, {draft.caret(), draft.caret()}, revisions);
         else
             pasteTracked(draft, prepared, context.ids, revisions, *like);
-        nameHeadersOverDeleted(draft, context.document);
+        draft.nameHeadersOverDeleted(context.document);
     } else if (isText) {
         pasteText(draft, prepared, {caret, caret}, revisions);
     } else {

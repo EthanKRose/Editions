@@ -51,6 +51,11 @@ public:
     // removed if nothing names them any more. finish() does this too. In sections.cpp.
     void keepHeaders();
 
+    // For a tracked edit that adds sections, made from the document `before`. New ones that come before
+    // breaks that are marked as deleted name the headers and footers that the last of these shows, as they
+    // would without tracking (see keepHeaders()). In sections.cpp.
+    void nameHeadersOverDeleted(const Document& before);
+
     // The caret ends as the selection, at the end of the grapheme cluster if it came to lie inside one.
     Transaction finish(UndoLabel label, CoalesceKey coalesce = CoalesceKey::None) const;
 
@@ -66,11 +71,6 @@ private:
     std::vector<Step> steps_;
     bool touchesMarkers_ = false;
 };
-
-// For a tracked edit that adds sections, made from the document `before`. Those that come before breaks that
-// are marked as deleted name the headers and footers that the last of these shows, as they would without
-// tracking (see Draft::keepHeaders). In sections.cpp.
-void nameHeadersOverDeleted(Draft& draft, const Document& before);
 
 // The paragraph with this ID, or null.
 Ref<Paragraph> findParagraph(const Document& document, BlockId id);
