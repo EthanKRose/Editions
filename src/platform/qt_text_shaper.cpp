@@ -27,18 +27,19 @@
 // numbers. line() only selects from them, so no line is shaped twice and no Qt object leaves this file.
 //
 // - All text is shaped at 1000 pixels and scaled down. Qt rounds to 1/64 pixel, and the font systems of
-// macOS,
-//   Windows and Linux each round in their own way; at this size the rounding disappears.
-// - Glyphs, widths and directions come from QTextLine::glyphRuns for one cluster at a time. Its cost grows
-// with
-//   the length of the line, so the text is measured in short lines. Qt does not shape again at a line end.
-//   QGlyphRun::stringIndexes is not used for them: it is wrong in fallback fonts.
+//   macOS, Windows and Linux each round in their own way; at this size the rounding disappears.
+// - Glyphs and widths come from QTextLine::glyphRuns for one cluster at a time. Its cost grows with the
+// length
+//   of the line, so the text is measured in short lines. Qt does not shape again at a line end. Simple
+//   left-to-right text in one font is read a line at a time with QGlyphRun::stringIndexes, which is wrong in
+//   fallback fonts.
 // - Whether one cluster stands left of another depends only on the text between the two (the lowest
 //   embedding level there), never on where the line ends. So the visual order of the whole paragraph, asked
 //   once, gives the order of every line.
 //
-// shortcut: StyledSpan::language is ignored, because Qt shapes with the language of the default QLocale only.
-// Letter forms that depend on the language need a HarfBuzz shaper behind the same interface.
+// shortcut: StyledSpan::language is ignored, because Qt shapes with the language of the default QLocale only,
+// which useSameShapingEverywhere() fixes. Letter forms that depend on the language need a HarfBuzz shaper
+// behind the same interface.
 namespace de {
 
 namespace {
@@ -56,8 +57,7 @@ struct Glyph {
     Point offset;                   // from the left end of its ligature or cluster
 };
 
-// What a Cluster does not tell. Glyphs and natural are those of the whole ligature, kept at its first
-// cluster.
+// What a Cluster does not tell. The glyphs are those of the whole ligature, kept at its first cluster.
 struct ClusterDetails {
     std::uint32_t firstGlyph = 0, glyphCount = 0;
     std::uint32_t ligature = 0; // the index of its first cluster; the own index outside of ligatures
