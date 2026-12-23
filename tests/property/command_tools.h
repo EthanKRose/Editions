@@ -19,7 +19,8 @@ void selectInTable(Session& session, const Choices& choices);
 constexpr std::size_t largestDocument = 400; // as sizeOf() counts it
 std::size_t sizeOf(const Document& document);
 
-// Those for the look of tables, sections and styles, and for headers and footers, in layout_commands.cpp.
+// Those for the look of tables, sections, styles and pictures, and for headers and footers, in
+// layout_commands.cpp.
 std::vector<EditCommand> layoutCommands();
 
 } // namespace de::test::property

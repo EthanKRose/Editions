@@ -1,3 +1,4 @@
+#include "core/commands/images.h"
 #include "core/commands/sections.h"
 #include "core/commands/styles.h"
 #include "core/commands/table_format.h"
@@ -7,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -248,16 +250,54 @@ void removeStyle(Session& session, const Choices& choices) {
                 session.fail("a deleted style is still used");
 }
 
+// --- Pictures
+
+void addImage(Session& session, const Choices& choices) {
+    Image image;
+    image.blob = Blob({std::byte{1}, static_cast<std::byte>(choices.pick(0, 3))});
+    image.pixelWidth = choices.pick(1, 8) == 7 ? 200'000'000 : 10;
+    image.pixelHeight = 10;
+    image.width = image.height = fromPoints(10);
+    const Selection& selection = session.editor.selection();
+    session.run(insertImage(session.editor.context(), image),
+                {{"pixels of an image: at most 100000000"}, selection.anchor != selection.head});
+}
+
+// Nearly always, if there is one.
+void selectImage(Session& session, const Choices& choices) {
+    std::vector<Selection> all;
+    for (const StoryText& text : storyTexts(session.editor.document()))
+        for (const Paragraph* paragraph : text.paragraphs)
+            for (std::uint32_t i = 0; i < paragraph->text.size(); ++i) {
+                const Selection each{{paragraph->id, i}, {paragraph->id, i + 1}};
+                if (paragraph->text[i] == objectCharacter && selectedImage(session.editor.document(), each))
+                    all.push_back(each);
+            }
+    if (!all.empty() && choices.pick(0, 10) < 9)
+        session.select(all.at(choices.pick(0, all.size())));
+}
+void scaleImage(Session& session, const Choices& choices) {
+    selectImage(session, choices);
+    const Emu width = fromPoints(static_cast<double>(1 + choices.pick(1, 100)));
+    session.run(resizeImage(session.editor.context(), width, fromPoints(30)));
+}
+void describeImage(Session& session, const Choices& choices) {
+    selectImage(session, choices);
+    session.run(setImageText(session.editor.context(), choices.pick(1, 2) == 0 ? u"cat" : u""));
+}
+
 } // namespace
 
 std::vector<EditCommand> layoutCommands() {
-    return {{"format a table", 3, formatTable}, {"format rows", 3, formatRows},
-            {"format cells", 3, formatCells},   {"table width", 3, resizeTable},
-            {"column widths", 3, dragColumns},  {"format sections", 3, formatSections},
-            {"page break", 3, breakPage},       {"section break", 3, breakSection},
-            {"edit a header", 3, editHeader},   {"link a header", 4, linkHeader},
-            {"even pages", 2, switchEvenPages}, {"create a style", 3, addStyle},
-            {"change a style", 3, alterStyle},  {"delete a style", 4, removeStyle}};
+    return {{"format a table", 3, formatTable},     {"format rows", 3, formatRows},
+            {"format cells", 3, formatCells},       {"table width", 3, resizeTable},
+            {"column widths", 3, dragColumns},      {"format sections", 3, formatSections},
+            {"page break", 3, breakPage},           {"section break", 3, breakSection},
+            {"edit a header", 3, editHeader},       {"link a header", 4, linkHeader},
+            {"even pages", 2, switchEvenPages},     {"create a style", 3, addStyle},
+            {"change a style", 3, alterStyle},      {"delete a style", 4, removeStyle},
+            {"insert an image", 3, addImage},       {"resize an image", 3, scaleImage},
+            {"describe an image", 3, describeImage}};
 }
 
 } // namespace de::test::property

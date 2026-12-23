@@ -389,11 +389,11 @@ EditCommand compared(const EditCommand& edit) {
     EditCommand result = edit;
     result.act = [held = ref(edit)](Session& session, const Choices& choices) {
         const EditCommand& command = *held;
-        static constexpr std::array<std::string_view, 10> replacements{
+        static constexpr std::array<std::string_view, 11> replacements{
             "type",           "type keys",      "input method",
             "enter",          "paste",          "paste from another document",
             "insert a table", "insert a field", "page break",
-            "section break"};
+            "section break",  "insert an image"};
         const Document before = session.editor.document();
         const std::optional<Edited> plain = editedBy(command, session, choices, false);
         const std::optional<Edited> tracked = editedBy(command, session, choices, true);
@@ -781,9 +781,9 @@ TEST_CASE("the laws see every difference between two documents") {
 TEMPLATE_TEST_CASE_SIG("rejecting all tracked edits gives the document from before", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
     const auto effects = runSequences(part, false, true, 40, [](const Document& start) {
-        static constexpr std::array<std::string_view, 8> notTracked{
-            "table width", "column widths",  "edit a header",  "link a header",
-            "even pages",  "create a style", "change a style", "delete a style"};
+        static constexpr std::array<std::string_view, 10> notTracked{
+            "table width",    "column widths",  "edit a header",  "link a header",   "even pages",
+            "create a style", "change a style", "delete a style", "resize an image", "describe an image"};
         Commands result =
             editsWithout({"track changes", "update contents", "delete a comment"}); // not tracked
         for (EditCommand& command : result)
