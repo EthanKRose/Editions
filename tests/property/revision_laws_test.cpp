@@ -475,7 +475,7 @@ std::string listed(const std::vector<TaggedSection>& sections) {
         result += " " + std::to_string(tag % 1'000'000'000) + ":";
         for (const std::optional<StoryId>& each : shown)
             result += each ? " " + std::to_string(each->value) : " -";
-        result += ";";
+        result += ';';
     }
     return result;
 }

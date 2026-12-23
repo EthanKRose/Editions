@@ -187,8 +187,8 @@ void Draft::keepHeaders(bool isRejecting) {
         if (const std::optional<BlockId> end = sectionEndOf(section.paragraph))
             left.insert(*end);
         for (const StoryField field : storyFields)
-            if ((*section.props).*field)
-                named.insert(*((*section.props).*field));
+            if (const std::optional<StoryId>& own = (*section.props).*field)
+                named.insert(*own);
     }
 
     // What sections show, and whether a tracked new section that went has named it.
@@ -253,15 +253,16 @@ void Draft::keepHeaders(bool isRejecting) {
     std::set<StoryId> unused;
     for (const SectionEnd& section : old)
         for (const StoryField field : storyFields)
-            if ((*section.props).*field)
-                unused.insert(*((*section.props).*field));
+            if (const std::optional<StoryId>& own = (*section.props).*field)
+                unused.insert(*own);
     for (const SectionEnd& section : now)
         for (const SectionProps* props :
              {section.props.get(),
               section.props->propsChange ? section.props->propsChange->old.get() : nullptr})
-            for (const StoryField field : storyFields)
-                if (props && props->*field)
-                    unused.erase(*(props->*field));
+            if (props)
+                for (const StoryField field : storyFields)
+                    if (const std::optional<StoryId>& own = props->*field)
+                        unused.erase(*own);
     for (const StoryId id : unused)
         if (document_.stories->find(id))
             add(SetPart{RemoveStory{id}});
