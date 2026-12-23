@@ -90,4 +90,8 @@ void replaceInTables(Draft& draft, const Story& story, Changed& changed) {
     changed.merge(waiting);
 }
 
+void formatInTables(Draft& draft, const Story& story, Changed& changed) {
+    replaceIn(draft, story.blocks, changed);
+}
+
 } // namespace de

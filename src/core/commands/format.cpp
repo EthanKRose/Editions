@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -111,6 +113,57 @@ std::optional<SetBlockAttrs> formatMark(const Document& document, const Paragrap
     return SetBlockAttrs{paragraph.id, attrs};
 }
 
+// The paragraph after these steps, which are all for it and leave its text alone.
+Ref<Paragraph> changedBy(const Paragraph& paragraph, const std::vector<Step>& steps) {
+    Paragraph result = paragraph;
+    const auto length = static_cast<std::uint32_t>(paragraph.text.size());
+    for (const Step& step : steps) {
+        if (const auto* runs = std::get_if<SetRuns>(&step)) {
+            result.runs = sliceOf(paragraph, 0, runs->from).runs;
+            appendRuns(result.runs, runs->runs);
+            appendRuns(result.runs, sliceOf(paragraph, runs->to, length).runs);
+        } else if (const auto* object = std::get_if<ReplaceObject>(&step)) {
+            result = *withObject(result, object->offset, object->object);
+        } else if (const auto* attrs = std::get_if<SetBlockAttrs>(&step)) {
+            setAttrs(result, std::get<ParagraphAttrs>(attrs->attrs));
+        }
+    }
+    return std::make_shared<const Paragraph>(std::move(result));
+}
+
+// The steps for paragraphs of one story. Those in a table become one step for the outermost table, since each
+// step in it copies its row list.
+class FormatSteps {
+public:
+    void add(const Paragraph& paragraph, std::vector<Step> steps) {
+        if (!steps.empty())
+            changes_.push_back({&paragraph, std::move(steps)});
+    }
+
+    std::vector<Step> all(const Document& document) && {
+        if (changes_.empty())
+            return {};
+        std::map<BlockId, Ref<Paragraph>> changed;
+        for (const auto& [paragraph, steps] : changes_)
+            changed.emplace(paragraph->id, changedBy(*paragraph, steps));
+        const std::optional<BlockPath> path = findNode(document, changes_.front().paragraph->id);
+        Draft draft(document, {});
+        formatInTables(draft, *path->story, changed);
+        std::vector<Step> result = draft.finish(UndoLabel::CharacterFormat).steps;
+        for (auto& [paragraph, steps] : changes_)
+            if (changed.contains(paragraph->id)) // it is in no table
+                std::ranges::move(steps, std::back_inserter(result));
+        return result;
+    }
+
+private:
+    struct Change {
+        const Paragraph* paragraph; // held by the document
+        std::vector<Step> steps;
+    };
+    std::vector<Change> changes_;
+};
+
 Transaction withSelection(const EditContext& context, std::vector<Step> steps, UndoLabel label) {
     if (steps.empty())
         return {};
@@ -151,8 +204,9 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
     }
 
     const bool isEndIncluded = reachesEmptyEnd(context.document, *range);
-    std::vector<Step> steps;
+    FormatSteps all;
     for (const Paragraph* paragraph : paragraphsIn(context.document, *range)) {
+        std::vector<Step> steps;
         const bool isLast = paragraph->id == to.block;
         const std::uint32_t start = paragraph->id == from.block ? from.offset : 0;
         const auto end = isLast ? to.offset : static_cast<std::uint32_t>(paragraph->text.size());
@@ -163,8 +217,9 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
             if (const std::optional<SetBlockAttrs> step =
                     formatMark(context.document, *paragraph, patched, revisions))
                 steps.emplace_back(*step);
+        all.add(*paragraph, std::move(steps));
     }
-    return withSelection(context, std::move(steps), UndoLabel::CharacterFormat);
+    return withSelection(context, std::move(all).all(context.document), UndoLabel::CharacterFormat);
 }
 
 Transaction changeParagraphs(const EditContext& context, UndoLabel label, const ChangeParagraph& change) {
@@ -175,17 +230,17 @@ Transaction changeParagraphs(const EditContext& context, UndoLabel label, const 
     const bool isEndLeftOut = range->to.offset == 0 && range->from.block != range->to.block &&
                               !reachesEmptyEnd(context.document, *range);
     Revisions revisions(context);
-    std::vector<Step> steps;
+    FormatSteps all;
     for (const Paragraph* paragraph : paragraphsIn(context.document, *range)) {
         if (isEndLeftOut && paragraph->id == range->to.block)
             continue;
         std::optional<ParagraphProps> now = change(*paragraph);
         if (!now || *now == *paragraph->props)
             continue;
-        steps.emplace_back(
-            SetBlockAttrs{paragraph->id, revisions.formatted(context.document, *paragraph, std::move(*now))});
+        all.add(*paragraph, {SetBlockAttrs{paragraph->id, revisions.formatted(context.document, *paragraph,
+                                                                              std::move(*now))}});
     }
-    return withSelection(context, std::move(steps), label);
+    return withSelection(context, std::move(all).all(context.document), label);
 }
 
 Transaction applyParagraphProps(const EditContext& context, const ParagraphPropsPatch& patch) {

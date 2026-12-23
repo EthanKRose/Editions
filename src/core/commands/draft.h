@@ -74,7 +74,8 @@ std::optional<Range> rangeBetween(const Document& document, Position a, Position
 std::vector<const Paragraph*> paragraphsIn(const Document& document, const Range& range);
 
 // Builds one step for each paragraph that applyParagraphProps() is for and to which `change` gives new
-// properties. Nothing, or equal ones, leave it alone. The selection stays.
+// properties, but for tables as formatInTables() does. Nothing, or equal ones, leave it alone. The selection
+// stays.
 using ChangeParagraph = std::function<std::optional<ParagraphProps>(const Paragraph&)>;
 Transaction changeParagraphs(const EditContext& context, UndoLabel label, const ChangeParagraph& change);
 
@@ -183,6 +184,8 @@ std::set<BlockId> blocksWithPlaces(const Draft& draft);
 // the map. The others are left: those that are in no table, and those with a place in them and text of
 // another length.
 void replaceInTables(Draft& draft, const Story& story, std::map<BlockId, Ref<Paragraph>>& changed);
+// The same if all have their old text, so that only those in no table are left.
+void formatInTables(Draft& draft, const Story& story, std::map<BlockId, Ref<Paragraph>>& changed);
 
 // An empty paragraph with this ID.
 Ref<Paragraph> emptyWith(BlockId id);

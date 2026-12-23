@@ -118,6 +118,70 @@ TEST_CASE("one patch is one step per paragraph for the text, and one for each se
     check(u"{[*ab*}b {*c*]}", makeBold, u"{[*ab*}b {*c*]}");
 }
 
+TEST_CASE("formatting takes one step for each outermost table, however many cells it has") {
+    // Paragraphs before, between and after; tables in tables, in a content control and in a contents list.
+    const std::u16string small = u"{[a} T({b}) {c} W(T({d}) {}) F({e} T({f}) {g}) {h]}";
+    const std::u16string large = u"{[a} T({b}{i}|{j}T({k}|{l}){m} / {n}|{o}) {c} "
+                                 u"W(T({d}|{p} / {q}|{r} / {s}|{t}) {}) F({e} T({f}|{u}) {g}) {h]}";
+    const auto withStyles = [](const Document& document) {
+        StyleSheet styles = *document.styles;
+        Style strong;
+        strong.id = "S";
+        strong.kind = StyleKind::Character;
+        styles.styles.push_back(ref(strong));
+        strong.id = "P";
+        strong.kind = StyleKind::Paragraph;
+        styles.styles.push_back(ref(strong));
+        Document result = document;
+        result.styles = ref(styles);
+        return result;
+    };
+    const std::vector<Command> commands{makeBold, center,    style("S"), style("P"),
+                                        numbers,  deeper(1), list(0)};
+    for (const bool tracking : {false, true}) {
+        std::vector<std::vector<std::size_t>> counts;
+        for (const std::u16string& text : {small, large}) {
+            Marked marked = parse(text);
+            marked.document = withStyles(marked.document);
+            Session s(marked);
+            s.editor.setTracking(tracking);
+            counts.emplace_back();
+            for (const Command& command : commands) {
+                const Transaction transaction = command(s.editor.context());
+                std::size_t tables = 0;
+                for (const Step& step : transaction.steps)
+                    tables += std::holds_alternative<ReplaceChildren>(step) ? 1U : 0U;
+                CHECK(tables == 3);
+                counts.back().push_back(transaction.steps.size());
+                const Document before = s.editor.document();
+                REQUIRE(s.editor.run(transaction).ok());
+                CHECK(s.editor.selection() == marked.selection);
+                const Document after = s.editor.document();
+                REQUIRE(s.editor.undo());
+                CHECK(s.editor.document() == before);
+                REQUIRE(s.editor.redo());
+                CHECK(s.editor.document() == after);
+            }
+        }
+        CHECK(counts.at(0) == counts.at(1));
+    }
+}
+
+TEST_CASE("formatting in a table changes what is selected and nothing else") {
+    check(u"{a[b} T({c$d$_e_}|{} / {*f*}b|{g}T({h}|{i]j}){k}) {l}", makeBold,
+          u"{a[*b*}b T({*c$d$_e_*}b|{}b / {*f*}b|{*g*}bT({*h*}b|{*i*]j}){k}) {l}");
+    check(u"T({a[b]c}|{d}) {}", makeBold, u"T({a[*b*]c}|{d}) {}");
+    // What does not change is shared with the old version, and takes no step.
+    check(u"T({[*ab*}b|{*c*]}) {}", makeBold, u"T({[*ab*}b|{*c*]}) {}");
+    Session s(u"T({a}|{[b]} / {c}|{d}) {}");
+    const Document before = s.editor.document();
+    s.run(makeBold);
+    const auto& was = get<Table>(body(before), 0);
+    const auto& now = get<Table>(body(s.editor.document()), 0);
+    CHECK(now.rows.at(0)->cells.at(0) == was.rows.at(0)->cells.at(0));
+    CHECK(now.rows.at(1) == was.rows.at(1));
+}
+
 TEST_CASE("at a caret in an empty paragraph the mark is formatted") {
     check(u"{^}", makeBold, u"{^}b");
     check(u"{^}b", clearBold, u"{^}");

@@ -231,8 +231,19 @@ ParagraphAttrs Revisions::formatted(ParagraphAttrs attrs, const Ref<ParagraphPro
 }
 
 bool Revisions::isFromInsertedEnd(const Document& document, const Paragraph& paragraph,
-                                  const Ref<RevisionInfo>& info) const {
+                                  const Ref<RevisionInfo>& info) {
     if (info->author != context_.author)
+        return false;
+    // Looking up the paragraph before takes a walk, so not for each of thousands: hardly any has one.
+    if (!insertedEnds_) {
+        insertedEnds_.emplace();
+        for (const Ref<Story>& story : context_.document.stories->all())
+            walk(story->blocks, [this](BlockId /*id*/, const Paragraph* each) {
+                if (each && each->mark.marks && each->mark.marks->inserted)
+                    insertedEnds_->insert(each->mark.marks->inserted->info.get());
+            });
+    }
+    if (info != info_ && !insertedEnds_->contains(info.get()))
         return false;
     const Ref<Paragraph> previous = previousSibling(document, paragraph.id);
     const Ref<RevisionMarks> marks = previous ? previous->mark.marks : nullptr;

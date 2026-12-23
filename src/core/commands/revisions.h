@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace de {
@@ -103,7 +104,7 @@ public:
 private:
     // Whether I made this change in the action that inserted the end of the paragraph before this one.
     bool isFromInsertedEnd(const Document& document, const Paragraph& paragraph,
-                           const Ref<RevisionInfo>& info) const;
+                           const Ref<RevisionInfo>& info);
     Ref<RevisionMarks> formattedMarks(const Ref<RevisionMarks>& marks, const RunProps& now,
                                       const Ref<RunProps>& before);
     Ref<RevisionMarks> deletedMarks(const Ref<RevisionMarks>& marks);
@@ -142,6 +143,9 @@ private:
     Ref<RevisionMarks> onlyDeleted_;  // shared by all untracked text that is marked
     Ref<RevisionMarks> onlyInserted_; // the same for new blocks
     PairCounts shared_;               // the fields of which not all markers are mine
+    // The insertions of paragraph ends in the context's document, which holds them. Empty before the first
+    // use.
+    std::optional<std::unordered_set<const RevisionInfo*>> insertedEnds_;
 };
 
 // Text as a document may hold it, with line breaks for line ends.
