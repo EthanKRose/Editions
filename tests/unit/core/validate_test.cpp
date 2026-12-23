@@ -9,6 +9,7 @@
 #include <limits>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -118,6 +119,41 @@ TEST_CASE("rule 0: required pointers") {
     d = doc(p());
     d.styles = ref(sheet);
     CHECK(broken(d) == Rules{0});
+}
+
+TEST_CASE("rule 0: a tracked change of a table, row or cell has its old properties") {
+    const auto withoutOld = [](auto node) {
+        using Props = std::remove_cvref_t<decltype(*node.props)>;
+        node.propsChange = ref(PropsChange<Props>{ref(RevisionInfo{u"Ann", "2026"}), nullptr});
+        return node;
+    };
+    CHECK(broken(doc(withoutOld(table(row(cell(p())))), p())) == Rules{0});
+    CHECK(broken(doc(table(withoutOld(row(cell(p())))), p())) == Rules{0});
+    CHECK(broken(doc(table(row(withoutOld(cell(p())))), p())) == Rules{0});
+}
+
+TEST_CASE("rule 0: a style and its parts have all their properties") {
+    const auto with = [](const Style& style) {
+        StyleSheet sheet;
+        sheet.styles = {ref(style)};
+        Document d = doc(p());
+        d.styles = ref(sheet);
+        return broken(d);
+    };
+    REQUIRE(with({}).empty());
+    const auto without = [&with](auto ofStyle, auto ofPart) {
+        Style style;
+        style.*ofStyle = nullptr;
+        CHECK(with(style) == Rules{0});
+        style = {};
+        style.parts.emplace_back().*ofPart = nullptr;
+        CHECK(with(style) == Rules{0});
+    };
+    without(&Style::paragraph, &TablePartStyle::paragraph);
+    without(&Style::run, &TablePartStyle::run);
+    without(&Style::table, &TablePartStyle::table);
+    without(&Style::row, &TablePartStyle::row);
+    without(&Style::cell, &TablePartStyle::cell);
 }
 
 TEST_CASE("rule 0: IDs of stories, comments, anchors and lists are unique") {
