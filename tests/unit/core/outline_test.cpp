@@ -74,8 +74,6 @@ TEST_CASE("a heading leaves out hidden text, also if a style hides it", "[outlin
     sheet.styles.push_back(ref(std::move(style)));
     document.styles = ref(std::move(sheet));
     CHECK(computeOutline(document) == Entries{entry(1, 0, u"ab")});
-    // As contents lists ask.
-    CHECK(headingText(get<Paragraph>(body(document), 0), computeFieldValues(document)) == u"ab");
 }
 
 TEST_CASE("fields inside a saved result show theirs, up to a depth", "[outline]") {

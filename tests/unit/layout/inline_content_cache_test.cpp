@@ -72,6 +72,9 @@ TEST_CASE("each change of a field's value counts while the paragraph stays the s
     CHECK(asked.get()->looks.at(1).missingTarget);
     const Ref<InlineContent> last = asked.get();
     CHECK(asked.get() == last);
+    value.text = u"Missing reference"; // the target is there, but hidden
+    CHECK(asked.get()->text == u"aMissing reference");
+    CHECK(asked.get() == asked.get());
     asked.derived.pageValues.clear();
     CHECK(asked.get()->text == u"a7");
     CHECK(asked.cache.size() == 1);

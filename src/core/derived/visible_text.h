@@ -1,6 +1,5 @@
 #pragma once
 
-#include "core/derived/field_values.h"
 #include "core/model/document.h"
 #include "core/model/inline.h"
 #include "core/model/nodes.h"
@@ -21,16 +20,12 @@ namespace de {
 // Tells which runs of one version of a document are hidden, by themselves or by a style. Keeps the styles.
 class HiddenRuns {
 public:
-    HiddenRuns() = default; // knows no styles: only what a run says itself
-    explicit HiddenRuns(const Document& document) : HiddenRuns(document.styles, document.numbering) {}
-    explicit HiddenRuns(const FieldValues& values); // of the version they were computed from
+    explicit HiddenRuns(const Document& document);
 
     // Whether text with these direct properties is hidden in a paragraph with those, at this place.
     bool isHidden(const Ref<RunProps>& run, const Ref<ParagraphProps>& paragraph, const TablePlace& place);
 
 private:
-    HiddenRuns(const Ref<StyleSheet>& styles, const Ref<Numbering>& numbering);
-
     Document styles_; // only its styles and numbering are set
     StyleResolver resolver_;
     std::optional<bool> isAnyStyleHidden_; // empty: not looked for yet
@@ -43,8 +38,6 @@ private:
 // a paragraph with these properties, at this place.
 std::u16string savedText(const Field& field, const Ref<ParagraphProps>& paragraph, const TablePlace& place,
                          HiddenRuns& hidden);
-// The same without knowing the styles.
-std::u16string savedText(const Field& field);
 
 // What a field at this offset shows.
 using ShownField = std::function<std::u16string(std::uint32_t offset, const Field& field)>;

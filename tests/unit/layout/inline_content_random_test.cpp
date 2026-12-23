@@ -43,15 +43,17 @@ public:
                                           ? derived.value(paragraph.id, static_cast<std::uint32_t>(i))
                                           : nullptr;
             const std::size_t before = text.size();
-            if (value && !value->missingTarget) {
-                SpanLook look = lookOf(units[i], {}, false);
+            const bool isMissing = value && value->missingTarget;
+            if (value && (!isMissing || value->text == u"Missing reference")) {
+                SpanLook look = lookOf(units[i], {}, isMissing);
                 look.props = lookOfValue(**field, look.props);
                 text += value->text;
                 looks.resize(text.size(), look);
                 continue;
             }
-            add(units[i], {}, value != nullptr);
-            if (value && text.size() == before) {
+            add(units[i], {}, isMissing);
+            const bool isReference = field && (*field)->spec.kind == FieldKind::Ref;
+            if ((isMissing || isReference) && isShown(units[i], view) && text.size() == before) {
                 text += u"Missing reference";
                 looks.resize(text.size(), lookOf(units[i], {}, true));
             }
@@ -219,12 +221,14 @@ Expected addReference(Document& document, std::uint32_t number, std::mt19937& ra
     from -= isInPair(from) ? 1 : 0;
     std::size_t to = from;
     std::u16string text;
-    bool isAnySeen = false;
+    bool isAnySeen = false, isAnyHidden = false;
     StyleResolver resolver;
     // Only text and what is in fields without a value; no objects, whatever they are.
     const std::function<void(const Unit&)> add = [&](const Unit& unit) {
         const Run& run = unit.attributes;
-        if (*resolver.run(document, source->props, run.props)->hidden || (run.marks && run.marks->deleted))
+        const bool isHidden = *resolver.run(document, source->props, run.props)->hidden;
+        isAnyHidden = isAnyHidden || isHidden;
+        if (isHidden || gone.contains(source->id) || (run.marks && run.marks->deleted))
             return;
         isAnySeen = true;
         const auto* field = std::get_if<Ref<Field>>(&unit.object);
@@ -241,8 +245,7 @@ Expected addReference(Document& document, std::uint32_t number, std::mt19937& ra
         if (field && units[to].character == objectCharacter &&
             ((*field)->spec.kind == FieldKind::Seq || (*field)->spec.kind == FieldKind::Ref))
             break;
-        if (!gone.contains(source->id))
-            add(units[to]);
+        add(units[to]);
     }
 
     const bool isEmpty = pick(2) == 0;
@@ -272,7 +275,7 @@ Expected addReference(Document& document, std::uint32_t number, std::mt19937& ra
     while (!text.empty() && text.back() == u'\n') // as at the end of a paragraph
         text.pop_back();
     if (text.empty())
-        text = !isEmpty ? u"saved" : isAnySeen ? u"" : u"Missing reference";
+        text = isEmpty || (isAnyHidden && !isAnySeen) ? u"Missing reference" : u"saved";
     return {text, {target, static_cast<std::uint32_t>(all.at(target)->text.size())}};
 }
 

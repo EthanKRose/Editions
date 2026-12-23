@@ -23,9 +23,10 @@ bool showsValues(const InlineContent& content, BlockId paragraph, const DerivedD
     return std::ranges::all_of(content.fields, [&](const InlineField& field) {
         const FieldValue* value = derived.value(paragraph, field.model);
         const bool isMissing = value && value->missingTarget;
-        if (!value || isMissing || field.isSaved) // the saved result is that of the paragraph
-            return field.isSaved == (!value || isMissing) && field.missingTarget == isMissing;
-        return value->text == std::u16string_view(content.text).substr(field.begin, field.end - field.begin);
+        if (field.isSaved != showsSaved(value) || field.missingTarget != isMissing)
+            return false;
+        return field.isSaved || // that of the paragraph
+               value->text == std::u16string_view(content.text).substr(field.begin, field.end - field.begin);
     });
 }
 

@@ -127,13 +127,15 @@ private:
     void addField(const Field& field, const SpanLook& look, std::uint32_t offset) {
         const FieldValue* value = derived_.value(paragraph_.id, offset);
         missingTarget_ = value && value->missingTarget;
-        InlineField shown{offset, length(), 0, !value || missingTarget_, missingTarget_};
+        InlineField shown{offset, length(), 0, showsSaved(value), missingTarget_};
         if (shown.isSaved) {
             addSaved(field, look, 0);
-            if (missingTarget_ && length() == shown.begin)
+            const bool isReference = missingTarget_ || field.spec.kind == FieldKind::Ref;
+            if (isReference && length() == shown.begin)
                 addText(missingReference, {look.props, look.marks, true});
         } else {
             SpanLook own = look;
+            own.missingTarget = missingTarget_;
             for (const Run& run : field.cached.runs) {
                 const bool isDeleted = run.marks && run.marks->deleted;
                 if (const auto first = isDeleted ? std::nullopt : lookOf(run, nullptr)) {
@@ -227,6 +229,10 @@ private:
 
 bool operator==(const SpanLook& a, const SpanLook& b) {
     return a.missingTarget == b.missingTarget && isEqual(a.props, b.props) && isEqual(a.marks, b.marks);
+}
+
+bool showsSaved(const FieldValue* value) {
+    return !value || (value->missingTarget && value->text != missingReference);
 }
 
 InlineContent inlineContent(const Document& document, const Paragraph& paragraph, const DerivedData& derived,

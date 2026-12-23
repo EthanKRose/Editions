@@ -62,11 +62,11 @@ std::u16string saved(const Field& field, const Around& around, std::size_t depth
 
 } // namespace
 
-HiddenRuns::HiddenRuns(const Ref<StyleSheet>& styles, const Ref<Numbering>& numbering) {
-    if (styles)
-        styles_.styles = styles;
-    if (numbering)
-        styles_.numbering = numbering;
+HiddenRuns::HiddenRuns(const Document& document) {
+    if (document.styles)
+        styles_.styles = document.styles;
+    if (document.numbering)
+        styles_.numbering = document.numbering;
 }
 
 bool HiddenRuns::isHidden(const Ref<RunProps>& run, const Ref<ParagraphProps>& paragraph,
@@ -99,11 +99,6 @@ bool HiddenRuns::isHidden(const Ref<RunProps>& run, const Ref<ParagraphProps>& p
 std::u16string savedText(const Field& field, const Ref<ParagraphProps>& paragraph, const TablePlace& place,
                          HiddenRuns& hidden) {
     return saved(field, {paragraph, place, hidden}, DocumentLimits().fieldNesting);
-}
-
-std::u16string savedText(const Field& field) {
-    HiddenRuns hidden;
-    return savedText(field, emptyOf<ParagraphProps>(), {}, hidden);
 }
 
 void appendVisible(std::u16string& result, const Paragraph& paragraph, const TablePlace& place,

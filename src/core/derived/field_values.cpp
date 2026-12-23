@@ -71,9 +71,13 @@ struct Target {
         std::size_t use = none;
     };
     std::vector<Part> parts;
-    bool isRead = false;       // to its end; else there was too much, and `parts` must not be shown
-    bool isDeleted = false;    // all of it, and it is not empty
-    bool hasContent = false;   // that is neither deleted nor hidden, as far as it was read
+    bool isRead = false;     // to its end; else there was too much, and `parts` must not be shown
+    bool isDeleted = false;  // all of it, and it is not empty
+    bool hasContent = false; // that is neither deleted nor hidden, as far as it was read
+    bool hasHidden = false;  // before any such content
+
+    // Whether a Ref to it would show nothing but what somebody has hidden.
+    bool isHidden() const { return isRead && hasHidden && !hasContent; }
     std::size_t circle = none; // the same number for all targets that hold each other
     std::optional<std::u16string> text;
 };
@@ -233,11 +237,12 @@ private:
                     from < to ? std::ranges::lower_bound(first, runs.end(), to, {}, &Run::end) + 1 : first;
                 if (!take(toRead_, 1 + static_cast<std::uint64_t>(last - first)))
                     return;
-                for (const Run& run : std::ranges::subrange(first, last)) {
-                    if (place.isDeleted || (run.marks && run.marks->deleted))
-                        isAnyDeleted = true;
-                    else if (!target.hasContent && !isHidden(run.props, place))
-                        target.hasContent = true;
+                for (auto run = first; run != last && !target.hasContent; ++run) {
+                    const bool isRunDeleted = place.isDeleted || (run->marks && run->marks->deleted);
+                    const bool isRunHidden = isHidden(run->props, place);
+                    isAnyDeleted = isAnyDeleted || isRunDeleted;
+                    target.hasHidden = target.hasHidden || isRunHidden;
+                    target.hasContent = !isRunDeleted && !isRunHidden;
                 }
                 if (!take(toRead_, to - from))
                     return;
@@ -385,8 +390,10 @@ private:
                     isInCircle[part.use] = true;
                     other = nullptr;
                 }
-                const std::u16string& shown = other && *other ? **other
-                                              : use.value     ? use.value->text
+                const bool isHidden = !use.field->isSeq && targets_[use.target].isHidden();
+                const std::u16string_view shown = isHidden          ? missingReference
+                                                  : other && *other ? **other
+                                                  : use.value ? use.value->text
                                                               : savedOnce(*use.field->field, *use.place);
                 if (!take(toRead_, 1 + shown.size())) {
                     isWhole = false;
@@ -406,7 +413,9 @@ private:
             const Target& target = targets_[use.target];
             const bool isEmpty = target.text && target.text->empty() && !target.hasContent;
             if (!target.anchor || target.isDeleted || (use.field->number == Number::None && isEmpty))
-                use.value = FieldValue{savedIn(*use.field->field, *use.place), true};
+                use.value = FieldValue{target.isHidden() ? std::u16string(missingReference)
+                                                         : savedIn(*use.field->field, *use.place),
+                                       true};
             else if (isText(use) && !isInCircle[i] && target.text && !target.text->empty() &&
                      take(toShow_, target.text->size()))
                 use.value = FieldValue{*target.text, false};
@@ -434,11 +443,6 @@ std::vector<Entry> Evaluator::takeEntries() {
 }
 
 } // namespace
-
-HiddenRuns::HiddenRuns(const FieldValues& values) {
-    if (values.state_)
-        *this = HiddenRuns(values.state_->styles, values.state_->numbering);
-}
 
 const FieldValue* FieldValues::find(BlockId block, std::uint32_t offset) const {
     if (!state_)

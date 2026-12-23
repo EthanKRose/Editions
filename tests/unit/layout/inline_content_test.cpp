@@ -402,12 +402,31 @@ TEST_CASE("a cross-reference to nothing is never blank") {
     CHECK(shown(old).text == u"<old>");
     CHECK(shown(old, Final).text == u"<Missing reference>");
 
-    // Only without a target: a value or a saved result may well be empty.
+    // Core gives no value to a reference in a deleted row.
+    Row gone = row(cell(missing({}).stories->body()->blocks.front()));
+    gone.marks = deleted(r(u"x")).run.marks;
+    const Document inRow = doc(table(gone), p());
+    StyleResolver resolver;
+    const InlineContent content =
+        inlineContent(inRow, *paragraphsOf(inRow).at({1}), computeDerivedData(inRow), AllMarkup, resolver);
+    CHECK(content.text == u"<Missing reference>");
+    CHECK(content.looks[1].missingTarget);
+
+    // Other fields may well be blank.
     const Document page = doc(p({obj(saved(FieldKind::Page, {}))}));
     CHECK(shown(page).text.empty());
     DerivedData derived;
     derived.pageValues[{BlockId{1}, 0}] = {u"", false};
     CHECK(shown(page, derived).text.empty());
+}
+
+TEST_CASE("a cross-reference to hidden text says that it is missing and not what was saved") {
+    const Document document = doc(p({refTo(u"a")}), p({r(u"SECRET", hidden())}));
+    const InlineContent content = shown(withBookmark(document, u"a", 2));
+    CHECK(content.text == u"Missing reference");
+    CHECK(content.looks.at(0).missingTarget);
+    CHECK(content.fields.at(0).missingTarget);
+    CHECK_FALSE(content.fields.at(0).isSaved);
 }
 
 TEST_CASE("a saved result keeps its looks and objects, and loses its hidden text and markers") {

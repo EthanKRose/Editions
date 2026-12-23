@@ -5,13 +5,20 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace de {
 
+// What a cross-reference to nothing shows if nothing of its saved result is visible, or if there is hidden
+// text at its target: it is never blank, and the saved result may have that text.
+inline constexpr std::u16string_view missingReference = u"Missing reference";
+
 // What a field shows now.
 struct FieldValue {
-    std::u16string text;        // of several paragraphs with line breaks between them
-    bool missingTarget = false; // the bookmark is gone; the text is that of the saved result
+    std::u16string text; // of several paragraphs with line breaks between them
+    // Nothing visible is at the target. The text is that of the saved result, which can be empty, or
+    // `missingReference` if hidden text is there.
+    bool missingTarget = false;
 
     friend bool operator==(const FieldValue&, const FieldValue&) = default;
 };
@@ -36,7 +43,6 @@ public:
 
 private:
     friend FieldValues computeFieldValues(const Document& document, const FieldValues& previous);
-    friend class HiddenRuns; // in visible_text.h
     struct State;
     Ref<State> state_;
 };

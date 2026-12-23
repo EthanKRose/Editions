@@ -231,11 +231,17 @@ TEST_CASE("a Ref leaves out hidden text, also in saved results and if a style hi
           Shown{u"bothown"});
 }
 
-TEST_CASE("a Ref to hidden text only has no target, and a hidden paragraph leaves no empty line",
-          "[fields]") {
+TEST_CASE(
+    "a Ref to hidden text only does not show what was saved, and a hidden paragraph leaves no empty line",
+    "[fields]") {
     const RunProps hidden = only(&RunProps::hidden, true);
-    CHECK(shown(withBookmark(builtIn(p({r(u"SECRET", hidden)}), p({refTo(u"a")})), u"a", 1)) ==
-          Shown{u"?saved"});
+    const Piece secret = r(u"SECRET", hidden);
+    for (const auto& pieces : {std::vector{secret}, {deleted(secret)}, {secret, deleted(r(u"gone"))}}) {
+        Document all = builtIn(p(pieces), p({r(u"see "), refTo(u"a")}), p({refTo(u"b"), refTo(u"a")}));
+        all = withBookmark(all, u"a", 1);
+        CHECK(shown(withBookmark(all, u"b", 2)) ==
+              Shown{u"?Missing reference", u"see Missing reference", u"?Missing reference"});
+    }
 
     Paragraph gone = p({r(u"SECRET", hidden)});
     gone.mark.props = ref(hidden);
