@@ -138,7 +138,9 @@ struct PagePainter::Known {
             constexpr std::size_t most = 256;
             if (fonts.size() == most)
                 fonts.clear();
-            QFont named = shaping::toFont({id.family, id.size, id.weight, id.italic});
+            // Kerning does not matter for single glyphs, but Qt takes 15 ms to look a font up again with
+            // another setting, and most text has none.
+            QFont named = shaping::toFont({id.family, id.size, id.weight, id.italic, 100, false});
             named.setPixelSize(static_cast<int>(std::ceil(toPoints(id.size)))); // whole only
             const QRawFont made = QRawFont::fromFont(named);
             const bool isSame = shaping::headChecksum(made) == id.headChecksum &&
@@ -181,7 +183,7 @@ private:
     static double missingBold(const FontId& id, const QRawFont& made) {
         if (id.weight < QFont::DemiBold)
             return 0;
-        QFont regular = shaping::toFont({id.family, id.size, QFont::Normal, id.italic});
+        QFont regular = shaping::toFont({id.family, id.size, QFont::Normal, id.italic, 100, false});
         regular.setPixelSize(static_cast<int>(made.pixelSize()));
         const QList<quint32> glyphs = made.glyphIndexesForString(QStringLiteral("n"));
         const bool isRegular =
