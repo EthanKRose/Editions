@@ -187,7 +187,7 @@ Result<Transaction> addComment(const EditContext& context, std::u16string_view t
     if (!range)
         return Transaction{};
     const StoryKind kind = findNode(document, range->from.block).value_or(BlockPath()).story->kind;
-    if (kind != StoryKind::Body && kind != StoryKind::Footnote)
+    if (!mayHaveComments(kind))
         return Error{ErrorCode::InvalidArgument, "only the text and its notes can have comments", {}};
     if (range->isEmpty())
         range = wordAtCaret(document, range->from);

@@ -394,6 +394,61 @@ TEST_CASE("a comment is copied as a new thread with its replies") {
     CHECK(copySlice(document, {{{1}, 0}, {{1}, 2}}).content.comments->all().empty());
 }
 
+TEST_CASE("a comment is pasted only where one may be") {
+    const Slice slice = copyAll(withThread(parse(u"{abcd}").document, {{1}, 1}, {{1}, 3}));
+    for (const StoryKind kind :
+         {StoryKind::Body, StoryKind::Footnote, StoryKind::Header, StoryKind::Footer, StoryKind::Comment}) {
+        INFO("story kind " << static_cast<int>(kind));
+        const Document target = kind == StoryKind::Body ? doc(p()) : doc(p(), story(kind, p()));
+        const StoryId storyId{kind == StoryKind::Body ? 1U : 2U};
+        const BlockId place = get<Paragraph>(target.stories->find(storyId)->blocks, 0).id;
+        for (const Slice& each : {slice, from(target, slice)}) {
+            Editor editor(target);
+            REQUIRE(editor.setSelection({{place, 0}, {place, 0}}).ok());
+            DropReport dropped;
+            const Result<Transaction> transaction = pasteSlice(editor.context(), each, &dropped);
+            REQUIRE(transaction.ok());
+            REQUIRE(editor.run(transaction.value()).ok());
+            const Document& result = editor.document();
+            const bool isAllowed = kind == StoryKind::Body || kind == StoryKind::Footnote;
+            CHECK(dropped == (isAllowed ? DropReport{} : DropReport{{Dropped::Comment, 1}}));
+            CHECK(result.anchors->size() == (isAllowed ? 1U : 0U));
+            CHECK(result.comments->all().size() == (isAllowed ? 2U : 0U));
+            CHECK(result.stories->all().size() == target.stories->all().size() + (isAllowed ? 2U : 0U));
+            CHECK(get<Paragraph>(result.stories->find(storyId)->blocks, 0).text ==
+                  u"abcd"); // no text is lost
+        }
+    }
+}
+
+TEST_CASE("a comment in a story that comes with a paste stays in a note, but not in a comment") {
+    // The body has a note and a thread, and there is one more thread in each of these.
+    Document document = withThread(parse(u"{a#b}").document, {{1}, 0}, {{1}, 1});
+    const auto add = [&document](std::uint64_t id, Position start) {
+        Comment comment;
+        comment.id = {id};
+        comment.story = {id + 10};
+        Paragraph text = p(u"more");
+        text.id = {id + 1000};
+        document = withStory(document, {comment.story, StoryKind::Comment, blocks(text), {}});
+        const auto old = document.comments->all();
+        std::vector<Comment> comments(old.begin(), old.end());
+        comments.push_back(comment);
+        document.comments = ref(CommentTable(std::move(comments)));
+        AnchorPayload payload;
+        payload.comment = comment.id;
+        document = withAnchor(document, AnchorKind::CommentRange, id + 50, start,
+                              {start.block, start.offset + 1}, payload);
+    };
+    add(4, {get<Paragraph>(document.stories->find({2})->blocks, 0).id, 0});
+    add(5, {get<Paragraph>(document.stories->find({11})->blocks, 0).id, 0});
+    REQUIRE(validate(document).empty());
+    const Document result = pasted(doc(p()), copyAll(document), {{Dropped::Comment, 1}});
+    CHECK(result.comments->all().size() == 3); // the thread with its reply, and the one in the note
+    CHECK(count(result, StoryKind::Comment) == 3);
+    CHECK(result.anchors->size() == 2);
+}
+
 TEST_CASE("a bookmark is pasted if it was copied whole and its name is free") {
     const Document document = withBookmark(parse(u"{abcd} {ef}").document, 1, {{1}, 2}, {{2}, 1}, u"here");
     const Slice slice = copySlice(document, {{{1}, 1}, {{2}, 1}});
@@ -898,10 +953,10 @@ TEST_CASE("notes in notes and comments on comments end") {
 
     const Slice slice = copyAll(document);
     CHECK(slice.content.stories->all().size() == 4);
-    const Document result = pasted(doc(p()), slice, {{Dropped::Note, 2}});
+    const Document result = pasted(doc(p()), slice, {{Dropped::Note, 2}, {Dropped::Comment, 2}});
     CHECK(count(result, StoryKind::Footnote) == 1);
     CHECK(count(result, StoryKind::Comment) == 1);
-    CHECK(result.comments->all().size() == 2);
+    CHECK(result.comments->all().size() == 1);
 }
 
 TEST_CASE("a slice with missing or wrong nodes is refused") {

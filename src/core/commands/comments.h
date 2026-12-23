@@ -3,6 +3,7 @@
 #include "core/base/result.h"
 #include "core/edit/editor.h"
 #include "core/model/ids.h"
+#include "core/model/nodes.h"
 
 #include <string_view>
 
@@ -13,9 +14,14 @@ namespace de {
 // a paragraph in the style `annotation text`, if the document has it. The commands for a comment refuse one
 // that does not exist or whose thread is not shown because the text around it was deleted.
 
+// Whether text in such a story can have comments: not in headers, footers and comments, where Word has none.
+constexpr bool mayHaveComments(StoryKind kind) {
+    return kind == StoryKind::Body || kind == StoryKind::Footnote;
+}
+
 // Starts a thread on the selection, or with only a caret on the word at it: the one behind it, or else the
-// one that ends there. Refused if there is none, and in headers, footers and other comments, where Word has
-// none. Deleted text can have one too.
+// one that ends there. Refused if there is none, and where mayHaveComments() says no. Deleted text can have
+// one too.
 Result<Transaction> addComment(const EditContext& context, std::u16string_view text,
                                std::u16string_view initials);
 

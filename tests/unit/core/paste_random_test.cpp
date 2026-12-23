@@ -375,7 +375,7 @@ std::optional<Range> rangeOf(const AnchorRecord& record, const Placed& story) {
 TEST_CASE("copying any range and pasting it anywhere does what a plain model does") {
     constexpr std::uint32_t firstSeed = 20261222;
     std::map<std::string, int> seen;
-    for (std::uint32_t seed = firstSeed; seed < firstSeed + 350; ++seed) {
+    for (std::uint32_t seed = firstSeed; seed < firstSeed + 400; ++seed) {
         Random random(seed);
         const Nodes targetNodes = random.body();
         Document target = random.document(targetNodes, seed);
@@ -490,6 +490,9 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
                 continue;
             if (chooser.kind == StoryKind::Comment && kind == AnchorKind::CommentRange)
                 continue; // the only comment is on its own text, which is copied as a body
+            if (kind == AnchorKind::CommentRange && random.kind != StoryKind::Body &&
+                random.kind != StoryKind::Footnote)
+                continue; // SPEC 6.2
             if (kind == AnchorKind::Bookmark && names.contains(record.payload->name))
                 continue;
             wantedRanges.insert(*std::move(range));

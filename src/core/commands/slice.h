@@ -57,7 +57,7 @@ enum class Dropped : std::uint8_t {
                        // or with tracking on
     ImageDetails,      // effects of a picture, which is pasted; from another document
     Note,              // a reference where none may be, or without a note
-    Comment,           // a thread that is not complete
+    Comment,           // a thread where none may be, or that is not complete
     Bookmark,          // its name is taken; not counted if that is hidden, that is, starts with `_`
     Field,             // only the field around text that is pasted; from another document, or not all copied,
                        // or a contents list with tracking on

@@ -1,5 +1,6 @@
 #include "core/base/document_limits.h"
 #include "core/commands/accept_changes.h"
+#include "core/commands/comments.h"
 #include "core/commands/draft.h"
 #include "core/commands/slice.h"
 #include "core/commands/slice_check.h"
@@ -101,13 +102,14 @@ public:
                     names_.insert(target.anchors->payload(i)->name);
     }
 
-    PreparedSlice prepare(const Story& body, Sections sections, bool mayHaveNotes) {
+    // `kind`: of the story that the blocks go into.
+    PreparedSlice prepare(const Story& body, Sections sections, StoryKind kind) {
         PreparedSlice result;
-        result.blocks = copyStory(body.blocks, sections, mayHaveNotes);
+        result.blocks = copyStory(body.blocks, sections, kind);
         // Comments in a story may add more of them.
         for (std::size_t i = 0; i < waiting_.size(); ++i) {
             const auto [old, id] = waiting_[i];
-            Story copy{id, old->kind, BlockList(copyStory(old->blocks, Sections::Nowhere, false)), {}};
+            Story copy{id, old->kind, BlockList(copyStory(old->blocks, Sections::Nowhere, old->kind)), {}};
             stories_.emplace_back(SetPart{SetStory{std::make_shared<const Story>(std::move(copy))}});
         }
         result.definitions = definitions_.steps();
@@ -127,10 +129,10 @@ public:
     }
 
 private:
-    std::vector<Block> copyStory(const BlockList& all, Sections sections, bool mayHaveNotes) {
+    std::vector<Block> copyStory(const BlockList& all, Sections sections, StoryKind kind) {
         // Controls and opaque blocks depend on their package.
         const BlockList blocks = isSame_ ? all : withoutUnpasteable(all, false, dropped_);
-        mayHaveNotes_ = mayHaveNotes;
+        kind_ = kind;
         FieldScan fields(isSame_);
         walk(blocks, [&fields](BlockId /*id*/, const Paragraph* paragraph) {
             if (paragraph)
@@ -313,7 +315,7 @@ private:
     std::optional<InlineObject> renewedObject(const Ref<Break>& each) { return each; }
     std::optional<InlineObject> renewedObject(const Ref<NoteRef>& note) {
         const std::optional<StoryId> story =
-            mayHaveNotes_ ? copyOf(note->story, StoryKind::Footnote) : std::nullopt;
+            kind_ == StoryKind::Body ? copyOf(note->story, StoryKind::Footnote) : std::nullopt;
         if (!story) {
             ++dropped_[Dropped::Note];
             return {};
@@ -427,7 +429,8 @@ private:
             }
             break;
         case AnchorKind::CommentRange: {
-            const std::optional<CommentId> root = thread(payload.comment);
+            const std::optional<CommentId> root =
+                mayHaveComments(kind_) ? thread(payload.comment) : std::nullopt;
             if (!root) {
                 drop(old);
                 return;
@@ -462,7 +465,7 @@ private:
     std::unordered_set<std::u16string> names_; // of bookmarks in the target, and of new ones
 
     // Of the story that is being copied.
-    bool mayHaveNotes_ = false;
+    StoryKind kind_ = StoryKind::Body; // of the new one
     Pairs pairs_;
 
     std::unordered_map<BlockId, Place> places_; // of paragraphs, by their old ID
@@ -575,9 +578,9 @@ Result<PreparedSlice> prepareSlice(const Slice& slice, const Document& target, P
         body = std::make_shared<const Story>(std::move(line));
     }
 
-    PreparedSlice result = Renewal(content, target, ids)
-                               .prepare(*body, mayEndSection ? Sections::Anywhere : Sections::Nowhere,
-                                        path->story->kind == StoryKind::Body);
+    PreparedSlice result =
+        Renewal(content, target, ids)
+            .prepare(*body, mayEndSection ? Sections::Anywhere : Sections::Nowhere, path->story->kind);
     result.openEnd = openEnd;
     result.isInline = isInline;
     result.bringsProps = bringsProps;
