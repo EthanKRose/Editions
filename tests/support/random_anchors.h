@@ -43,7 +43,9 @@ private:
         AnchorPayload result;
         const std::size_t number = pick(1000);
         if (kind == AnchorKind::Bookmark)
-            result.name = std::u16string(1 + number % 9, static_cast<char16_t>(u'a' + number % 26));
+            // Often the same ones, also but for their case.
+            result.name = std::u16string(1 + number % 9,
+                                         static_cast<char16_t>((number % 5 < 2 ? u'A' : u'a') + number % 26));
         else if (kind == AnchorKind::CommentRange)
             result.comment = {1};
         else

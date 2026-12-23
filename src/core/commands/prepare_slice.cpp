@@ -8,7 +8,6 @@
 #include "core/commands/slice_line.h"
 #include "core/commands/slice_prepare.h"
 #include "core/commands/tables.h"
-#include "core/derived/field_instruction.h"
 #include "core/edit/block_path.h"
 #include "core/style/style_index.h"
 #include "core/text/legal_text.h"
@@ -91,17 +90,12 @@ class Renewal {
 public:
     Renewal(const Document& source, const Document& target, IdSource& ids, BookmarkNames& newNames)
         : source_(source), target_(target), ids_(ids), isSame_(source.id == target.id),
-          definitions_(source, target, ids, dropped_) {
+          definitions_(source, target, ids, dropped_), bookmarks_(source, *target.anchors, newNames) {
         for (std::size_t i = 0; i < source.anchors->size(); ++i)
             anchorsAt_[source.anchors->anchors()[i].start.block].push_back(i);
         for (const Comment& comment : source.comments->all())
             if (comment.parent)
                 replies_[*comment.parent].push_back(&comment);
-        if (source.anchors->size() > 0)
-            for (std::size_t i = 0; i < target.anchors->size(); ++i)
-                if (target.anchors->anchors()[i].kind == AnchorKind::Bookmark)
-                    names_.insert(target.anchors->payload(i)->name);
-        renameHidden(newNames);
     }
 
     // `kind`: of the story that the blocks go into.
@@ -131,51 +125,6 @@ public:
     }
 
 private:
-    static bool isHidden(std::u16string_view name) { return name.starts_with(u'_'); }
-
-    // Gives hidden bookmarks whose name is taken a new one, before what refers to them is copied.
-    void renameHidden(BookmarkNames& newNames) {
-        std::unordered_set<std::u16string> taken;
-        const auto eachHidden = [](const AnchorTable& anchors, const auto& visit) {
-            for (std::size_t i = 0; i < anchors.size(); ++i)
-                if (const Ref<AnchorPayload>& payload = anchors.payload(i);
-                    payload && anchors.anchors()[i].kind == AnchorKind::Bookmark && isHidden(payload->name))
-                    visit(anchors.anchors()[i].id, payload->name);
-        };
-        if (source_.anchors->size() > 0)
-            eachHidden(*target_.anchors,
-                       [&](AnchorId, const std::u16string& name) { taken.insert(foldedName(name)); });
-        newNames.avoid(source_);
-        eachHidden(*source_.anchors, [&](AnchorId id, const std::u16string& old) {
-            const std::u16string folded = foldedName(old);
-            const bool isFree = taken.insert(folded).second;
-            const std::u16string name = isFree ? old : newNames.next(prefixOf(old));
-            hiddenNames_.emplace(id, name);
-            // If two in a damaged file share a name, what refers to it means the first.
-            referred_.try_emplace(folded, isFree ? std::nullopt : std::optional(name));
-        });
-    }
-    // `_Toc`, or what else tells the purpose of the bookmark: in Word, always three letters.
-    static std::u16string_view prefixOf(std::u16string_view name) {
-        const std::u16string_view start = name.substr(0, 4);
-        const bool isPlain = start.size() == 4 && std::ranges::all_of(start.substr(1), [](char16_t unit) {
-                                 return lowerCase(unit) >= u'a' && lowerCase(unit) <= u'z';
-                             });
-        return isPlain ? start : u"_Ref";
-    }
-    // The new name of the bookmark that this means, or nothing if that keeps its name.
-    std::optional<std::u16string> renamed(std::u16string_view name) const {
-        const auto found = isHidden(name) ? referred_.find(foldedName(name)) : referred_.end();
-        return found == referred_.end() ? std::nullopt : found->second;
-    }
-    void renameIn(FieldSpec& spec) const {
-        if (referred_.empty() || spec.kind == FieldKind::Seq) // that has the name of a sequence
-            return;
-        spec.target = renamed(spec.target).value_or(spec.target);
-        spec.instruction =
-            withWords(spec.instruction, [this](std::u16string_view word) { return renamed(word); });
-    }
-
     std::vector<Block> copyStory(const BlockList& all, Sections sections, StoryKind kind) {
         // Controls and opaque blocks depend on their package.
         const BlockList blocks = isSame_ ? all : withoutUnpasteable(all, false, dropped_);
@@ -233,7 +182,7 @@ private:
             list(old.children, sections == Sections::Nowhere ? Sections::Nowhere : Sections::LastParagraph));
         FieldSpec spec = *old.field;
         definitions_.clean(spec.unknown);
-        renameIn(spec);
+        bookmarks_.renameIn(spec);
         if (spec != *old.field)
             result.field = shared(std::move(spec));
         to.emplace_back(shared(std::move(result)));
@@ -349,7 +298,7 @@ private:
             Link copy = *old;
             definitions_.clean(copy.unknown);
             if (copy.url.empty())
-                copy.anchor = renamed(copy.anchor).value_or(copy.anchor);
+                copy.anchor = bookmarks_.renamed(copy.anchor).value_or(copy.anchor);
             result = shared(std::move(copy));
         }
         return result;
@@ -394,7 +343,7 @@ private:
     std::optional<InlineObject> renewedObject(const Ref<Field>& old) {
         Field result = *old;
         definitions_.clean(result.spec.unknown);
-        renameIn(result.spec);
+        bookmarks_.renameIn(result.spec);
         result.props = definitions_.renewed(old->props);
         result.cached = content(old->cached.text, old->cached.runs, old->cached.objects, nullptr);
         return shared(std::move(result));
@@ -475,10 +424,10 @@ private:
         bool isChanged = definitions_.clean(payload.unknown);
         switch (old.anchor.kind) {
         case AnchorKind::Bookmark:
-            if (isHidden(payload.name)) {
-                payload.name = hiddenNames_.at(old.anchor.id);
-                isChanged = true;
-            } else if (!names_.insert(payload.name).second) {
+            if (const std::optional<std::u16string> name = bookmarks_.nameOf(old)) {
+                isChanged = isChanged || *name != payload.name;
+                payload.name = *name;
+            } else {
                 drop(old);
                 return;
             }
@@ -513,13 +462,11 @@ private:
     bool isSame_; // both are versions of one document
     DropReport dropped_;
     SliceDefinitions definitions_; // counts in dropped_
+    PastedBookmarks bookmarks_;
 
     // Of the source, by what they are looked up with.
     std::unordered_map<BlockId, std::vector<std::size_t>> anchorsAt_; // by the paragraph they start in
     std::unordered_map<CommentId, std::vector<const Comment*>> replies_;
-    std::unordered_set<std::u16string> names_;                 // of bookmarks in the target, and of new ones
-    std::unordered_map<AnchorId, std::u16string> hiddenNames_; // what the hidden ones are called now
-    std::unordered_map<std::u16string, std::optional<std::u16string>> referred_; // by the old name: the new
 
     // Of the story that is being copied.
     StoryKind kind_ = StoryKind::Body; // of the new one

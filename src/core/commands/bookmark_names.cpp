@@ -91,6 +91,17 @@ private:
     std::unordered_set<std::u16string>& names_;
 };
 
+bool isHidden(std::u16string_view name) { return name.starts_with(u'_'); }
+
+// `_Toc`, or what else tells the purpose of the bookmark: in Word, always three letters.
+std::u16string_view prefixOf(std::u16string_view name) {
+    const std::u16string_view start = name.substr(0, 4);
+    const bool isPlain = start.size() == 4 && std::ranges::all_of(start.substr(1), [](char16_t unit) {
+                             return lowerCase(unit) >= u'a' && lowerCase(unit) <= u'z';
+                         });
+    return isPlain ? start : u"_Ref";
+}
+
 } // namespace
 
 std::u16string BookmarkNames::next(std::u16string_view prefix) {
@@ -112,6 +123,48 @@ std::u16string BookmarkNames::next(std::u16string_view prefix) {
         name += number;
     } while (!used_.insert(foldedName(name)).second);
     return name;
+}
+
+PastedBookmarks::PastedBookmarks(const Document& slice, const AnchorTable& target, BookmarkNames& names) {
+    const AnchorTable& anchors = *slice.anchors;
+    if (anchors.size() == 0)
+        return;
+    for (std::size_t i = 0; i < target.size(); ++i)
+        if (target.anchors()[i].kind == AnchorKind::Bookmark)
+            taken_.insert(foldedName(target.payload(i)->name));
+    names.avoid(slice);
+    for (std::size_t i = 0; i < anchors.size(); ++i) {
+        const Anchor& anchor = anchors.anchors()[i];
+        const Ref<AnchorPayload>& payload = anchors.payload(i);
+        if (!payload || anchor.kind != AnchorKind::Bookmark || !isHidden(payload->name))
+            continue;
+        const std::u16string folded = foldedName(payload->name);
+        const bool isFree = taken_.insert(folded).second;
+        const std::u16string name = isFree ? payload->name : names.next(prefixOf(payload->name));
+        hidden_.emplace(anchor.id, name);
+        // If two in a damaged file share a name, what refers to it means the first.
+        referred_.try_emplace(folded, isFree ? std::nullopt : std::optional(name));
+    }
+}
+
+std::optional<std::u16string> PastedBookmarks::nameOf(const AnchorRecord& bookmark) {
+    const std::u16string& name = bookmark.payload->name;
+    if (isHidden(name))
+        return hidden_.at(bookmark.anchor.id);
+    return taken_.insert(foldedName(name)).second ? std::optional(name) : std::nullopt;
+}
+
+std::optional<std::u16string> PastedBookmarks::renamed(std::u16string_view name) const {
+    const auto found = isHidden(name) ? referred_.find(foldedName(name)) : referred_.end();
+    return found == referred_.end() ? std::nullopt : found->second;
+}
+
+void PastedBookmarks::renameIn(FieldSpec& spec) const {
+    if (referred_.empty() || spec.kind == FieldKind::Seq) // that has the name of a sequence
+        return;
+    spec.target = renamed(spec.target).value_or(spec.target);
+    spec.instruction =
+        withWords(spec.instruction, [this](std::u16string_view word) { return renamed(word); });
 }
 
 } // namespace de

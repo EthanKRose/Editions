@@ -1,5 +1,6 @@
 #include "core/commands/accept_changes.h"
 #include "core/commands/slice.h"
+#include "core/derived/field_values.h"
 
 #include "core/base/document_limits.h"
 #include "core/edit/block_path.h"
@@ -656,6 +657,20 @@ TEST_CASE("an anchor that is lost with its content is counted, but no bookmark w
           DropReport{{Dropped::OpaqueContent, 1}});
     CHECK(lost(withAnchor(text, AnchorKind::InlineWrapper, 1, {{1}, 1}, {{1}, 2}, payload)) ==
           DropReport{{Dropped::ContentControl, 1}});
+}
+
+TEST_CASE("a bookmark is not pasted beside one whose name differs only in case") {
+    const Document source = withBookmark(parse(u"{Pasted}").document, 1, {{1}, 0}, {{1}, 6}, u"intro");
+    Field reference;
+    reference.spec = {FieldKind::Ref, u"REF intro", u"intro", false};
+    const Document target =
+        withBookmark(doc(p(u"Original"), p({obj(reference)}), p()), 1, {{1}, 0}, {{1}, 8}, u"Intro");
+    const Document result = pasted(target, copyAll(source), {{Dropped::Bookmark, 1}});
+    REQUIRE(result.anchors->size() == 1);
+    CHECK(result.anchors->payload(0)->name == u"Intro");
+    const FieldValues values = computeFieldValues(result);
+    REQUIRE(values.find({2}, 0));
+    CHECK(values.find({2}, 0)->text == u"Original");
 }
 
 TEST_CASE("a hidden bookmark whose name is taken gets a new one, with what refers to it") {

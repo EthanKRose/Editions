@@ -364,14 +364,31 @@ std::size_t sizeOf(const Document& document) {
     return result;
 }
 
+// How many bookmarks have a name that another one has too, but for the case of A to Z.
+std::size_t countTwins(const Document& document) {
+    std::set<std::u16string> names;
+    std::size_t result = 0;
+    for (std::size_t i = 0; i < document.anchors->size(); ++i) {
+        std::u16string name = document.anchors->payload(i)->name;
+        for (char16_t& unit : name)
+            unit = unit >= u'A' && unit <= u'Z' ? static_cast<char16_t>(unit - u'A' + u'a') : unit;
+        if (document.anchors->anchors()[i].kind == AnchorKind::Bookmark && !names.insert(name).second)
+            ++result;
+    }
+    return result;
+}
+
 void paste(Session& session, const Slice& slice) {
     // Pasting copies of everything into itself would double the document each time.
     if (sizeOf(session.editor.document()) + sizeOf(slice.content) > largestDocument) {
         session.note("too large");
         return;
     }
+    const std::size_t twins = countTwins(session.editor.document());
     session.run(pasteSlice(session.editor.context(), slice),
                 replacing(session, {"nesting of tables, content controls and contents lists: at most 32"}));
+    if (countTwins(session.editor.document()) > twins)
+        session.fail("a pasted bookmark has the name of another one, so references to that may change");
 }
 
 void pasteHere(Session& session, const Choices& /*choices*/) { paste(session, session.copied); }

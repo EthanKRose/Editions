@@ -1,5 +1,6 @@
 #include "core/commands/slice.h"
 #include "core/commands/text.h"
+#include "core/derived/field_instruction.h"
 #include "support/random_documents.h"
 #include "support/slices.h"
 
@@ -478,7 +479,7 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
         std::set<std::u16string> names;
         for (std::size_t i = 0; i < cleared.document().anchors->size(); ++i)
             if (cleared.document().anchors->anchors()[i].kind == AnchorKind::Bookmark)
-                names.insert(cleared.document().anchors->payload(i)->name);
+                names.insert(foldedName(cleared.document().anchors->payload(i)->name));
         for (std::size_t i = 0; i < source.anchors->size(); ++i) {
             const AnchorRecord record = source.anchors->at(i);
             std::optional<Range> range = rangeOf(record, old);
@@ -493,7 +494,7 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
             if (kind == AnchorKind::CommentRange && random.kind != StoryKind::Body &&
                 random.kind != StoryKind::Footnote)
                 continue; // SPEC 6.2
-            if (kind == AnchorKind::Bookmark && names.contains(record.payload->name))
+            if (kind == AnchorKind::Bookmark && names.contains(foldedName(record.payload->name)))
                 continue;
             wantedRanges.insert(*std::move(range));
         }
@@ -506,7 +507,7 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
         for (const Range& range : wantedRanges) {
             const auto& [kind, name, inside] = range;
             const bool isNamedTwice = std::ranges::count_if(wantedRanges, [&](const Range& twin) {
-                                          return !name.empty() && std::get<1>(twin) == name;
+                                          return !name.empty() && equalIgnoringCase(std::get<1>(twin), name);
                                       }) > 1;
             INFO("anchor of kind " << static_cast<int>(kind) << " around " << inside.size() << " letters");
             REQUIRE((ranges.contains(range) || inside.empty() || isNamedTwice));
