@@ -185,6 +185,26 @@ bool alwaysHasGlyph(char16_t c) {
     return (c >= 0x20 && c < 0x590 && c != u'\u034F' && c != softHyphen) || (c >= 0x2010 && c < 0x2028);
 }
 
+// Direction and other invisible marks, which rule L1 of the bidirectional algorithm passes over when it looks
+// for the spaces at the end of a line.
+bool isSkippedAtLineEnd(char16_t c) {
+    switch (QChar::direction(c)) {
+    case QChar::DirLRE:
+    case QChar::DirLRO:
+    case QChar::DirRLE:
+    case QChar::DirRLO:
+    case QChar::DirPDF:
+    case QChar::DirLRI:
+    case QChar::DirRLI:
+    case QChar::DirFSI:
+    case QChar::DirPDI:
+    case QChar::DirBN:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool isSpace(char16_t c) { return isSilent(c) || QChar(c).isSpace(); }
 
 bool hasRightToLeft(const QString& text) {
@@ -709,8 +729,12 @@ LineGlyphs QtTextShaper::line(const ShapedText& text, std::uint32_t begin, std::
     // From left to right. Spaces at the end stand at the end of the paragraph's direction.
     const bool baseRight = shaped.base == Direction::RightToLeft;
     std::size_t spaces = last;
-    while (spaces > first && shaped.details[spaces - 1].space)
-        --spaces;
+    for (std::size_t i = hyphen ? first : last; i > first; --i) { // a hyphen is the end of its line
+        if (shaped.details[i - 1].space)
+            spaces = i - 1;
+        else if (!isSkippedAtLineEnd(shaped.text[shaped.clusters[i - 1].begin]))
+            break;
+    }
     struct Placed {
         std::size_t cluster = 0;
         bool rightToLeft = false;

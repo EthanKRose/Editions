@@ -529,6 +529,24 @@ TEST_CASE("spans that differ in nothing or in language only are shaped as one") 
     }
 }
 
+TEST_CASE("spaces before direction marks at the end of a line stand at its end") {
+    const auto shaper = makeQtTextShaper();
+    // Rule L1 skips isolate marks as well as the older direction marks, which rule X9 takes out of the text.
+    for (const char16_t* text : {u"a\u2067\u05D0 \u2069b", u"a\u202B\u05D0 \u202Cb"}) {
+        const auto shaped = shaper->shape(text, all(font(u"Noto Sans")), ltr);
+        const auto place = [&](std::uint32_t end, std::uint32_t cluster) {
+            const LineGlyphs line = shaper->line(*shaped, 0, end);
+            for (const GlyphSpan& span : line.visual)
+                for (std::size_t i = 0; i < span.clusters.size(); ++i)
+                    if (span.clusters[i] == cluster)
+                        return span.positions[i].x;
+            return Emu{-1};
+        };
+        CHECK(place(5, 3) > place(5, 2)); // a, alef, space
+        CHECK(place(6, 3) < place(6, 2)); // a, space, alef, b
+    }
+}
+
 TEST_CASE("a mark behind a tab or an object takes nothing from the text after it") {
     const auto shaper = makeQtTextShaper();
     for (const char16_t* text : {u"\t\u0301To", u"\uFFFC\u0301To"}) {
