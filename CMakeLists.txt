@@ -81,6 +81,10 @@ if(BUILD_TESTING)
     # one token: a list arrives joined by ";". The timeout catches a grapheme walk that turns quadratic.
     catch_discover_tests(de_core_tests EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
 
+    # std::getenv, in each test program that uses the generator
+    set_source_files_properties(tests/property/generator.cpp PROPERTIES
+        COMPILE_DEFINITIONS $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+
     add_executable(de_layout_tests
         tests/property/edit_commands.cpp
         tests/property/generator.cpp
@@ -139,8 +143,7 @@ if(BUILD_TESTING)
     target_include_directories(de_property_tests PRIVATE tests)
     target_link_libraries(de_property_tests PRIVATE de_core Catch2::Catch2WithMain)
     target_compile_definitions(de_property_tests PRIVATE
-        DE_PROPERTY_SEQUENCES=$<IF:$<CONFIG:Debug>,200,2000>
-        $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)  # std::getenv
+        DE_PROPERTY_SEQUENCES=$<IF:$<CONFIG:Debug>,200,2000>)
     de_set_warnings(de_property_tests)
     # With abort_on_error, Catch2 still prints the seed after a sanitizer report.
     catch_discover_tests(de_property_tests TEST_PREFIX "property: " EXTRA_ARGS --rng-seed=1
