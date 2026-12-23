@@ -30,7 +30,7 @@ Geometry::LineView::LineView(const LayoutState& state, const LineAt& at)
       line_(*fragment_.lines[at.line].line), content_(*fragment_.content), page_(at.page),
       top_(placed_.origin.y + fragment_.lines[at.line].y),
       isRight_(fragment_.props->rightToLeft.value_or(false)) {
-    edge_ = placed_.origin.x + shownEnd(line_, content_, state.pages[at.page]->body.rect.width, isRight_);
+    edge_ = placed_.origin.x + shownEnd(line_, content_, placed_.width, isRight_);
     addUnits();
     joinUnits();
     chooseSides();

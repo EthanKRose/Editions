@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/commands/tables.h"
 #include "core/edit/editor.h"
 #include "layout/layout_state.h"
 
@@ -48,6 +49,9 @@ struct PageRect {
 // and once where text is hidden. A paragraph that is all hidden has no place: a caret in it is shown at the
 // end of the paragraph before it, or else at the start of the next one, and moves on from there. Opaque
 // blocks have no carets. Positions outside of the body, or on pages that are not laid out yet, are nowhere.
+//
+// In a table, the text goes on cell by cell, and Up and Down stay in the column. Headers that repeat, and
+// what is in a cell that goes on from the one above it, have no place.
 class Geometry {
 public:
     explicit Geometry(const LayoutState& state) : state_(state) {}
@@ -62,6 +66,7 @@ public:
 
     // As high as the lines, from top to bottom. A selected end of a paragraph or line shows as a small
     // rectangle behind the text. None for a caret.
+    // If the ends are in different cells of a table, whole cells: those of touchedArea() in core.
     // Only those on the pages from `first` up to but not including `last`.
     std::vector<PageRect> selectionRects(const Selection& selection, std::size_t first = 0,
                                          std::size_t last = std::numeric_limits<std::size_t>::max()) const;
@@ -73,6 +78,10 @@ public:
     // its end they go on to the line that follows in the direction of the paragraph.
     Caret moveCaret(const Caret& caret, Move move, Emu wantedX = 0) const;
 
+    // All the text of the cell after or before this place in the innermost table there, in reading order. Of
+    // merged cells only the first counts. Empty outside of a table, and at its last or first cell.
+    std::optional<Selection> cellBeside(const Position& position, bool isNext) const;
+
 private:
     // A line, by its indexes in the state.
     struct LineAt {
@@ -80,18 +89,26 @@ private:
         auto operator<=>(const LineAt&) const = default;
     };
     class LineView;
+    class Regions;
 
     std::optional<std::size_t> leafOf(BlockId block) const;
     std::optional<LineAt> lineOf(const Caret& caret) const;
     std::optional<LineAt> lineOf(std::size_t leaf, const Caret& caret) const; // which is in this leaf
+    // The first page that can have something of the leaf.
+    std::size_t firstPageOf(std::size_t leaf) const;
+    std::vector<PageRect> cellRects(const TableArea& area, std::size_t outermost, std::size_t first,
+                                    std::size_t last) const;
     // Whether pages leave out this leaf, a paragraph.
     bool isHidden(std::size_t leaf) const;
     // The closest leaf from this one on that is a paragraph with a line, or not laid out yet; or none.
     std::optional<std::size_t> shownFrom(std::size_t leaf, bool isNext) const;
-    Caret shown(const Caret& caret) const;                         // out of a paragraph that is hidden
-    std::optional<LineAt> neighbour(LineAt at, bool isNext) const; // of any kind
+    Caret shown(const Caret& caret) const; // out of a paragraph that is hidden
+    // The line with text that comes next in the document.
     std::optional<LineAt> textNeighbour(LineAt at, bool isNext) const;
-    std::optional<Caret> endOf(std::size_t leaf, bool isLast) const; // of a paragraph
+    // The line below or above, in the same cell or else in the next one there.
+    std::optional<LineAt> lineBeyond(LineAt at, bool isDown, Emu wantedX) const;
+    std::optional<LineAt> endLineOf(std::size_t leaf, bool isLast) const; // of a paragraph
+    std::optional<Caret> endOf(std::size_t leaf, bool isLast) const;
     Caret moveSideways(const Caret& caret, bool isRight) const;
     Caret moveByWord(const Caret& caret, bool isRight) const;
     Caret moveToLine(const Caret& caret, bool isDown, Emu wantedX) const;

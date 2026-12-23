@@ -4,7 +4,6 @@
 #include "layout/line_view.h"
 
 #include <algorithm>
-#include <limits>
 #include <string>
 #include <utility>
 
@@ -19,36 +18,44 @@ std::optional<std::size_t> Geometry::leafOf(BlockId block) const {
     return static_cast<std::size_t>(found - state_.leaves->all.begin());
 }
 
-std::optional<Geometry::LineAt> Geometry::neighbour(LineAt at, bool isNext) const {
-    const auto& pages = state_.pages;
-    if (isNext) {
-        if (++at.line < pages[at.page]->items[at.item].fragment->lines.size())
-            return at;
-        at.line = 0;
-        if (++at.item < pages[at.page]->items.size())
-            return at;
-        at.item = 0;
-        while (++at.page < pages.size())
-            if (!pages[at.page]->items.empty())
-                return at;
-        return std::nullopt;
-    }
-    if (at.line > 0)
-        return LineAt{at.page, at.item, at.line - 1};
-    while (at.item == 0) {
-        if (at.page == 0)
-            return std::nullopt;
-        at.item = pages[--at.page]->items.size();
-    }
-    --at.item;
-    return LineAt{at.page, at.item, pages[at.page]->items[at.item].fragment->lines.size() - 1};
+std::size_t Geometry::firstPageOf(std::size_t leaf) const {
+    // A row that begins on a page may end on a later one.
+    const auto first =
+        std::ranges::lower_bound(state_.reach, state_.leaves->unitOf(leaf), {}, &LayoutState::Reach::end);
+    return static_cast<std::size_t>(first - state_.reach.begin());
 }
 
+namespace {
+
+// The part of a block that is on the page, or the end.
+std::vector<PlacedFragment>::const_iterator partOf(const PageLayout& page, BlockId block) {
+    return std::ranges::find_if(page.items, [block](const PlacedFragment& each) {
+        return each.fragment->block == block && !each.isRepeated;
+    });
+}
+
+} // namespace
+
 std::optional<Geometry::LineAt> Geometry::textNeighbour(LineAt at, bool isNext) const {
-    std::optional<LineAt> result = neighbour(at, isNext);
-    while (result && !state_.pages[result->page]->items[result->item].fragment->content)
-        result = neighbour(*result, isNext);
-    return result;
+    const auto& pages = state_.pages;
+    const Fragment& fragment = *pages[at.page]->items[at.item].fragment;
+    if (isNext ? at.line + 1 < fragment.lines.size() : at.line > 0)
+        return LineAt{at.page, at.item, isNext ? at.line + 1 : at.line - 1};
+    const std::optional<std::size_t> leaf = leafOf(fragment.block);
+    if (!leaf)
+        return std::nullopt;
+    // The rest of the paragraph can be on another page, with cells beside it in between.
+    const std::size_t unit = state_.leaves->unitOf(*leaf);
+    while (isNext ? state_.reach[at.page].end == unit && at.page + 1 < pages.size()
+                  : at.page > 0 && state_.reach[at.page - 1].end == unit) {
+        at.page = isNext ? at.page + 1 : at.page - 1;
+        const PageLayout& page = *pages[at.page];
+        if (const auto part = partOf(page, fragment.block); part != page.items.end())
+            return LineAt{at.page, static_cast<std::size_t>(part - page.items.begin()),
+                          isNext ? 0 : part->fragment->lines.size() - 1};
+    }
+    const auto beside = shownFrom(isNext ? *leaf + 1 : *leaf - 1, isNext);
+    return beside ? endLineOf(*beside, !isNext) : std::nullopt;
 }
 
 std::optional<Geometry::LineAt> Geometry::lineOf(const Caret& caret) const {
@@ -89,12 +96,9 @@ std::optional<Geometry::LineAt> Geometry::lineOf(std::size_t leaf, const Caret& 
     std::uint32_t offset = 0;
     const InlineContent* content = nullptr;
     const Line* line = nullptr;
-    const auto first = std::ranges::lower_bound(state_.reach, leaf, {}, &LayoutState::Reach::end);
-    for (auto page = static_cast<std::size_t>(first - state_.reach.begin()); page < state_.pages.size();
-         ++page) {
+    for (std::size_t page = firstPageOf(leaf); page < state_.pages.size(); ++page) {
         const std::vector<PlacedFragment>& items = state_.pages[page]->items;
-        const auto item = std::ranges::find(items, caret.position.block,
-                                            [](const PlacedFragment& each) { return each.fragment->block; });
+        const auto item = partOf(*state_.pages[page], caret.position.block);
         if (item != items.end()) {
             const Fragment& fragment = *item->fragment;
             content = fragment.content.get();
@@ -121,34 +125,6 @@ std::optional<Geometry::LineAt> Geometry::lineOf(std::size_t leaf, const Caret& 
 
 // ---- Questions ----
 
-std::optional<Caret> Geometry::hitTest(std::size_t page, Point point) const {
-    // The closest line with text on this page, or else the last one before it, or the next one.
-    if (page >= state_.pages.size())
-        return std::nullopt;
-    std::optional<LineAt> closest;
-    Emu distance = std::numeric_limits<Emu>::max();
-    const std::vector<PlacedFragment>& items = state_.pages[page]->items;
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        const Fragment& fragment = *items[i].fragment;
-        for (std::size_t j = 0; fragment.content && j < fragment.lines.size(); ++j) {
-            const Emu top = items[i].origin.y + fragment.lines[j].y;
-            const Emu away =
-                std::max({top - point.y, point.y - (top + fragment.lines[j].line->height), Emu{0}});
-            if (away < distance || (away == distance && top <= point.y)) {
-                distance = away;
-                closest = LineAt{page, i, j};
-            }
-        }
-    }
-    if (!closest)
-        closest = textNeighbour({page, 0, 0}, false);
-    if (!closest && !items.empty())
-        closest = textNeighbour({page, 0, items.front().fragment->lines.size() - 1}, true);
-    if (!closest)
-        return std::nullopt;
-    return LineView(state_, *closest).hit(point.x);
-}
-
 std::optional<PageRect> Geometry::caretRect(const Caret& asked) const {
     const Caret caret = shown(asked);
     const std::optional<LineAt> at = lineOf(caret);
@@ -168,6 +144,11 @@ std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::
         std::swap(from, to);
         std::swap(first, last);
     }
+    const LeafRow *firstRow = state_.leaves->rowOf(*first), *lastRow = state_.leaves->rowOf(*last);
+    if (firstRow && lastRow && firstRow->table == lastRow->table && *first != *last)
+        if (const std::optional<TableArea> area = touchedArea(state_.document, selection);
+            area && !area->isOneCell)
+            return cellRects(*area, firstRow->table, firstPage, lastPage);
     if (isHidden(*first)) {
         first = shownFrom(*first, true);
         if (!first || *first > *last)
@@ -175,21 +156,20 @@ std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::
         from = {state_.leaves->all[*first].id(), 0};
     }
     std::vector<PageRect> result;
-    const auto start = std::ranges::lower_bound(state_.reach, *first, {}, &LayoutState::Reach::end);
-    const auto startPage = static_cast<std::size_t>(start - state_.reach.begin());
-    std::size_t leaf = *first;
-    bool isInside = firstPage > startPage;
-    for (std::size_t page = std::max(startPage, firstPage); page < std::min(state_.pages.size(), lastPage);
-         ++page) {
+    for (std::size_t page = std::max(firstPageOf(*first), firstPage);
+         page < std::min(state_.pages.size(), lastPage); ++page) {
         const std::vector<PlacedFragment>& items = state_.pages[page]->items;
+        std::size_t leaf = page > 0 ? state_.reach[page - 1].end : 0; // those on a page are in their order
         for (std::size_t i = 0; i < items.size(); ++i) {
             const Fragment& fragment = *items[i].fragment;
-            isInside = isInside || fragment.block == from.block;
-            if (!isInside)
+            if (items[i].isRepeated)
                 continue;
-            while (state_.leaves->all[leaf].id() != fragment.block)
-                if (++leaf > *last)
-                    return result;
+            while (leaf <= *last && state_.leaves->all[leaf].id() != fragment.block)
+                ++leaf;
+            if (leaf > *last)
+                break;
+            if (leaf < *first)
+                continue;
             if (!fragment.content) {
                 const Line& box = *fragment.lines.front().line;
                 result.push_back(
@@ -241,12 +221,24 @@ Caret Geometry::moveCaret(const Caret& asked, Move move, Emu wantedX) const {
 
 // ---- Moving ----
 
+namespace {
+
+Caret endOfParagraph(const Paragraph& paragraph, bool isLast) {
+    return {{paragraph.id, isLast ? static_cast<std::uint32_t>(paragraph.text.size()) : 0},
+            isLast ? Affinity::Before : Affinity::After};
+}
+
+} // namespace
+
+std::optional<Geometry::LineAt> Geometry::endLineOf(std::size_t leaf, bool isLast) const {
+    return lineOf(leaf, endOfParagraph(**state_.leaves->all[leaf].paragraph, isLast));
+}
+
 std::optional<Caret> Geometry::endOf(std::size_t leaf, bool isLast) const {
-    const Leaf& found = state_.leaves->all[leaf];
-    const auto length = static_cast<std::uint32_t>((*found.paragraph)->text.size());
-    const Caret end{{found.id(), isLast ? length : 0}, isLast ? Affinity::Before : Affinity::After};
-    const std::optional<LineAt> at = lineOf(leaf, end);
-    return at ? std::optional(LineView(state_, *at).placeOf(end)) : std::nullopt;
+    const std::optional<LineAt> at = endLineOf(leaf, isLast);
+    return at ? std::optional(LineView(state_, *at)
+                                  .placeOf(endOfParagraph(**state_.leaves->all[leaf].paragraph, isLast)))
+              : std::nullopt;
 }
 
 Caret Geometry::moveSideways(const Caret& caret, bool isRight) const {
@@ -296,22 +288,6 @@ Caret Geometry::moveByWord(const Caret& caret, bool isRight) const {
     }
     const auto leaf = shownFrom(isNext ? *found + 1 : *found - 1, isNext);
     return leaf ? endOf(*leaf, !isNext).value_or(caret) : caret;
-}
-
-Caret Geometry::moveToLine(const Caret& caret, bool isDown, Emu wantedX) const {
-    const std::optional<LineAt> at = lineOf(caret);
-    if (!at)
-        return caret;
-    for (auto line = textNeighbour(*at, isDown); line; line = textNeighbour(*line, isDown)) {
-        const LineView view(state_, *line);
-        // In a field that goes over several lines, the closest end can be back where the caret comes from.
-        for (const Caret& next : {view.hit(wantedX), view.end(!isDown)}) {
-            const std::optional<LineAt> there = lineOf(next);
-            if (there && (isDown ? *there > *at : *there < *at))
-                return next;
-        }
-    }
-    return caret;
 }
 
 } // namespace de
