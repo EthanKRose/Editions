@@ -422,7 +422,6 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
     layout.setFormats(formats);
     QTextOption option;
     option.setTextDirection(shaped.base == Direction::RightToLeft ? Qt::RightToLeft : Qt::LeftToRight);
-    option.setUseDesignMetrics(true);
     option.setWrapMode(QTextOption::WrapAnywhere);
     layout.setTextOption(option);
 

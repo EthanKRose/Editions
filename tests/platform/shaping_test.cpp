@@ -575,6 +575,19 @@ TEST_CASE("the metrics come from the font") {
     CHECK(closeTo(shaper->line(*shaped, 0, 1).ascent, fromUnits(1069)));
     CHECK(closeTo(shaper->line(*shaped, 0, 2).ascent, fromUnits(1374)));
     CHECK(closeTo(shaper->line(*shaped, 0, 2).descent, fromUnits(738)));
+
+    // Without a glyph the font of the text counts, also beside smaller text with glyphs.
+    for (const char16_t* text : {u"\t", u"\uFFFC", u"\n"}) {
+        const auto alone = shaper->shape(text, all(font(u"Noto Sans Arabic")), ltr);
+        const LineGlyphs line = shaper->line(*alone, 0, 1);
+        CHECK(line.visual.empty());
+        CHECK(closeTo(line.ascent, fromUnits(1374)));
+        CHECK(closeTo(line.descent, fromUnits(738)));
+    }
+    const std::vector<StyledSpan> both{{0, 1, font(u"Noto Sans")}, {1, 2, font(u"Noto Sans Arabic")}};
+    const auto beside = shaper->shape(u"a\t", both, ltr);
+    CHECK(closeTo(shaper->line(*beside, 0, 1).ascent, fromUnits(1069)));
+    CHECK(closeTo(shaper->line(*beside, 0, 2).ascent, fromUnits(1374)));
 }
 
 TEST_CASE("the font ID names the face that was used, with a checksum of its head table") {
