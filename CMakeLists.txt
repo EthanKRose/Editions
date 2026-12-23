@@ -88,7 +88,7 @@ if(BUILD_TESTING)
     catch_discover_tests(de_layout_tests TEST_PREFIX "layout: " PROPERTIES TIMEOUT 120)
 
     add_executable(de_platform_tests tests/platform/main.cpp tests/platform/shaping_hostile_test.cpp
-        tests/platform/shaping_test.cpp)
+        tests/platform/shaping_paths_test.cpp tests/platform/shaping_test.cpp)
     target_link_libraries(de_platform_tests PRIVATE de_platform Qt6::Gui Catch2::Catch2)
     target_compile_definitions(de_platform_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
     de_set_warnings(de_platform_tests)

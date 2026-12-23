@@ -179,6 +179,12 @@ bool isMark(char16_t c) {
            category == QChar::Mark_Enclosing;
 }
 
+// Letters, marks and punctuation of European scripts. None of them is invisible, unlike joiners and the
+// like.
+bool alwaysHasGlyph(char16_t c) {
+    return (c >= 0x20 && c < 0x590 && c != u'\u034F' && c != softHyphen) || (c >= 0x2010 && c < 0x2028);
+}
+
 bool isSpace(char16_t c) { return isSilent(c) || QChar(c).isSpace(); }
 
 bool hasRightToLeft(const QString& text) {
@@ -201,6 +207,8 @@ bool hasRightToLeft(const QString& text) {
 
 class QtTextShaper final : public TextShaper {
 public:
+    explicit QtTextShaper(Measuring measuring) : measuring_(measuring) {}
+
     Ref<ShapedText> shape(std::u16string_view text, std::span<const StyledSpan> spans,
                           Direction base) override {
         return shapeParagraph(text, spans, base);
@@ -226,6 +234,7 @@ private:
     void addDirections(ShapedParagraph& shaped, const QString& text);
     void measure(ShapedParagraph& shaped, const QString& text);
 
+    Measuring measuring_;
     std::vector<LoadedFace> loaded_;
     QRawFont orderFont_; // any font; kept because making one takes a millisecond
 };
@@ -258,7 +267,8 @@ QtTextShaper::shapeParagraph(std::u16string_view text, std::span<const StyledSpa
     addClusters(*shaped, spans);
     addBreaks(*shaped);
 
-    // Qt gets spaces in place of silent text. It would show a soft hyphen at the end of each measured line.
+    // Qt gets spaces in place of silent text. It would show a soft hyphen at the end of each measured
+    // line.
     QString plain = toQString(text);
     for (QChar& c : plain) {
         if (isSilent(c.unicode()))
@@ -321,8 +331,8 @@ void QtTextShaper::addBreaks(ShapedParagraph& shaped) {
     }
 }
 
-// Finds the runs of one direction and their visual order. With a single raw font, Qt gives one glyph run for
-// each of them, from left to right, and the first string index of each is right.
+// Finds the runs of one direction and their visual order. With a single raw font, Qt gives one glyph run
+// for each of them, from left to right, and the first string index of each is right.
 void QtTextShaper::addDirections(ShapedParagraph& shaped, const QString& text) {
     const bool baseRight = shaped.base == Direction::RightToLeft;
     std::vector<DirectionRun>& runs = shaped.runs;
@@ -439,6 +449,100 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
         return right - left;
     };
 
+    // Reads the clusters from first on, up to the offset end, if they are simple: one run from left to
+    // right in one font. Otherwise it changes nothing and returns false. Qt's string indexes are right
+    // for such a run.
+    const auto readAtOnce = [&](const QTextLine& line, std::size_t first, std::size_t begin,
+                                std::size_t end) {
+        if (measuring_ != Measuring::Automatic || shaped.base != Direction::LeftToRight || begin >= end ||
+            shaped.clusters[first].begin != begin)
+            return false;
+        // Characters that Qt may leave out would shift the string indexes.
+        for (std::size_t at = begin; at < end; ++at)
+            if (!alwaysHasGlyph(text[static_cast<qsizetype>(at)].unicode()))
+                return false;
+        const auto runs =
+            line.glyphRuns(static_cast<int>(begin), static_cast<int>(end - begin),
+                           QTextLayout::RetrieveGlyphIndexes | QTextLayout::RetrieveGlyphPositions |
+                               QTextLayout::RetrieveStringIndexes);
+        if (runs.size() != 1 || runs.constFirst().isRightToLeft() ||
+            runs.constFirst().flags().testFlag(QGlyphRun::SplitLigature))
+            return false;
+        const QGlyphRun& run = runs.constFirst();
+        const QList<quint32> ids = run.glyphIndexes();
+        const QList<QPointF> positions = run.positions();
+        const QList<qsizetype> indexes = run.stringIndexes();
+
+        const QRawFont rawFont = run.rawFont();
+        const QList<QPointF> advances =
+            rawFont.advancesForGlyphIndexes(ids, QRawFont::SeparateAdvances | QRawFont::UseDesignMetrics);
+
+        // A glyph stands at the left end of its cluster, but the font may move it, as some do for
+        // kerning. Only behind a glyph that was not moved, and at its plain advance, is a glyph surely
+        // not moved either. Elsewhere Qt is asked for the edge of the cluster, which takes longer.
+        struct Part {
+            std::size_t cluster = 0;
+            qsizetype glyph = 0;
+            double left = 0;
+        };
+        std::vector<Part> parts; // clusters with glyphs; one without belongs to the ligature before it
+        const QRectF bounds = run.boundingRect();
+        double moved = 0;
+        qsizetype glyph = 0;
+        std::size_t last = first;
+        for (; last < count && shaped.clusters[last].begin < end; ++last) {
+            if (shaped.details[last].style != shaped.details[first].style)
+                return false;
+            const auto clusterEnd = static_cast<qsizetype>(shaped.end(last));
+            if (glyph == ids.size() || indexes[glyph] >= clusterEnd) {
+                // Letters are a ligature with those before them. A mark behind a tab or a space with a mark
+                // can look the same here, but they are none.
+                if (parts.empty() || isSilent(shaped.text[shaped.clusters[parts.back().cluster].begin]) ||
+                    shaped.end(last) - shaped.clusters[last].begin > 1 ||
+                    !QChar::isLetter(shaped.text[shaped.clusters[last].begin]))
+                    return false;
+                continue;
+            }
+            const double x = positions[glyph].x();
+            if (glyph == 0) {
+                moved = x - bounds.left();
+            } else if (moved != 0 || glyph - 1 != parts.back().glyph ||
+                       std::abs(x - positions[glyph - 1].x() - advances[glyph - 1].x()) > 1.0 / 128) {
+                int offset = static_cast<int>(shaped.clusters[last].begin);
+                moved = x - line.cursorToX(&offset);
+            }
+            // The other way places a cluster without width differently.
+            if (!parts.empty() && x - moved <= parts.back().left)
+                return false;
+            parts.push_back({last, glyph, x - moved});
+            while (glyph < ids.size() && indexes[glyph] < clusterEnd)
+                ++glyph;
+        }
+        if (parts.empty() || bounds.right() <= parts.back().left || shaped.end(last - 1) != end)
+            return false;
+        parts.push_back({last, ids.size(), bounds.right()});
+
+        const FontRequest& font = shaped.styles[shaped.details[first].style].font;
+        const std::uint32_t face = faceFor(load(rawFont), font);
+        for (std::size_t k = 0; k + 1 < parts.size(); ++k) {
+            const Part& part = parts[k];
+            ClusterDetails& details = shaped.details[part.cluster];
+            details.firstGlyph = static_cast<std::uint32_t>(shaped.glyphs.size());
+            for (std::size_t other = part.cluster; other < parts[k + 1].cluster; ++other)
+                shaped.details[other].ligature = static_cast<std::uint32_t>(part.cluster);
+            if (isSilent(shaped.text[shaped.clusters[part.cluster].begin]))
+                continue;
+            for (qsizetype g = part.glyph; g < parts[k + 1].glyph; ++g)
+                shaped.glyphs.push_back({ids[g],
+                                         face,
+                                         {scaled(positions[g].x(), font.size) - scaled(part.left, font.size),
+                                          scaled(positions[g].y() - line.ascent(), font.size)}});
+            details.glyphCount = static_cast<std::uint32_t>(shaped.glyphs.size()) - details.firstGlyph;
+            widths[part.cluster] = parts[k + 1].left - part.left;
+        }
+        return true;
+    };
+
     std::vector<std::size_t> lineEndSpaces;
     std::size_t i = 0;
     layout.beginLayout();
@@ -449,6 +553,11 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
         std::size_t spaces = lineEnd; // Qt gives no glyphs for spaces at the end of a line
         while (spaces > from && isSpace(shaped.text[spaces - 1]))
             --spaces;
+        if (readAtOnce(line, i, from, spaces)) {
+            while (i < count && shaped.clusters[i].begin < spaces)
+                ++i;
+            from = spaces;
+        }
         while (i < count && from < lineEnd) {
             // Qt may end a line inside a cluster, where its Unicode version differs from that of core.
             std::size_t next = i + 1;
@@ -684,6 +793,8 @@ LineGlyphs QtTextShaper::line(const ShapedText& text, std::uint32_t begin, std::
 
 } // namespace
 
-std::unique_ptr<TextShaper> makeQtTextShaper() { return std::make_unique<QtTextShaper>(); }
+std::unique_ptr<TextShaper> makeQtTextShaper(Measuring measuring) {
+    return std::make_unique<QtTextShaper>(measuring);
+}
 
 } // namespace de
