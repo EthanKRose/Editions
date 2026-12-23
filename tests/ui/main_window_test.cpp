@@ -94,7 +94,7 @@ private slots:
                 if (!each->isSeparator())
                     shown += each;
         }
-        QCOMPARE(titles, QStringList({"&File", "&View"}));
+        QCOMPARE(titles, QStringList({"&File", "&Edit", "&View", "F&ormat"}));
         QList<QAction*> expected;
         for (const de::ActionRegistry::Entry& entry : window.registry().entries())
             expected += entry.action;
@@ -171,6 +171,16 @@ private slots:
         const QKeyCombination key = action(window, "zoomIn")->shortcuts().front()[0];
         QTest::keyClick(&window.canvas(), key.key(), key.keyboardModifiers());
         QCOMPARE(canvas.zoom(), 0.5);
+    }
+
+    void noActionIsForALaterMilestone() {
+        const de::MainWindow window;
+        QStringList ids;
+        for (const de::ActionRegistry::Entry& entry : window.registry().entries())
+            ids += entry.id;
+        QCOMPARE(ids,
+                 QStringList({"quit", "undo", "redo", "selectAll", "zoomIn", "zoomOut", "actualSize", "bold",
+                              "italic", "underline", "alignLeft", "alignCenter", "alignRight", "justify"}));
     }
 
     void aLayoutThatFailsIsReported() {

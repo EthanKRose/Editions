@@ -1,5 +1,7 @@
 #pragma once
 
+#include "app/selection_look.h"
+
 #include <QObject>
 #include <QString>
 
@@ -10,6 +12,7 @@ class QAction;
 
 namespace de {
 
+class DocumentSession;
 class PageCanvas;
 
 // The one table of what the user can do from a menu (docs/SPEC.md 10). The menus are built from it, and tests
@@ -21,16 +24,18 @@ public:
     struct Entry {
         QString id, menu; // the menu by its title, with its mnemonic
         QAction* action = nullptr;
-        std::function<bool()> isEnabled; // empty: always
+        std::function<bool()> isEnabled;                     // empty: always
+        std::function<bool(const SelectionLook&)> isChecked; // empty: it is no switch
     };
 
-    // The canvas must outlive the registry's last use of it.
-    explicit ActionRegistry(PageCanvas& canvas, QObject* parent = nullptr);
+    // Both must outlive the registry's last use of them.
+    ActionRegistry(DocumentSession& session, PageCanvas& canvas, QObject* parent = nullptr);
 
     const std::vector<Entry>& entries() const { return entries_; } // in the order of the menus
-    void refresh();                                                // asks which actions can be used now
+    void refresh(); // asks which actions can be used now, and which are switched on
 
 private:
+    DocumentSession& session_;
     std::vector<Entry> entries_;
 };
 

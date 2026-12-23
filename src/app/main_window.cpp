@@ -14,7 +14,8 @@ namespace de {
 
 MainWindow::MainWindow(Document document, LayoutTools tools)
     : session_(std::move(document), std::move(tools)), canvas_(new PageCanvas(session_, this)),
-      actions_(new ActionRegistry(*canvas_, this)), page_(new QLabel(this)), zoom_(new QLabel(this)) {
+      actions_(new ActionRegistry(session_, *canvas_, this)), page_(new QLabel(this)),
+      zoom_(new QLabel(this)) {
     setWindowTitle(tr("Editions"));
     resize(1024, 768);
     setCentralWidget(canvas_);
@@ -30,6 +31,8 @@ MainWindow::MainWindow(Document document, LayoutTools tools)
     statusBar()->addPermanentWidget(page_);
     statusBar()->addPermanentWidget(zoom_);
     connect(canvas_, &PageCanvas::viewChanged, this, &MainWindow::showView);
+    connect(canvas_, &PageCanvas::message, statusBar(),
+            [this](const QString& text) { statusBar()->showMessage(text); });
     connect(&session_.layout(), &LayoutController::layoutFailed, this,
             [this] { statusBar()->showMessage(tr("Not all pages can be shown. The text is safe.")); });
     connect(&session_.layout(), &LayoutController::layoutChanged, this, [this] {

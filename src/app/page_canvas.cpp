@@ -1,10 +1,15 @@
 #include "app/page_canvas.h"
 
+#include <QColor>
+#include <QGuiApplication>
 #include <QNativeGestureEvent>
 #include <QPaintEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPalette>
 #include <QScrollBar>
+#include <QStyle>
+#include <QStyleHints>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -46,7 +51,15 @@ PageCanvas::PageCanvas(DocumentSession& session, QWidget* parent)
     gesture_.setInterval(std::chrono::milliseconds{150});
     connect(&gesture_, &QTimer::timeout, viewport(), qOverload<>(&QWidget::update));
     connect(&session_.layout(), &LayoutController::layoutChanged, this, &PageCanvas::showLayout);
+    connect(&blink_, &QTimer::timeout, this, [this] {
+        isCaretOn_ = !isCaretOn_;
+        viewport()->update(caretArea());
+    });
+    dragScroll_.setInterval(std::chrono::milliseconds{30});
+    connect(&dragScroll_, &QTimer::timeout, this, &PageCanvas::scrollWhileDragging);
+    viewport()->setCursor(Qt::IBeamCursor);
     arrange();
+    measure();
 }
 
 // ---- Where the pages are ----
@@ -132,6 +145,7 @@ void PageCanvas::showLayout(std::size_t first, std::size_t last) {
             if (const std::optional<Rect> area = refresh(page))
                 viewport()->update(toViewport(page, *area).toAlignedRect());
     }
+    measure();
     viewMoved();
 }
 
@@ -214,6 +228,82 @@ void PageCanvas::drawPage(QPainter& painter, const PageLayout& page, const QRect
         {Rect{length(whole.x()), length(whole.y()), length(whole.width()), length(whole.height())}});
 }
 
+// The ink of the page stays as it is, and the paper gets the color.
+void PageCanvas::drawSelection(QPainter& painter, std::size_t page) {
+    QPainterPath path; // one, so that no place gets the color twice
+    path.setFillRule(Qt::WindingFill);
+    for (const PageRect& each : selected_)
+        if (each.page == page)
+            path.addRect(toViewport(page, each.rect));
+    if (path.isEmpty())
+        return;
+    // Mixed with white until black text can be read on it, and more in a window without the focus.
+    const QColor color =
+        palette().color(hasFocus() ? QPalette::Active : QPalette::Inactive, QPalette::Highlight);
+    const float white = std::max(hasFocus() ? 0.F : 0.5F, 1 - 0.3F / std::max(1 - color.lightnessF(), 0.3F));
+    const auto mixed = [white](float part) { return part + (1 - part) * white; };
+    painter.save();
+    painter.setClipRect(pageRect(page));
+    painter.setCompositionMode(QPainter::CompositionMode_Multiply);
+    painter.fillPath(path,
+                     QColor::fromRgbF(mixed(color.redF()), mixed(color.greenF()), mixed(color.blueF())));
+    painter.restore();
+}
+
+// ---- The caret and the selection ----
+
+QRect PageCanvas::caretArea() const {
+    if (!caretRect_)
+        return {};
+    const QRectF place = toViewport(caretRect_->page, caretRect_->rect);
+    const int top = qRound(place.top());
+    return {qRound(place.left()), top, style()->pixelMetric(QStyle::PM_TextCursorWidth, nullptr, this),
+            qRound(place.bottom()) - top};
+}
+
+void PageCanvas::measure() {
+    const Geometry geometry(session_.layout().state());
+    std::vector<PageRect> selected = geometry.selectionRects(session_.editor().selection());
+    if (selected != selected_) {
+        selected_ = std::move(selected);
+        viewport()->update();
+    }
+    if (const std::optional<PageRect> now = geometry.caretRect(caret()); now != caretRect_) {
+        viewport()->update(caretArea());
+        caretRect_ = now;
+        viewport()->update(caretArea());
+    }
+}
+
+void PageCanvas::showCaret(bool isScrolling) {
+    session_.layout().ensureLaidOut(session_.editor().selection().head);
+    measure();
+    restartBlinking();
+    if (isScrolling && caretRect_) {
+        constexpr int around = 10;
+        const auto scroll = [](QScrollBar& bar, int from, int to, int length) {
+            if (to > length - around)
+                bar.setValue(bar.value() + to - length + around);
+            else if (from < around)
+                bar.setValue(bar.value() + from - around);
+        };
+        const QRect area = caretArea();
+        scroll(*horizontalScrollBar(), area.left(), area.right(), viewport()->width());
+        scroll(*verticalScrollBar(), area.top(), area.bottom(), viewport()->height());
+    }
+    Q_EMIT viewChanged();
+}
+
+void PageCanvas::restartBlinking() {
+    isCaretOn_ = true;
+    viewport()->update(caretArea());
+    const int time = QGuiApplication::styleHints()->cursorFlashTime();
+    if (hasFocus() && time > 1)
+        blink_.start(time / 2);
+    else
+        blink_.stop();
+}
+
 // ---- Events ----
 
 void PageCanvas::paintEvent(QPaintEvent* event) {
@@ -232,6 +322,7 @@ void PageCanvas::paintEvent(QPaintEvent* event) {
             const QPixmap& pixmap = known->second.pixmap;
             painter.setRenderHint(QPainter::SmoothPixmapTransform);
             painter.drawPixmap(place, pixmap, pixmap.rect().toRectF());
+            drawSelection(painter, page);
             continue;
         }
         refresh(page);
@@ -245,7 +336,11 @@ void PageCanvas::paintEvent(QPaintEvent* event) {
         } else {
             painter.drawPixmap(place.topLeft(), picture.pixmap);
         }
+        drawSelection(painter, page);
     }
+    const Selection& selection = session_.editor().selection();
+    if (isCaretOn_ && hasFocus() && selection.anchor == selection.head)
+        painter.fillRect(caretArea(), Qt::black);
     if (!gesture_.isActive())
         neighbours_.start(0);
 }

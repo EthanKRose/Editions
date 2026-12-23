@@ -41,7 +41,8 @@ bool isClose(QPointF a, QPointF b, double most) {
 
 QImage shown(const PageCanvas& canvas) { return canvas.viewport()->grab().toImage(); }
 
-// Whether the viewport shows this page as the painter draws it, wherever it is visible.
+// Whether the viewport shows this page as the painter draws it, wherever it is visible. The canvas must not
+// have the focus, because then there is a caret as well.
 bool showsPage(const PageCanvas& canvas, const LayoutState& state, std::size_t page) {
     const QImage view = shown(canvas).convertToFormat(QImage::Format_RGB32);
     const double pixels = view.devicePixelRatio();
@@ -131,6 +132,7 @@ private slots:
     void scrollingShowsTheRightPage() {
         MainWindow window(manyPages(30), fakeTools());
         QVERIFY(isReady(window));
+        window.canvas().clearFocus();
         type(window, {{1}, 0}); // so that the pages differ
         type(window, {{150}, 4});
         const PageCanvas& canvas = window.canvas();
@@ -193,6 +195,7 @@ private slots:
     void zoomHasLimitsAndNeverChangesALine() {
         MainWindow window(manyPages(3), fakeTools());
         QVERIFY(isReady(window));
+        window.canvas().clearFocus();
         PageCanvas& canvas = window.canvas();
         const std::vector<Ref<PageLayout>> pages = window.session().layout().state().pages;
         for (int i = 0; i < 20; ++i)
@@ -230,6 +233,7 @@ private slots:
     void aVeryLargePageIsDrawnWithoutAPicture() {
         MainWindow window; // A4 or Letter
         QVERIFY(isReady(window));
+        window.canvas().clearFocus();
         type(window, {{1}, 0});
         PageCanvas& canvas = window.canvas();
         QTRY_COMPARE(canvas.cachedPages().size(), std::size_t{1});
@@ -248,13 +252,16 @@ private slots:
     void anEditRepaintsOnlyWhatChanged() {
         MainWindow window(manyPages(3), fakeTools());
         QVERIFY(isReady(window));
+        window.canvas().clearFocus();
         const PageCanvas& canvas = window.canvas();
         const LayoutState& state = window.session().layout().state();
         QVERIFY(showsPage(canvas, state, 0));
-        QTest::qWait(0);
+        type(window, {{7}, 0}); // the caret comes here first
+        QVERIFY(showsPage(canvas, state, 1));
+        QCoreApplication::processEvents();
         PaintWatcher watcher;
         canvas.viewport()->installEventFilter(&watcher);
-        type(window, {{7}, 0}); // the second line of the second page
+        type(window, {{7}, 1}); // the second line of the second page
         QTRY_VERIFY(!watcher.painted.isEmpty());
         const QRectF page = canvas.pageRect(1);
         const QRectF painted = watcher.painted.boundingRect();
@@ -267,6 +274,7 @@ private slots:
     void pagesThatComeAndGoAreShown() {
         MainWindow window(manyPages(2), fakeTools());
         QVERIFY(isReady(window));
+        window.canvas().clearFocus();
         const PageCanvas& canvas = window.canvas();
         const LayoutState& state = window.session().layout().state();
         Editor& editor = window.session().editor();
