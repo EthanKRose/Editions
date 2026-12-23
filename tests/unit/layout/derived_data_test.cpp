@@ -4,7 +4,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdint>
+#include <memory>
 #include <string>
+#include <utility>
 
 using namespace de;
 using namespace de::test;
@@ -55,6 +58,44 @@ TEST_CASE("the value of a field from the pages goes before that from the text") 
     REQUIRE(derived.value({1}, 9));
     CHECK(derived.value({1}, 9)->text == u"12");
     CHECK(derived.value({1}, 7)->text == u"other");
+}
+
+TEST_CASE("labels are computed again only if a paragraph, a style or a list changed") {
+    const Document before = sample();
+    DerivedData old = computeDerivedData(before);
+    auto marked = *old.labels; // tells labels that were kept from new ones
+    marked.at({2}).text = u"kept";
+    old.labels = std::make_shared<const DerivedData::Labels>(std::move(marked));
+    const auto label = [&old](const Document& document) {
+        const DerivedData now = computeDerivedData(document, old);
+        return now.label({2}) ? now.label({2})->text : u"none";
+    };
+    const auto edited = [&before](std::uint64_t block, const auto& change) {
+        return withBody(before, withParagraph(body(before), {block}, change));
+    };
+    CHECK(label(before) == u"kept");
+    const auto type = [](Paragraph& paragraph) {
+        paragraph = [&] {
+            Paragraph result = p(u"typed");
+            result.id = paragraph.id;
+            result.props = paragraph.props;
+            return result;
+        }();
+    };
+    CHECK(label(edited(2, type)) == u"kept");
+    CHECK(label(edited(3, type)) == u"kept");
+
+    CHECK(label(edited(3, [](Paragraph& paragraph) { paragraph.props = item(u"").props; })) == u"1.");
+    CHECK(label(edited(2, [](Paragraph& paragraph) { paragraph.props = emptyOf<ParagraphProps>(); })) ==
+          u"none");
+    CHECK(label(withBody(before, body(before).erase(0))) == u"1.");
+    Document other = before;
+    other.styles = ref(StyleSheet{});
+    CHECK(label(other) == u"1.");
+    other = before;
+    other.numbering = ref(Numbering(*before.numbering));
+    CHECK(label(other) == u"1.");
+    CHECK(computeDerivedData(sample(), old).label({2})->text == u"1."); // another document
 }
 
 TEST_CASE("labels that differ in their suffix or alignment only are new") {

@@ -17,7 +17,7 @@ struct DerivedData {
     using Labels = std::unordered_map<BlockId, ListLabel>;
 
     Ref<Labels> labels = emptyOf<Labels>(); // never null
-    FieldValues fields;
+    FieldValues fields;                     // of the same version as the labels
     // Of the fields that depend on pages, by paragraph and offset. Layout fills it; without it, and in what
     // computeDerivedData() returns, it is empty.
     std::map<std::pair<BlockId, std::uint32_t>, FieldValue> pageValues = {};
@@ -30,7 +30,9 @@ struct DerivedData {
     const FieldValue* value(BlockId paragraph, std::uint32_t offset) const;
 };
 
-// `previous`, from an earlier version of the same document, makes this faster and never changes the result.
+// `previous`, what this returned for an earlier version of the same document, makes it faster and never
+// changes the result. The labels are computed again only if a style, a list, or the properties or order of
+// paragraphs changed.
 DerivedData computeDerivedData(const Document& document, const DerivedData& previous = {});
 
 } // namespace de

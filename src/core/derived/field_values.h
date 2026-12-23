@@ -29,6 +29,11 @@ public:
     // - deleted text, and Refs after more text than maxReferredText.
     const FieldValue* find(BlockId block, std::uint32_t offset) const;
 
+    // Whether the version these were computed from surely has the list labels of the other one: it has the
+    // same styles, numbering and order of paragraphs with their properties. Looks only at the parts of the
+    // document that are not shared.
+    bool hasLabelsOf(const FieldValues& other) const;
+
 private:
     friend FieldValues computeFieldValues(const Document& document, const FieldValues& previous);
     friend class HiddenRuns; // in visible_text.h

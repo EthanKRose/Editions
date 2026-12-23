@@ -30,6 +30,10 @@ DerivedData computeDerivedData(const Document& document, const DerivedData& prev
     DerivedData result;
     result.fields = computeFieldValues(document, previous.fields);
 
+    if (result.fields.hasLabelsOf(previous.fields)) { // SPEC 12: as after most edits
+        result.labels = previous.labels;
+        return result;
+    }
     const std::vector<ListLabel> labels = computeListLabels(document);
     const bool isSame = labels.size() == previous.labels->size() &&
                         std::ranges::all_of(labels, [&previous](const ListLabel& label) {

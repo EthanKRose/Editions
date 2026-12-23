@@ -450,6 +450,12 @@ const FieldValue* FieldValues::find(BlockId block, std::uint32_t offset) const {
     return isThere ? &found->value : nullptr;
 }
 
+bool FieldValues::hasLabelsOf(const FieldValues& other) const {
+    return state_ && other.state_ && state_->styles == other.state_->styles &&
+           state_->numbering == other.state_->numbering &&
+           haveSameLabels(state_->stories, other.state_->stories);
+}
+
 FieldValues computeFieldValues(const Document& document, const FieldValues& previous) {
     static const FieldValues::State nothing;
     const FieldValues::State& old = previous.state_ ? *previous.state_ : nothing;
