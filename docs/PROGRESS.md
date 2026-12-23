@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M2, editing on a page, planned in `docs/plans/M2.md`. M1 is finished and tagged `m1`.
-**Current task:** M2.14, benchmarks
+**Current task:** M2.15, close M2
 **Last verified commit:** 9adc5c2 (M2.11; CI on three systems)
-**Next action:** review of M2.12 and M2.13 (with the fixes to M2.10 and M2.11) runs beside M2.14, then close M2 (M2.15). M2.14 has to bring 400% zoom on a Retina screen within the budgets: a key takes 41 ms (p95), fast scrolling up to 85 ms a frame. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-22 to go on through M2 without check-ins.
+**Next action:** close M2 (M2.15): the workflow `milestone-review` on `m1..HEAD` was started on 2026-12-23; then fix what it confirms, CI, merge, tag `m2`, write `docs/plans/M3.md`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
 
 ## M2: editing on a page
 
@@ -12,7 +12,24 @@
 - [x] M2.3 Lines, M2.4 pages
 - [x] M2.5 Incremental layout, M2.7 geometry
 - [x] M2.8 Painting, M2.9 layout controller and worker
-- [ ] M2.10 to M2.15, see `docs/plans/M2.md`
+- [x] M2.10 Canvas, M2.11 typing, caret, selection
+- [x] M2.12 Input methods, M2.13 clipboard
+- [x] M2.14 Benchmarks
+- [ ] M2.15 Close M2
+
+Times from an event to the end of painting: `editions_bench`, Release, `cocoa`, pixel ratio 2, 103 pages, 2026-12-23, on an M4 MacBook Air, in ms. Budgets: key p95 16, scroll frame 33, first page 2000.
+
+| | median | p95 | max |
+|---|---|---|---|
+| 100 pages, first page | 15.6 | 25.0 | 25.0 |
+| 100%: key at the beginning / middle / end | 4.7 / 4.4 / 4.4 | 6.4 / 6.1 / 6.0 | 13.5 / 8.8 / 9.8 |
+| 100%: Enter at the beginning | 9.7 | 13.1 | 13.3 |
+| 100%: scroll, 400 px a frame | 2.2 | 2.8 | 16.2 |
+| 200%: key at the beginning / middle / end | 5.2 / 4.9 / 4.8 | 6.7 / 7.9 / 6.9 | 17.2 / 10.2 / 8.6 |
+| 200%: scroll, 400 px a frame | 1.3 | 5.0 | 13.1 |
+| 400%: key at the beginning / middle / end | 5.3 / 6.3 / 7.3 | 7.2 / 8.1 / 9.1 | 17.8 / 11.1 / 10.7 |
+| 400%: Enter at the beginning | 11.8 | 14.6 | 15.0 |
+| 400%: scroll, 400 px a frame | 2.1 | 2.6 | 11.2 |
 
 ## M1: document core
 
@@ -66,6 +83,10 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Known problems
 
+- Over the key budget: a paragraph of 100,000 letters (44 ms a key; SPEC 7.10 allows it), and a document all in 28 points at 400% on a Retina screen (52 ms). High zoom on sharp screens under Windows and Linux is not measured.
+- The slowest paste that is allowed, 2 million characters that change direction all the time, takes 6 s and 1 GB. A formatted paste between two windows of the app has no limit.
+- Linux CI does not run 18 results of `input_method_test`, which need Qt's private headers; macOS and Windows do.
+- The CI step for the benchmarks finds only crashes until it has stored values from three Linux runs.
 - Installing Qt for Windows in CI needs an unreleased aqtinstall commit, pinned in `.github/workflows/ci.yml`. Return to a release when one supports Qt 6.12.
 - The minimum Qt version, 6.8, is stated but not tested. CI and this Mac use 6.12.1.
 
