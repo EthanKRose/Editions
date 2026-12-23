@@ -1,5 +1,6 @@
 #include "core/commands/draft.h"
 #include "core/commands/resolve_revisions.h"
+#include "core/edit/block_path.h"
 #include "core/text/graphemes.h"
 #include "property/generator.h"
 #include "property/marked_blocks.h"
@@ -96,8 +97,38 @@ std::vector<std::optional<TableWidth>> widthsIn(const Document& document) {
     return result;
 }
 
-// Without what is not tracked: anchors, stories, styles, lists and comments that `like` does not have.
-Document withoutAdditions(const Document& document, const Document& like) {
+// Whether the anchor covers nothing but the end of one paragraph before another.
+bool coversNoText(const Document& document, const Anchor& anchor) {
+    const auto& [start, end] = std::pair(anchor.start, anchor.end);
+    const Ref<Paragraph> first = findParagraph(document, start.block);
+    return start.block != end.block && end.offset == 0 && first && start.offset == first->text.size();
+}
+
+// What of the anchors is compared.
+enum class Anchors : std::uint8_t {
+    All,
+    // Not what rejecting leaves by rule: comments, which are not tracked, and collapsed anchors in the place
+    // of rejected text. An opaque range that came with it collapses, and others that were so already stay,
+    // since they have no range to lose (SPEC 6.1). Or one is around the end of an old paragraph, where the
+    // end of a rejected one was that cannot be joined.
+    ButLeftovers,
+    WhichOnes, // not where they are (SPEC 6.5)
+};
+
+// Which anchors there are, each at the start of the body.
+Ref<AnchorTable> withoutRanges(const Document& document) {
+    const BlockId first = storyTexts(document).front().paragraphs.front()->id;
+    std::vector<AnchorRecord> records;
+    for (std::size_t i = 0; i < document.anchors->size(); ++i) {
+        records.push_back(document.anchors->at(i));
+        records.back().anchor.start = records.back().anchor.end = {first, 0};
+    }
+    return ref(AnchorTable(std::move(records)));
+}
+
+// Without what is not tracked: stories with their anchors, styles, lists and comments that `like` does not
+// have.
+Document withoutAdditions(const Document& document, const Document& like, Anchors compared) {
     Document result = document;
     std::vector<Ref<Story>> stories;
     for (const Ref<Story>& story : document.stories->all())
@@ -105,10 +136,18 @@ Document withoutAdditions(const Document& document, const Document& like) {
             stories.push_back(story);
     result.stories = ref(StoryMap(std::move(stories)));
     std::vector<AnchorRecord> anchors;
-    for (std::size_t i = 0; i < document.anchors->size(); ++i)
-        if (const AnchorRecord record = document.anchors->at(i); like.anchors->find(record.anchor.id))
+    for (std::size_t i = 0; i < document.anchors->size(); ++i) {
+        const AnchorRecord record = document.anchors->at(i);
+        const auto& [id, kind, start, end] = record.anchor;
+        const bool isLeftover =
+            compared == Anchors::ButLeftovers && !like.anchors->find(id) &&
+            (kind == AnchorKind::CommentRange || start == end || coversNoText(document, record.anchor));
+        if (!isLeftover && findNode(result, start.block))
             anchors.push_back(record);
+    }
     result.anchors = ref(AnchorTable(std::move(anchors)));
+    if (compared == Anchors::WhichOnes)
+        result.anchors = withoutRanges(result);
     result.styles = like.styles;
     result.numbering = like.numbering;
     result.comments = like.comments;
@@ -130,13 +169,12 @@ bool isNear(const std::optional<TableWidth>& one, const std::optional<TableWidth
     return one->value - other->value <= nearly && other->value - one->value <= nearly;
 }
 
-// What is different, or nothing only if nothing is. The comparison decides that, never the printed form.
-// `like` is the document before the edits.
-std::string difference(const Document& is, const Document& wanted, const Document& like, bool withAnchors) {
-    Document a = withoutAdditions(is, like);
-    Document b = withoutAdditions(wanted, like);
-    if (!withAnchors)
-        a.anchors = b.anchors = emptyOf<AnchorTable>();
+// What is different, or nothing if nothing is but what may be: what withoutAdditions() leaves out, which
+// haveSameAdditions() compares for the accept law, the anchors that `compared` names, and a little rounding
+// of widths. The comparison decides, never the printed form. `like`: the document that has no additions.
+std::string difference(const Document& is, const Document& wanted, const Document& like, Anchors compared) {
+    Document a = withoutAdditions(is, like, compared);
+    Document b = withoutAdditions(wanted, like, compared);
     if (equalIgnoringBlockIds(a, b))
         return {};
     const bool areNear = std::ranges::equal(widthsIn(a), widthsIn(b), isNear);
@@ -154,8 +192,8 @@ std::string difference(const Document& is, const Document& wanted, const Documen
     std::istringstream left(printDocument(a, {}));
     std::istringstream right(printDocument(b, {}));
     std::string lines;
-    for (std::string one, other; std::getline(left, one) && std::getline(right, other);)
-        if (one != other)
+    for (std::string one, other; left || right; one.clear(), other.clear())
+        if (std::getline(left, one), std::getline(right, other); one != other)
             lines.append("\nis        ").append(one).append("\nshould be ").append(other);
     return result + (lines.empty() ? " in something that the printed form does not show" : lines);
 }
@@ -167,7 +205,8 @@ void rejectAll(Session& session, const Document& start) {
     const Document marked = session.editor.document();
     const Transaction transaction = resolveRevisions(session.editor.context(), {}, Resolution::Reject);
     session.run(transaction);
-    if (const std::string wrong = difference(session.editor.document(), start, start, true); !wrong.empty())
+    if (const std::string wrong = difference(session.editor.document(), start, start, Anchors::ButLeftovers);
+        !wrong.empty())
         session.fail("rejecting all does not give the document from before:" + wrong);
     if (transaction.steps.empty())
         return;
@@ -199,9 +238,10 @@ bool pastesInLine(const Editor& editor) {
     return isInControl(copy.document(), caret.block, caret.offset, caret.offset);
 }
 
-// The document with each hidden bookmark's name used once more, outside the story with the selection. Text
-// that a tracked paste replaces keeps its bookmarks until that is accepted, so what is pasted gets new names
-// (SPEC 5.5), while an untracked paste can use the old ones again. With this both have to give new ones.
+// The document with each bookmark's name used once more, outside the story with the selection. Text that a
+// tracked paste replaces keeps its bookmarks until that is accepted, so what is pasted gets new names, or is
+// dropped if it is not hidden (SPEC 5.5), while an untracked paste can use the old names again. With this
+// neither can.
 Document withNamesTaken(const Document& document, const Selection& selection) {
     std::vector<AnchorRecord> records;
     std::uint64_t last = 0;
@@ -215,7 +255,7 @@ Document withNamesTaken(const Document& document, const Selection& selection) {
             std::ranges::find(text.paragraphs, selection.head.block, &Paragraph::id) == text.paragraphs.end())
             elsewhere = text.paragraphs.front()->id;
     for (std::size_t i = 0; i < document.anchors->size(); ++i)
-        if (const Ref<AnchorPayload>& payload = document.anchors->payload(i); payload->name.starts_with(u'_'))
+        if (const Ref<AnchorPayload>& payload = document.anchors->payload(i); !payload->name.empty())
             records.push_back({{{++last}, AnchorKind::Bookmark, {elsewhere, 0}, {elsewhere, 0}}, payload});
     Document result = document;
     result.anchors = ref(AnchorTable(std::move(records)));
@@ -276,6 +316,63 @@ bool isTrackable(const std::string& name, const Document& before, const Edited& 
     return !area || tracked_edits::haveCells(*area);
 }
 
+// The document with the anchors that `before` does not have numbered in their order: a tracked edit may use
+// up other IDs.
+Document withNewIds(const Document& document, const Document& before) {
+    std::uint64_t last = 1'000'000'000;
+    std::vector<AnchorRecord> records;
+    for (std::size_t i = 0; i < document.anchors->size(); ++i) {
+        records.push_back(document.anchors->at(i));
+        if (!before.anchors->find(records.back().anchor.id))
+            records.back().anchor.id = {++last};
+    }
+    Document result = document;
+    result.anchors = ref(AnchorTable(std::move(records)));
+    return result;
+}
+
+// Whether the anchor has a field marker in it.
+bool coversMarker(const Document& document, const Anchor& anchor) {
+    bool isInside = false;
+    for (const StoryText& text : storyTexts(document))
+        for (const Paragraph* paragraph : text.paragraphs) {
+            const std::uint32_t from = paragraph->id == anchor.start.block ? anchor.start.offset : 0;
+            const auto length = static_cast<std::uint32_t>(paragraph->text.size());
+            const std::uint32_t to = paragraph->id == anchor.end.block ? anchor.end.offset : length;
+            isInside = isInside || paragraph->id == anchor.start.block;
+            for (std::uint32_t at = from; isInside && at < to; ++at)
+                if (markerAt(*paragraph, at) != MarkerRole::None)
+                    return true;
+            isInside = isInside && paragraph->id != anchor.end.block;
+        }
+    return false;
+}
+
+// Without the old anchors that only one result of a replacement has, by rule. Tracked, the new text comes
+// behind the deleted text, or before the paragraph that the selection ends at the start of. So another anchor
+// may be left around nothing else than the new text, and is kept, while the untracked one is lost with the
+// text (SPEC 6.1). A content control around just the replaced text is the other way round, and so is an
+// anchor of which only a paragraph end is left: its start does not go to the paragraph before the deleted one
+// if the new text is between them. The same goes for one with a field marker in it: the markers of a field go
+// together, so more may go than was selected.
+Document withoutOldOnes(const Document& document, const Document& other, const Document& before,
+                        bool isTracked) {
+    std::vector<AnchorRecord> records;
+    for (std::size_t i = 0; i < document.anchors->size(); ++i) {
+        const AnchorRecord record = document.anchors->at(i);
+        const auto& [id, kind, start, end] = record.anchor;
+        const std::optional<AnchorRecord> old = before.anchors->find(id);
+        const bool isExempt = old && !other.anchors->find(id) && start != end &&
+                              (isTracked || kind == AnchorKind::InlineWrapper ||
+                               coversNoText(document, record.anchor) || coversMarker(before, old->anchor));
+        if (!isExempt)
+            records.push_back(record);
+    }
+    Document result = document;
+    result.anchors = ref(AnchorTable(std::move(records)));
+    return result;
+}
+
 // Before each command does its work without tracking, it does it on two copies.
 EditCommand compared(const EditCommand& edit) {
     EditCommand result = edit;
@@ -293,8 +390,15 @@ EditCommand compared(const EditCommand& edit) {
             return;
         const bool isReplacement = std::ranges::find(replacements, command.name) != replacements.end() &&
                                    (plain->at.anchor != plain->at.head || command.name == "input method");
+        Document is = tracked->document;
+        Document wanted = plain->document;
+        if (isReplacement) {
+            is = withoutOldOnes(tracked->document, plain->document, before, true);
+            wanted = withoutOldOnes(plain->document, tracked->document, before, false);
+        }
         const std::string wrong =
-            difference(tracked->document, plain->document, plain->document, !isReplacement);
+            difference(withNewIds(is, before), withNewIds(wanted, before), plain->document,
+                       isReplacement ? Anchors::WhichOnes : Anchors::All);
         if (!wrong.empty())
             session.fail("the accepted edit is not the untracked one:" + wrong);
         else if (!haveSameAdditions(tracked->document, plain->document))
@@ -535,7 +639,8 @@ void resolve(Session& session, const RevisionFilter& filter, Resolution resoluti
     const Document wanted = isAccept ? revision_model::accepted(before) : revision_model::rejected(before);
     if (!hasBrokenField(before, wanted) && !equalIgnoringBlockIds(revision_model::comparable(after, before),
                                                                   revision_model::comparable(wanted, before)))
-        session.fail("not what the plain model gives:" + difference(after, wanted, before, false));
+        session.fail("not what the plain model gives:" +
+                     difference(after, wanted, before, Anchors::WhichOnes));
 }
 
 RevisionFilter chooseFilter(Session& session, const Choices& choices, bool withRange) {
@@ -577,7 +682,7 @@ TEST_CASE("the laws see every difference between two documents") {
         const Document other = withBody(
             like, body(like).replace(0, ref(std::move(paragraph))).replace(1, ref(std::move(table))));
         REQUIRE_FALSE(equalIgnoringBlockIds(other, like));
-        return difference(other, like, like, true);
+        return difference(other, like, like, Anchors::All);
     };
     const auto withLook = [&changed](const RunProps& look) {
         return changed([&look](Paragraph& paragraph, Table&) { paragraph.runs.at(0).props = ref(look); });
@@ -591,6 +696,21 @@ TEST_CASE("the laws see every difference between two documents") {
     CHECK(withProps(only(&ParagraphProps::indentFirstLine, -fromPoints(18))).find("-18") !=
           std::string::npos);
     CHECK(withProps(only(&ParagraphProps::spaceBefore, fromPoints(12))).find("12") != std::string::npos);
+    // Anchors that only one of them has, or with another name.
+    const Document plain = parse(u"{abc}").document;
+    const auto named = [&plain](std::u16string name) {
+        Document result = plain;
+        const Anchor place{
+            {1}, AnchorKind::Bookmark, {blockId(body(plain).at(0)), 0}, {blockId(body(plain).at(0)), 2}};
+        result.anchors = ref(AnchorTable({{place, ref(AnchorPayload{std::move(name), {}, {}})}}));
+        return result;
+    };
+    for (const Anchors compared : {Anchors::All, Anchors::ButLeftovers, Anchors::WhichOnes}) {
+        CHECK_FALSE(difference(named(u"a"), plain, plain, compared).empty());
+        CHECK_FALSE(difference(plain, named(u"a"), plain, compared).empty());
+        CHECK_FALSE(difference(named(u"a"), named(u"b"), plain, compared).empty());
+        CHECK(difference(named(u"a"), named(u"a"), plain, compared).empty());
+    }
     // What the notation has no sign for.
     CHECK_FALSE(withLook(only(&RunProps::strike, true)).empty());
     CHECK_FALSE(changed([](Paragraph&, Table& table) {
