@@ -15,6 +15,8 @@ de_add_library(de_core DIR src/core ALLOWED utf8proc)
 target_link_libraries(de_core PRIVATE utf8proc)
 de_add_library(de_layout DIR src/layout ALLOWED de_core)
 target_link_libraries(de_layout INTERFACE de_core)  # PUBLIC once src/layout holds a .cpp file
+de_add_library(de_platform DIR src/platform ALLOWED de_core de_layout Qt6::Gui QT_ALLOWED)
+target_link_libraries(de_platform PUBLIC de_layout PRIVATE Qt6::Gui)
 de_add_library(de_app DIR src/app ALLOWED Qt6::Widgets QT_ALLOWED)
 target_link_libraries(de_app PRIVATE Qt6::Widgets)
 
@@ -84,6 +86,17 @@ if(BUILD_TESTING)
     target_link_libraries(de_layout_tests PRIVATE de_layout Catch2::Catch2WithMain)
     de_set_warnings(de_layout_tests)
     catch_discover_tests(de_layout_tests TEST_PREFIX "layout: " PROPERTIES TIMEOUT 120)
+
+    add_executable(de_platform_tests tests/platform/main.cpp tests/platform/shaping_hostile_test.cpp
+        tests/platform/shaping_test.cpp)
+    target_link_libraries(de_platform_tests PRIVATE de_platform Qt6::Gui Catch2::Catch2)
+    target_compile_definitions(de_platform_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
+    de_set_warnings(de_platform_tests)
+    catch_discover_tests(de_platform_tests TEST_PREFIX "platform: " PROPERTIES TIMEOUT 120)
+    if(WIN32)  # offscreen shapes with FreeType there, but the app with DirectWrite
+        add_test(NAME platform_directwrite COMMAND de_platform_tests)
+        set_tests_properties(platform_directwrite PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=windows TIMEOUT 600)
+    endif()
 
     # Random edits. The sequences are shared out among several test cases, so that CTest runs them in parallel.
     add_executable(de_property_tests
