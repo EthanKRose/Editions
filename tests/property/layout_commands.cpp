@@ -87,8 +87,10 @@ void formatSections(Session& session, const Choices& choices) {
     const auto& [name, patch] = patches.at(choices.pick(0, patches.size()));
     const bool isAll = choices.pick(0, 3) == 2;
     session.note(name + (isAll ? " of all" : ""));
+    const std::size_t section = choices.pick(2, 6); // or the selected ones, or none
     session.run(applySectionProps(session.editor.context(), patch,
-                                  isAll ? SectionScope::Document : SectionScope::Selected));
+                                  isAll ? SectionScope::Document : SectionScope::Selected,
+                                  section < 3 ? std::optional(section) : std::nullopt));
 }
 
 // Often in the body, where alone it works.

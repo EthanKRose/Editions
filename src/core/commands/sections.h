@@ -35,10 +35,15 @@ enum class SectionScope : std::uint8_t { Selected, Document };
 
 // Changes the sections that the selection touches, or all. It does not change which headers and footers they
 // have: that is for the commands below. The selection stays. Tracked as SPEC 6.4 says.
-Transaction applySectionProps(const EditContext& context, const SectionPropsPatch& patch, SectionScope scope);
+//
+// With the scope Selected, `section` says which one is meant instead. Give it for a place in a header or
+// footer that several sections show: the selection does not say on whose page the user is.
+Transaction applySectionProps(const EditContext& context, const SectionPropsPatch& patch, SectionScope scope,
+                              std::optional<std::size_t> section = {});
 
 // What these sections share, empty where they differ or say nothing. Without headers, footers and notes.
-SectionProps sectionLookOf(const EditContext& context, SectionScope scope);
+SectionProps sectionLookOf(const EditContext& context, SectionScope scope,
+                           std::optional<std::size_t> section = {});
 
 // Whether the document has other headers and footers for even pages. Not tracked.
 Transaction setEvenAndOddHeaders(const EditContext& context, bool areDifferent);

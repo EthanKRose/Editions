@@ -86,11 +86,13 @@ Step stepFor(const Document& document, const SectionEnd& section, SectionProps n
     return SetBlockAttrs{paragraph->id, ParagraphAttrs{paragraph->props, paragraph->propsChange, mark}};
 }
 
-// The numbers of the sections, from the first to behind the last.
+// The numbers of the sections, from the first to behind the last. None if the one asked for is not there.
 std::pair<std::size_t, std::size_t> touched(const EditContext& context, SectionScope scope,
-                                            std::size_t count) {
+                                            std::optional<std::size_t> section, std::size_t count) {
     if (scope == SectionScope::Document)
         return {0, count};
+    if (section)
+        return *section < count ? std::pair(*section, *section + 1) : std::pair(count, count);
     const std::size_t anchor = sectionAt(context.document, context.selection.anchor);
     const std::size_t head = sectionAt(context.document, context.selection.head);
     return {std::min(anchor, head), std::max(anchor, head) + 1};
@@ -262,10 +264,10 @@ void Draft::keepHeaders() {
 
 // --- Properties
 
-Transaction applySectionProps(const EditContext& context, const SectionPropsPatch& patch,
-                              SectionScope scope) {
+Transaction applySectionProps(const EditContext& context, const SectionPropsPatch& patch, SectionScope scope,
+                              std::optional<std::size_t> section) {
     const std::vector<SectionEnd> sections = sectionsOf(context.document);
-    const auto [first, end] = touched(context, scope, sections.size());
+    const auto [first, end] = touched(context, scope, section, sections.size());
     Revisions revisions(context);
     Transaction result{{}, context.selection, UndoLabel::SectionFormat};
     for (std::size_t i = first; i < end; ++i) {
@@ -280,9 +282,12 @@ Transaction applySectionProps(const EditContext& context, const SectionPropsPatc
     return result.steps.empty() ? Transaction{} : result;
 }
 
-SectionProps sectionLookOf(const EditContext& context, SectionScope scope) {
+SectionProps sectionLookOf(const EditContext& context, SectionScope scope,
+                           std::optional<std::size_t> section) {
     const std::vector<SectionEnd> sections = sectionsOf(context.document);
-    const auto [first, end] = touched(context, scope, sections.size());
+    const auto [first, end] = touched(context, scope, section, sections.size());
+    if (first == end)
+        return {};
     SectionProps result = *sections[first].props;
     for (std::size_t i = first + 1; i < end; ++i)
         keepCommon(result, *sections[i].props);

@@ -198,6 +198,24 @@ TEST_CASE("the look of sections has what they share") {
 
 // --- Breaks
 
+TEST_CASE("in a header that several sections show the caller says which one is meant") {
+    Session s(u"{a^}S {b}S {c}");
+    s.edit(0); // the caret is in it now
+    const auto change = [&s](SectionScope scope, std::size_t section) {
+        s.run(applySectionProps(s.editor->context(), SectionPropsPatch().set(&SectionProps::pageWidth, 9),
+                                scope, section));
+        std::vector<Emu> result;
+        for (const SectionEnd& each : sectionsOf(s.document()))
+            result.push_back(widthOf(each.props));
+        return result;
+    };
+    CHECK(sectionLookOf(s.editor->context(), SectionScope::Selected, 1).pageWidth == 2);
+    CHECK(sectionLookOf(s.editor->context(), SectionScope::Selected, 3) == SectionProps{});
+    CHECK(change(SectionScope::Selected, 3) == std::vector<Emu>{1, 2, 3}); // there is none
+    CHECK(change(SectionScope::Selected, 1) == std::vector<Emu>{1, 9, 3});
+    CHECK(change(SectionScope::Document, 1) == std::vector<Emu>{9, 9, 9});
+}
+
 TEST_CASE("a page break replaces the selection") {
     check(u"{a[b]c}", pageBreak, u"{a%^c}");
     check(u"{^}", pageBreak, u"{%^}");
