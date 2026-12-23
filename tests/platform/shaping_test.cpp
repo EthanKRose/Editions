@@ -506,6 +506,29 @@ TEST_CASE("a size changes every length in proportion, and spans keep their own")
     CHECK(shaper->line(*spanned, 1, 3).ascent == shaper->metrics(font(u"Noto Serif")).ascent);
 }
 
+TEST_CASE("spans that differ in nothing or in language only are shaped as one") {
+    std::vector<StyledSpan> spans{
+        {0, 1, font(u"Noto Sans")}, {1, 3, font(u"Noto Sans")}, {3, 6, font(u"Noto Sans")}};
+    spans[1].language = "de";
+    check(u"AVffi", spans, ltr,
+          {{u"Noto Sans",
+            false,
+            {{0, 599, {{36}}}, {1, 600, {{57}}}, {2, 946 / 3.0, {{1656}}}, {3, 946 / 3.0}, {4, 946 / 3.0}}}});
+
+    // Another spacing, size or weight ends the pair.
+    const auto shaper = makeQtTextShaper();
+    for (int difference = 0; difference < 3; ++difference) {
+        std::vector<StyledSpan> pair{{0, 1, font(u"Noto Sans")}, {1, 2, font(u"Noto Sans")}};
+        if (difference == 0)
+            pair[1].letterSpacing = 1;
+        else if (difference == 1)
+            pair[1].font.size += 1;
+        else
+            pair[1].font.weight = 401;
+        CHECK(closeTo(shaper->clusters(*shaper->shape(u"AV", pair, ltr))[0].advance, fromUnits(639)));
+    }
+}
+
 TEST_CASE("the metrics come from the font") {
     const auto shaper = makeQtTextShaper();
     const FontMetrics sans = shaper->metrics(font(u"Noto Sans"));

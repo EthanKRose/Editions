@@ -270,8 +270,12 @@ void QtTextShaper::addClusters(ShapedParagraph& shaped, std::span<const StyledSp
     const auto addStyle = [&](const FontRequest& font, Emu spacing) {
         FontRequest request = font;
         request.size = std::clamp(font.size, minSize, maxSize);
+        const Emu letterSpacing = std::clamp(spacing, -maxSpacing, maxSpacing);
+        if (!shaped.styles.empty() && shaped.styles.back().font == request &&
+            shaped.styles.back().letterSpacing == letterSpacing)
+            return; // goes on: kerning and ligatures reach over the end of a span
         const FontMetrics measures = metrics(request);
-        shaped.styles.push_back({std::move(request), std::clamp(spacing, -maxSpacing, maxSpacing), measures});
+        shaped.styles.push_back({std::move(request), letterSpacing, measures});
     };
     std::size_t next = 0; // the next span to use
     std::size_t covered = 0;
