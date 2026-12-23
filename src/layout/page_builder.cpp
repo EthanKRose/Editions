@@ -324,7 +324,9 @@ private:
     // The boxes of the pieces of a page that ends before `next`. Each reaches to the next one that shares it.
     std::vector<std::optional<ParagraphBox>> boxesOf(const Place& next) {
         std::vector<std::optional<ParagraphBox>> result(pieces_.size());
+        std::optional<ParagraphBox> below;
         for (std::size_t i = pieces_.size(); i-- > 0;) { // from the end, as each needs to know the one below
+            const std::optional<ParagraphBox> lower = std::exchange(below, std::nullopt);
             const Piece& piece = pieces_[i];
             const Flow& flow = flowOf(piece.first.leaf);
             if (!hasBox(*flow.props))
@@ -348,15 +350,15 @@ private:
             const bool isLast = i + 1 == pieces_.size();
             const bool isOpen = isLast
                                     ? piece.first.leaf == next.leaf || isJoined(piece.first.leaf, next.leaf)
-                                    : result[i + 1] && result[i + 1]->goesOn;
+                                    : lower && lower->goesOn;
             if (!isOpen) {
                 box.bottom = flow.props->borderBottom.value_or(Border());
                 end += roomOf(box.bottom);
-            } else if (!isLast) {
-                end = pieces_[i + 1].y - piece.y + result[i + 1]->rect.y;
+            } else if (lower) {
+                end = pieces_[i + 1].y - piece.y + lower->rect.y;
             }
             box.rect.height = end - box.rect.y;
-            result[i] = box;
+            result[i] = below = box;
         }
         return result;
     }

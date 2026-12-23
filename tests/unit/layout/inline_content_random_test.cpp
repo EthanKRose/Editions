@@ -110,9 +110,9 @@ private:
     // In capitals, if the look asks for it. A mark is as small as the letter before it in the same run.
     void addText(char16_t c, SpanLook look) {
         const RunProps& props = *look.props;
-        const bool isSmall = props.smallCaps.value() && !props.caps.value();
-        const std::u16string shown =
-            props.caps.value() || isSmall ? upperCase({&c, 1}).text : std::u16string(1, c);
+        const bool isLarge = props.caps.value_or(false);
+        const bool isSmall = props.smallCaps.value_or(false) && !isLarge;
+        const std::u16string shown = isLarge || isSmall ? upperCase({&c, 1}).text : std::u16string(1, c);
         const bool isMark = (c >= 0x300 && c < 0x370) || (c >= 0x591 && c < 0x5BE) || c == 0x200D;
         look.isSmall = isSmall && (isMark && isJoined_ ? looks.back().isSmall : shown[0] != c);
         text += shown;

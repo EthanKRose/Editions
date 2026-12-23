@@ -57,8 +57,8 @@ std::vector<ExpectedLeaf> leavesOf(const Document& document) {
             isNewSection = false;
         }
     });
-    if (!hasText)
-        result.push_back(lastHidden.value());
+    if (!hasText && lastHidden)
+        result.push_back(*lastHidden);
     return result;
 }
 
@@ -164,38 +164,41 @@ void checkPageEnds(const LayoutState& state, const std::vector<Shown>& lines,
 // Each part of a box goes around its lines, and meets the parts above and below of the same box.
 std::size_t checkBoxes(const LayoutState& state) {
     std::size_t joined = 0;
-    const auto topOf = [](const PlacedFragment& item) { return item.origin.y + item.fragment->box->rect.y; };
-    const auto endOf = [&](const PlacedFragment& item) {
-        return topOf(item) + item.fragment->box->rect.height;
-    };
     for (const Ref<PageLayout>& page : state.pages) {
+        std::optional<ParagraphBox> above; // of the fragment before
+        Emu aboveEnd = 0;
+        Border aboveBottom;
         for (std::size_t i = 0; i < page->items.size(); ++i) {
             const PlacedFragment& item = page->items[i];
             const Fragment& shown = *item.fragment;
             REQUIRE(shown.box.has_value() == (shown.props && hasBox(*shown.props)));
-            const PlacedFragment* above = i > 0 ? &page->items[i - 1] : nullptr;
-            const bool isBelowBox = above && above->fragment->box;
-            if (!shown.box)
+            if (!shown.box) {
+                above.reset();
                 continue;
-            const PlacedLine& last = shown.lines.back();
-            REQUIRE(topOf(item) <= item.origin.y);
-            REQUIRE(endOf(item) >= item.origin.y + last.y + last.line->height);
-            if (!above) {
-                REQUIRE(shown.box->goesOn == (page->start.isInBox || page->start.offset > 0));
-                REQUIRE((!shown.box->goesOn || topOf(item) == page->body.rect.y));
-            } else if (shown.box->goesOn) {
-                REQUIRE(isBelowBox);
-                const ParagraphBox& upper = *above->fragment->box;
-                REQUIRE(endOf(*above) == topOf(item));
-                REQUIRE(upper.bottom == Border{});
-                REQUIRE((upper.rect.x == shown.box->rect.x && upper.rect.width == shown.box->rect.width));
-                REQUIRE((upper.left == shown.box->left && upper.right == shown.box->right));
-                ++joined;
-            } else if (isBelowBox) {
-                REQUIRE(endOf(*above) <= topOf(item));
-                const Border bottom = above->fragment->props->borderBottom.value_or(Border());
-                REQUIRE(above->fragment->box->bottom == bottom);
             }
+            const ParagraphBox& box = *shown.box;
+            const Emu top = item.origin.y + box.rect.y, end = top + box.rect.height;
+            const PlacedLine& last = shown.lines.back();
+            REQUIRE(top <= item.origin.y);
+            REQUIRE(end >= item.origin.y + last.y + last.line->height);
+            if (i == 0) {
+                REQUIRE(box.goesOn == (page->start.isInBox || page->start.offset > 0));
+                REQUIRE((!box.goesOn || top == page->body.rect.y));
+            } else if (!above) {
+                REQUIRE_FALSE(box.goesOn);
+            } else if (box.goesOn) {
+                REQUIRE(aboveEnd == top);
+                REQUIRE(above->bottom == Border{});
+                REQUIRE((above->rect.x == box.rect.x && above->rect.width == box.rect.width));
+                REQUIRE((above->left == box.left && above->right == box.right));
+                ++joined;
+            } else {
+                REQUIRE(aboveEnd <= top);
+                REQUIRE(above->bottom == aboveBottom);
+            }
+            above = box;
+            aboveEnd = end;
+            aboveBottom = shown.props->borderBottom.value_or(Border());
         }
     }
     return joined;

@@ -86,7 +86,7 @@ TEST_CASE("lines are made again only if something changed that they depend on") 
 
 TEST_CASE("the width of letters and kerning count for the lines") {
     Asked asked;
-    const auto in = [](RunProps props) { return doc(p({r(u"AV", props)})); };
+    const auto in = [](const RunProps& props) { return doc(p({r(u"AV", props)})); };
     CHECK(asked.makes(in({})));
     CHECK(asked.makes(in(only(&RunProps::scalePercent, 150u))));
     CHECK(asked.makes(in(only(&RunProps::kerningFrom, pt(1)))));

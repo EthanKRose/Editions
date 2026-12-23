@@ -50,8 +50,8 @@ public:
     int width(const Border& border) const {
         return std::max(1, qRound(toPoints(lineWidth(border)) * scale_));
     }
-    // How far the lines before this one of a border reach in, where another border meets it. If that one has
-    // more lines, they go on to the last of this one.
+    // How far inside of this border the line with this number of another one ends where they meet, so that
+    // the lines of both are nested. One that has no partner here ends at the last line.
     int inset(const Border& border, int line) const {
         return 2 * std::min(line, std::max(lineCount(border) - 1, 0)) * width(border);
     }

@@ -266,7 +266,7 @@ TEST_CASE("a change of borders reaches the neighbours, also on other pages") {
     editing.to(full);
     REQUIRE(editing.state.pages.size() == 4);
     CHECK(editing.to(withProps(full, 3, {})) >= 2);
-    CHECK(editing.state.pages.at(1)->items.at(0).fragment->box->bottom == line());
+    CHECK(editing.state.pages.at(1)->items.at(0).fragment->box.value_or(ParagraphBox()).bottom == line());
 }
 
 TEST_CASE("a paragraph that only made room for a border has a say in where the page before it ends") {

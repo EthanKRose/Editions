@@ -299,9 +299,9 @@ TEST_CASE("paint: shading of text lies behind it and behind its highlight") {
 
 TEST_CASE("paint: borders and shading of a paragraph lie around and behind it") {
     ParagraphProps props = boxed();
-    for (const auto side : {&ParagraphProps::borderTop, &ParagraphProps::borderBottom,
-                            &ParagraphProps::borderStart, &ParagraphProps::borderEnd})
-        (props.*side)->color = redText;
+    Border redLine = line();
+    redLine.color = redText;
+    props.borderTop = props.borderBottom = props.borderStart = props.borderEnd = redLine;
     props.shading = filled();
     const QImage image = paintedPage(with(props, p(u"H")), p(u"H"));
     const LayoutState state = laidOut(doc(with(props, p(u"H")), p(u"H")));
@@ -399,7 +399,7 @@ TEST_CASE("paint: borders are whole pixels thick on each side at any zoom") {
             return count;
         };
         const int x = image.width() / 2, expected = std::max(1, static_cast<int>(std::lround(scale / 2)));
-        const Rect& box = item(state, 0).fragment->box->rect;
+        const Rect box = found(item(state, 0).fragment->box).rect;
         const int y = static_cast<int>(toPoints(item(state, 0).origin.y + box.y + box.height / 2) * scale);
         CHECK(thickness({x, 0}, {0, 1}) == expected);
         CHECK(thickness({x, image.height() - 1}, {0, -1}) == expected);
