@@ -17,3 +17,13 @@ if(DE_SANITIZE)
     add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
     add_link_options(-fsanitize=address,undefined)
 endif()
+
+# ThreadSanitizer cannot be combined with the others. Qt itself is not instrumented.
+option(DE_SANITIZE_THREADS "Build with ThreadSanitizer" OFF)
+if(DE_SANITIZE_THREADS)
+    if(MSVC OR DE_SANITIZE)
+        message(FATAL_ERROR "DE_SANITIZE_THREADS needs GCC or Clang, and DE_SANITIZE off")
+    endif()
+    add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=thread)
+endif()

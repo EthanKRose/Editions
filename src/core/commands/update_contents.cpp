@@ -116,6 +116,7 @@ std::vector<Heading> headingsOf(const Document& document, const Selector& select
     std::vector<Heading> result;
     const FieldValues values = computeFieldValues(document);
     StyleResolver resolver;
+    HiddenRuns hidden(document);
     walkPlaced(
         document.stories->body()->blocks, {},
         [&](const Paragraph& paragraph, const TablePlace& place) {
@@ -124,7 +125,7 @@ std::vector<Heading> headingsOf(const Document& document, const Selector& select
             const auto level = selector.levelOf(*resolver.paragraph(document, paragraph.props, place));
             if (!level)
                 return;
-            if (std::u16string text = headingText(paragraph, values); !text.empty())
+            if (std::u16string text = headingText(paragraph, place, values, hidden); !text.empty())
                 result.push_back({paragraph.id, static_cast<std::uint32_t>(paragraph.text.size()), *level,
                                   std::move(text)});
         },
@@ -203,16 +204,20 @@ std::array<StyleId, levelCount + 1> entryStyles(Draft& draft, const std::vector<
 }
 
 // What the page numbers in the old list show, by bookmark.
-std::unordered_map<std::u16string, std::u16string> pageNumbers(const FieldBlock& contents) {
+std::unordered_map<std::u16string, std::u16string>
+pageNumbers(const Document& document, const FieldBlock& contents, const TablePlace& around) {
     std::unordered_map<std::u16string, std::u16string> result;
-    walk(contents.children, [&result](BlockId /*id*/, const Paragraph* paragraph) {
-        if (!paragraph)
-            return;
-        for (const InlineObject& object : paragraph->objects)
-            if (const auto* field = std::get_if<Ref<Field>>(&object);
-                field && (*field)->spec.kind == FieldKind::PageRef)
-                result.try_emplace((*field)->spec.target, savedText(**field));
-    });
+    HiddenRuns hidden(document);
+    walkPlaced(
+        contents.children, around,
+        [&](const Paragraph& paragraph, const TablePlace& place) {
+            for (const InlineObject& object : paragraph.objects)
+                if (const auto* field = std::get_if<Ref<Field>>(&object);
+                    field && (*field)->spec.kind == FieldKind::PageRef)
+                    result.try_emplace((*field)->spec.target,
+                                       savedText(**field, paragraph.props, place, hidden));
+        },
+        [](const auto& /*node*/) { return true; });
     return result;
 }
 
@@ -235,7 +240,7 @@ Ref<Field> pageField(const std::u16string& bookmark, bool isLinked, std::u16stri
 }
 
 std::vector<Paragraph> entriesFor(Draft& draft, const std::vector<Heading>& headings,
-                                  const Selector& selector, const FieldBlock& old, Emu textWidth,
+                                  const Selector& selector, const FieldBlock& old, const BlockPath& path,
                                   const EditContext& context) {
     if (headings.empty()) {
         Paragraph message;
@@ -243,14 +248,14 @@ std::vector<Paragraph> entriesFor(Draft& draft, const std::vector<Heading>& head
         message.runs = {plainRun(message.text.size())};
         return {std::move(message)};
     }
-    const auto styles = entryStyles(draft, headings, textWidth);
+    const auto styles = entryStyles(draft, headings, availableWidth(context.document, path, old.id));
     std::array<Ref<ParagraphProps>, levelCount + 1> looks; // shared by all entries of a level
     for (std::size_t level = 1; level <= levelCount; ++level) {
         ParagraphProps props;
         props.style = styles.at(level);
         looks.at(level) = std::make_shared<const ParagraphProps>(std::move(props));
     }
-    const auto pages = pageNumbers(old);
+    const auto pages = pageNumbers(context.document, old, tablePlace(path));
     Bookmarks bookmarks(context);
     std::vector<Paragraph> result;
     result.reserve(headings.size());
@@ -310,8 +315,7 @@ Result<Transaction> updateContents(const EditContext& context, BlockId contents)
     const Selector selector(instruction, *context.document.styles);
     const std::vector<Heading> headings = headingsOf(context.document, selector);
     Draft draft(context.document, context.selection.head);
-    std::vector<Paragraph> entries =
-        entriesFor(draft, headings, selector, old, availableWidth(context.document, path, contents), context);
+    std::vector<Paragraph> entries = entriesFor(draft, headings, selector, old, path, context);
     walk(old.children, [&entries](BlockId /*id*/, const Paragraph* paragraph) {
         if (paragraph && paragraph->mark.sectionBreak) // only the last one can have it
             entries.back().mark.sectionBreak = paragraph->mark.sectionBreak;

@@ -1,0 +1,37 @@
+{
+  "each kind with a leader": [
+    {"range": "0-28", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "ab"},
+      {"x": 10, "width": 20, "tab": "dot"},
+      {"x": 30, "width": 25, "text": "start"},
+      {"x": 55, "width": 10, "tab": "hyphen"},
+      {"x": 65, "width": 30, "text": "center"},
+      {"x": 95, "width": 20, "tab": "underscore"},
+      {"x": 115, "width": 15, "text": "end"},
+      {"x": 130, "width": 20, "tab": "middleDot"},
+      {"x": 150, "width": 30, "text": "12.345"},
+      {"x": 180, "width": 20, "tab": "heavy"},
+      {"x": 200, "width": 5, "text": "x"}]}],
+  "default stops": [
+    {"range": "0-4", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 36, "tab": "none"},
+      {"x": 36, "width": 5, "text": "a"},
+      {"x": 41, "width": 31, "tab": "none"},
+      {"x": 72, "width": 5, "text": "b"}]}],
+  "a contents entry": [
+    {"range": "0-7", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 25, "text": "Title"},
+      {"x": 25, "width": 70, "tab": "dot"},
+      {"x": 95, "width": 5, "text": "7"}]}],
+  "a contents entry of two lines": [
+    {"range": "0-20", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 100, "text": "A title that is long"}]},
+    {"range": "20-22", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 95, "tab": "dot"},
+      {"x": 95, "width": 5, "text": "7"}]}],
+  "right to left": [
+    {"range": "0-5", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 50, "width": 10, "text": "גד"},
+      {"x": 60, "width": 30, "tab": "dot"},
+      {"x": 90, "width": 10, "text": "אב"}]}]
+}

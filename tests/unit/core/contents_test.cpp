@@ -338,6 +338,40 @@ TEST_CASE("a heading shows the values of its fields in the list", "[contents]") 
           Entries{u"TOC1:Part 1\t" + mark(u'1')});
 }
 
+TEST_CASE("a contents list leaves out hidden text", "[contents]") {
+    const RunProps hidden = only(&RunProps::hidden, true);
+    CHECK(updated(builtIn(listOf(u"TOC"), heading(1, p({r(u"open"), r(u"SECRET", hidden)})),
+                          heading(1, p({r(u"SECRET", hidden)})))) == Entries{u"TOC1:open\t" + mark(u'1')});
+}
+
+TEST_CASE("a contents list leaves out text hidden by the style of the table it is in", "[contents]") {
+    const RunProps hidden = only(&RunProps::hidden, true), open = only(&RunProps::hidden, false);
+    const auto inTable = [](auto block) {
+        Table around = table(row(cell(std::move(block), p())));
+        around.props = ref(only(&TableProps::style, "Dark"));
+        return around;
+    };
+    Piece number = field(FieldKind::PageRef, u"PAGEREF _Toc5 \\h", u"_Toc5", {});
+    Field saved = *std::get<Ref<Field>>(number.objects.front());
+    saved.cached = slice({r(u"1", open), r(u"SECRET")});
+    number.objects.front() = ref(saved);
+    Document document = builtIn(inTable(listOf(u"TOC \\h", blocks(p({r(u"x\t"), number})))), // 1 to 6
+                                inTable(heading(1, p({r(u"SECRET"), r(u"open", open)}))),
+                                inTable(heading(1, p(u"SECRET"))), p());
+    StyleSheet sheet = *document.styles;
+    Style style;
+    style.id = "Dark";
+    style.kind = StyleKind::Table;
+    style.run = ref(hidden);
+    sheet.styles.push_back(ref(std::move(style)));
+    document.styles = ref(std::move(sheet));
+    Editor editor(withBookmark(document, u"_Toc5", 10), steady, epoch);
+    update(editor);
+    CHECK(entriesOf(editor.document()) == Entries{u"TOC1:!open\t_Toc5"});
+    const Paragraph& entry = get<Paragraph>(listIn(editor.document()).children, 0);
+    CHECK(std::get<Ref<Field>>(entry.objects.front())->cached.text == u"1");
+}
+
 TEST_CASE("a contents list that cannot be updated stays as it is", "[contents]") {
     for (const char16_t* instruction :
          {u"TOC \\c Figure", u"TOC \\f", u"TOC \\b part", u"TOC \\a Table", u"TOC \\l 1-3"}) {

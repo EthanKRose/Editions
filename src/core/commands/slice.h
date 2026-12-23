@@ -11,6 +11,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace de {
@@ -104,5 +106,18 @@ Result<PreparedSlice> prepareSlice(
 // `dropped`, if given, receives what was left out. With nothing to paste, the selection stays and there is no
 // step.
 Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, DropReport* dropped = nullptr);
+
+// Text without formatting, for and from other programs.
+//
+// Paragraphs, line breaks and page breaks end with a newline, cells of a table with a tab but for the last
+// one of a row. A field gives its saved result; pictures, notes and content that Editions does not understand
+// give nothing.
+std::u16string plainText(const Slice& slice);
+
+// Puts text from anywhere in the place of the selection, as one undo step, with the caret behind it. It looks
+// like typed text. CR, LF, CRLF, NEL, form feed and U+2029 end a paragraph, and the new ones get the
+// properties of that with the selection; vertical tab and U+2028 are line breaks. Characters that no document
+// may hold become U+FFFD. An Error names the limit in DocumentLimits that the text would break.
+Result<Transaction> pasteText(const EditContext& context, std::u16string_view text);
 
 } // namespace de

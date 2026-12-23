@@ -7,7 +7,8 @@ A cross-platform desktop word processor in C++20 and Qt 6 Widgets, with its own 
 
 ## Status
 
-Early development. The app opens an empty window: **it cannot edit, open or save documents yet.**
+Early development. You can type and edit text on real pages, with bold, italic, underline, alignment, undo,
+copy and paste, and zoom. **It cannot open or save documents yet:** what you write is lost when you quit.
 
 The design is in [docs/SPEC.md](docs/SPEC.md) and the milestones are in [docs/PLAN.md](docs/PLAN.md).
 

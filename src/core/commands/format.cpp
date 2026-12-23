@@ -3,6 +3,7 @@
 #include "core/commands/draft.h"
 #include "core/commands/revisions.h"
 #include "core/edit/block_path.h"
+#include "core/style/resolver.h"
 
 #include <algorithm>
 #include <array>
@@ -155,6 +156,7 @@ Ref<Paragraph> changedBy(const Paragraph& paragraph, const std::vector<Step>& st
 struct Selected {
     const Paragraph* paragraph; // held by the document, as the table is
     const Ref<Table>* table;    // the outermost one around it, or null
+    TablePlace place;           // in the innermost one
 };
 
 // As paragraphsIn(), with the tables. Recurses with the nesting of blocks, which importers and commands cap
@@ -163,32 +165,43 @@ class SelectedParagraphs {
 public:
     SelectedParagraphs(const Document& document, const Range& range) : range_(range) {
         if (const std::optional<BlockPath> path = findNode(document, range.from.block))
-            add(path->story->blocks, nullptr);
+            add(path->story->blocks, nullptr, {});
     }
     const std::vector<Selected>& all() const { return result_; }
 
 private:
-    void add(const BlockList& blocks, const Ref<Table>* table) {
+    void add(const BlockList& blocks, const Ref<Table>* table, const TablePlace& place) {
         for (const Block& block : blocks) {
             if (isPast_)
                 return;
-            std::visit([&](const auto& node) { add(node, table); }, block);
+            std::visit([&](const auto& node) { add(node, table, place); }, block);
         }
     }
-    void add(const Ref<Paragraph>& paragraph, const Ref<Table>* table) {
+    void add(const Ref<Paragraph>& paragraph, const Ref<Table>* table, const TablePlace& place) {
         if (result_.empty() && paragraph->id != range_.from.block)
             return;
-        result_.push_back({paragraph.get(), table});
+        result_.push_back({paragraph.get(), table, place});
         isPast_ = paragraph->id == range_.to.block;
     }
-    void add(const Ref<Table>& node, const Ref<Table>* table) {
-        for (const Ref<Row>& row : node->rows)
-            for (const Ref<Cell>& cell : row->cells)
-                add(cell->children, table ? table : &node);
+    void add(const Ref<Table>& node, const Ref<Table>* table, const TablePlace& /*outer*/) {
+        TablePlace place{node->props, 0, static_cast<std::uint32_t>(node->rows.size())};
+        for (const Ref<Row>& row : node->rows) {
+            place.column = 0;
+            place.columns = static_cast<std::uint32_t>(row->cells.size());
+            for (const Ref<Cell>& cell : row->cells) {
+                add(cell->children, table ? table : &node, place);
+                ++place.column;
+            }
+            ++place.row;
+        }
     }
-    void add(const Ref<Wrapper>& node, const Ref<Table>* table) { add(node->children, table); }
-    void add(const Ref<FieldBlock>& node, const Ref<Table>* table) { add(node->children, table); }
-    void add(const Ref<OpaqueBlock>& /*node*/, const Ref<Table>* /*table*/) {}
+    void add(const Ref<Wrapper>& node, const Ref<Table>* table, const TablePlace& place) {
+        add(node->children, table, place);
+    }
+    void add(const Ref<FieldBlock>& node, const Ref<Table>* table, const TablePlace& place) {
+        add(node->children, table, place);
+    }
+    void add(const Ref<OpaqueBlock>& /*node*/, const Ref<Table>* /*table*/, const TablePlace& /*place*/) {}
 
     Range range_;
     std::vector<Selected> result_;
@@ -302,7 +315,7 @@ Transaction changeParagraphs(const EditContext& context, UndoLabel label, const 
         const Paragraph* paragraph = selected.paragraph;
         if (isEndLeftOut && paragraph->id == range->to.block)
             continue;
-        std::optional<ParagraphProps> now = change(*paragraph);
+        std::optional<ParagraphProps> now = change(*paragraph, selected.place);
         if (!now || *now == *paragraph->props)
             continue;
         all.add(selected,
@@ -314,7 +327,72 @@ Transaction changeParagraphs(const EditContext& context, UndoLabel label, const 
 
 Transaction applyParagraphProps(const EditContext& context, const ParagraphPropsPatch& patch) {
     return changeParagraphs(context, UndoLabel::ParagraphFormat,
-                            [&patch](const Paragraph& paragraph) { return patch.applied(*paragraph.props); });
+                            [&patch](const Paragraph& paragraph, const TablePlace& /*place*/) {
+                                return patch.applied(*paragraph.props);
+                            });
+}
+
+Transaction alignTo(const EditContext& context, PageSide side) {
+    StyleResolver resolver;
+    return changeParagraphs(
+        context, UndoLabel::ParagraphFormat, [&](const Paragraph& paragraph, const TablePlace& place) {
+            const bool isRightToLeft =
+                resolver.paragraph(context.document, paragraph.props, place)->rightToLeft.value_or(false);
+            ParagraphProps result = *paragraph.props;
+            result.alignment = (side == PageSide::Right) != isRightToLeft ? Alignment::End : Alignment::Start;
+            return result;
+        });
+}
+
+SelectionLook lookOf(const EditContext& context) {
+    const std::optional<Range> range =
+        rangeBetween(context.document, context.selection.anchor, context.selection.head);
+    if (!range)
+        return {};
+    const auto& [from, to] = *range;
+    const SelectedParagraphs selection(context.document, *range);
+    const Selected& first = selection.all().front();
+    StyleResolver resolver;
+    const Ref<ParagraphProps> props =
+        resolver.paragraph(context.document, first.paragraph->props, first.place);
+    SelectionLook result{true, true, true, props->alignment.value_or(Alignment::Start),
+                         props->rightToLeft.value_or(false)};
+    bool isEmpty = true;
+    const auto count = [&](const Selected& selected, const Ref<RunProps>& direct) {
+        const Ref<RunProps> run =
+            resolver.run(context.document, selected.paragraph->props, direct, selected.place);
+        result.bold = result.bold && run->bold.value_or(false);
+        result.italic = result.italic && run->italic.value_or(false);
+        result.underline =
+            result.underline && run->underline && run->underline->style != UnderlineStyle::None;
+        isEmpty = false;
+    };
+
+    if (range->isEmpty()) {
+        count(first, context.typingProps
+                         ? context.typingProps
+                         : newRunAt(*first.paragraph, from.offset, from.offset, context.tracking).props);
+        return result;
+    }
+    for (const Selected& selected : selection.all()) {
+        const Paragraph& paragraph = *selected.paragraph;
+        const bool isLast = paragraph.id == to.block;
+        const std::uint32_t begin = paragraph.id == from.block ? from.offset : 0;
+        const auto end = isLast ? to.offset : static_cast<std::uint32_t>(paragraph.text.size());
+        std::uint32_t start = 0;
+        for (const Run& run : paragraph.runs) {
+            if (start < end && run.end > begin)
+                count(selected, run.props);
+            start = run.end;
+        }
+        if (paragraph.text.empty() && !isLast) // only its end is selected
+            count(selected, paragraph.mark.props);
+        if (!(result.bold || result.italic || result.underline))
+            break;
+    }
+    if (isEmpty)
+        result.bold = result.italic = result.underline = false;
+    return result;
 }
 
 Result<Transaction> applyStyle(const EditContext& context, const StyleId& id) {
@@ -323,12 +401,13 @@ Result<Transaction> applyStyle(const EditContext& context, const StyleId& id) {
         return applyRunProps(context, RunPropsPatch().set(&RunProps::style, id));
     if (!style || style->kind != StyleKind::Paragraph)
         return Error{ErrorCode::InvalidArgument, "there is no such paragraph or character style", id};
-    return changeParagraphs(context, UndoLabel::ParagraphStyle, [&id](const Paragraph& paragraph) {
-        ParagraphProps now;
-        now.style = id;
-        now.unknown = paragraph.props->unknown;
-        return now;
-    });
+    return changeParagraphs(context, UndoLabel::ParagraphStyle,
+                            [&id](const Paragraph& paragraph, const TablePlace& /*place*/) {
+                                ParagraphProps now;
+                                now.style = id;
+                                now.unknown = paragraph.props->unknown;
+                                return now;
+                            });
 }
 
 } // namespace de

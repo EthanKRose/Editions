@@ -97,18 +97,20 @@ Result<Transaction> setList(const EditContext& context, NumId list) {
     const Document& document = context.document;
     StyleResolver resolver;
     if (list == NumId{})
-        return changeParagraphs(context, UndoLabel::List, [&](const Paragraph& paragraph) {
-            return withoutList(resolver, document, paragraph);
-        });
+        return changeParagraphs(context, UndoLabel::List,
+                                [&](const Paragraph& paragraph, const TablePlace& /*place*/) {
+                                    return withoutList(resolver, document, paragraph);
+                                });
     if (!document.numbering->findInstance(list))
         return Error{ErrorCode::InvalidArgument, "there is no such list", std::to_string(list.value)};
-    return changeParagraphs(context, UndoLabel::List,
-                            [&](const Paragraph& paragraph) -> std::optional<ParagraphProps> {
-                                const ListPlace now = placeOf(resolver, document, paragraph.props);
-                                if (now.list == list)
-                                    return {};
-                                return inList(paragraph, {list, now.level});
-                            });
+    return changeParagraphs(
+        context, UndoLabel::List,
+        [&](const Paragraph& paragraph, const TablePlace& /*place*/) -> std::optional<ParagraphProps> {
+            const ListPlace now = placeOf(resolver, document, paragraph.props);
+            if (now.list == list)
+                return {};
+            return inList(paragraph, {list, now.level});
+        });
 }
 
 Transaction startList(const EditContext& context, ListKind kind) {
@@ -136,7 +138,8 @@ Transaction startList(const EditContext& context, ListKind kind) {
         target = {context.ids.next<NumId>(), 0};
 
     Transaction result = changeParagraphs(
-        context, UndoLabel::List, [&](const Paragraph& paragraph) -> std::optional<ParagraphProps> {
+        context, UndoLabel::List,
+        [&](const Paragraph& paragraph, const TablePlace& /*place*/) -> std::optional<ParagraphProps> {
             const ListPlace now = placeOf(resolver, document, paragraph.props);
             if (now.list == target.list)
                 return {};
@@ -157,7 +160,8 @@ Transaction startList(const EditContext& context, ListKind kind) {
 Transaction changeListLevel(const EditContext& context, int by) {
     StyleResolver resolver;
     return changeParagraphs(
-        context, UndoLabel::List, [&](const Paragraph& paragraph) -> std::optional<ParagraphProps> {
+        context, UndoLabel::List,
+        [&](const Paragraph& paragraph, const TablePlace& /*place*/) -> std::optional<ParagraphProps> {
             const ListPlace now = placeOf(resolver, context.document, paragraph.props);
             const std::int64_t level =
                 std::clamp<std::int64_t>(std::int64_t{now.level} + by, 0, std::int64_t{maxListLevel});

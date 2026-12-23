@@ -6,6 +6,7 @@
 #include <string_view>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 
 namespace de {
@@ -136,15 +137,28 @@ private:
             result_.shape.emplace_back(node.id, node.props);
         if constexpr (std::is_same_v<Node, Paragraph>)
             addFields(node, isDeleted);
-        if constexpr (std::is_same_v<Node, Table>)
-            for (const Ref<Row>& row : node.rows)
+        if constexpr (std::is_same_v<Node, Table>) {
+            const TablePlace outer =
+                std::exchange(place_, {node.props, 0, static_cast<std::uint32_t>(node.rows.size()), 0, 1});
+            for (const Ref<Row>& row : node.rows) {
                 addNode(*row, isDeleted || isGone(row->marks));
-        if constexpr (std::is_same_v<Node, Row>)
-            for (const Ref<Cell>& cell : node.cells)
+                ++place_.row;
+            }
+            place_ = outer;
+        }
+        if constexpr (std::is_same_v<Node, Row>) {
+            place_.column = 0;
+            place_.columns = static_cast<std::uint32_t>(node.cells.size());
+            for (const Ref<Cell>& cell : node.cells) {
                 addNode(*cell, isDeleted || isGone(cell->marks));
+                ++place_.column;
+            }
+        }
         if constexpr (requires { node.children; })
             for (const Ref<BlockList::Chunk>& chunk : node.children.chunks())
                 add(*chunk, isDeleted);
+        if constexpr (std::is_same_v<Node, Cell>)
+            result_.shape.emplace_back();
     }
 
     void addFields(const Paragraph& paragraph, bool isDeleted) {
@@ -165,10 +179,11 @@ private:
             }
         }
         result_.paragraphs.push_back(
-            {&paragraph, isDeleted, first, result_.uses.size(), firstObject, result_.objects.size()});
+            {&paragraph, isDeleted, first, result_.uses.size(), firstObject, result_.objects.size(), place_});
     }
 
     FieldSummary& result_;
+    TablePlace place_; // of what is added next
 };
 
 } // namespace

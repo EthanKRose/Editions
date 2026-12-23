@@ -70,6 +70,19 @@ const SectionProps& sectionOf(const Document& document, BlockId paragraph, Story
 
 } // namespace
 
+TablePlace tablePlace(const BlockPath& path, std::size_t level) {
+    while (level < path.levels.size() && !std::holds_alternative<Ref<Cell>>(path.levels[level].node))
+        ++level;
+    if (level == path.levels.size())
+        return {};
+    const Row& row = *std::get<Ref<Row>>(path.levels[level + 1].node);
+    const Table& table = *std::get<Ref<Table>>(path.levels[level + 2].node);
+    return {table.props, static_cast<std::uint32_t>(path.levels[level + 1].index),
+            static_cast<std::uint32_t>(table.rows.size()),
+            static_cast<std::uint32_t>(path.levels[level].index),
+            static_cast<std::uint32_t>(row.cells.size())};
+}
+
 Emu availableWidth(const Document& document, const BlockPath& path, BlockId block, std::size_t level) {
     while (level < path.levels.size() && !std::holds_alternative<Ref<Cell>>(path.levels[level].node))
         ++level;
@@ -85,11 +98,7 @@ Emu availableWidth(const Document& document, const BlockPath& path, BlockId bloc
     if (result == 0 || !widths.isUsable()) // as if all columns shared what is around the table
         result = availableWidth(document, path, block, level + 2) * static_cast<Emu>(place.span) /
                  static_cast<Emu>(widths.size());
-    const TablePlace where{table.props, static_cast<std::uint32_t>(path.levels[level + 1].index),
-                           static_cast<std::uint32_t>(table.rows.size()),
-                           static_cast<std::uint32_t>(path.levels[level].index),
-                           static_cast<std::uint32_t>(row.cells.size())};
-    const CellProps look = StyleResolver().cell(document, cell.props, where);
+    const CellProps look = StyleResolver().cell(document, cell.props, tablePlace(path, level));
     const Emu inside = result - sane(look.marginStart, 0) - sane(look.marginEnd, 0);
     return inside > 0 ? inside : result;
 }

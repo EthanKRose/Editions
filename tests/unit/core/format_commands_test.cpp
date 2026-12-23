@@ -341,6 +341,96 @@ TEST_CASE("paragraph formatting changes each paragraph that the selection touche
     check(u"Hc{^a}Sb", paragraphProps(ParagraphPropsPatch().clear(&ParagraphProps::alignment)), u"H{^a}Sb");
 }
 
+TEST_CASE("the look of a selection is that of all of its text and of its first paragraph") {
+    const auto lookAt = [](Document document, std::size_t from, std::uint32_t begin, std::size_t to,
+                           std::uint32_t end) {
+        Editor editor(std::move(document));
+        std::vector<BlockId> ids;
+        for (const auto& [id, paragraph] : paragraphsOf(editor.document()))
+            ids.push_back(id);
+        REQUIRE(editor.setSelection({{ids.at(from), begin}, {ids.at(to), end}}).ok());
+        return lookOf(editor.context());
+    };
+    const RunProps isBold = only(&RunProps::bold, true);
+    StyleSheet sheet;
+    Style strong, grid;
+    strong.id = "Heading";
+    strong.run = ref(isBold);
+    strong.paragraph = ref(only(&ParagraphProps::alignment, Alignment::Center));
+    grid.id = "Grid";
+    grid.kind = StyleKind::Table;
+    grid.run = strong.run;
+    grid.paragraph = ref(only(&ParagraphProps::rightToLeft, true));
+    sheet.styles = {ref(strong), ref(grid)};
+    Paragraph styled = p(u"styled"), empty = p(), mixed = p({r(u"ab", isBold), r(u"cd")});
+    styled.props = ref(only(&ParagraphProps::style, "Heading"));
+    empty.mark.props = ref(isBold);
+    Table table = test::table(row(cell(p(u"cell"))));
+    table.props = ref(only(&TableProps::style, "Grid"));
+    Document document = doc(mixed, styled, empty, table, p(u"end"));
+    document.styles = ref(sheet);
+
+    CHECK(lookAt(document, 0, 0, 0, 2).bold);
+    CHECK_FALSE(lookAt(document, 0, 0, 0, 3).bold);
+    CHECK_FALSE(lookAt(document, 0, 3, 0, 0).bold); // backwards
+    CHECK(lookAt(document, 0, 2, 0, 2).bold);       // like the letter before
+    CHECK_FALSE(lookAt(document, 0, 3, 0, 3).bold);
+    CHECK(lookAt(document, 0, 4, 1, 3).bold); // only the end of the first one
+    CHECK(lookAt(document, 1, 0, 3, 4).bold); // with the empty one, and the style of the table
+    CHECK_FALSE(lookAt(document, 1, 0, 4, 1).bold);
+    CHECK_FALSE(lookAt(document, 0, 4, 1, 0).bold); // no text at all
+    CHECK(lookAt(document, 2, 0, 2, 0).bold);
+    CHECK_FALSE(lookAt(document, 1, 0, 1, 2).italic);
+    CHECK(lookAt(document, 0, 4, 1, 3).alignment == Alignment::Start);
+    CHECK(lookAt(document, 1, 0, 4, 1).alignment == Alignment::Center);
+    CHECK(lookAt(document, 4, 1, 1, 0).alignment == Alignment::Center);
+    CHECK_FALSE(lookAt(document, 2, 0, 2, 0).isRightToLeft);
+    CHECK(lookAt(document, 3, 0, 3, 0).isRightToLeft);
+    CHECK(lookAt(doc(p({r(u"ab", isBold)}), p()), 0, 0, 1, 0).bold); // of the last one nothing is selected
+
+    Editor editor(document); // what is chosen for the next text
+    REQUIRE(editor.run(applyRunProps(editor.context(), RunPropsPatch().set(&RunProps::italic, true))).ok());
+    CHECK(lookOf(editor.context()).italic);
+}
+
+TEST_CASE("aligning to a side of the page counts the direction of each paragraph") {
+    // By its own properties, by its style and by the style of the table around it.
+    StyleSheet sheet;
+    Style right, grid;
+    right.id = "Right";
+    right.paragraph = ref(only(&ParagraphProps::rightToLeft, true));
+    grid.id = "Grid";
+    grid.kind = StyleKind::Table;
+    grid.paragraph = right.paragraph;
+    sheet.styles = {ref(right), ref(grid)};
+    Paragraph direct = p(u"b"), styled = p(u"c");
+    direct.props = right.paragraph;
+    styled.props = ref(only(&ParagraphProps::style, "Right"));
+    Table table = test::table(row(cell(p(u"d"))));
+    table.props = ref(only(&TableProps::style, "Grid"));
+    Document document = doc(p(u"a"), direct, styled, table, p(u"e"));
+    document.styles = ref(sheet);
+
+    Editor editor(document);
+    std::vector<BlockId> ids;
+    for (const auto& [id, paragraph] : paragraphsOf(document))
+        ids.push_back(id);
+    REQUIRE(ids.size() == 5);
+    REQUIRE(editor.setSelection({{ids.front(), 0}, {ids.back(), 1}}).ok());
+    const auto alignments = [&] {
+        std::vector<Alignment> result;
+        for (const auto& [id, paragraph] : paragraphsOf(editor.document()))
+            result.push_back(paragraph->props->alignment.value_or(Alignment::Distribute));
+        return result;
+    };
+    constexpr Alignment start = Alignment::Start, end = Alignment::End;
+    REQUIRE(editor.run(alignTo(editor.context(), PageSide::Left)).ok());
+    CHECK(alignments() == std::vector{start, end, end, end, start});
+    CHECK(editor.undoLabel() == UndoLabel::ParagraphFormat);
+    REQUIRE(editor.run(alignTo(editor.context(), PageSide::Right)).ok());
+    CHECK(alignments() == std::vector{end, start, start, start, end});
+}
+
 TEST_CASE("paragraph formatting keeps a tracked change of the paragraph") {
     Marked m = parse(u"{^a}");
     const auto change =

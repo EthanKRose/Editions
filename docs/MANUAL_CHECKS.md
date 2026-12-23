@@ -6,3 +6,14 @@ Things only Ethan can check. Each entry says what to do and what should happen. 
 |---|---|---|---|
 | M0 | Open `build/debug/Editions.app` and look at the menu bar | An Editions menu with Quit Editions | |
 | M0 | Press Cmd+Q | The app quits | |
+| M2 | Type `caf`, hold the E key until the menu opens, press 2. Then Cmd+Z | `caf` and an e with the accent of number 2, no plain e left over. Undo brings back the plain e | |
+| M2 | U.S. keyboard: press Option+E, then E. Then Option+E, then X | First an underlined accent, then `é`. Then an accent and an x (`´x`), nothing twice | |
+| M2 | System Settings, Keyboard, Input Sources: add Japanese (Romaji). In the middle of a line type `kanji`, press Space until a list opens, press Return. Then Cmd+Z | Underlined text that pushes the rest of the line along; the list is directly below the text; Return keeps the text once; one undo removes all of it | |
+| M2 | With Japanese, type `watashihagakusei`, press Space, then the Right arrow | The part that is being converted has a color behind it and a thicker line; the arrow moves on to the next part | |
+| M2 | Add Pinyin (Simplified). Select a word, type `nihao`, press Space. Again, but press Esc instead of Space | The two characters take the place of the word. With Esc the word is back | |
+| M2 | With Pinyin type `nihao` and, before Space, click in another paragraph. Again, but switch to another app instead | The letters stay in the text once, where they were typed | |
+| M2 | System Settings, Keyboard, Text Replacements: replace `omw` with `On my way!`. Type `say omw` and a space. On a new line type `say omw`, press Shift+Left twice, then type a space | First `say On my way! `. The second time, either the space takes the place of `mw`, or `On my way!` that of all of `omw`; never a mix such as `say oOn my way!` | |
+| M2 | Windows, Japanese input: type and commit a word, put the caret behind it, press the conversion key (Henkan, or Win+/), choose another reading | The new text takes the place of the word; it is not added behind it | |
+| M2 | Select text with a bold word, Cmd+C. Paste into TextEdit. Then Cmd+V in Editions, and Cmd+Shift+V | TextEdit gets the plain text, line by line. Cmd+V keeps the bold, Cmd+Shift+V does not | |
+| M2 | Copy in Editions, then copy a paragraph with a heading in a browser, go back and press Cmd+V | The text from the browser, without formatting, not what was copied before | |
+| M2 | Copy in Editions, quit it, open it again, press Cmd+V | The plain text | |

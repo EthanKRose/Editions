@@ -3,13 +3,17 @@
 #include "core/commands/draft.h"
 #include "core/commands/revisions.h"
 #include "core/edit/block_path.h"
+#include "core/edit/mapping.h"
+#include "core/edit/step.h"
 #include "core/style/style_index.h"
 #include "core/text/graphemes.h"
 #include "core/text/legal_text.h"
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -259,6 +263,41 @@ Transaction insertText(const EditContext& context, std::u16string_view text,
     return replacedBy(context, *range, isSelection,
                       [&text](const Ref<RunProps>& /*look*/) { return InlineSlice{typed(text), {}, {}}; })
         .finish(UndoLabel::Typing, CoalesceKey::Typing);
+}
+
+Transaction insertComposed(const EditContext& context, std::u16string_view text,
+                           std::optional<TextRange> replace) {
+    const auto ordered = [&context](Position a, Position b) {
+        return rangeBetween(context.document, a, b, Snap::SurrogatePair);
+    };
+    const std::optional<Range> selected = ordered(context.selection.anchor, context.selection.head);
+    const std::optional<Range> range = replace ? ordered(replace->from, replace->to) : std::nullopt;
+    if (!range || !selected || selected->isEmpty())
+        return insertText(context, text, replace);
+    const std::optional<Range> before = ordered(range->from, selected->from);
+    const std::optional<Range> behind = ordered(selected->to, range->to);
+    if (!before || !behind || (before->from == range->from && behind->from == selected->to))
+        return insertText(context, text, replace);
+
+    Transaction result = insertText(context, u"");
+    Document document = context.document;
+    Mapping mapping;
+    for (const Step& step : result.steps) {
+        const Result<Applied> applied = applyStep(document, step);
+        if (!applied.ok())
+            return result; // Editor::run() says why
+        mapping.append(applied.value().mapping);
+    }
+    const Position from = mapping.map(range->from, Gravity::Before).pos;
+    const Position to = mapping.map(range->to, Gravity::After).pos;
+    const Selection caret{from, from};
+    Transaction added = insertText({document, caret, context.tracking, context.author, context.clock,
+                                    context.ids, context.typingProps, context.wallClock},
+                                   text, TextRange{from, range->isEmpty() ? from : to});
+    std::ranges::move(added.steps, std::back_inserter(result.steps));
+    if (added.selectionAfter)
+        result.selectionAfter = added.selectionAfter;
+    return result;
 }
 
 Transaction deleteSelection(const EditContext& context, DeleteUnit unit) {

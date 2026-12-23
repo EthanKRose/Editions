@@ -1,0 +1,397 @@
+#include "layout/page_builder.h"
+
+#include "core/style/resolver.h"
+#include "layout/line_breaker.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <deque>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace de {
+
+namespace {
+
+// The page of a section, before anything is on it. A size that makes no sense is that of Word, and margins
+// that leave no room are none.
+PageLayout emptyPage(const SectionProps& section) {
+    const auto size = [](std::optional<Emu> asked, Emu usual) {
+        return asked.value_or(0) > 0 ? limited(*asked) : usual;
+    };
+    const auto margin = [](std::optional<Emu> asked) { // a negative one is as wide, but ignores the header
+        return std::abs(limited(asked.value_or(fromPoints(72)), -maxLength));
+    };
+    PageLayout page;
+    page.width = size(section.pageWidth, fromPoints(612));
+    page.height = size(section.pageHeight, fromPoints(792));
+    const Emu left = margin(section.marginLeft) + limited(section.gutter.value_or(0));
+    const Emu top = margin(section.marginTop);
+    page.body.rect = {left, top, page.width - left - margin(section.marginRight),
+                      page.height - top - margin(section.marginBottom)};
+    if (page.body.rect.width <= 0) {
+        page.body.rect.x = 0;
+        page.body.rect.width = page.width;
+    }
+    if (page.body.rect.height <= 0) {
+        page.body.rect.y = 0;
+        page.body.rect.height = page.height;
+    }
+    return page;
+}
+
+// How many leaves at the front and at the back of a document are the same in both versions, for all that
+// pages show of them. No leaf is in both counts.
+struct Unchanged {
+    std::size_t front = 0, back = 0;
+};
+
+class Comparison {
+public:
+    Comparison(const LayoutState& before, const LayoutState& after) : before_(before), after_(after) {}
+
+    Unchanged run() {
+        const std::vector<Leaf>&a = before_.leaves->all, &b = after_.leaves->all;
+        const std::size_t count = std::min(a.size(), b.size());
+        Unchanged result;
+        if (before_.document.styles != after_.document.styles ||
+            before_.document.settings->defaultTabStop != after_.document.settings->defaultTabStop)
+            return result;
+        while (result.front < count && isSame(a[result.front], b[result.front]))
+            ++result.front;
+        while (result.front + result.back < count &&
+               isSame(a[a.size() - 1 - result.back], b[b.size() - 1 - result.back]))
+            ++result.back;
+        return result;
+    }
+
+private:
+    bool isSame(const Leaf& a, const Leaf& b) {
+        if (!a.paragraph != !b.paragraph || !(a.place == b.place) ||
+            !isEqual(before_.leaves->sections[a.section], after_.leaves->sections[b.section]))
+            return false;
+        if (!a.paragraph)
+            return a.opaque == b.opaque;
+        return *a.paragraph == *b.paragraph && hasSameList(a) &&
+               (!a.hasFields || hasSameValues(**a.paragraph));
+    }
+
+    // Whether the lists do the same to a paragraph that is the same.
+    bool hasSameList(const Leaf& leaf) {
+        const Paragraph& paragraph = **leaf.paragraph;
+        if (before_.derived.labels != after_.derived.labels) {
+            const ListLabel* a = before_.derived.label(paragraph.id);
+            const ListLabel* b = after_.derived.label(paragraph.id);
+            if (!a != !b || (a && !(*a == *b)))
+                return false;
+        }
+        if (before_.document.numbering == after_.document.numbering)
+            return true;
+        const auto isSameIn = [&](const auto& resolve) {
+            return isEqual(resolve(resolverBefore_, before_.document),
+                           resolve(resolverAfter_, after_.document));
+        };
+        return isSameIn([&](StyleResolver& resolver, const Document& document) {
+                   return resolver.paragraph(document, paragraph.props, leaf.place);
+               }) &&
+               isSameIn([&](StyleResolver& resolver, const Document& document) {
+                   return resolver.label(document, paragraph.props, paragraph.mark.props, leaf.place);
+               });
+    }
+
+    bool hasSameValues(const Paragraph& paragraph) const {
+        for (std::uint32_t i = 0; i < paragraph.text.size(); ++i) {
+            if (paragraph.text[i] != u'\uFFFC')
+                continue;
+            const FieldValue* a = before_.derived.value(paragraph.id, i);
+            const FieldValue* b = after_.derived.value(paragraph.id, i);
+            if (!a != !b || (a && *a != *b))
+                return false;
+        }
+        return true;
+    }
+
+    const LayoutState &before_, &after_;
+    StyleResolver resolverBefore_, resolverAfter_;
+};
+
+// A line of a leaf, or the end of the document.
+struct Place {
+    std::size_t leaf = 0, line = 0;
+};
+
+} // namespace
+
+class LayoutJob::Builder {
+public:
+    Builder(const LayoutState& base, Document document, DerivedData derived, FlowCache& cache)
+        : base_(base), cache_(cache) {
+        state_.leaves = std::make_shared<const Leaves>(document);
+        state_.document = std::move(document);
+        state_.derived = std::move(derived);
+        const Unchanged unchanged = Comparison(base_, state_).run();
+        firstChange_ = unchanged.front;
+        const std::size_t before = base_.leaves->all.size();
+        backInBase_ = before - unchanged.back;
+        back_ = leaves().size() - unchanged.back;
+
+        const bool isSame = unchanged.front == before && unchanged.front == leaves().size();
+        std::size_t kept = 0;
+        while (kept < base_.pages.size() && (isSame || base_.reach[kept].seen < unchanged.front))
+            ++kept;
+        if (kept > 0)
+            take(0, kept, 0, 0);
+        else
+            begin({}, checkpointAt({}, true));
+    }
+
+    const LayoutState& state() const { return state_; }
+    std::size_t firstChange() const { return firstChange_; }
+
+    bool step() {
+        if (!state_.isComplete())
+            placeLeaf();
+        return !state_.isComplete();
+    }
+
+private:
+    struct CountedFlow {
+        Flow flow;
+        std::uint32_t notesBefore = 0; // numbered ones before the item `next` of the content
+        std::size_t next = 0;
+
+        // Goes on to this offset: a paragraph over many pages is counted once, not once for each of them. A
+        // box has no content.
+        std::uint32_t countTo(std::uint32_t offset) {
+            if (flow.content)
+                for (; next < flow.content->items.size() && flow.content->items[next].offset < offset; ++next)
+                    notesBefore += flow.content->items[next].isNumberedNote() ? 1U : 0U;
+            return notesBefore;
+        }
+    };
+    // The lines of one leaf on the page, from this one on.
+    struct Piece {
+        Place first;
+        Emu y = 0; // in the body
+        std::size_t lines = 0;
+    };
+
+    const std::vector<Leaf>& leaves() const { return state_.leaves->all; }
+
+    // ---- Pages ----
+
+    // Puts the next leaf, or what fits of it, on the page.
+    void placeLeaf() {
+        if (at_.leaf == leaves().size()) {
+            endPage(at_, true);
+            return;
+        }
+        const bool isEmpty = pieces_.empty(), isNew = at_.line == 0;
+        // The section goes first: the lines of a leaf are made for the page that is being filled.
+        if (isNew && !isEmpty &&
+            (leaves()[at_.leaf].section != leaves()[at_.leaf - 1].section ||
+             flowOf(at_.leaf).props->pageBreakBefore.value_or(false))) {
+            endPage(at_, true);
+            return;
+        }
+        const Flow& flow = flowOf(at_.leaf);
+        const std::vector<Ref<Line>>& lines = flow.layout->lines;
+        const Emu height = page_.body.rect.height;
+        if (isNew && !isEmpty)
+            y_ += spaceBetween(flowOf(at_.leaf - 1).props.get(), *flow.props);
+        else if (isNew && page_.start.isAfterBreak)
+            y_ = std::clamp<Emu>(height - lines.front()->height, 0, spaceBetween(nullptr, *flow.props));
+
+        Piece piece{at_, y_, 0};
+        for (std::size_t i = at_.line; i < lines.size(); ++i) {
+            const bool hasLine = !isEmpty || piece.lines > 0;
+            if (hasLine && mayBreakBefore({at_.leaf, i}))
+                lastBreak_ = {at_.leaf, i};
+            if (hasLine && y_ + lines[i]->height > height) {
+                if (piece.lines > 0)
+                    pieces_.push_back(piece);
+                endPage(lastBreak_.value_or(Place{at_.leaf, i}), false);
+                return;
+            }
+            y_ += lines[i]->height;
+            ++piece.lines;
+            if (lines[i]->endsPage) {
+                pieces_.push_back(piece);
+                endPage(i + 1 < lines.size() ? Place{at_.leaf, i + 1} : Place{at_.leaf + 1, 0}, true);
+                return;
+            }
+        }
+        pieces_.push_back(piece);
+        at_ = {at_.leaf + 1, 0};
+    }
+
+    // Whether the rules for keeping together let a page end before this line, which is not the first of it.
+    bool mayBreakBefore(const Place& place) {
+        if (place.line == 0)
+            return !flowOf(place.leaf - 1).props->keepWithNext.value_or(false);
+        const Flow& flow = flowOf(place.leaf);
+        constexpr std::size_t least = 2; // lines on each side
+        const bool isControlled = flow.props->widowControl.value_or(false);
+        return !flow.props->keepLinesTogether.value_or(false) &&
+               (!isControlled || (place.line >= least && flow.layout->lines.size() - place.line >= least));
+    }
+
+    // Finishes the page with what is before `next`, and goes on there.
+    void endPage(const Place& next, bool isBreak) {
+        for (Piece& piece : pieces_) {
+            if (piece.first.leaf > next.leaf ||
+                (piece.first.leaf == next.leaf && piece.first.line >= next.line))
+                break;
+            if (piece.first.leaf == next.leaf)
+                piece.lines = std::min(piece.lines, next.line - piece.first.line);
+            page_.items.push_back({{page_.body.rect.x, page_.body.rect.y + piece.y}, fragmentOf(piece)});
+        }
+        page_.end = checkpointAt(next, isBreak);
+        const Checkpoint start = page_.end;
+        state_.pages.push_back(std::make_shared<const PageLayout>(std::move(page_)));
+        state_.reach.push_back({next.leaf, std::max(at_.leaf, next.leaf)});
+        while (firstFlow_ < next.leaf && !flows_.empty()) {
+            flows_.pop_front();
+            ++firstFlow_;
+        }
+        begin(next, start);
+    }
+
+    // Goes on here with the pages of the base, if one of them starts here and nothing changed behind it, or
+    // else with a new page.
+    void begin(const Place& next, const Checkpoint& start) {
+        if (next.leaf >= back_ && next.leaf < leaves().size()) {
+            const std::size_t leaf = next.leaf - back_ + backInBase_;
+            const auto startOf = [this](std::size_t page) {
+                return page > 0 ? base_.reach[page - 1].end : 0;
+            };
+            const auto isBehind = [&](std::size_t page) { // one paragraph can be on very many pages
+                return startOf(page) < leaf ||
+                       (startOf(page) == leaf && base_.pages[page]->start.offset < start.offset);
+            };
+            while (nextInBase_ < base_.pages.size() && isBehind(nextInBase_))
+                ++nextInBase_;
+            if (nextInBase_ < base_.pages.size() && base_.pages[nextInBase_]->start == start) {
+                take(nextInBase_, base_.pages.size(), backInBase_, back_);
+                return;
+            }
+        }
+        startPage(next, start);
+    }
+
+    // Takes these pages of the base, and goes on behind them. Their leaf `from` in the base is `to` here.
+    void take(std::size_t first, std::size_t last, std::size_t from, std::size_t to) {
+        for (std::size_t i = first; i < last; ++i) {
+            const LayoutState::Reach& reach = base_.reach[i];
+            state_.pages.push_back(base_.pages[i]);
+            state_.reach.push_back({reach.end - from + to, reach.seen - from + to});
+        }
+        const Checkpoint& start = state_.pages.back()->end;
+        flows_.clear();
+        firstFlow_ = state_.reach.back().end;
+        notes_ = start.notesBefore;
+        if (start.offset > 0) { // the leaf counts from its own start
+            CountedFlow leaf;
+            leaf.flow.content = cache_.content(state_.document, state_.derived, leaves()[firstFlow_]);
+            notes_ -= leaf.countTo(start.offset);
+        }
+        startPage({firstFlow_, start.linesBefore}, start);
+    }
+
+    void startPage(const Place& next, const Checkpoint& start) {
+        at_ = next;
+        page_ = emptyPage(start.section ? *start.section : *emptyOf<SectionProps>());
+        page_.start = start;
+        pieces_.clear();
+        lastBreak_.reset();
+        y_ = 0;
+    }
+
+    Checkpoint checkpointAt(const Place& place, bool isAfterBreak) {
+        Checkpoint result;
+        result.isAfterBreak = isAfterBreak;
+        result.notesBefore = notes_;
+        if (place.leaf == leaves().size())
+            return result;
+        const Leaf& leaf = leaves()[place.leaf];
+        result.block = leaf.id();
+        result.section = state_.leaves->sections[leaf.section];
+        if (firstFlow_ + flows_.size() <= place.leaf) // not reached yet, so notes_ counts up to it
+            return result;
+        CountedFlow& counted = flows_[place.leaf - firstFlow_];
+        result.offset = counted.flow.layout->lines[place.line]->begin;
+        result.linesBefore = static_cast<std::uint32_t>(place.line);
+        result.notesBefore = counted.countTo(result.offset);
+        return result;
+    }
+
+    Ref<Fragment> fragmentOf(const Piece& piece) {
+        const Flow& flow = flowOf(piece.first.leaf);
+        Fragment result{leaves()[piece.first.leaf].id(),
+                        flow.content ? flow.props : nullptr,
+                        flow.content,
+                        {},
+                        flow.labelLook};
+        result.lines.reserve(piece.lines);
+        Emu y = 0;
+        for (std::size_t i = 0; i < piece.lines; ++i) {
+            const Ref<Line>& line = flow.layout->lines[piece.first.line + i];
+            result.lines.push_back({y, line});
+            y += line->height;
+        }
+        return std::make_shared<const Fragment>(std::move(result));
+    }
+
+    // ---- Lines ----
+
+    // The lines of a leaf of this page, or of the one behind them. They are kept until the page ends, since
+    // they may go to the next one.
+    const Flow& flowOf(std::size_t leaf) {
+        if (leaf == firstFlow_ + flows_.size()) {
+            flows_.push_back(
+                {cache_.get(state_.document, state_.derived, leaves()[leaf], page_.body.rect.width, notes_),
+                 notes_});
+            notes_ = CountedFlow(flows_.back()).countTo(0xFFFFFFFF);
+        }
+        return flows_[leaf - firstFlow_].flow;
+    }
+
+    const LayoutState base_;
+    FlowCache& cache_;
+    LayoutState state_;
+    std::size_t firstChange_ = 0;
+    std::size_t backInBase_ = 0, back_ = 0; // the first of the leaves at the back that are the same
+    std::size_t nextInBase_ = 0;            // the pages before it start before the place that is reached
+
+    std::deque<CountedFlow> flows_; // of the leaves from firstFlow_ on
+    std::size_t firstFlow_ = 0;
+    std::uint32_t notes_ = 0; // numbered ones in all leaves up to the last in flows_
+
+    // The page being filled.
+    PageLayout page_;
+    std::vector<Piece> pieces_;
+    Emu y_ = 0;                      // the end of the last line, in the body
+    std::optional<Place> lastBreak_; // the last place on it where the rules let it end
+    Place at_;                       // what comes next
+};
+
+LayoutJob::LayoutJob(const LayoutState& base, Document document, DerivedData derived, FlowCache& cache)
+    : builder_(std::make_unique<Builder>(base, std::move(document), std::move(derived), cache)) {}
+LayoutJob::~LayoutJob() = default;
+bool LayoutJob::step() { return builder_->step(); }
+const LayoutState& LayoutJob::state() const { return builder_->state(); }
+std::size_t LayoutJob::firstChange() const { return builder_->firstChange(); }
+
+LayoutState layoutAll(const Document& document, const DerivedData& derived, TextShaper& shaper) {
+    FlowCache cache(shaper);
+    LayoutJob job({}, document, derived, cache);
+    while (job.step()) {
+    }
+    return job.state();
+}
+
+} // namespace de

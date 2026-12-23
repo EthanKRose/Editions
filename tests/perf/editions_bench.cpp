@@ -1,0 +1,411 @@
+#include "app/main_window.h"
+#include "app/page_canvas.h"
+#include "core/style/default_document.h"
+#include "platform/page_painter.h"
+#include "platform/shaping_locale.h"
+#include "support/build.h"
+
+#include <QApplication>
+#include <QEventLoop>
+#include <QFontDatabase>
+#include <QKeyEvent>
+#include <QScrollBar>
+#include <QString>
+#include <QStyleHints>
+#include <QTimer>
+#include <QWheelEvent>
+#include <QtEnvironmentVariables>
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <random>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+// Measures what a person waits for (docs/SPEC.md 12): real events go to the real window, and the clock stops
+// when everything is painted. Prints a table in milliseconds.
+//
+//     editions_bench [file]
+//
+// The file is such a table of an earlier run on the same kind of machine. Then the exit code is 1 if a p95 is
+// over three times the one there, or if there is none. Set QT_QPA_PLATFORM=offscreen for no window, and
+// QT_SCALE_FACTOR for another pixel ratio.
+
+using namespace de;
+using namespace de::test;
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+double since(Clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+}
+
+// ---- The document ----
+
+// About 100 pages of A4 with headings, lists, tables, images and text in several looks.
+class HundredPages {
+public:
+    explicit HundredPages(std::uint32_t seed) : random_(seed) {}
+
+    Document make() {
+        std::vector<Block> list;
+        for (int chapter = 0; chapter < 87; ++chapter) {
+            list.push_back(block(styled(chapter % 4 == 0 ? "Heading1" : "Heading2", p(words(4)))));
+            for (int i = 0; i < 4; ++i)
+                list.push_back(block(paragraph()));
+            for (int i = 0; i < 4; ++i) {
+                Paragraph item = p(words(6 + pick(20)));
+                ParagraphProps props = only(&ParagraphProps::numbering, NumId{1});
+                props.style = "ListParagraph";
+                item.props = ref(std::move(props));
+                list.push_back(block(std::move(item)));
+            }
+            list.push_back(block(paragraph()));
+            if (chapter % 3 == 0)
+                list.push_back(block(table(row(small(), small(), small()), row(small(), small(), small()))));
+            if (chapter % 3 == 1) {
+                Image image;
+                image.width = fromPoints(300);
+                image.height = fromPoints(140);
+                list.push_back(block(p({obj(std::move(image))})));
+            }
+            list.push_back(block(paragraph()));
+        }
+        Document result = withBody(defaultA4(), Numberer(1).list(BlockList(list)));
+        NumberingLevel level;
+        level.text = u"%1.";
+        Numbering numbering;
+        numbering.abstracts.push_back({{0}, {level}, {}, {}, {}});
+        numbering.instances.push_back({{1}, {0}, {}});
+        result.numbering = ref(std::move(numbering));
+        return result;
+    }
+
+    // One paragraph of 100,000 letters and spaces.
+    Document longParagraph() {
+        std::u16string text;
+        while (text.size() < 100'000)
+            text += words(100);
+        text.resize(100'000);
+        return withBody(defaultA4(), Numberer(1).list(blocks(p(std::move(text)))));
+    }
+
+private:
+    // The same fonts and paper everywhere.
+    static Document defaultA4() {
+        Document result = defaultDocument(PageSize::A4);
+        StyleSheet styles = *result.styles;
+        RunProps look = *styles.defaultRun;
+        look.fontAscii = look.fontHighAnsi = look.fontEastAsia = look.fontComplex = u"Noto Sans";
+        styles.defaultRun = ref(std::move(look));
+        result.styles = ref(std::move(styles));
+        return result;
+    }
+
+    std::size_t pick(std::size_t count) { return static_cast<std::size_t>(random_() % count); }
+
+    std::u16string words(std::size_t count) {
+        static constexpr const char16_t* all[] = {u"a",     u"in",        u"office", u"waffle",  u"the",
+                                                  u"Lorem", u"document,", u"page",   u"typing.", u"quick"};
+        std::u16string result;
+        for (; count > 0; --count) {
+            result += all[pick(std::size(all))];
+            result += u' ';
+        }
+        return result;
+    }
+
+    static Paragraph styled(const char* style, Paragraph paragraph) {
+        paragraph.props = ref(only(&ParagraphProps::style, style));
+        return paragraph;
+    }
+
+    Paragraph paragraph() {
+        std::vector<Piece> pieces{r(words(20 + pick(30)))};
+        pieces.push_back(r(words(4), bold()));
+        pieces.push_back(r(words(10 + pick(30))));
+        pieces.push_back(r(words(5), only(&RunProps::italic, true)));
+        pieces.push_back(r(words(4), only(&RunProps::underline, Underline())));
+        pieces.push_back(r(words(4), only(&RunProps::fontAscii, u"Noto Serif")));
+        return p(pieces);
+    }
+
+    Cell small() { return cell(p(words(3))); }
+
+    std::mt19937 random_;
+};
+
+// ---- Measuring ----
+
+constexpr std::size_t nameWidth = 34; // in the table
+
+struct Measured {
+    std::string name;
+    double median = 0, p95 = 0, max = 0;
+};
+
+class Bench {
+public:
+    void add(std::string name, std::vector<double> times) {
+        std::ranges::sort(times);
+        const std::size_t count = times.size();
+        Measured row{std::move(name), times[count / 2], times[(count * 95 + 99) / 100 - 1], times.back()};
+        std::printf("%-*s %8.1f %8.1f %8.1f %6zu\n", static_cast<int>(nameWidth), row.name.c_str(),
+                    row.median, row.p95, row.max, count);
+        rows_.push_back(std::move(row));
+    }
+
+    // Whether all are at most three times what is stored.
+    bool isWithin(const char* file) const {
+        std::ifstream in(file);
+        std::map<std::string, double> stored;
+        for (std::string line; std::getline(in, line);) {
+            double median = 0, p95 = 0;
+            if (line.size() > nameWidth &&
+                std::istringstream(line.substr(nameWidth)) >> median >> p95) // else it is not a row
+                stored[line.substr(0, line.find_last_not_of(' ', nameWidth - 1) + 1)] = p95;
+        }
+        bool result = true;
+        for (const Measured& row : rows_) {
+            const auto found = stored.find(row.name);
+            if (found != stored.end() && row.p95 <= 3 * found->second)
+                continue;
+            result = false;
+            if (found == stored.end())
+                std::printf("%s: no stored value\n", row.name.c_str());
+            else
+                std::printf("%s: p95 %.1f ms is over 3 times %.1f ms\n", row.name.c_str(), row.p95,
+                            found->second);
+        }
+        return result;
+    }
+
+private:
+    std::vector<Measured> rows_;
+};
+
+[[noreturn]] void fail(const char* reason) {
+    std::printf("FAILED: %s\n", reason);
+    std::exit(1);
+}
+
+void letPass(int milliseconds) {
+    QEventLoop loop;
+    QTimer::singleShot(milliseconds, &loop, &QEventLoop::quit);
+    loop.exec();
+}
+
+class PaintCounter : public QObject {
+public:
+    bool eventFilter(QObject* /*watched*/, QEvent* event) override {
+        count += event->type() == QEvent::Paint ? 1 : 0;
+        return false;
+    }
+    int count = 0;
+};
+
+// A window of the size of a laptop's screen.
+class View {
+public:
+    explicit View(Document document) : window_(std::move(document)) {
+        window_.setAttribute(Qt::WA_ShowWithoutActivating);
+        window_.resize(1440, 850);
+        canvas().viewport()->installEventFilter(&paints_);
+        window_.show();
+        while (paints_.count == 0) {
+            if (since(start_) > 10'000)
+                fail("the window is not painted; is the screen locked?");
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 1);
+        }
+        openedIn_ = since(start_);
+    }
+
+    PageCanvas& canvas() { return window_.canvas(); }
+    std::size_t pages() { return window_.session().layout().pages().size(); }
+    double openedIn() const { return openedIn_; }
+
+    void waitForLayout() {
+        const auto start = Clock::now();
+        do {
+            letPass(5);
+            if (since(start) > 60'000)
+                fail("layout does not end");
+        } while (!window_.session().layout().state().isComplete());
+    }
+
+    // What `act` and painting take, without waiting for the screen.
+    double frame(const std::function<void()>& act) {
+        const int before = paints_.count;
+        const auto start = Clock::now();
+        act();
+        QEvent update(QEvent::UpdateRequest); // what the system sends when it wants the next frame
+        QCoreApplication::sendEvent(&window_, &update);
+        const double result = since(start);
+        if (paints_.count == before)
+            fail("nothing was painted");
+        return result;
+    }
+
+    double press(int key, const QString& text) {
+        return frame([&] {
+            QKeyEvent event(QEvent::KeyPress, key, {}, text);
+            QCoreApplication::sendEvent(&canvas(), &event);
+        });
+    }
+
+    // Into the text paragraph that is nearest to this part of the document, which comes into view first.
+    void goTo(double part) {
+        std::vector<Ref<Paragraph>> all;
+        const Document& document = window_.session().editor().document();
+        for (const Block& each : body(document))
+            if (const auto* held = std::get_if<Ref<Paragraph>>(&each); held && (*held)->text.size() > 200)
+                all.push_back(*held);
+        const Paragraph& chosen = *all[static_cast<std::size_t>(part * static_cast<double>(all.size() - 1))];
+        const Position place{chosen.id, static_cast<std::uint32_t>(chosen.text.size() / 2)};
+        if (!window_.session().editor().setSelection({place, place}).ok())
+            fail("no such place");
+        press(Qt::Key_X, QStringLiteral("x"));
+        waitForLayout();
+    }
+
+    std::vector<double> type(int count) {
+        const QString text = QStringLiteral("typing some words here ");
+        std::vector<double> result;
+        for (int i = 0; i < count; ++i) {
+            const QChar letter = text[i % text.size()];
+            result.push_back(press(letter.toUpper().unicode(), letter));
+            letPass(10);
+        }
+        waitForLayout();
+        return result;
+    }
+
+    std::vector<double> pressEnter(int count) {
+        std::vector<double> result;
+        for (int i = 0; i < count; ++i) {
+            result.push_back(press(Qt::Key_Return, QStringLiteral("\r")));
+            waitForLayout();
+        }
+        return result;
+    }
+
+    // Through all pages, 400 pixels a frame, as after a hard push. The pages drawn ahead count too, because
+    // the next frame waits for them.
+    std::vector<double> scroll() {
+        QScrollBar& bar = *canvas().verticalScrollBar();
+        bar.setValue(0);
+        letPass(50);
+        const int lines = QGuiApplication::styleHints()->wheelScrollLines();
+        const QPoint turn(0, -400 * 120 / (lines * bar.singleStep()));
+        const QPointF at = canvas().viewport()->rect().center();
+        std::vector<double> result;
+        while (bar.value() < bar.maximum()) {
+            const auto start = Clock::now();
+            const int before = bar.value();
+            frame([&] {
+                QWheelEvent event(at, canvas().viewport()->mapToGlobal(at), {}, turn, Qt::NoButton, {},
+                                  Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(canvas().viewport(), &event);
+            });
+            QCoreApplication::processEvents();
+            result.push_back(since(start));
+            if (bar.value() == before)
+                fail("the wheel does not scroll");
+        }
+        return result;
+    }
+
+    // Somewhere else, as with the scroll bar.
+    std::vector<double> jump(int count, std::uint32_t seed) {
+        QScrollBar& bar = *canvas().verticalScrollBar();
+        std::mt19937 random(seed);
+        std::vector<double> result;
+        for (int i = 0; i < count; ++i) {
+            const auto start = Clock::now();
+            const auto place = static_cast<int>(random() % static_cast<unsigned>(bar.maximum()));
+            frame([&] { bar.setValue(place); });
+            QCoreApplication::processEvents();
+            result.push_back(since(start));
+        }
+        return result;
+    }
+
+private:
+    Clock::time_point start_ = Clock::now(); // before the window is made
+    MainWindow window_;
+    PaintCounter paints_;
+    double openedIn_ = 0;
+};
+
+} // namespace
+
+int main(int argc, char** argv) try {
+#ifdef Q_OS_MACOS
+    if (!qEnvironmentVariableIsSet(largestGlyphImage)) // as in main.cpp
+        qputenv(largestGlyphImage, "256");
+#endif
+    const QApplication app(argc, argv);
+    useSameShapingEverywhere();
+    for (const char* file : {"NotoSans-Regular", "NotoSans-Italic", "NotoSerif-Regular"})
+        if (QFontDatabase::addApplicationFont(
+                QStringLiteral(DE_FIXTURE_DIR "/fonts/%1.ttf").arg(QLatin1StringView(file))) < 0)
+            fail("a font is missing");
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+
+    Bench bench;
+    constexpr std::uint32_t seed = 12; // always the same document
+    HundredPages documents(seed);
+    const Document document = documents.make();
+    std::vector<double> empty, full;
+    std::printf("%-*s %8s %8s %8s %6s\n", static_cast<int>(nameWidth), "milliseconds", "median", "p95", "max",
+                "count");
+    for (int i = 0; i < 10; ++i) {
+        empty.push_back(View(newDocument()).openedIn());
+        full.push_back(View(document).openedIn());
+    }
+    bench.add("new document, first page", empty);
+    bench.add("100 pages, first page", full);
+
+    View view(document);
+    view.waitForLayout();
+    if (view.pages() < 95 || view.pages() > 110) {
+        std::printf("%zu pages\n", view.pages());
+        fail("the document does not have about 100 pages");
+    }
+    for (const int zoom : {100, 200, 400}) {
+        const std::string at = std::to_string(zoom) + "%, ";
+        view.canvas().setZoom(zoom / 100.0);
+        for (const auto& [name, part] : {std::pair{"beginning", 0.0}, {"middle", 0.5}, {"end", 1.0}}) {
+            view.goTo(part);
+            bench.add(at + "key, " + name, view.type(100));
+        }
+        view.goTo(0);
+        bench.add(at + "Enter, beginning", view.pressEnter(20));
+        bench.add(at + "scroll 400 px", view.scroll());
+        bench.add(at + "jump", view.jump(40, seed));
+    }
+    std::printf("%zu pages at the end, seed %u, %s, pixel ratio %.1f\n", view.pages(), seed,
+                qPrintable(QGuiApplication::platformName()), view.canvas().devicePixelRatioF());
+
+    View longest(documents.longParagraph());
+    longest.goTo(0);
+    bench.add("key, paragraph of 100,000 letters", longest.type(20));
+
+    return argc > 1 && !bench.isWithin(argv[1]) ? 1 : 0;
+} catch (const std::exception& error) {
+    fail(error.what());
+}

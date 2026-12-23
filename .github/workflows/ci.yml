@@ -26,6 +26,7 @@ jobs:
           - {name: windows, os: windows-2025, arch: win64_msvc2022_64, cxx: cl, preset: debug, release: true}
           - {name: linux, os: ubuntu-24.04, arch: linux_gcc_64, cxx: g++, preset: debug, release: true}
           - {name: linux-sanitizers, os: ubuntu-24.04, arch: linux_gcc_64, cxx: clang++, preset: asan}
+          - {name: linux-threads, os: ubuntu-24.04, arch: linux_gcc_64, cxx: clang++, preset: tsan}
           - {name: format, os: ubuntu-24.04, arch: linux_gcc_64, cxx: g++}
     env:
       CXX: ${{ matrix.cxx }}
@@ -69,6 +70,14 @@ jobs:
       - name: Configure, build and test (release)
         if: matrix.release
         run: cmake --workflow --preset release
+
+      # For crashes only, until tests/perf/ci.txt holds the table of a run here.
+      - name: Benchmarks
+        if: matrix.name == 'linux'
+        timeout-minutes: 5
+        run: build/release/editions_bench
+        env:
+          QT_QPA_PLATFORM: offscreen
 
       # The same clang-format and clang-tidy version everywhere, whatever the runner ships.
       - name: Install clang-format and clang-tidy

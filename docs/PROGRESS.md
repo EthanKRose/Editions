@@ -1,9 +1,51 @@
 # Progress
 
 **Milestone:** M2, editing on a page, planned in `docs/plans/M2.md`. M1 is finished and tagged `m1`.
-**Current task:** M2.1, text shaping on three systems
-**Last verified commit:** 3da57fe (M1; debug, release and asan locally, CI on three systems)
-**Next action:** create the branch `m2-editing-on-a-page`, make sure that CI runs on it, and start M2.1. Ethan asked on 2026-12-22 to go on into M2 without check-ins.
+**Current task:** M2.15, close M2
+**Last verified commit:** 9adc5c2 (M2.11; CI on three systems)
+**Next action:** close M2 (M2.15): the workflow `milestone-review` on `m1..HEAD` was started on 2026-12-23; then fix what it confirms, CI, merge, tag `m2`, write `docs/plans/M3.md`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
+
+## M2: editing on a page
+
+- [x] M2.1 Text shaping on three systems
+- [x] M2.2 Display text of a paragraph
+- [x] M2.3 Lines, M2.4 pages
+- [x] M2.5 Incremental layout, M2.7 geometry
+- [x] M2.8 Painting, M2.9 layout controller and worker
+- [x] M2.10 Canvas, M2.11 typing, caret, selection
+- [x] M2.12 Input methods, M2.13 clipboard
+- [x] M2.14 Benchmarks
+- [ ] M2.15 Close M2
+
+Times from an event to the end of painting: `editions_bench`, Release, `cocoa`, pixel ratio 2, 103 pages, 2026-12-23, on an M4 MacBook Air, in ms. Budgets: key p95 16, scroll frame 33, first page 2000.
+
+| | median | p95 | max |
+|---|---|---|---|
+| 100 pages, first page | 15.6 | 25.0 | 25.0 |
+| 100%: key at the beginning / middle / end | 4.7 / 4.4 / 4.4 | 6.4 / 6.1 / 6.0 | 13.5 / 8.8 / 9.8 |
+| 100%: Enter at the beginning | 9.7 | 13.1 | 13.3 |
+| 100%: scroll, 400 px a frame | 2.2 | 2.8 | 16.2 |
+| 200%: key at the beginning / middle / end | 5.2 / 4.9 / 4.8 | 6.7 / 7.9 / 6.9 | 17.2 / 10.2 / 8.6 |
+| 200%: scroll, 400 px a frame | 1.3 | 5.0 | 13.1 |
+| 400%: key at the beginning / middle / end | 5.3 / 6.3 / 7.3 | 7.2 / 8.1 / 9.1 | 17.8 / 11.1 / 10.7 |
+| 400%: Enter at the beginning | 11.8 | 14.6 | 15.0 |
+| 400%: scroll, 400 px a frame | 2.1 | 2.6 | 11.2 |
+
+**What works now:** typing and editing on real pages: caret, selection by mouse and keyboard, bold, italic, underline, alignment, undo, copy and paste, input methods, zoom from 25% to 400%. The app cannot open or save.
+
+**How to try it:** `cmake --workflow --preset release`, then `open build/release/Editions.app`.
+
+**Check by hand:** the M2 rows of `docs/MANUAL_CHECKS.md`; the accent menu and text replacement first.
+
+| Exit criterion | How it was checked | Result |
+|---|---|---|
+| A multi-page document can be typed and edited in the real app | `ctest --preset release -R '^ui'`, with real key and mouse events; pictures of the window on `cocoa` | Passed. The app on the screen was not watched: `screencapture` gave a black picture |
+| Keystroke p95 < 16 ms | `editions_bench`, the table above | Passed; exceptions are in Known problems |
+| Golden layout tests pass | `tests/golden`, in every test run | Passed |
+| Incremental layout equals full layout on random edits, also before the worker finishes | `layout_job_random_test`, `layout_controller_test`; 36,582 more random jobs in a review | Passed |
+| Shaping checks pass on three systems | `tests/platform` in CI, on Windows with FreeType and with DirectWrite | See the CI run below |
+
+The milestone review confirmed 12 findings, 4 of them important. All are fixed, except one of tracked changes that waits for M6.
 
 ## M1: document core
 
@@ -21,7 +63,7 @@
 - [x] M1.12 Fields and comments
 - [x] M1.13 Close M1
 
-**What works now:** the document engine without a screen: text, styles, lists, tables, notes, fields, comments, bookmarks, tracked changes, copy and paste, undo. The app still opens an empty window; M2 puts the document on a page.
+**What works now:** the document engine without a screen: text, styles, lists, tables, notes, fields, comments, bookmarks, tracked changes, copy and paste, undo. The app still opened an empty window; M2 puts the document on a page.
 
 **How to try it:** only through the tests, `cmake --workflow --preset debug`.
 
@@ -57,11 +99,25 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Known problems
 
+- With tracking on, text that an input method puts beside a selection, which it replaces as well, can be in another paragraph or look different once accepted than without tracking. Cause: `insertComposed` joins two edits, and the second does not see what the paragraphs will be. Tracking cannot be turned on before M6; fix it there. Until then the accept law leaves out the generator command "input method beside a selection" (seeds 20261612 and 20261415).
+- Beyond about 500 pages, an edit that moves all lines shapes again, on the worker, what does not fit in the line store: 0.5 s on 902 pages.
+- Undo that gives back a selection out of sight does not scroll there. To do in M3.6.
+- Over the key budget: a paragraph of 100,000 letters (44 ms a key; SPEC 7.10 allows it), and a document all in 28 points at 400% on a Retina screen (52 ms). High zoom on sharp screens under Windows and Linux is not measured.
+- The slowest paste that is allowed, 2 million characters that change direction all the time, takes 6 s and 1 GB. A formatted paste between two windows of the app has no limit.
+- Linux CI does not run 18 results of `input_method_test`, which need Qt's private headers; macOS and Windows do.
+- The CI step for the benchmarks finds only crashes until it has stored values from three Linux runs.
 - Installing Qt for Windows in CI needs an unreleased aqtinstall commit, pinned in `.github/workflows/ci.yml`. Return to a release when one supports Qt 6.12.
 - The minimum Qt version, 6.8, is stated but not tested. CI and this Mac use 6.12.1.
 
 ## Notes for later milestones
 
+- **M6:** Tracked paragraph marks and tracked changes of formatting are not painted yet.
+- **M3:** Not drawn yet: borders and shading of paragraphs, shading of runs, leaders behind list labels. No visible control may offer them before they are.
+- **M3:** Tables need `flowBlock`, `BreakState` and nested fragments (SPEC 7.3). Not shown yet: restarts of note numbering. A paragraph that is all hidden still takes an empty line; Word shows none.
+- **M4, compare with Word:** the space between two paragraphs is the sum of both; rules of lines and pages that the spec did not give are listed in `docs/DECISIONS.md`, 2026-12-23.
+- **M3, moved from M2.6 (SPEC 7.8):** page number fields, together with headers and footers. Tests: `Page`, `NumPages`, `PageRef` with number formats; a missing target; a reference that grows from 9 to 10 and moves its own target; at most 5 passes; the shown numbers match the final pages; the document and `isModified()` are untouched. `computeDerivedData` does not carry `pageValues` over.
+- **M6:** In the `Final` view, a paragraph whose mark is deleted should be shown joined to the next one. Layout takes one paragraph at a time and does not do that; the view cannot be chosen before M6.
+- **M3:** Capitals, small capitals, horizontal scaling and the kerning limit are resolved but not shown yet (`inline_content.h`). Capitals need an upper-case function in core. The commands that set them come with the font dialog.
 - **M3:** The first command that changes properties of a table, row, cell or section must record them when tracking is on (SPEC 6.4). No such command exists yet; accepting and rejecting such records works.
 - **M6:** SPEC 6.4 lets the status bar say when a tracked deletion leaves a content control or unknown block in place. `deleteSelection` does not report that yet.
 - **M4:** `validate` does not check how deep blocks and fields nest; paste and new tables do. The importer must check both while it reads, before it builds the tree: only freeing 1,000 nested fields overflows the 1 MB stack of Windows. To test with such a stack here: `bash -c 'ulimit -s 1024; ctest --preset debug'` (it has no effect from zsh).

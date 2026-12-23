@@ -1,1 +1,3 @@
 graphify-out/graph.json merge=graphify
+*.ttf binary
+tests/golden/*.json text eol=lf

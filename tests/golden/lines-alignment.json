@@ -1,0 +1,62 @@
+{
+  "start": [
+    {"range": "0-19", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 95, "text": "one two three four "}]},
+    {"range": "19-40", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 105, "text": "five six seven eight "}]},
+    {"range": "40-44", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 20, "text": "nine"}]}],
+  "start, right to left": [
+    {"range": "0-12", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 10, "width": 60, "text": "אבג דהו זחט "}]},
+    {"range": "12-23", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 15, "width": 55, "text": "יכל מנס עפצ"}]}],
+  "center": [
+    {"range": "0-19", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 5, "width": 95, "text": "one two three four "}]},
+    {"range": "19-40", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 105, "text": "five six seven eight "}]},
+    {"range": "40-44", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 40, "width": 20, "text": "nine"}]}],
+  "center, right to left": [
+    {"range": "0-12", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 2.5, "width": 60, "text": "אבג דהו זחט "}]},
+    {"range": "12-23", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 7.5, "width": 55, "text": "יכל מנס עפצ"}]}],
+  "end": [
+    {"range": "0-19", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 10, "width": 95, "text": "one two three four "}]},
+    {"range": "19-40", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 105, "text": "five six seven eight "}]},
+    {"range": "40-44", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 80, "width": 20, "text": "nine"}]}],
+  "end, right to left": [
+    {"range": "0-12", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": -5, "width": 60, "text": "אבג דהו זחט "}]},
+    {"range": "12-23", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 55, "text": "יכל מנס עפצ"}]}],
+  "justify": [
+    {"range": "0-19", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 105, "text": "one two three four "}]},
+    {"range": "19-40", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 105, "text": "five six seven eight "}]},
+    {"range": "40-44", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 20, "text": "nine"}]}],
+  "justify, right to left": [
+    {"range": "0-12", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": -5, "width": 75, "text": "אבג דהו זחט "}]},
+    {"range": "12-23", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 15, "width": 55, "text": "יכל מנס עפצ"}]}],
+  "distribute": [
+    {"range": "0-19", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 105, "text": "one two three four "}]},
+    {"range": "19-40", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 105, "text": "five six seven eight "}]},
+    {"range": "40-44", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 20, "text": "nine"}]}],
+  "distribute, right to left": [
+    {"range": "0-12", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": -5, "width": 75, "text": "אבג דהו זחט "}]},
+    {"range": "12-23", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 70, "text": "יכל מנס עפצ"}]}]
+}

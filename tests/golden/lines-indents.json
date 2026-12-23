@@ -1,0 +1,41 @@
+{
+  "both sides": [
+    {"range": "0-14", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 20, "width": 70, "text": "one two three "}]},
+    {"range": "14-28", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 20, "width": 70, "text": "four five six "}]},
+    {"range": "28-40", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 20, "width": 60, "text": "seven eight "}]},
+    {"range": "40-44", "y": 30, "height": 10, "baseline": 8, "parts": [
+      {"x": 20, "width": 20, "text": "nine"}]}],
+  "both sides, right to left": [
+    {"range": "0-8", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 10, "width": 40, "text": "אבג דהו "}]},
+    {"range": "8-16", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 10, "width": 40, "text": "זחט יכל "}]},
+    {"range": "16-23", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 15, "width": 35, "text": "מנס עפצ"}]}],
+  "first line": [
+    {"range": "0-8", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 35, "width": 40, "text": "one two "}]},
+    {"range": "8-19", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 20, "width": 55, "text": "three four "}]},
+    {"range": "19-34", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 20, "width": 75, "text": "five six seven "}]},
+    {"range": "34-44", "y": 30, "height": 10, "baseline": 8, "parts": [
+      {"x": 20, "width": 50, "text": "eight nine"}]}],
+  "hanging": [
+    {"range": "0-14", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": 5, "width": 70, "text": "one two three "}]},
+    {"range": "14-28", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 20, "width": 70, "text": "four five six "}]},
+    {"range": "28-40", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 20, "width": 60, "text": "seven eight "}]},
+    {"range": "40-44", "y": 30, "height": 10, "baseline": 8, "parts": [
+      {"x": 20, "width": 20, "text": "nine"}]}],
+  "negative": [
+    {"range": "0-24", "y": 0, "height": 10, "baseline": 8, "parts": [
+      {"x": -10, "width": 120, "text": "one two three four five "}]},
+    {"range": "24-44", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": -10, "width": 100, "text": "six seven eight nine"}]}]
+}

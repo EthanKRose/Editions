@@ -1,23 +1,31 @@
+#include "app/action_registry.h"
 #include "app/main_window.h"
+#include "app/page_canvas.h"
+#include "ui/window_test.h"
 
 #include <QAccessible>
 #include <QAction>
 #include <QApplication>
+#include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
-#include <QRegularExpression>
+#include <QScrollBar>
+#include <QStatusBar>
 #include <QTest>
 #include <QTimer>
 
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <stdexcept>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
 namespace {
-
-QtMessageHandler qtestHandler = nullptr;
-
-// The offscreen platform prints this whenever a window has a minimum size. Everything else passes through.
-void dropSizeHintNotice(QtMsgType type, const QMessageLogContext& context, const QString& message) {
-    if (message != QLatin1String("This plugin does not support propagateSizeHints()"))
-        qtestHandler(type, context, message);
-}
 
 // Stands in for a close prompt: counts close requests and can refuse them.
 class CloseWatcher : public QObject {
@@ -34,14 +42,20 @@ public:
     bool refuse = false;
 };
 
-QMenu* fileMenu(const de::MainWindow& window) {
-    const auto menus = window.menuBar()->actions();
-    return menus.size() == 1 ? menus.front()->menu() : nullptr;
+QAction* action(const de::MainWindow& window, const char* id) {
+    for (const de::ActionRegistry::Entry& entry : window.registry().entries())
+        if (entry.id == QLatin1String(id))
+            return entry.action;
+    return nullptr;
 }
+QAction* quitAction(const de::MainWindow& window) { return action(window, "quit"); }
 
-QAction* quitAction(const de::MainWindow& window) {
-    const QMenu* menu = fileMenu(window);
-    return menu && menu->actions().size() == 1 ? menu->actions().front() : nullptr;
+QStringList statusOf(const de::MainWindow& window) {
+    QStringList result;
+    for (const QLabel* label : window.statusBar()->findChildren<QLabel*>())
+        if (label->isVisible())
+            result += label->text();
+    return result;
 }
 
 // Runs the application like main() does, performs the action, and reports whether the application ended by
@@ -58,40 +72,148 @@ template <class Action> bool quitsAfter(Action action) {
 
 } // namespace
 
-class MainWindowTest : public QObject {
+class MainWindowTest : public de::test::WindowTest {
     Q_OBJECT
 
 private slots:
-    void initTestCase() {
-        qtestHandler = qInstallMessageHandler(dropSizeHintNotice);
-#ifdef Q_OS_MACOS
-        // The offscreen theme asks for "Sans Serif", which macOS lacks, and Qt warns about the lookup.
-        QApplication::setFont(QFont(QStringLiteral("Helvetica")));
-#endif
-    }
-
-    // Qt reports broken connections and shortcuts only as warnings, which otherwise pass unnoticed.
-    void init() { QTest::failOnWarning(QRegularExpression(QStringLiteral(".*"))); }
-
-    void cleanupTestCase() { qInstallMessageHandler(qtestHandler); }
-
     void showsAWindowCalledEditions() {
         de::MainWindow window;
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QVERIFY(window.isVisible());
-        QCOMPARE(window.windowTitle(), QString("Editions"));
+        QCOMPARE(window.windowTitle(), QString("Editions (preview: cannot save)")); // until M4 (SPEC 2)
     }
 
-    void menuBarHoldsOnlyFileWithOnlyQuit() {
+    void menusShowTheTableOfActions() {
         const de::MainWindow window;
-        const QMenu* menu = fileMenu(window);
-        QVERIFY(menu);
-        QCOMPARE(menu->title(), QString("&File"));
-        const QAction* quit = quitAction(window);
-        QVERIFY(quit);
-        QCOMPARE(quit->text(), QString("&Quit"));
-        QCOMPARE(quit->menuRole(), QAction::QuitRole);
+        QStringList titles;
+        QList<QAction*> shown;
+        for (const QAction* menu : window.menuBar()->actions()) {
+            titles += menu->text();
+            for (QAction* each : menu->menu()->actions())
+                if (!each->isSeparator())
+                    shown += each;
+        }
+        QCOMPARE(titles, QStringList({"&File", "&Edit", "&View", "F&ormat"}));
+        QList<QAction*> expected;
+        for (const de::ActionRegistry::Entry& entry : window.registry().entries())
+            expected += entry.action;
+        QCOMPARE(shown, expected);
+    }
+
+    void everyActionHasATextAShortcutAndAnAccessibleName() {
+        const de::MainWindow window;
+        QStringList known;
+        QVERIFY(!window.registry().entries().empty());
+        for (const de::ActionRegistry::Entry& entry : window.registry().entries()) {
+            QVERIFY(!entry.id.isEmpty());
+            QVERIFY2(!known.contains(entry.id), qPrintable(entry.id));
+            known += entry.id;
+            QVERIFY2(!entry.action->text().isEmpty(), qPrintable(entry.id));
+            QVERIFY2(!entry.action->shortcuts().isEmpty(), qPrintable(entry.id));
+            for (const QKeySequence& keys : entry.action->shortcuts()) {
+                QVERIFY2(!known.contains(keys.toString()), qPrintable(entry.id)); // each only once
+                known += keys.toString();
+            }
+        }
+        for (const QAction* each : window.menuBar()->actions()) {
+            QAccessibleInterface* menu = QAccessible::queryAccessibleInterface(each->menu());
+            for (int i = 0; i < menu->childCount(); ++i)
+                if (menu->child(i)->role() != QAccessible::Separator)
+                    QVERIFY(!menu->child(i)->text(QAccessible::Name).isEmpty());
+        }
+    }
+
+    void quitHasItsRole() {
+        const de::MainWindow window;
+        QVERIFY(quitAction(window));
+        QCOMPARE(quitAction(window)->menuRole(), QAction::QuitRole);
+    }
+
+    void theCanvasHasANameAndTheFocus() {
+        de::MainWindow window;
+        QVERIFY(de::test::isReady(window));
+        QVERIFY(window.canvas().hasFocus());
+        QCOMPARE(window.canvas().accessibleName(), QString("Document"));
+    }
+
+    void theStatusBarShowsPageAndZoom() {
+        de::MainWindow window(de::test::manyPages(30), de::test::fakeTools());
+        QVERIFY(de::test::isReady(window));
+        QCOMPARE(statusOf(window), QStringList({"Page 1 of 30", "100%"}));
+        window.canvas().verticalScrollBar()->setValue(window.canvas().verticalScrollBar()->maximum());
+        window.canvas().setZoom(1.504);
+        window.canvas().verticalScrollBar()->setValue(window.canvas().verticalScrollBar()->maximum());
+        QCOMPARE(statusOf(window), QStringList({"Page 27 of 30", "150%"}));
+    }
+
+    void zoomHasSteps() {
+        de::MainWindow window;
+        QVERIFY(de::test::isReady(window));
+        const de::PageCanvas& canvas = window.canvas();
+        QVERIFY(action(window, "zoomIn") && action(window, "zoomOut") && action(window, "actualSize"));
+        QVERIFY(!action(window, "actualSize")->isEnabled());
+        for (const double zoom : {1.25, 1.5, 2.0, 3.0, 4.0}) {
+            QVERIFY(action(window, "zoomIn")->isEnabled());
+            action(window, "zoomIn")->trigger();
+            QCOMPARE(canvas.zoom(), zoom);
+        }
+        QVERIFY(!action(window, "zoomIn")->isEnabled());
+        action(window, "actualSize")->trigger();
+        QCOMPARE(canvas.zoom(), 1.0);
+        for (const double zoom : {0.75, 0.5, 0.25}) {
+            QVERIFY(action(window, "zoomOut")->isEnabled());
+            action(window, "zoomOut")->trigger();
+            QCOMPARE(canvas.zoom(), zoom);
+        }
+        QVERIFY(!action(window, "zoomOut")->isEnabled());
+        // By its key.
+        const QKeyCombination key = action(window, "zoomIn")->shortcuts().front()[0];
+        QTest::keyClick(&window.canvas(), key.key(), key.keyboardModifiers());
+        QCOMPARE(canvas.zoom(), 0.5);
+    }
+
+    void noActionIsForALaterMilestone() {
+        const de::MainWindow window;
+        QStringList ids;
+        for (const de::ActionRegistry::Entry& entry : window.registry().entries())
+            ids += entry.id;
+        QCOMPARE(ids, QStringList({"quit", "undo", "redo", "cut", "copy", "paste", "pastePlain", "selectAll",
+                                   "zoomIn", "zoomOut", "actualSize", "bold", "italic", "underline",
+                                   "alignLeft", "alignCenter", "alignRight", "justify"}));
+    }
+
+    void aLayoutThatFailsIsReported() {
+        class Broken final : public de::TextShaper {
+        public:
+            de::Ref<de::ShapedText> shape(std::u16string_view, std::span<const de::StyledSpan>,
+                                          de::Direction) override {
+                throw std::runtime_error("no shape");
+            }
+            std::span<const de::Cluster> clusters(const de::ShapedText&) const override { return {}; }
+            de::LineGlyphs line(const de::ShapedText&, std::uint32_t, std::uint32_t) override { return {}; }
+            de::FontMetrics metrics(const de::FontRequest&) override { return {}; }
+        };
+        de::LayoutTools tools = de::test::fakeTools();
+        std::chrono::steady_clock::time_point now;
+        tools.clock = [&now] { return now += std::chrono::milliseconds{3}; }; // leaves work for the worker
+        tools.makeShaper = [main = std::this_thread::get_id()]() -> std::unique_ptr<de::TextShaper> {
+            if (std::this_thread::get_id() == main)
+                return std::make_unique<de::test::FakeShaper>();
+            return std::make_unique<Broken>();
+        };
+        de::Document document = de::test::manyPages(30);
+        std::vector<de::Block> blocks;
+        for (std::size_t i = 0; i < 150; ++i) { // no two alike, so that none is remembered
+            de::Paragraph each = de::test::p(QString::number(i).toStdU16String());
+            each.id = {i + 1};
+            blocks.push_back(de::test::block(std::move(each)));
+        }
+        de::MainWindow window(de::test::withBody(document, de::BlockList(blocks)), tools);
+        window.show();
+        QTRY_COMPARE(window.statusBar()->currentMessage(),
+                     QString("Not all pages can be shown. The text is safe."));
+        QCOMPARE(window.session().editor().document().stories->body()->blocks.size(), std::size_t{150});
     }
 
     void menusHaveAccessibleNames() {

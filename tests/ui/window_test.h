@@ -1,0 +1,78 @@
+#pragma once
+
+#include "app/layout_controller.h"
+#include "app/main_window.h"
+#include "support/fake_shaper.h"
+#include "support/pages.h"
+
+#include <QApplication>
+#include <QFont>
+#include <QLatin1String>
+#include <QObject>
+#include <QRegularExpression>
+#include <QString>
+#include <QTest>
+
+#include <chrono>
+#include <cstddef>
+#include <memory>
+#include <utility>
+#include <vector>
+
+// What the tests of the window share.
+namespace de::test {
+
+inline QtMessageHandler qtestHandler = nullptr;
+
+// The offscreen platform prints this whenever a window has a minimum size. Everything else passes through.
+inline void dropSizeHintNotice(QtMsgType type, const QMessageLogContext& context, const QString& message) {
+    if (message != QLatin1String("This plugin does not support propagateSizeHints()"))
+        qtestHandler(type, context, message);
+}
+
+class WindowTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase() {
+        qtestHandler = qInstallMessageHandler(dropSizeHintNotice);
+#ifdef Q_OS_MACOS
+        // The offscreen theme asks for "Sans Serif", which macOS lacks, and Qt warns about the lookup.
+        QApplication::setFont(QFont(QStringLiteral("Helvetica")));
+#endif
+    }
+
+    // Qt reports broken connections and shortcuts only as warnings, which otherwise pass unnoticed.
+    void init() { QTest::failOnWarning(QRegularExpression(QStringLiteral(".*"))); }
+
+    void cleanupTestCase() { qInstallMessageHandler(qtestHandler); }
+};
+
+// Layout with FakeShaper: at 10 points, a letter is 5 points wide and a line 10 points high.
+inline LayoutTools fakeTools() {
+    LayoutTools tools;
+    tools.makeShaper = [] { return std::make_unique<FakeShaper>(); };
+    tools.workerDelay = std::chrono::milliseconds{0};
+    return tools;
+}
+
+// Pages of five lines, each a paragraph of one word.
+inline Document manyPages(std::size_t count) {
+    std::vector<Block> list;
+    for (std::size_t i = 0; i < 5 * count; ++i) {
+        Paragraph each = p(u"line");
+        each.id = {i + 1};
+        list.push_back(block(std::move(each)));
+    }
+    return withBody(pages(p()), BlockList(list));
+}
+
+// The window on screen, with all pages laid out and the focus. False if that does not come about.
+inline bool isReady(MainWindow& window) {
+    window.show();
+    window.activateWindow();
+    return QTest::qWaitForWindowActive(&window) &&
+           QTest::qWaitFor([&window] { return window.session().layout().state().isComplete(); });
+}
+
+} // namespace de::test

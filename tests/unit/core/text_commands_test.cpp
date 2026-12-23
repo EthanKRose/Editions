@@ -489,6 +489,22 @@ TEST_CASE("an input method can replace a range other than the selection") {
     check(u"{ab^}", replace(77, 0, 77, 1, u"x"), u"{ab^}"); // no such paragraph
 }
 
+TEST_CASE("text from an input method takes the selection along") {
+    const auto replace = [](std::uint32_t from, std::uint32_t to, const char16_t* text) {
+        return [=](const EditContext& context) {
+            return insertComposed(context, text, TextRange{{{1}, from}, {{1}, to}});
+        };
+    };
+    check(u"{ab[cd]ef}", replace(1, 5, u"x"), u"{ax^f}");
+    check(u"{ab[cd]ef}", replace(0, 1, u"x"), u"{x^bef}");
+    check(u"{ab[cd]ef}", replace(5, 6, u"x"), u"{abex^}");
+    check(u"{ab[cd]ef}", replace(5, 6, u""), u"{abe^}");
+    check(u"{ab[c} {d]ef}", replace(0, 1, u"x"), u"{x^bef}");
+    check(u"{ab^cd}", replace(0, 1, u"x"), u"{x^bcd}");
+    check(u"{ab[cd]ef}", replace(0, 1, u"x"), u"{-a-+x^+b-cd-ef}", StoryKind::Body, u"Ann");
+    check(u"{ab[cd]ef}", replace(5, 6, u"x"), u"{ab-cd-e-f-+x^+}", StoryKind::Body, u"Ann");
+}
+
 TEST_CASE("an input method can replace a part of a grapheme cluster") {
     const auto replace = [](std::uint32_t from, std::uint32_t to, const char16_t* text) {
         return [=](const EditContext& context) {

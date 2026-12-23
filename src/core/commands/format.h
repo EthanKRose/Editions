@@ -5,6 +5,8 @@
 #include "core/edit/editor.h"
 #include "core/model/properties.h"
 
+#include <cstdint>
+
 namespace de {
 
 // Formatting commands (SPEC 5.5). See text.h for what holds for all commands. The selection stays.
@@ -20,6 +22,20 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
 // Changes every paragraph that the selection touches, except a last one of which it only reaches the start.
 // The empty last paragraph of a story counts as touched.
 Transaction applyParagraphProps(const EditContext& context, const ParagraphPropsPatch& patch);
+
+// Aligns those paragraphs to a side of the page. Alignment::Start and End count from the direction of the
+// paragraph, so in a selection of both directions some get the one and some the other.
+enum class PageSide : std::uint8_t { Left, Right };
+Transaction alignTo(const EditContext& context, PageSide side);
+
+// Which formatting is switched on, for the UI to show. A plain value.
+struct SelectionLook {
+    bool bold = false, italic = false, underline = false; // all of the selected text, or what is typed next
+    Alignment alignment = Alignment::Start;               // of the first selected paragraph
+    bool isRightToLeft = false;                           // the same one
+};
+// Reads the selected paragraphs until nothing is switched on, so ask only when something has changed.
+SelectionLook lookOf(const EditContext& context);
 
 // Gives those paragraphs a paragraph style in the place of all their direct formatting, lists included; what
 // Editions does not know about them is kept. A character style goes to the selected text as in

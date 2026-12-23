@@ -1,0 +1,214 @@
+#pragma once
+
+#include "app/document_session.h"
+#include "core/base/result.h"
+#include "core/commands/text.h"
+#include "core/edit/editor.h"
+#include "layout/geometry.h"
+#include "layout/layout_state.h"
+#include "platform/page_painter.h"
+
+#include <QAbstractScrollArea>
+#include <QClipboard>
+#include <QColor>
+#include <QPixmap>
+#include <QPointF>
+#include <QRect>
+#include <QRectF>
+#include <QString>
+#include <QTimer>
+#include <QVariant>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <optional>
+#include <utility>
+#include <vector>
+
+class QPainter;
+
+namespace de {
+
+// Text of an input method that is not in the document yet: the pages show a copy of the document with it.
+struct Composition {
+    QString text;
+    std::optional<TextRange> replaced; // what it takes the place of; empty: the selection
+    Position start;                    // of the text in the copy
+    std::uint32_t caret = 0;           // from there
+    bool isCaretShown = true;
+    struct Marked { // a part that the input method points out
+        int from = 0, length = 0;
+        QColor color;
+    };
+    std::vector<Marked> marked;
+};
+
+// Shows the pages of a document below one another with the caret and the selection, scrolls and zooms them,
+// and turns keys and the mouse into commands (docs/SPEC.md 10). The caret of the document is the head of the
+// editor's selection; what the document does not know of it, the canvas keeps: on which side of a line's end
+// it is, and which horizontal place the up and down keys hold on to.
+//
+// All places are in the viewport, in its logical pixels. Zoom only scales what is painted: at 100%, an inch
+// is 96 logical pixels, and pages begin at whole device pixels, so that text is sharp.
+class PageCanvas : public QAbstractScrollArea {
+    Q_OBJECT
+
+public:
+    static constexpr double minZoom = 0.25, maxZoom = 4;
+
+    // The session must outlive the canvas.
+    explicit PageCanvas(DocumentSession& session, QWidget* parent = nullptr);
+
+    double zoom() const { return zoom_; }
+    // The place that `fixed` is over stays there, as far as the scroll bars can go.
+    void setZoom(double zoom, QPointF fixed);
+    void setZoom(double zoom); // around the middle of the view
+    void zoomIn();             // to the next step
+    void zoomOut();
+
+    std::size_t
+    currentPage() const; // the first one of which the middle is visible, or else the one in the middle
+    QRectF pageRect(std::size_t page) const;
+    std::vector<std::size_t> cachedPages() const; // those with a picture in memory
+    std::size_t pictureBytes() const;             // what these pictures take
+
+    // Changes the document, as one undo step or as a part of the typing before, and shows the caret, which
+    // then stands beside that character. If that is refused, it says so in message().
+    using Command = std::function<Result<Transaction>(const EditContext&)>;
+    bool run(const Command& command, Affinity caret = Affinity::After); // false if it is refused
+    void undo();
+    void redo();
+    void selectAll(); // without scrolling
+    // With the clipboard of the system. What a paste has to leave out is in message().
+    void cut();
+    bool copy();  // false if nothing is selected, or if that did not work
+    void paste(); // with the formatting, if this app has copied it
+    void pastePlain(QClipboard::Mode from = QClipboard::Clipboard);
+    Caret caret() const { return {session_.editor().selection().head, affinity_}; }
+    // Whether an input method has text that is not in the document yet.
+    bool isComposing() const { return composition_.has_value(); }
+    QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
+
+Q_SIGNALS:
+    // The document, the selection, the zoom, the pages or the part of them that is shown may be others.
+    void viewChanged();
+    // For the user: why nothing happened. Empty when the next command has worked.
+    void message(const QString& text);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+    void scrollContentsBy(int dx, int dy) override;
+    void wheelEvent(QWheelEvent* event) override;
+    bool viewportEvent(QEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
+    void inputMethodEvent(QInputMethodEvent* event) override;
+    void focusInEvent(QFocusEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
+    bool focusNextPrevChild(bool next) override; // no: Tab is text here
+
+private:
+    // How a page was last shown. If the picture would be too large, it has only the part that was visible.
+    struct Picture {
+        Ref<PageLayout> page;
+        double scale = 0; // device pixels for a point
+        QRect part;       // what the picture has, in device pixels from the corner of the page
+        QPixmap pixmap;
+    };
+    struct Place { // on a page or beside it
+        std::size_t page = 0;
+        Point point;
+    };
+    struct Held { // a place that a zoom gesture keeps where it is in the viewport
+        QPointF at;
+        Place place;
+        QPoint scrolled; // what the scroll bars had then
+    };
+    struct PageRange { // up to but not including `last`
+        std::size_t first = 0, last = 0;
+    };
+
+    double scale() const { return zoom_ * 96 / 72; } // logical pixels for a point
+    double snapped(double length) const;             // to whole device pixels
+    PageRange visiblePages() const;
+    Place placeAt(QPointF at) const; // there must be a page
+    QPoint scrolled() const;         // the values of the scroll bars
+    QRectF toViewport(std::size_t page, const Rect& rect) const;
+
+    bool arrange(); // the pages and the scroll bars; false if all pages are where they were
+    void viewMoved();
+    void showLayout(std::size_t first, std::size_t last); // these pages are new
+    std::optional<Rect> refresh(std::size_t page);        // the picture; returns what changed on the page
+    void shade(QPainter& painter, std::size_t page, const std::vector<PageRect>& rects, const QColor& color);
+    void drawPage(QPainter& painter, const PageLayout& page, const QRectF& area);
+
+    QRect caretArea() const; // empty if it is nowhere
+    void measure();          // where the caret and the visible part of the selection are
+    // After a change of the document or the selection. Lays out up to the caret, but if there is a selection
+    // and the view stays, that can be far from what is seen.
+    void showCaret(bool isScrolling);
+    bool hasSelection() const; // that is not empty
+    void restartBlinking();
+    Caret shownCaret() const; // that of the document or of the composed text
+
+    // Input methods, in page_canvas_ime.cpp. A composition ends before anything else happens to the document,
+    // the selection or the focus. Then its text is committed.
+    void compose(const QInputMethodEvent& event, std::optional<TextRange> replaced);
+    void commit(const QString& text, std::optional<TextRange> replaced);
+    void endComposition();
+    void dropComposition(); // and show the document
+    void resetInputMethod();
+    TextRange rangeOf(const QInputMethodEvent& event) const; // that it replaces
+    void selectAround(std::int64_t start, std::int64_t length);
+    void drawComposition(QPainter& painter, std::size_t page);
+
+    // What is selected at once: with the mouse, by one, two or three clicks.
+    enum class Unit : std::uint8_t { Character, Word, Paragraph };
+    void select(Position anchor, Caret head, bool isScrolling = true);
+    void move(Move move, bool isSelecting);
+    void movePage(bool isDown, bool isSelecting);
+    void travel(bool isUndo);
+    std::optional<Caret> caretAt(QPointF at); // on the newest pages; lays them out if they are missing
+    std::pair<Position, Position> unitAt(const Caret& caret) const;
+    void press(QPointF at, Unit unit);
+    void drag(QPointF to);
+    void endDrag();
+    void scrollWhileDragging();
+
+    DocumentSession& session_;
+    Affinity affinity_ = Affinity::After;
+    std::optional<Emu> wantedX_; // while up and down follow one another
+    std::optional<PageRect> caretRect_;
+    std::vector<PageRect> selected_; // on the visible pages
+    bool isCaretOn_ = true;
+    QTimer blink_;
+
+    Unit unit_ = Unit::Character;
+    std::optional<std::pair<Position, Position>> dragged_; // what was selected when the button went down
+    QPointF pointer_;                                      // while dragging
+    QTimer dragScroll_;                                    // while the pointer is outside
+    QPointF doubleClickedAt_;
+    std::optional<std::uint64_t> doubleClickTime_; // of the event, in ms
+
+    std::optional<Composition> composition_;
+    bool isResetting_ = false; // what the input method sends now is not wanted
+
+    PagePainter painter_;
+    double zoom_ = 1;
+    std::vector<QRectF> places_; // of the pages, from the top of the document and the middle of its width
+    std::map<std::size_t, Picture> pictures_;
+    QTimer neighbours_; // draws the pages beside the visible ones when there is time
+    QTimer gesture_;    // runs while the user zooms: pictures are scaled, and drawn again when it ends
+    // Kept from one event to the next, because the scroll bars have whole pixels, and what is lost would add
+    // up. Empty when the gesture ends and when the pages are arranged anew.
+    std::optional<Held> held_;
+    Subscription changes_;
+};
+
+} // namespace de

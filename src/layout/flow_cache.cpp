@@ -1,0 +1,158 @@
+#include "layout/flow_cache.h"
+
+#include "layout/run_font.h"
+
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <utility>
+
+namespace de {
+
+namespace {
+
+// About how much memory the lines take.
+std::size_t sizeOf(const ParagraphLayout& layout) {
+    std::size_t result = 0;
+    for (const Ref<Line>& line : layout.lines) {
+        result += sizeof(Line) + sizeof(Ref<Line>) + line->parts.size() * sizeof(LinePart);
+        for (const LinePart& part : line->parts) {
+            result +=
+                part.glyphs.clusters.size() * sizeof(PlacedCluster) + part.shown.size() * sizeof(char16_t);
+            for (const GlyphSpan& span : part.glyphs.visual)
+                result += sizeof(GlyphSpan) +
+                          span.glyphs.size() * (sizeof(Point) + 2 * sizeof(std::uint32_t)) +
+                          (span.font.family.size() + span.font.style.size()) * sizeof(char16_t);
+        }
+    }
+    return result;
+}
+
+} // namespace
+
+std::size_t LineStore::bytes() const {
+    const std::scoped_lock lock(mutex_);
+    return bytes_;
+}
+
+Ref<LineStore::Entry> LineStore::find(const Paragraph& paragraph) const {
+    const std::scoped_lock lock(mutex_);
+    const auto found = entries_.find(&paragraph);
+    return found == entries_.end() ? nullptr : found->second;
+}
+
+void LineStore::put(Ref<Entry> entry, const Document& document) {
+    if (entry->bytes > maxBytes_)
+        return;
+    std::unordered_map<const Paragraph*, Ref<Entry>> old; // goes when the mutex is free again
+    const std::scoped_lock lock(mutex_);
+    if (const auto found = entries_.find(entry->paragraph.get()); found != entries_.end()) {
+        bytes_ -= found->second->bytes;
+        old.insert(entries_.extract(found));
+    }
+    const std::size_t bytes = entry->bytes;
+    offered_ += bytes;
+    // Not each time, because that takes a look at the whole document.
+    if (bytes_ + bytes > maxBytes_ && offered_ >= maxBytes_ / 2) {
+        std::unordered_map<const Paragraph*, Ref<Entry>> kept;
+        std::size_t keptBytes = 0;
+        for (const Leaf& leaf : Leaves(document).all) {
+            const auto found = leaf.paragraph ? entries_.find(leaf.paragraph->get()) : entries_.end();
+            if (found == entries_.end())
+                continue;
+            keptBytes += found->second->bytes;
+            kept.insert(entries_.extract(found));
+        }
+        old.merge(entries_);
+        entries_ = std::move(kept);
+        bytes_ = keptBytes;
+        offered_ = 0;
+    }
+    if (bytes_ + bytes > maxBytes_)
+        return;
+    const Paragraph* key = entry->paragraph.get(); // which the entry keeps alive
+    entries_.emplace(key, std::move(entry));
+    bytes_ += bytes;
+}
+
+bool FlowCache::hasSameLines(const Entry& a, const Entry& b) {
+    return a.width == b.width && a.defaultTabStop == b.defaultTabStop && a.label == b.label &&
+           isEqual(a.flow.props, b.flow.props) && isEqual(a.mark, b.mark) &&
+           isEqual(a.flow.labelLook, b.flow.labelLook) && isEqual(a.flow.content, b.flow.content) &&
+           (a.notesBefore == b.notesBefore ||
+            std::ranges::none_of(a.flow.content->items, &InlineItem::isNumberedNote));
+}
+
+Flow FlowCache::get(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
+                    std::uint32_t notesBefore) {
+    if (!leaf.paragraph)
+        return {emptyOf<ParagraphProps>(), nullptr,
+                std::make_shared<const ParagraphLayout>(
+                    ParagraphLayout{{boxFor(document, *leaf.opaque, width)}})};
+    const Paragraph& paragraph = **leaf.paragraph;
+    const ListLabel* label = derived.label(paragraph.id);
+    Entry entry;
+    entry.paragraph = *leaf.paragraph;
+    entry.flow.props = resolver_.paragraph(document, paragraph.props, leaf.place);
+    entry.flow.content = content(document, derived, leaf);
+    entry.mark = resolver_.run(document, paragraph.props, paragraph.mark.props, leaf.place);
+    if (label) {
+        entry.label = *label;
+        entry.flow.labelLook = resolver_.label(document, paragraph.props, paragraph.mark.props, leaf.place);
+    }
+    entry.defaultTabStop = document.settings->defaultTabStop;
+    entry.width = width;
+    entry.notesBefore = notesBefore;
+
+    const Ref<Entry> known = lines_->find(paragraph);
+    if (known && hasSameLines(*known, entry)) {
+        entry.flow.layout = known->flow.layout;
+        entry.bytes = known->bytes;
+    } else {
+        entry.flow.layout = std::make_shared<const ParagraphLayout>(
+            breakLines({*entry.flow.content, *entry.flow.props, *entry.mark, label,
+                        entry.flow.labelLook.get(), entry.defaultTabStop, notesBefore},
+                       shaper_, width));
+        entry.bytes = sizeOf(*entry.flow.layout) + sizeOf(paragraph, *entry.flow.content);
+    }
+    Flow result = entry.flow;
+    // Known lines too, so that the next comparison finds the same objects.
+    lines_->put(std::make_shared<const Entry>(std::move(entry)), document);
+    return result;
+}
+
+Ref<InlineContent> FlowCache::content(const Document& document, const DerivedData& derived,
+                                      const Leaf& leaf) {
+    return contents_.get(document, *leaf.paragraph, derived, RevisionView::AllMarkup, resolver_, leaf.place);
+}
+
+// Three lines of the default font high, with as much of the label as there is room for.
+Ref<Line> FlowCache::boxFor(const Document& document, const OpaqueBlock& block, Emu width) {
+    const Ref<RunProps> look = resolver_.run(document, emptyOf<ParagraphProps>(), emptyOf<RunProps>());
+    StyledSpan span = spanFor(*look, FontSlot::Ascii);
+    const std::u16string& label = block.xml->label.empty() ? block.xml->plainText : block.xml->label;
+    span.end = static_cast<std::uint32_t>(label.size());
+    const FontMetrics metrics = shaper_.metrics(span.font);
+    const Ref<ShapedText> shaped = shaper_.shape(label, {&span, 1}, Direction::LeftToRight);
+    Emu used = 0;
+    std::uint32_t end = 0;
+    for (const Cluster& cluster : shaper_.clusters(*shaped)) {
+        end = cluster.begin;
+        used += cluster.advance;
+        if (used > width)
+            break;
+        end = span.end;
+    }
+    LinePart part;
+    part.kind = LinePart::Kind::Object;
+    part.width = width;
+    part.shown = label.substr(0, end);
+    part.glyphs = shaper_.line(*shaped, 0, end);
+    Line line;
+    line.height = part.height = 3 * (metrics.ascent + metrics.descent + metrics.leading);
+    line.baseline = line.height;
+    line.parts.push_back(std::move(part));
+    return std::make_shared<const Line>(std::move(line));
+}
+
+} // namespace de

@@ -11,7 +11,7 @@ Goals, in priority order:
 1. Never lose or damage a user's document.
 2. A code base that reads well: small modules, enforced dependencies, one mechanism per problem.
 3. The 1.0 feature list in section 2, on macOS, Windows and Linux.
-4. Performance targets: keystroke to painted frame p95 < 16 ms, first page < 2 s, no scroll frame > 33 ms (Release, M3 Pro, generated 100-page document with images and tables).
+4. Performance targets: keystroke to painted frame p95 < 16 ms, first page < 2 s, no scroll frame > 33 ms (Release, Ethan's Mac, generated 100-page document with images and tables). The brief names an M3 Pro; the Mac that is there, and gives the official numbers, is an M4 MacBook Air.
 
 Non-goals for 1.0:
 
@@ -193,7 +193,7 @@ class FieldValues {                       // derived, immutable, replaced as a w
 - If only some markers of a group in a saved result go, the rest of that group goes and the outer field stays, with its text.
 - Displayed values are never written into the model by layout, so refreshing creates no undo step and no dirty flag. The exporter writes the current value as the cached result.
 - Updating a contents list is one ordinary transaction that replaces the children of its `FieldBlock`. A section break on the last paragraph moves to the new last paragraph. Headings get hidden `_Toc` bookmarks when missing, as docx does. A new name is never one that a bookmark, field or link in the document already uses, and the numbers start from the wall clock, so that two documents rarely share names.
-- A `Ref` or `PageRef` with no target shows its last cached text with an error style and a tooltip. It never shows blank.
+- A `Ref` or `PageRef` with no target shows its last cached text with an error style and a tooltip, or "Missing reference" if nothing of that is visible. It never shows blank. Refs, the outline and contents lists leave out hidden text; a Ref whose target is there but all hidden shows "Missing reference", not its cached text, which may be from before the text was hidden.
 - An inline field is atomic for the caret. A contents list is a block container, so its text can be selected, copied and edited; edits last until the next update.
 - A docx `HYPERLINK` field becomes a run link.
 
@@ -471,19 +471,20 @@ Document snapshot + derived data (labels, field values) + RevisionView
 
 Everything is in EMU and independent of zoom. Zoom only scales painting, so zooming never moves a line break. Font hinting is off for this reason.
 
-**Display text.** Fields are expanded to their value, list labels are separate, and hidden text (and deleted text in `Final` view) is left out. `OffsetMap` converts between display and model offsets. Caret stops exist only at model grapheme boundaries. When one glyph covers several graphemes (a ligature), caret positions divide its width evenly.
+**Display text.** Fields are expanded to their value, list labels are separate, and hidden text (and deleted text in `Final` view) is left out. A field value takes the look of the first run of its saved result that is neither hidden nor deleted. `inlineContent(document, paragraph, derived, view, resolver, place)` builds it. `OffsetMap` converts between display and model offsets; where several caret stops share a display place, `Side::Before` (the default) gives the first and `Side::After` the last. Caret stops exist only at model grapheme boundaries. When one glyph covers several graphemes (a ligature), caret positions divide its width evenly.
 
 ### 7.2 TextShaper
 
 ```cpp
 struct FontRequest { std::u16string family; Emu size; int weight; bool italic; };
 struct StyledSpan  { std::uint32_t begin, end; FontRequest font; Emu letterSpacing; std::string language; };
-struct Cluster     { std::uint32_t begin; Emu advance; BreakKind breakAfter; };  // None, Allowed, Mandatory
+struct Cluster     { std::uint32_t begin; Emu advance; LineBreak breakAfter; };  // None, Allowed, Mandatory
 
 class ShapedText;    // opaque and immutable; plain data; may be used on any thread
 struct GlyphSpan   { FontId font; std::vector<std::uint32_t> glyphs; std::vector<Point> positions;
                      std::vector<std::uint32_t> clusters; bool rightToLeft; Emu advance; };
-struct LineGlyphs  { std::vector<GlyphSpan> visual; Emu width, ascent, descent; };  // left to right
+struct LineGlyphs  { std::vector<GlyphSpan> visual; Emu width, ascent, descent;     // left to right
+                     /* and `clusters`, the place of each cluster, for the caret */ };
 
 class TextShaper {                     // one instance per thread; not thread-safe
  public:
@@ -501,11 +502,15 @@ class TextShaper {                     // one instance per thread; not thread-sa
   - Take widths from glyph positions, which include kerning, not from the font's advances. Positions in right-to-left runs are not stored left to right.
   - `QGlyphRun::stringIndexes` is wrong for right-to-left text in a fallback font: a whole word maps to its first character. `QTextLine::cursorToX` is wrong at the start of a line that begins with right-to-left text. Use neither there.
   - `QTextLine::glyphRuns(position, 1)` gave correct cluster edges in every case tested. Its cost grows with line length (about 0.1 ms for a 124-character line, 178 ms for 10,000 characters on one line). So caret edges are computed on demand for one laid-out line, and measuring uses it only for right-to-left clusters.
+  - `glyphRuns` returns nothing for spaces at the end of a line; `boundingRect` of a glyph run is its advance, but its ink if it has no width; emoji sequences come from a color font if there is one, whatever font was asked for; `stringIndexes` is wrong in fallback fonts for left-to-right text too.
+- Text is shaped at 1000 px per em and scaled, so the rounding of each font system does not show.
+- Neighbouring spans with the same font and spacing are shaped as one: a change of color, language or revision never moves text.
+- Qt has no public way to pass the language of a text and takes the default `QLocale`. The app and the tests set that to the C locale before anything is shaped, so a document looks the same for every user; the user interface asks `QLocale::system()`. `StyledSpan::language` is there for a shaper that can use it (see ROADMAP).
 - Breaking a line: layout sums logical advances and picks the last allowed break that fits, then calls `line()`. If the real width is larger because shaping changed at the break, it steps back one opportunity. If no opportunity fits, it breaks at a grapheme boundary, and always takes at least one cluster.
 - Tabs and inline objects divide a line into segments. Each segment is shaped alone; layout orders the segments by the paragraph's direction. This is correct for tabs, which reset to the paragraph level in the bidirectional algorithm. It is an approximation for an object between two words of opposite direction.
 - Justification widens spaces in `LineGlyphs`; the last line is not justified.
 - Shaping results convert Qt's floating-point values to EMU once, in `QtTextShaper`. All later arithmetic is on integers, so results are repeatable.
-- `FontId` identifies a font face (family, style, size, and a checksum of its `head` table), never a `QRawFont`. A `QRawFont` belongs to the thread that created it, so the UI thread makes its own from the `FontId`. If the checksum differs (fallback chose another face), the UI thread reshapes that line itself.
+- `FontId` identifies a font face (family, style, size, a checksum of its `head` table, and the weight and italic that were asked for, since Qt may imitate them and the face does not tell), never a `QRawFont`. A `QRawFont` belongs to the thread that created it, so the UI thread makes its own from the `FontId`. If the checksum differs (fallback chose another face), the UI thread reshapes that line itself.
 - Missing fonts: **(P)** bundle Carlito, Caladea and the Liberation fonts as metric-compatible substitutes for common Office fonts. The document keeps the original font name. Licenses are checked before adding.
 
 ### 7.3 Regions and break state
@@ -532,6 +537,8 @@ FlowResult flowBlock(const Block&, const BreakState& from, Region&, Emu y, FlowC
 (The recursive types need indirection in real code.) In a `BreakState`, `monostate` means "not started". A finished cell in a split row is `ContainerBreak{child = number of children, inner = null}` and flows as empty.
 
 `Fragment` is an immutable tree of positioned lines, rows, cells, images and placeholders. Each keeps its `BlockId` and text range, which serve hit-testing, caret geometry and painting.
+
+**In M2** nothing nests on a page yet, so its items are a flat list of paragraphs and opaque boxes, `Builder::step()` places one of them, and a checkpoint holds the block ID, the text offset and the count of numbered notes before it. `flowBlock`, `BreakState` and the tree of fragments come with tables in M3.
 
 **Page builder.** For each page: choose the section's page template; lay out header and footer into their regions (a tall header pushes the body down); create one body region per column; flow blocks region by region. A page is finished when its last region is full or a page or section break is reached.
 
@@ -607,9 +614,11 @@ struct LayoutState { DocumentRef doc; std::vector<Ref<PageLayout>> pages; TableW
                      std::size_t cleanPages; bool complete; };   // cleanPages: valid pages counted from the start
 ```
 
+**In M2** a checkpoint is smaller (7.3) and also holds the lines before it, whether it is behind a break, and the section. `LayoutState` holds the document, its derived data, the list of leaves, the pages and how far it reaches. `LayoutJob` compares the leaves at the front and the back of both documents, so two distant edits in one step fill all pages in between; their lines come from the cache. A numbered note changes the count on all later pages, so they are filled again too.
+
 **Base.** The controller keeps the last **complete** state and, while the worker runs, a partial one. Dirty blocks are always computed against the document of the complete state, and only its pages may be reused after the stop point. A partial state is for display. In addition, its clean prefix (`cleanPages`) may be kept, up to the start page found by comparing its own document with the new one. Without this rule, a second edit made before the worker finishes would mix pages of two documents.
 
-**What is dirty.** Old and new trees are compared by pointer, chunk by chunk, so no command has to report what it touched. The comparison descends into tables and containers down to the row and paragraph. Also dirty:
+**What is dirty.** The lists of leaves (paragraphs and opaque blocks) of the old and the new version are compared by pointer from the front and from the back, so no command has to report what it touched. This takes time by the size of the document: 0.04 ms for 3,000 paragraphs, 1.5 ms for 100,000. Also dirty:
 
 | Change | Dirty |
 |---|---|
@@ -643,10 +652,10 @@ struct LayoutState { DocumentRef doc; std::vector<Ref<PageLayout>> pages; TableW
 - After a transaction, the UI thread lays out from the start page until layout stabilises, the end of the visible pages, or the budget. It shows that result at once. The rest goes to the worker as a job: snapshot, previous state, generation number.
 - A new edit raises the generation. The worker checks it after every paragraph and abandons old jobs. Shaping results are kept; they are pure functions of their key. The worker starts after 50 ms without an edit, so continuous typing does not waste work.
 - Results return as immutable `LayoutState` through a queued call. A result with an old generation is dropped.
-- **Provisional page.** If layout must start far before the edited page (changed table widths, or an edit before the worker has reached this page), the budget may end too early. The UI thread then lays out the edited page alone, from its old start checkpoint, and shows it. This page is for display only: it is not counted in `cleanPages` and never reused. The worker replaces it.
+- **No provisional page.** If the budget ends before the edited page is reached, the UI thread goes on up to that page. Typing is then slower but correct. This is rare: lines of unchanged paragraphs come from the shared store, so a key on the last pages right after one that moves all lines takes 3 ms on 99 pages. The known exception is a key far down within the first quarter of a second after a style change: 195 ms, because every line is new. To be measured again when tables arrive (M3).
 - If one paragraph needs more than the budget, the UI thread finishes that paragraph anyway. Typing is then slower but correct.
 - Pages not yet recomputed are shown in their old form. If the user acts on one (click, caret move), the UI thread lays out up to it with a wait cursor after 200 ms.
-- The shape cache is shared, protected by a mutex held only for lookup and insert, and limited to 64 MB, least recently used first out.
+- Each thread has its own shaper. The broken lines are shared, in a `LineStore` protected by a mutex held only for lookup and insert, limited to 128 MB. When it is full, lines go that the newest document does not have; if that is not enough, new lines are not kept, so a pass over a larger document shapes what does not fit.
 - Use `std::jthread`. Do not use `std::atomic<std::shared_ptr>`: the current Apple toolchain rejects it. Use a mutex.
 
 ## 8. Files (`src/io`)
@@ -858,9 +867,9 @@ One process, one window per document. The UI turns events into commands and pain
 | Dialogs | Paragraph, Font, Styles, Page setup, Table, Image, Link, Bookmark, Cross-reference, Caption, Contents, Preferences |
 
 - **Selection** is a caret with affinity, a text range, a rectangular cell range, or one object. The affinity says which side of a line wrap or direction change the caret is on.
-- **Caret movement:** left and right move visually, using caret stops from layout; core supplies the grapheme boundaries. Up and down keep the horizontal position. Home and End work on the visual line. Word movement uses `wordAt`.
-- **IME:** composing text is not in history. The canvas lays out a **preview document**: `insertText` applied to a copy of the current snapshot (`applyToCopy`), never passed to `Editor`. On commit the preview is dropped and the same command runs in `Editor` as one transaction. In both cases it replaces the event's replacement range if there is one (accent menu, reconversion), otherwise the selection. `inputMethodQuery` returns the caret rectangle, the surrounding paragraph text and the selection. Autosave uses the real document. If the document changes while composing, the composition is cancelled.
-- **Painting:** `PagePainter` draws a `PageLayout` on any `QPainter` and is shared by canvas, PDF and print. Visible pages and one on each side are cached as pixmaps for the current zoom. An edit repaints only changed line rectangles. During a zoom gesture, cached pixmaps are scaled, then redrawn.
+- **Caret movement:** left and right move visually, using caret stops from layout; core supplies the grapheme boundaries. Up and down keep the horizontal position. Home and End work on the visual line. Word movement uses `prevWord` and `nextWord`. At the end of a line, left and right follow the direction of the paragraph, so the same key can lead back out of a paragraph of the opposite direction.
+- **IME:** composing text is not in history. The canvas lays out a **preview document**: `insertText` applied to a copy of the current snapshot (`applyToCopy`), never passed to `Editor`. On commit the preview is dropped and the same command runs in `Editor` as one transaction. In both cases it first removes the selection, then replaces the event's replacement range if there is one (accent menu, reconversion), counted from where the selection was. This is Qt's contract. `inputMethodQuery` returns the caret rectangle, the surrounding paragraph text and the selection. Autosave uses the real document. If the document changes from elsewhere while composing, the composition is cancelled; a click, a key, a shortcut or the loss of focus commits it. `LayoutController::showVersion` shows the preview. The input method sees up to 1024 units on each side of the caret, of its paragraph only, and `ImAbsolutePosition` counts in that paragraph. After a command with a selection, neither layout nor the view goes to the end of the selection.
+- **Painting:** `PagePainter` draws a `PageLayout` on any `QPainter` and is shared by canvas, PDF and print. Visible pages and one on each side are cached as pixmaps for the current zoom; a page whose picture would take more than 64 MB has one of its visible part only. 100% is 96 logical pixels for an inch on all systems. A zoom gesture keeps the exact place under the pointer until it ends. Pages begin on whole pixels of the window, also at fractional scales. An edit repaints only changed paragraphs. During a zoom gesture, cached pixmaps are scaled, then redrawn.
 - **Find and replace:** in core, on paragraph text; match case and whole words; matches across runs, not across paragraphs; skips deleted text. Replace all is one transaction. No regular expressions in 1.0 **(P)**.
 - **Spell check:** Hunspell on the worker. Results are kept by paragraph pointer and drawn as an overlay; they are not part of the document. The word being typed is not underlined. The personal dictionary is a UTF-8 text file in the app data folder. **(P)** English (US and UK) dictionaries are bundled; others can be added as files. Language comes from the run's language, else the document's.
 - **Changes display:** colour per author, underline for insertions, strike-through for deletions, a bar in the margin. Colour is never the only sign.
@@ -891,7 +900,7 @@ These are targets to test, not measurements. The shaping experiment gives the fi
 
 - **Opening:** import runs on the I/O worker; layout publishes the first page as soon as it exists. Images are decoded lazily, when a page becomes visible, on a worker, at screen size. Page count and scroll bar are estimates until layout completes.
 - **Scrolling:** paints from cached pixmaps. A page not yet painted is drawn directly within the frame; if its images are not decoded, a grey box is shown.
-- **Derived data** (labels, sequences, outline) is recomputed on every transaction that changes a list paragraph, heading or field, and skipped otherwise.
+- **Derived data** (labels, sequences, outline) is recomputed on every transaction; unchanged parts are reused. Labels are kept if no paragraph properties, style or list changed.
 - **Benchmarks** in `tests/perf` use the generated 100-page document (seeded; images, tables, lists, from M5 notes and floats, from M6 revisions). They measure keystroke to painted frame at the beginning, middle and end of the document, opening, and scrolling. The owner's Mac gives the official numbers, stored in `docs/PROGRESS.md`. CI runs them for crashes and for gross regressions (over 3 times the stored CI value).
 
 ## 13. Testing

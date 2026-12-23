@@ -13,8 +13,12 @@ include(cmake/AddLibrary.cmake)
 
 de_add_library(de_core DIR src/core ALLOWED utf8proc)
 target_link_libraries(de_core PRIVATE utf8proc)
-de_add_library(de_app DIR src/app ALLOWED Qt6::Widgets QT_ALLOWED)
-target_link_libraries(de_app PRIVATE Qt6::Widgets)
+de_add_library(de_layout DIR src/layout ALLOWED de_core)
+target_link_libraries(de_layout PUBLIC de_core)
+de_add_library(de_platform DIR src/platform ALLOWED de_core de_layout Qt6::Gui QT_ALLOWED)
+target_link_libraries(de_platform PUBLIC de_layout PRIVATE Qt6::Gui)
+de_add_library(de_app DIR src/app ALLOWED de_platform Qt6::Widgets QT_ALLOWED)
+target_link_libraries(de_app PRIVATE de_platform Qt6::Widgets)
 
 qt_add_executable(editions WIN32 MACOSX_BUNDLE src/app/main.cpp)
 target_link_libraries(editions PRIVATE de_app Qt6::Widgets)
@@ -46,6 +50,7 @@ if(BUILD_TESTING)
         tests/unit/core/outline_test.cpp
         tests/unit/core/paste_random_test.cpp
         tests/unit/core/paste_test.cpp
+        tests/unit/core/plain_text_test.cpp
         tests/unit/core/resolve_ranges_test.cpp
         tests/unit/core/resolve_tables_test.cpp
         tests/unit/core/resolve_test.cpp
@@ -77,6 +82,64 @@ if(BUILD_TESTING)
     # one token: a list arrives joined by ";". The timeout catches a grapheme walk that turns quadratic.
     catch_discover_tests(de_core_tests EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
 
+    # std::getenv, in each test program that uses the generator
+    set_source_files_properties(tests/property/generator.cpp PROPERTIES
+        COMPILE_DEFINITIONS $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+
+    add_executable(de_layout_tests
+        tests/property/edit_commands.cpp
+        tests/property/generator.cpp
+        tests/property/start_document.cpp
+        tests/support/golden.cpp
+        tests/unit/layout/derived_data_test.cpp
+        tests/unit/layout/fake_shaper_test.cpp
+        tests/unit/layout/flow_cache_test.cpp
+        tests/unit/layout/geometry_test.cpp
+        tests/unit/layout/golden_test.cpp
+        tests/unit/layout/inline_content_cache_test.cpp
+        tests/unit/layout/inline_content_random_test.cpp
+        tests/unit/layout/inline_content_test.cpp
+        tests/unit/layout/layout_job_random_test.cpp
+        tests/unit/layout/layout_job_test.cpp
+        tests/unit/layout/line_breaker_test.cpp
+        tests/unit/layout/line_golden_test.cpp
+        tests/unit/layout/main.cpp
+        tests/unit/layout/offset_map_test.cpp
+        tests/unit/layout/page_builder_test.cpp
+        tests/unit/layout/page_golden_test.cpp
+        tests/unit/layout/page_random_test.cpp)
+    target_include_directories(de_layout_tests PRIVATE tests)
+    target_link_libraries(de_layout_tests PRIVATE de_layout Catch2::Catch2)
+    target_compile_definitions(de_layout_tests PRIVATE DE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+    de_set_warnings(de_layout_tests)
+    catch_discover_tests(de_layout_tests TEST_PREFIX "layout: " PROPERTIES TIMEOUT 120)
+
+    add_executable(de_platform_tests tests/platform/geometry_test.cpp tests/platform/lines_test.cpp tests/platform/main.cpp tests/platform/page_painter_test.cpp
+        tests/platform/shaping_hostile_test.cpp tests/platform/shaping_paths_test.cpp
+        tests/platform/shaping_test.cpp tests/support/golden.cpp)
+    target_include_directories(de_platform_tests PRIVATE tests)
+    target_link_libraries(de_platform_tests PRIVATE de_platform Qt6::Gui Catch2::Catch2)
+    target_compile_definitions(de_platform_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures"
+        DE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+    de_set_warnings(de_platform_tests)
+    # The debug run on Windows takes up to 110 s for 100,000 letters that change direction; quadratic time takes hours.
+    catch_discover_tests(de_platform_tests TEST_PREFIX "platform: " PROPERTIES TIMEOUT 400)
+    if(APPLE)  # offscreen draws with CoreText there; Linux and offscreen on Windows with FreeType
+        add_test(NAME platform_freetype COMMAND de_platform_tests "paint: *")
+        set_tests_properties(platform_freetype PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=cocoa:fontengine=freetype)
+        # as in main.cpp: large letters from images
+        add_test(NAME platform_large_glyphs COMMAND de_platform_tests "paint: *")
+        set_tests_properties(platform_large_glyphs PROPERTIES ENVIRONMENT QT_MAX_CACHED_GLYPH_SIZE=256)
+    endif()
+    if(WIN32)  # offscreen shapes with FreeType there, but the app with DirectWrite
+        foreach(part RANGE 3)
+            add_test(NAME platform_directwrite_${part}
+                     COMMAND de_platform_tests --shard-count 4 --shard-index ${part})
+            set_tests_properties(platform_directwrite_${part} PROPERTIES
+                ENVIRONMENT QT_QPA_PLATFORM=windows TIMEOUT 600)
+        endforeach()
+    endif()
+
     # Random edits. The sequences are shared out among several test cases, so that CTest runs them in parallel.
     add_executable(de_property_tests
         tests/property/edit_commands.cpp
@@ -88,8 +151,7 @@ if(BUILD_TESTING)
     target_include_directories(de_property_tests PRIVATE tests)
     target_link_libraries(de_property_tests PRIVATE de_core Catch2::Catch2WithMain)
     target_compile_definitions(de_property_tests PRIVATE
-        DE_PROPERTY_SEQUENCES=$<IF:$<CONFIG:Debug>,200,2000>
-        $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)  # std::getenv
+        DE_PROPERTY_SEQUENCES=$<IF:$<CONFIG:Debug>,200,2000>)
     de_set_warnings(de_property_tests)
     # With abort_on_error, Catch2 still prints the seed after a sanitizer report.
     catch_discover_tests(de_property_tests TEST_PREFIX "property: " EXTRA_ARGS --rng-seed=1
@@ -120,10 +182,25 @@ if(BUILD_TESTING)
                 -DEXIT=nonzero -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
     endif()
 
-    add_executable(main_window_test tests/ui/main_window_test.cpp)
-    target_link_libraries(main_window_test PRIVATE de_app Qt6::Widgets Qt6::Test)
-    de_set_warnings(main_window_test)
-    add_test(NAME ui_main_window COMMAND main_window_test)
+    add_executable(layout_controller_test tests/ui/layout_controller_test.cpp)
+    target_include_directories(layout_controller_test PRIVATE tests)
+    target_link_libraries(layout_controller_test PRIVATE de_app de_layout Qt6::Core Catch2::Catch2)
+    de_set_warnings(layout_controller_test)
+    catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
+
+    foreach(name IN ITEMS main_window page_canvas editing input_method clipboard)
+        add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h tests/ui/editing.h)
+        target_include_directories(${name}_test PRIVATE tests)
+        target_link_libraries(${name}_test PRIVATE de_app de_platform Qt6::Widgets Qt6::Test)
+        de_set_warnings(${name}_test)
+        add_test(NAME ui_${name} COMMAND ${name}_test)
+        list(APPEND ui_tests ui_${name})
+        list(APPEND ui_autogen ${name}_test_autogen)
+    endforeach()
+    if(TARGET Qt6::GuiPrivate)  # to stand in for an input method
+        target_link_libraries(input_method_test PRIVATE Qt6::GuiPrivate)
+        target_compile_definitions(input_method_test PRIVATE DE_HAS_GUI_PRIVATE)
+    endif()
     # Without the second variable, Windows sends Qt's test output to the debugger and CTest shows nothing.
     set(ui_test_environment QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1)
     if(WIN32)  # the offscreen platform does not look for the system's fonts there
@@ -137,30 +214,49 @@ if(BUILD_TESTING)
     target_link_libraries(startup_probe PRIVATE Qt6::Gui)
     de_set_warnings(startup_probe)
     add_test(NAME ui_editions_starts
-        COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:editions> "-DEXPECT=window shown: Editions" -DEXIT=zero
+        COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:editions> "-DEXPECT=locale C, window shown: Editions" -DEXIT=zero
             -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
 
-    set_tests_properties(ui_main_window ui_editions_starts
+    set_tests_properties(${ui_tests} ui_editions_starts
         PROPERTIES ENVIRONMENT "${ui_test_environment}" RUN_SERIAL ON)  # their timers dislike a loaded machine
-    set_property(TEST ui_editions_starts APPEND PROPERTY ENVIRONMENT
+    # Windows often scales by 150%, and then widgets can begin between two pixels.
+    foreach(name IN ITEMS page_canvas editing)
+        add_test(NAME ui_${name}_at_150 COMMAND ${name}_test)
+        set_tests_properties(ui_${name}_at_150
+            PROPERTIES ENVIRONMENT "${ui_test_environment};QT_SCALE_FACTOR=1.5" RUN_SERIAL ON)
+    endforeach()
+    # In a foreign language, because the app must shape text the same in all. (macOS has its own setting.)
+    set_property(TEST ui_editions_starts APPEND PROPERTY ENVIRONMENT LC_ALL=de_DE.UTF-8 LANG=de_DE.UTF-8
         QT_PLUGIN_PATH=${PROJECT_BINARY_DIR}/test_plugins QT_QPA_GENERIC_PLUGINS=startup_probe)
 
-    if(DE_SANITIZE)  # proof that the sanitizers are active: each tiny program must be caught
-        foreach(probe IN ITEMS "heap_overflow=heap-buffer-overflow" "signed_overflow=signed integer overflow")
-            string(REGEX MATCH "^([^=]+)=(.*)$" unused "${probe}")
-            set(name ${CMAKE_MATCH_1})
-            set(report "${CMAKE_MATCH_2}")
-            add_executable(${name} tests/sanitizers/${name}.cpp)
-            add_test(NAME sanitizer.${name}
-                COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:${name}> "-DEXPECT=${report}" -DEXIT=nonzero
-                    -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
-        endforeach()
+    # What a person waits for, in Release. No test, because the times of a debug build say nothing; CI runs it.
+    add_executable(editions_bench tests/perf/editions_bench.cpp)
+    target_include_directories(editions_bench PRIVATE tests)
+    target_link_libraries(editions_bench PRIVATE de_app de_platform Qt6::Widgets)
+    target_compile_definitions(editions_bench PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
+    de_set_warnings(editions_bench)
+
+    # Proof that the sanitizers are active: each tiny program must be caught.
+    set(probes)
+    if(DE_SANITIZE)
+        set(probes "heap_overflow=heap-buffer-overflow" "signed_overflow=signed integer overflow")
+    elseif(DE_SANITIZE_THREADS)
+        set(probes "data_race=data race")
     endif()
+    foreach(probe IN LISTS probes)
+        string(REGEX MATCH "^([^=]+)=(.*)$" unused "${probe}")
+        set(name ${CMAKE_MATCH_1})
+        set(report "${CMAKE_MATCH_2}")
+        add_executable(${name} tests/sanitizers/${name}.cpp)
+        add_test(NAME sanitizer.${name}
+            COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:${name}> "-DEXPECT=${report}" -DEXIT=nonzero
+                -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
+    endforeach()
 
     add_subdirectory(tests/build_rules)
 endif()
 
 include(cmake/Lint.cmake)
 if(BUILD_TESTING)
-    add_dependencies(tidy main_window_test_autogen startup_probe_autogen)  # clang-tidy reads the .moc the test includes
+    add_dependencies(tidy ${ui_autogen} startup_probe_autogen)  # clang-tidy reads the .moc the test includes
 endif()
