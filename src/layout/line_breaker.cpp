@@ -143,7 +143,7 @@ private:
         std::uint32_t begin = 0;
         for (const InlineItem& item : content_.items) {
             addText(begin, item.offset);
-            note += isNumbered(item) ? 1 : 0;
+            note += item.isNumberedNote() ? 1 : 0;
             if (item.offset >= from_)
                 addItem(item, note);
             begin = item.offset + 1;
@@ -177,10 +177,6 @@ private:
         segments_.push_back({begin, shaped, end - begin});
     }
 
-    static bool isNumbered(const InlineItem& item) {
-        return item.kind == ItemKind::Note && !std::get<Ref<NoteRef>>(item.object)->customMark;
-    }
-
     // `note` is its number if it is one.
     void addItem(const InlineItem& item, std::uint32_t note) {
         // Text is joined to a note mark behind it, and may leave any other item but a break.
@@ -193,7 +189,7 @@ private:
             atom.advance = limited(std::get<Ref<Image>>(item.object)->width);
         } else if (item.kind == ItemKind::Note) {
             atom.breakAfter = LineBreak::None;
-            if (isNumbered(item))
+            if (item.isNumberedNote())
                 atom.advance = addShown(atom, decimal(note));
         } else if (item.kind == ItemKind::Opaque) {
             const OpaqueXml& xml = *std::get<Ref<OpaqueInline>>(item.object)->xml;
@@ -383,7 +379,8 @@ private:
                     continue;
                 }
                 add(ruler, atom, i - 1 == first);
-                if (endsLine(*atom.item) || (atom.item->kind == ItemKind::Note && !isNumbered(*atom.item)))
+                if (endsLine(*atom.item) ||
+                    (atom.item->kind == ItemKind::Note && !atom.item->isNumberedNote()))
                     continue;
                 part.kind = LinePart::Kind::Object;
                 if (atom.item->kind == ItemKind::Image)

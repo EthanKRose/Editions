@@ -33,7 +33,11 @@ struct InlineItem {
     std::uint32_t offset = 0; // in the display text; there is `\t`, `\n` or, for an object, U+FFFC
     Kind kind = Kind::Tab;
     InlineObject object = {}; // the object of the model; holds null for a tab and a line break
+
+    // Whether it is a note mark that counts; one with a mark of its own, which is text, does not.
+    bool isNumberedNote() const;
 };
+bool operator==(const InlineItem&, const InlineItem&); // deep
 
 // Where a field is shown.
 struct InlineField {
@@ -41,6 +45,7 @@ struct InlineField {
     std::uint32_t begin = 0, end = 0; // its text in the display text, which can be empty
     bool isSaved = false;             // shows its saved result, for want of a value or a target
     bool missingTarget = false;       // a cross-reference to nothing
+    bool operator==(const InlineField&) const = default;
 };
 
 // A paragraph as it is shaped and shown (docs/SPEC.md 7.1). Its list label is not in it: see
@@ -69,6 +74,8 @@ struct InlineContent {
     std::vector<InlineField> fields; // those of the paragraph that are not hidden, in order
     OffsetMap map;
 };
+
+bool operator==(const InlineContent&, const InlineContent&); // deep
 
 // Whether a field shows its saved result: it has no value, which is null, or its target is missing. If the
 // target is only hidden, the value is `missingReference`, which it shows.

@@ -1,0 +1,42 @@
+[
+{"page": 1, "width": 120, "height": 80, "body": [10, 10, 100, 60], "blocks": [
+  {"block": "1", "x": 10, "lines": [
+    {"range": "0-2", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "a1"}]}]},
+  {"block": "2", "x": 10, "lines": [
+    {"range": "0-3", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b1"}]},
+    {"range": "3-6", "y": 30, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b2"}]},
+    {"range": "6-9", "y": 40, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b3"}]}]}]},
+{"page": 2, "width": 120, "height": 80, "body": [10, 10, 100, 60], "blocks": [
+  {"block": "2", "x": 10, "lines": [
+    {"range": "9-11", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b4"}]}]},
+  {"block": "3", "x": 10, "lines": [
+    {"range": "0-2", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "c1"}]}]},
+  {"block": "4", "x": 10, "lines": [
+    {"range": "0-2", "y": 30, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "d1"}]}]},
+  {"block": "5", "x": 10, "lines": [
+    {"range": "0-3", "y": 40, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "e1"}]},
+    {"range": "3-6", "y": 50, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "e2"}]},
+    {"range": "6-8", "y": 60, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "e3"}]}]}]},
+{"page": 3, "width": 120, "height": 80, "body": [10, 10, 100, 60], "blocks": [
+  {"block": "6", "x": 10, "lines": [
+    {"range": "0-2", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "f1"}]}]},
+  {"block": "7", "x": 10, "lines": [
+    {"range": "0-2", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "g1"}]}]},
+  {"block": "8", "x": 10, "lines": [
+    {"range": "0-3", "y": 30, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "h1"}]},
+    {"range": "3-5", "y": 40, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "h2"}]}]}]}
+]

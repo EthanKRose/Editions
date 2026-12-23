@@ -1,0 +1,93 @@
+#include "layout/page_builder.h"
+
+#include "support/fake_shaper.h"
+#include "support/fields.h"
+#include "support/golden.h"
+#include "support/layout.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <utility>
+#include <vector>
+
+// Pages with a body of 100 by 60 points at 10, 10. A letter is 5 points wide and a line 10 high, so a page
+// has 6 lines of 20 letters.
+
+using namespace de;
+using namespace de::test;
+
+namespace {
+
+SectionProps section(double width = 120, double height = 80) {
+    SectionProps result;
+    result.pageWidth = pt(width);
+    result.pageHeight = pt(height);
+    result.marginLeft = result.marginRight = result.marginTop = result.marginBottom = pt(10);
+    return result;
+}
+
+void check(const std::string& name, Document document) {
+    document.finalSection = ref(section());
+    FakeShaper shaper;
+    golden::check(name, golden::toJson(layoutAll(document, computeDerivedData(document), shaper)));
+}
+
+// Lines that say which one they are, such as "b2".
+Paragraph rows(char16_t name, int count, ParagraphProps props = {}) {
+    std::u16string text;
+    for (int i = 1; i <= count; ++i) {
+        text += i > 1 ? u"\n" : u"";
+        text += {name, static_cast<char16_t>(u'0' + i)};
+    }
+    return with(std::move(props), p(text));
+}
+
+} // namespace
+
+TEST_CASE("golden pages: sizes and margins of sections, and breaks") {
+    Paragraph last = rows(u'a', 2);
+    SectionProps wide = section(200, 60);
+    wide.marginLeft = pt(30);
+    wide.gutter = pt(5);
+    last.mark.sectionBreak = ref(wide);
+    check("pages-sections", doc(last, rows(u'b', 1), p({r(u"before"), obj(Break{}), r(u"behind")}),
+                                rows(u'c', 1, only(&ParagraphProps::pageBreakBefore, true))));
+}
+
+TEST_CASE("golden pages: a chain of headings, longer than a page and shorter") {
+    const ParagraphProps next = only(&ParagraphProps::keepWithNext, true);
+    check("pages-keep-next", doc(rows(u'a', 1), rows(u'b', 4, next), rows(u'c', 1, next), rows(u'd', 1, next),
+                                 rows(u'e', 3), rows(u'f', 1, next), rows(u'g', 1, next), rows(u'h', 2)));
+}
+
+TEST_CASE("golden pages: lines kept together, widows and orphans") {
+    const ParagraphProps together = only(&ParagraphProps::keepLinesTogether, true);
+    const ParagraphProps controlled = only(&ParagraphProps::widowControl, true);
+    check("pages-keep-lines", doc(rows(u'a', 4), rows(u'b', 3, together), rows(u'c', 2, controlled),
+                                  rows(u'd', 3, controlled), rows(u'e', 4, controlled)));
+}
+
+TEST_CASE("golden pages: space between paragraphs") {
+    ParagraphProps spaced;
+    spaced.spaceBefore = pt(8);
+    spaced.spaceAfter = pt(4);
+    ParagraphProps contextual = spaced;
+    contextual.contextualSpacing = true;
+    check("pages-spacing", doc(rows(u'a', 1, spaced), rows(u'b', 1, spaced), rows(u'c', 1, contextual),
+                               rows(u'd', 1, contextual), rows(u'e', 2, spaced)));
+}
+
+TEST_CASE("golden pages: containers, and what stands in for tables, pictures, notes and unknown content") {
+    Image image;
+    image.width = pt(30);
+    image.height = pt(25);
+    image.layout = FloatLayout{};
+    OpaqueBlock chart = opaque();
+    chart.xml = ref(OpaqueXml{"<x/>", {}, {}, u"Chart", {}});
+    check("pages-containers", doc(contents(rows(u'a', 4), rows(u'b', 4)), wrapper(wrapper(rows(u'c', 2))),
+                                  table(row(cell(rows(u'd', 1)), cell(rows(u'e', 2))),
+                                        row(cell(table(row(cell(p(u"in"), p()))), p()), cell(rows(u'f', 1)))),
+                                  p({r(u"x"), obj(image), r(u"note"), obj(NoteRef{{2}, false})}), chart,
+                                  p(u"end"), story(StoryKind::Footnote, p(u"the note"))));
+}

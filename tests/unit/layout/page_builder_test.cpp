@@ -1,0 +1,315 @@
+#include "layout/page_builder.h"
+
+#include "support/fake_shaper.h"
+#include "support/fields.h"
+#include "support/layout.h"
+
+#include <catch2/catch_message.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace de;
+using namespace de::test;
+
+// Pages with a body of 100 by 50 points, which holds 5 lines of 20 letters.
+namespace {
+
+SectionProps section(double width = 100, double height = 50) {
+    SectionProps result;
+    result.pageWidth = pt(width + 20);
+    result.pageHeight = pt(height + 30);
+    result.marginLeft = result.marginRight = pt(10);
+    result.marginTop = pt(10);
+    result.marginBottom = pt(20);
+    return result;
+}
+
+template <class... Parts> Document pages(Parts... parts) {
+    Document result = doc(std::move(parts)...);
+    result.finalSection = ref(section());
+    return result;
+}
+
+LayoutState laidOut(const Document& document) {
+    FakeShaper shaper;
+    return layoutAll(document, computeDerivedData(document), shaper);
+}
+
+// A paragraph with this many lines.
+Paragraph rows(int count, ParagraphProps props = {}) {
+    std::u16string text = u"x";
+    for (int i = 1; i < count; ++i)
+        text += u"\nx";
+    return with(std::move(props), p(text));
+}
+
+// The block and the number of lines of each fragment, page by page.
+struct Item {
+    std::uint64_t block = 0;
+    std::size_t lines = 0;
+    bool operator==(const Item&) const = default;
+};
+std::vector<std::vector<Item>> itemsOf(const LayoutState& state) {
+    std::vector<std::vector<Item>> result;
+    for (const Ref<PageLayout>& page : state.pages) {
+        result.emplace_back();
+        for (const PlacedFragment& item : page->items)
+            result.back().push_back({item.fragment->block.value, item.fragment->lines.size()});
+    }
+    return result;
+}
+template <class... Parts> std::vector<std::vector<Item>> itemsOn(Parts... parts) {
+    return itemsOf(laidOut(pages(std::move(parts)...)));
+}
+using Items = std::vector<std::vector<Item>>;
+
+ParagraphProps keepNext() { return only(&ParagraphProps::keepWithNext, true); }
+ParagraphProps keepLines() { return only(&ParagraphProps::keepLinesTogether, true); }
+ParagraphProps widows() { return only(&ParagraphProps::widowControl, true); }
+
+} // namespace
+
+TEST_CASE("lines fill a page from its margin on and go on with the next") {
+    const LayoutState state = laidOut(pages(rows(3), rows(4)));
+    CHECK(itemsOf(state) == Items{{{1, 3}, {2, 2}}, {{2, 2}}});
+    const PageLayout& first = *state.pages[0];
+    CHECK(first.width == pt(120));
+    CHECK(first.height == pt(80));
+    CHECK(first.body.rect == Rect{pt(10), pt(10), pt(100), pt(50)});
+    CHECK(first.items[0].origin == Point{pt(10), pt(10)});
+    CHECK(first.items[1].origin == Point{pt(10), pt(40)});
+    CHECK(first.items[1].fragment->lines[1].y == pt(10));
+    CHECK(state.pages[1]->items[0].origin == Point{pt(10), pt(10)});
+    CHECK(state.pages[1]->items[0].fragment->lines[0].line->begin == 4);
+}
+
+TEST_CASE("each page starts where the one before it ends") {
+    const Document document = pages(rows(3), p({r(u"a"), obj(NoteRef{{2}, false}), obj(NoteRef{{2}, true}),
+                                                r(u"\nb\nc\nd"), obj(Break{}), r(u"e")}));
+    const LayoutState state = laidOut(document);
+    REQUIRE(state.pages.size() == 3);
+    const Checkpoint& start = state.pages[0]->start;
+    CHECK(start.block == BlockId{1});
+    CHECK(start.isAfterBreak);
+    CHECK(*start.section == *document.finalSection);
+    const Checkpoint& second = state.pages[1]->start;
+    CHECK(second.block == BlockId{2});
+    CHECK(second.offset == 6);
+    CHECK(second.linesBefore == 2);
+    CHECK(second.notesBefore == 1); // the one with its own mark has no number
+    CHECK_FALSE(second.isAfterBreak);
+    CHECK(state.pages[2]->start.isAfterBreak);
+    CHECK(state.pages[0]->end == second);
+    CHECK(state.pages[1]->end == state.pages[2]->start);
+    CHECK(state.pages[2]->end.block == BlockId{});
+    CHECK_FALSE(state.pages[2]->end.section);
+}
+
+TEST_CASE("page breaks, breaks before a paragraph and sections start a page, but never an empty one") {
+    const ParagraphProps before = only(&ParagraphProps::pageBreakBefore, true);
+    CHECK(itemsOn(p({r(u"a"), obj(Break{}), r(u"b")}), p(u"c")) == Items{{{1, 1}}, {{1, 1}, {2, 1}}});
+    CHECK(itemsOn(p({r(u"a"), obj(Break{})}), p(u"b")) == Items{{{1, 1}}, {{2, 1}}});
+    CHECK(itemsOn(p({obj(Break{}), obj(Break{BreakKind::Column})}), p(u"b")) ==
+          Items{{{1, 1}}, {{1, 1}}, {{2, 1}}});
+    CHECK(itemsOn(with(before, p(u"a")), with(before, p(u"b"))) == Items{{{1, 1}}, {{2, 1}}});
+    CHECK(itemsOn(p({r(u"a"), obj(Break{})}), with(before, p(u"b"))) == Items{{{1, 1}}, {{2, 1}}});
+
+    Paragraph last = p({r(u"a"), obj(Break{})});
+    SectionProps wide = section(200, 20);
+    wide.start = SectionStart::Continuous;
+    last.mark.sectionBreak = ref(wide);
+    const LayoutState state = laidOut(pages(p(u"0"), wrapper(last), rows(3)));
+    CHECK(itemsOf(state) == Items{{{1, 1}, {3, 1}}, {{4, 3}}});
+    CHECK(state.pages[0]->body.rect.width == pt(200));
+    CHECK(state.pages[1]->body.rect.width == pt(100));
+    CHECK(state.pages[1]->start.isAfterBreak);
+    CHECK(*state.pages[0]->start.section == wide);
+}
+
+TEST_CASE("a paragraph that is kept with the next one goes with its first lines") {
+    CHECK(itemsOn(rows(4), rows(1, keepNext()), rows(2)) == Items{{{1, 4}}, {{2, 1}, {3, 2}}});
+    CHECK(itemsOn(rows(3), rows(1, keepNext()), rows(2)) == Items{{{1, 3}, {2, 1}, {3, 1}}, {{3, 1}}});
+    // Its other lines may stay.
+    CHECK(itemsOn(rows(2), rows(3, keepNext()), rows(1)) == Items{{{1, 2}, {2, 2}}, {{2, 1}, {3, 1}}});
+    // A chain, and one that is longer than a page.
+    CHECK(itemsOn(rows(2), rows(1, keepNext()), rows(1, keepNext()), rows(1, keepNext()), rows(1)) ==
+          Items{{{1, 2}}, {{2, 1}, {3, 1}, {4, 1}, {5, 1}}});
+    CHECK(itemsOn(rows(1), rows(3, keepNext()), rows(1, keepNext()), rows(1, keepNext()), rows(1)) ==
+          Items{{{1, 1}, {2, 2}}, {{2, 1}, {3, 1}, {4, 1}, {5, 1}}});
+    ParagraphProps both = keepNext();
+    both.keepLinesTogether = true;
+    CHECK(itemsOn(rows(1), rows(3, both), rows(3, both), rows(1)) ==
+          Items{{{1, 1}}, {{2, 3}, {3, 2}}, {{3, 1}, {4, 1}}});
+    // Before a break there is nothing to go with, nor at the end.
+    CHECK(itemsOn(rows(4), rows(1, keepNext())) == Items{{{1, 4}, {2, 1}}});
+    CHECK(
+        itemsOn(rows(4), rows(1, keepNext()), with(only(&ParagraphProps::pageBreakBefore, true), rows(1))) ==
+        Items{{{1, 4}, {2, 1}}, {{3, 1}}});
+}
+
+TEST_CASE("lines that are kept together, widows and orphans") {
+    CHECK(itemsOn(rows(3), rows(3, keepLines())) == Items{{{1, 3}}, {{2, 3}}});
+    CHECK(itemsOn(rows(1), rows(7, keepLines())) == Items{{{1, 1}}, {{2, 5}}, {{2, 2}}});
+    CHECK(itemsOn(rows(4), rows(4, widows())) == Items{{{1, 4}}, {{2, 4}}});         // one line alone below
+    CHECK(itemsOn(rows(2), rows(4, widows())) == Items{{{1, 2}, {2, 2}}, {{2, 2}}}); // and above
+    CHECK(itemsOn(rows(3), rows(3, widows())) == Items{{{1, 3}}, {{2, 3}}});         // both
+    CHECK(itemsOn(rows(3), rows(4, widows())) == Items{{{1, 3}, {2, 2}}, {{2, 2}}});
+    CHECK(itemsOn(rows(6, widows())) == Items{{{1, 4}}, {{1, 2}}});
+    CHECK(itemsOn(rows(11, widows())) == Items{{{1, 5}}, {{1, 4}}, {{1, 2}}}); // counts from its real start
+    CHECK(itemsOn(rows(3), rows(3)) == Items{{{1, 3}, {2, 2}}, {{2, 1}}});     // without control
+}
+
+TEST_CASE("space between paragraphs, and at the top of a page") {
+    ParagraphProps props;
+    props.spaceBefore = pt(15);
+    props.spaceAfter = pt(10);
+    const LayoutState state = laidOut(pages(rows(1, props), rows(1, props), rows(1, props),
+                                            with(props, p({obj(Break{})})), rows(1, props)));
+    const auto tops = [&state](std::size_t page) {
+        std::vector<double> result;
+        for (const PlacedFragment& item : state.pages.at(page)->items)
+            result.push_back(toPoints(item.origin.y) - 10);
+        return result;
+    };
+    CHECK(tops(0) == std::vector<double>{15});    // 15 to 25, and then 50 to 60 does not fit
+    CHECK(tops(1) == std::vector<double>{0, 35}); // the space below needs no room
+    CHECK(tops(2) == std::vector<double>{0});
+    CHECK(tops(3) == std::vector<double>{15});
+
+    // More space than the page has moves the line only as far as it still fits.
+    props.spaceBefore = pt(500);
+    CHECK(laidOut(pages(rows(1, props))).pages.at(0)->items.at(0).origin.y == pt(50));
+}
+
+TEST_CASE("what stands in for tables, containers and opaque blocks") {
+    OpaqueBlock chart = opaque();
+    chart.xml = ref(OpaqueXml{"<x/>", {}, {}, std::u16string(30, u'c'), {}});
+    const LayoutState state =
+        laidOut(pages(contents(rows(2), rows(2)), table(row(cell(rows(2)), cell(rows(1)))),
+                      wrapper(wrapper(p(u"in"))), chart, p()));
+    CHECK(itemsOf(state) == Items{{{2, 2}, {3, 2}, {7, 1}}, {{7, 1}, {9, 1}, {12, 1}}, {{13, 1}, {14, 1}}});
+    const Fragment& box = *state.pages[2]->items[0].fragment;
+    CHECK_FALSE(box.content);
+    const Line& line = *box.lines.at(0).line;
+    CHECK(line.height == pt(30)); // three lines of the default font
+    CHECK(line.parts.at(0).kind == LinePart::Kind::Object);
+    CHECK(line.parts.at(0).width == pt(100));
+    CHECK(line.parts.at(0).glyphs.width == pt(100)); // as much of the label as there is room for
+}
+
+TEST_CASE("the style of a table and list labels count") {
+    ParagraphProps listed = only(&ParagraphProps::numbering, NumId{1});
+    Table around = table(row(cell(with(listed, p(u"a")))));
+    around.props = ref(only(&TableProps::style, "Big"));
+    Document document = pages(around, p());
+    NumberingLevel level;
+    level.text = u"%1.";
+    Numbering numbering;
+    numbering.abstracts.push_back({{0}, {level}, {}, {}, {}});
+    numbering.instances.push_back({{1}, {0}, {}});
+    document.numbering = ref(numbering);
+    Style style;
+    style.id = "Big";
+    style.kind = StyleKind::Table;
+    style.run = ref(only(&RunProps::size, pt(20)));
+    StyleSheet sheet;
+    sheet.styles = {ref(style)};
+    document.styles = ref(sheet);
+    const LayoutState state = laidOut(document);
+    const Line& line = *state.pages.at(0)->items.at(0).fragment->lines.at(0).line;
+    CHECK(line.height == pt(20));
+    CHECK(line.parts.at(0).kind == LinePart::Kind::Label);
+}
+
+TEST_CASE("notes are numbered through the document") {
+    const Piece note = obj(NoteRef{{2}, false});
+    const LayoutState state = laidOut(pages(p({note, note}), p({note})));
+    const Line& line = *state.pages.at(0)->items.at(1).fragment->lines.at(0).line;
+    CHECK(line.parts.at(0).glyphs.visual.at(0).glyphs == std::vector<std::uint32_t>{u'3'});
+}
+
+TEST_CASE("two layouts of one document are equal, and any difference counts") {
+    const Document document = pages(rows(3), p({r(u"aaaa "), r(u"b", bold())}), opaque(), p());
+    const LayoutState state = laidOut(document);
+    CHECK(state == laidOut(document));
+    CHECK(state == LayoutState(state));
+    const auto other = [&](std::size_t block, const auto& change) {
+        return laidOut(
+            withBody(document, withParagraph(body(document), blockId(body(document).at(block)), change)));
+    };
+    CHECK(state == other(1, [](Paragraph&) {}));
+    CHECK_FALSE(state == other(1, [](Paragraph& each) { each.text.back() = u'c'; }));
+    // Only the look, which moves nothing.
+    CHECK_FALSE(state == other(1, [](Paragraph& each) {
+                    each.runs[0].props = ref(only(&RunProps::color, Color{false, 1}));
+                }));
+    CHECK_FALSE(state == other(0, [](Paragraph& each) {
+                    each.props =
+                        ref(only(&ParagraphProps::shading, Shading{ShadingPattern::Solid, 0, {}, {}}));
+                }));
+    Document wider = document;
+    SectionProps props = section();
+    props.marginRight = pt(9);
+    wider.finalSection = ref(props);
+    CHECK_FALSE(state == laidOut(wider));
+    Document longer = pages(rows(3), p({r(u"aaaa "), r(u"b", bold())}), opaque(), p(), rows(5));
+    CHECK_FALSE(state == laidOut(longer));
+}
+
+TEST_CASE("pages are compared by every part") {
+    const PageLayout page = *laidOut(pages(rows(3), rows(4))).pages.at(0);
+    CHECK(page == PageLayout(page));
+    PageLayout moved = page;
+    moved.items[0].origin.y += 1;
+    CHECK_FALSE(page == moved);
+    PageLayout shorter = page;
+    shorter.end.offset += 1;
+    CHECK_FALSE(page == shorter);
+    PageLayout changed = page;
+    Fragment fragment = *changed.items[0].fragment;
+    Line line = *fragment.lines[1].line;
+    line.parts.at(0).x += 1;
+    fragment.lines[1].line = ref(line);
+    changed.items[0].fragment = ref(fragment);
+    CHECK_FALSE(page == changed);
+}
+
+TEST_CASE("pages of a damaged file") {
+    constexpr Emu least = std::numeric_limits<Emu>::min(), most = std::numeric_limits<Emu>::max();
+    for (const Emu value : {least, Emu{-1}, Emu{0}, Emu{1}, most}) {
+        for (std::optional<Emu> SectionProps::* const field :
+             {&SectionProps::pageWidth, &SectionProps::pageHeight, &SectionProps::marginTop,
+              &SectionProps::marginBottom, &SectionProps::marginLeft, &SectionProps::marginRight,
+              &SectionProps::gutter}) {
+            Document document = pages(p(u"aaa bbb ccc"), rows(3), p({obj(Image{})}));
+            SectionProps props = section();
+            props.*field = value;
+            document.finalSection = ref(props);
+            const LayoutState state = laidOut(document);
+            CHECK(state.pages.size() <= 16);
+            for (const Ref<PageLayout>& page : state.pages) {
+                CHECK(page->body.rect.width > 0);
+                CHECK(page->body.rect.height > 0);
+                CHECK_FALSE(page->items.empty());
+            }
+        }
+    }
+    const LayoutState bare = laidOut(doc(p(u"a"))); // says nothing: the page of Word
+    CHECK(bare.pages.at(0)->width == pt(612));
+    CHECK(bare.pages.at(0)->body.rect.width == pt(468));
+    CHECK(laidOut(doc()).pages.size() == 1);
+
+    // Lines without a height all go on one page, those higher than the page each get one.
+    const auto exactly = [](Emu height) {
+        return rows(100, only(&ParagraphProps::lineSpacing, LineSpacing{LineSpacingRule::Exactly, height}));
+    };
+    CHECK(laidOut(pages(exactly(1))).pages.size() == 1);
+    CHECK(laidOut(pages(exactly(pt(200)))).pages.size() == 100);
+}

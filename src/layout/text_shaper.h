@@ -36,6 +36,7 @@ struct StyledSpan {
     FontRequest font;
     Emu letterSpacing = 0;     // added behind each cluster
     std::string language = {}; // BCP 47
+    bool operator==(const StyledSpan&) const = default;
 };
 
 // Whether a line may or must end behind a cluster.

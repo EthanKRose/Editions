@@ -231,6 +231,19 @@ bool operator==(const SpanLook& a, const SpanLook& b) {
     return a.missingTarget == b.missingTarget && isEqual(a.props, b.props) && isEqual(a.marks, b.marks);
 }
 
+bool InlineItem::isNumberedNote() const {
+    return kind == Kind::Note && !std::get<Ref<NoteRef>>(object)->customMark;
+}
+
+bool operator==(const InlineItem& a, const InlineItem& b) {
+    return a.offset == b.offset && a.kind == b.kind && a.object == b.object;
+}
+
+bool operator==(const InlineContent& a, const InlineContent& b) {
+    return a.text == b.text && a.spans == b.spans && a.looks == b.looks && a.items == b.items &&
+           a.fields == b.fields && a.map == b.map;
+}
+
 bool showsSaved(const FieldValue* value) {
     return !value || (value->missingTarget && value->text != missingReference);
 }

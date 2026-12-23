@@ -47,14 +47,18 @@ public:
     std::uint32_t toDisplay(std::uint32_t model) const;
     std::uint32_t toModel(std::uint32_t display, Side side = Side::Before) const;
 
+    bool operator==(const OffsetMap&) const = default;
+
 private:
     // Where a part begins. It ends where the next one begins, or at the ends below.
     struct Part {
         std::uint32_t model = 0, display = 0;
+        bool operator==(const Part&) const = default;
     };
     // A cluster of more than one unit.
     struct Cluster {
         std::uint32_t begin = 0, end = 0;
+        bool operator==(const Cluster&) const = default;
     };
     Part endOf(std::size_t part) const;
     const Cluster* clusterAround(std::uint32_t model) const; // null if the offset is a caret stop

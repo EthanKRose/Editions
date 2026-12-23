@@ -3,6 +3,7 @@
 #include "core/base/units.h"
 
 #include <algorithm>
+#include <cstdint>
 
 namespace de {
 
@@ -10,5 +11,21 @@ namespace de {
 // this limit, no sum over a document gets near the end of Emu.
 inline constexpr Emu maxLength = fromPoints(1584);
 constexpr Emu limited(Emu length, Emu least = 0) { return std::clamp(length, least, maxLength); }
+
+// On a page: x to the right and y down from its top left corner.
+struct Rect {
+    Emu x = 0, y = 0, width = 0, height = 0;
+    bool operator==(const Rect&) const = default;
+};
+
+// Headers, footers, cells and notes get theirs with M3 and M5.
+enum class RegionKind : std::uint8_t { Body };
+
+// A rectangle that content flows into (docs/SPEC.md 7.3).
+struct Region {
+    RegionKind kind = RegionKind::Body;
+    Rect rect;
+    bool operator==(const Region&) const = default;
+};
 
 } // namespace de

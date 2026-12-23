@@ -93,7 +93,10 @@ if(BUILD_TESTING)
         tests/unit/layout/line_breaker_test.cpp
         tests/unit/layout/line_golden_test.cpp
         tests/unit/layout/main.cpp
-        tests/unit/layout/offset_map_test.cpp)
+        tests/unit/layout/offset_map_test.cpp
+        tests/unit/layout/page_builder_test.cpp
+        tests/unit/layout/page_golden_test.cpp
+        tests/unit/layout/page_random_test.cpp)
     target_include_directories(de_layout_tests PRIVATE tests)
     target_link_libraries(de_layout_tests PRIVATE de_layout Catch2::Catch2)
     target_compile_definitions(de_layout_tests PRIVATE DE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")

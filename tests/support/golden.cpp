@@ -143,6 +143,31 @@ std::string toJson(const ParagraphLayout& layout, const InlineContent& content) 
     return result + ']';
 }
 
+std::string toJson(const LayoutState& state) {
+    std::ostringstream out;
+    for (std::size_t i = 0; i < state.pages.size(); ++i) {
+        const PageLayout& page = *state.pages[i];
+        const Rect& body = page.body.rect;
+        out << (i > 0 ? ",\n" : "[\n") << "{\"page\": " << i + 1 << ", \"width\": " << points(page.width)
+            << ", \"height\": " << points(page.height) << ", \"body\": [" << points(body.x) << ", "
+            << points(body.y) << ", " << points(body.width) << ", " << points(body.height)
+            << "], \"blocks\": [";
+        for (std::size_t j = 0; j < page.items.size(); ++j) {
+            const auto& [origin, fragment] = page.items[j];
+            out << (j > 0 ? ",\n" : "\n") << "  {\"block\": \"" << fragment->block.value
+                << "\", \"x\": " << points(origin.x) << ", \"lines\": [";
+            for (std::size_t k = 0; k < fragment->lines.size(); ++k)
+                out << (k > 0 ? ",\n" : "\n")
+                    << toJson(*fragment->lines[k].line, origin.y + fragment->lines[k].y,
+                              fragment->content.get(), "    ");
+            out << "]}";
+        }
+        out << "]}";
+    }
+    out << "\n]\n";
+    return out.str();
+}
+
 std::string difference(std::string_view expected, std::string_view actual, Emu tolerance) {
     std::size_t row = 1;
     const auto at = [](std::size_t number) { return "row " + std::to_string(number) + ": "; };

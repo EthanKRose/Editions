@@ -1,5 +1,6 @@
 #pragma once
 
+#include "layout/layout_state.h"
 #include "layout/line_breaker.h"
 
 #include <cstdint>
@@ -21,6 +22,9 @@ std::string quoted(std::u16string_view text);
 std::string toJson(const Line& line, Emu y, const InlineContent* content, const std::string& indent);
 // The lines of a paragraph, one below the other.
 std::string toJson(const ParagraphLayout& layout, const InlineContent& content);
+
+// The pages, with the lines where they are on the page.
+std::string toJson(const LayoutState& state);
 
 // Compares with tests/golden/<name>.json, or writes that if the program runs with --update-golden. A number
 // may differ by `tolerance`; all else must be the same.
