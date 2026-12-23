@@ -88,6 +88,15 @@ TEST_CASE("a new editor is unmodified, has nothing to undo and its caret at the 
     CHECK(s.editor.selection() == caret(4, 0));
 }
 
+TEST_CASE("a key in the body leaves the list of the notes shared, forwards and back") {
+    Session s(doc(p(u"hello"), story(StoryKind::Footnote, p(u"a note"))));
+    const Document before = s.editor.document();
+    s.type(u"a");
+    CHECK(s.editor.document().stories->differsOnlyInBody(*before.stories));
+    REQUIRE(s.editor.undo());
+    CHECK(s.editor.document().stories->differsOnlyInBody(*before.stories));
+}
+
 TEST_CASE("undo and redo return the document, the selection, the labels and the very nodes") {
     Session s(doc(p(u"hello"), p(u"world"), p(u"untouched")));
     const Document initial = s.editor.document();

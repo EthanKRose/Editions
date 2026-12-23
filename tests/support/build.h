@@ -205,12 +205,8 @@ template <class Node> const Node& get(const BlockList& list, std::size_t index) 
 
 // The document with another version of one story, or with one more story.
 inline Document withStory(Document document, Story added) {
-    std::vector<Ref<Story>> stories;
-    for (const Ref<Story>& old : document.stories->all())
-        if (old->id != added.id)
-            stories.push_back(old);
-    stories.push_back(ref(std::move(added)));
-    document.stories = ref(StoryMap(std::move(stories)));
+    const StoryId id = added.id;
+    document.stories = ref(document.stories->with(id, ref(std::move(added))));
     return document;
 }
 

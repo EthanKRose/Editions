@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cassert>
 #include <cstdint>
+#include <iterator>
 #include <utility>
 
 namespace de {
@@ -19,19 +20,43 @@ DocumentId newDocumentId() {
     return {++last};
 }
 
-StoryMap::StoryMap(std::vector<Ref<Story>> stories) : stories_(std::move(stories)) {
-    std::ranges::stable_sort(stories_, {}, storyId);
+StoryMap::StoryMap(std::vector<Ref<Story>> stories) {
+    if (!std::ranges::is_sorted(stories, {}, storyId)) // for a change in one of thousands of notes
+        std::ranges::stable_sort(stories, {}, storyId);
+    const auto body = std::ranges::find_if(
+        stories, [](const Ref<Story>& story) { return story && story->kind == StoryKind::Body; });
+    if (body != stories.end()) {
+        body_ = *body;
+        bodyIndex_ = static_cast<std::size_t>(body - stories.begin());
+        stories.erase(body);
+    }
+    rest_ = std::make_shared<const std::vector<Ref<Story>>>(std::move(stories));
 }
 
 Ref<Story> StoryMap::find(StoryId id) const {
-    const auto found = std::ranges::lower_bound(stories_, id, {}, storyId);
-    return found != stories_.end() && storyId(*found) == id ? *found : nullptr;
+    if (body_ && body_->id == id)
+        return body_;
+    const auto found = std::ranges::lower_bound(*rest_, id, {}, storyId);
+    return found != rest_->end() && storyId(*found) == id ? *found : nullptr;
 }
 
-Ref<Story> StoryMap::body() const {
-    const auto found = std::ranges::find_if(
-        stories_, [](const auto& story) { return story && story->kind == StoryKind::Body; });
-    return found != stories_.end() ? *found : nullptr;
+StoryMap StoryMap::with(StoryId id, const Ref<Story>& story) const {
+    if (body_ && body_->id == id && story && story->id == id && story->kind == StoryKind::Body) {
+        StoryMap result = *this;
+        result.body_ = story;
+        return result;
+    }
+    std::vector<Ref<Story>> stories;
+    stories.reserve(size() + 1);
+    std::ranges::copy_if(*this, std::back_inserter(stories),
+                         [id](const Ref<Story>& each) { return storyId(each) != id; });
+    if (story)
+        stories.insert(std::ranges::upper_bound(stories, story->id, {}, storyId), story);
+    return StoryMap(std::move(stories));
+}
+
+bool StoryMap::differsOnlyInBody(const StoryMap& other) const {
+    return rest_ == other.rest_ && body_ && other.body_ && body_->id == other.body_->id;
 }
 
 CommentTable::CommentTable(std::vector<Comment> comments) : comments_(std::move(comments)) {

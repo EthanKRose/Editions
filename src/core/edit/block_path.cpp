@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iterator>
 #include <memory>
 #include <span>
 #include <type_traits>
@@ -123,12 +122,7 @@ std::optional<BlockPath> findNode(const Document& document, BlockId id) {
 }
 
 void replaceStory(Document& document, StoryId id, const Ref<Story>& story) {
-    std::vector<Ref<Story>> stories;
-    std::ranges::copy_if(document.stories->all(), std::back_inserter(stories),
-                         [id](const Ref<Story>& each) { return each->id != id; });
-    if (story)
-        stories.push_back(story);
-    document.stories = std::make_shared<const StoryMap>(std::move(stories));
+    document.stories = std::make_shared<const StoryMap>(document.stories->with(id, story));
 }
 
 void replaceNode(Document& document, const BlockPath& path, TreeNode changed) {

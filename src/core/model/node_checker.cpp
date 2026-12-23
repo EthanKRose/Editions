@@ -34,16 +34,9 @@ bool endsWithParagraph(const BlockList& blocks) { return hasParagraphAt(&BlockLi
 } // namespace
 
 NodeChecker::NodeChecker(const Document& document) : document_(document) {
-    if (document.stories)
-        for (const Ref<Story>& story : document.stories->all())
-            if (story)
-                stories_.emplace(story->id, story->kind);
     if (document.numbering)
         for (const NumberingInstance& instance : document.numbering->instances)
             numbers_.insert(instance.id);
-    if (document.comments)
-        for (const Comment& comment : document.comments->all())
-            comments_.insert(comment.id);
 }
 
 void NodeChecker::report(int invariant, BlockId block, std::string message) {
@@ -303,9 +296,13 @@ void NodeChecker::checkSection(const SectionProps& props, BlockId block) {
 }
 
 void NodeChecker::checkStoryId(StoryId id, StoryKind kind, BlockId block, std::string_view what) {
-    const auto found = stories_.find(id);
-    if (found == stories_.end() || found->second != kind)
+    const Ref<Story> found = document_.stories ? document_.stories->find(id) : nullptr;
+    if (!found || found->kind != kind)
         report(6, block, "story " + std::to_string(id.value) + " does not exist as " + std::string(what));
+}
+
+bool NodeChecker::hasComment(CommentId id) const {
+    return document_.comments && document_.comments->find(id);
 }
 
 // --- Document parts
@@ -315,14 +312,15 @@ void NodeChecker::checkStoryMap() {
     if (!map)
         return;
     std::size_t bodies = 0;
-    std::unordered_set<StoryId> seen;
-    for (const Ref<Story>& each : map->all()) {
+    const Story* previous = nullptr;
+    for (const Ref<Story>& each : map->all()) { // sorted by ID
         const Story* story = required(each, {}, "a story");
         if (!story)
             continue;
         bodies += story->kind == StoryKind::Body ? 1U : 0U;
-        if (!seen.insert(story->id).second)
+        if (previous && previous->id == story->id)
             report(0, {}, "two stories have the ID " + std::to_string(story->id.value));
+        previous = story;
     }
     if (bodies != 1)
         report(0, {}, "the document has " + std::to_string(bodies) + " bodies");
@@ -393,7 +391,7 @@ void NodeChecker::checkComments() {
         checkLegal(comment.author, {}, "a comment's author");
         checkLegal(comment.initials, {}, "a comment's initials");
         checkStoryId(comment.story, StoryKind::Comment, {}, "a comment");
-        if (comment.parent && !comments_.contains(*comment.parent))
+        if (comment.parent && !hasComment(*comment.parent))
             report(6, {}, "comment " + std::to_string(comment.parent->value) + " does not exist");
     }
 }
@@ -423,7 +421,7 @@ void NodeChecker::checkPayload(const AnchorRecord& record) {
     const AnchorKind kind = record.anchor.kind;
     if (kind == AnchorKind::InlineWrapper || kind == AnchorKind::OpaqueRange || payload->xml)
         checkXml(payload->xml, block);
-    if (kind == AnchorKind::CommentRange && !comments_.contains(payload->comment))
+    if (kind == AnchorKind::CommentRange && !hasComment(payload->comment))
         report(6, block, "comment " + std::to_string(payload->comment.value) + " does not exist");
 }
 

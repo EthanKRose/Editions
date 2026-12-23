@@ -7,7 +7,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -70,10 +69,10 @@ private:
     void checkGrid(const Table& table);
     void checkStoryId(StoryId id, StoryKind kind, BlockId block, std::string_view what);
 
+    bool hasComment(CommentId id) const;
+
     const Document& document_;
-    std::unordered_map<StoryId, StoryKind> stories_;
     std::unordered_set<NumId> numbers_;
-    std::unordered_set<CommentId> comments_;
     std::vector<Violation> violations_;
 };
 

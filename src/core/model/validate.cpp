@@ -80,7 +80,9 @@ private:
     void checkCell(const Ref<Cell>& cell);
 
     // The same for what `after` does not share with `before`, an earlier version of the same node.
-    void compareStories(const StoryMap& before, const StoryMap& after);
+    // Whether a story went, or is of another kind now, which is the same to those that refer to it.
+    bool compareStories(const StoryMap& before, const StoryMap& after);
+    void compareStory(const Story& before, const Story& after);
     void compareBlocks(const BlockList& before, SectionEnds endsBefore, const BlockList& after,
                        SectionEnds ends);
     void compareBlock(const Block& before, SectionEnds endsBefore, const Block& after, SectionEnds ends);
@@ -310,17 +312,9 @@ void Validator::checkMarkers() {
 
 std::vector<Violation> Validator::checkSince(const Document& before) {
     const bool storiesChanged = before.stories != document_.stories;
-    bool storyRemoved = false; // or of another kind now, which is the same to those that refer to it
-    if (storiesChanged) {
-        checker_.checkStoryMap();
-        compareStories(before.stories ? *before.stories : *emptyOf<StoryMap>(),
-                       document_.stories ? *document_.stories : *emptyOf<StoryMap>());
-        for (const Ref<Story>& story :
-             before.stories ? before.stories->all() : std::span<const Ref<Story>>()) {
-            const Ref<Story> now = story && document_.stories ? document_.stories->find(story->id) : nullptr;
-            storyRemoved = storyRemoved || (story && (!now || now->kind != story->kind));
-        }
-    }
+    const bool storyRemoved =
+        storiesChanged && compareStories(before.stories ? *before.stories : *emptyOf<StoryMap>(),
+                                         document_.stories ? *document_.stories : *emptyOf<StoryMap>());
     const bool numberingChanged = before.numbering != document_.numbering;
     if (numberingChanged || !document_.numbering)
         checker_.checkNumbering();
@@ -375,24 +369,46 @@ std::vector<Violation> Validator::checkSince(const Document& before) {
     return checker_.takeViolations();
 }
 
-void Validator::compareStories(const StoryMap& before, const StoryMap& after) {
-    for (const Ref<Story>& story : after.all()) {
+bool Validator::compareStories(const StoryMap& before, const StoryMap& after) {
+    if (after.differsOnlyInBody(before)) {
+        compareStory(*before.body(), *after.body());
+        return false;
+    }
+    checker_.checkStoryMap();
+    bool isRemoved = false;
+    auto old = before.begin(); // both are sorted by ID, so one walk finds the old version of each story
+    const auto skip = [&] {
+        if (*old) {
+            isRemoved = true;
+            leave((*old)->blocks);
+        }
+        ++old;
+    };
+    for (const Ref<Story>& story : after) {
         if (!story)
             continue; // reported with the map
-        const Ref<Story> old = before.find(story->id);
-        if (old == story)
-            continue;
-        checker_.check(*story);
-        if (old && old->kind == story->kind)
-            compareBlocks(old->blocks, inStory(*old), story->blocks, inStory(*story));
-        else
+        while (old != before.end() && *old != story && (!*old || (*old)->id < story->id))
+            skip();
+        if (old != before.end() && *old == story) {
+            ++old;
+        } else if (old != before.end() && (*old)->id == story->id && (*old)->kind == story->kind) {
+            compareStory(**old, *story);
+            ++old;
+        } else {
+            checker_.check(*story);
             checkBlocks(story->blocks, inStory(*story));
+            if (old != before.end() && (*old)->id == story->id)
+                skip();
+        }
     }
-    for (const Ref<Story>& old : before.all()) {
-        const Ref<Story> story = old ? after.find(old->id) : nullptr;
-        if (old && (!story || story->kind != old->kind))
-            leave(old->blocks);
-    }
+    while (old != before.end())
+        skip();
+    return isRemoved;
+}
+
+void Validator::compareStory(const Story& before, const Story& after) {
+    checker_.check(after);
+    compareBlocks(before.blocks, inStory(before), after.blocks, inStory(after));
 }
 
 void Validator::compareBlocks(const BlockList& before, SectionEnds endsBefore, const BlockList& after,

@@ -62,7 +62,7 @@ TEST_CASE("stories, comments and anchors are found by ID in any order of constru
     CHECK(stories.find({7}) == header);
     CHECK(stories.find({8}) == nullptr);
     CHECK(stories.body() == main);
-    CHECK(stories.all().front() == header);
+    CHECK(stories.all()[0] == header);
     CHECK(StoryMap().body() == nullptr);
 
     Comment first;
@@ -86,6 +86,44 @@ TEST_CASE("stories, comments and anchors are found by ID in any order of constru
     CHECK(anchors.at(0) == early);
     CHECK(anchors.find({5}) == late);
     CHECK_FALSE(anchors.find({4}).has_value());
+}
+
+TEST_CASE("a story map with one story changed is like a new one, and shares the notes if that is the body") {
+    const auto make = [](std::uint64_t id, StoryKind kind) { return ref(Story{{id}, kind, {}}); };
+    for (const std::uint64_t bodyId : {1U, 3U, 5U}) { // first, between and last
+        std::vector<Ref<Story>> stories{make(bodyId, StoryKind::Body)};
+        for (const std::uint64_t id : {2U, 4U})
+            stories.push_back(make(id, StoryKind::Footnote));
+        const StoryMap map(stories);
+        REQUIRE(map.all().size() == 3);
+        CHECK(std::ranges::is_sorted(map.all(), {}, &Story::id));
+        CHECK(std::ranges::count(map.all(), map.body()) == 1);
+
+        const Ref<Story> body = make(bodyId, StoryKind::Body);
+        const StoryMap typed = map.with({bodyId}, body);
+        CHECK(typed.body() == body);
+        CHECK(typed.find({bodyId}) == body);
+        CHECK(typed.find({4}) == map.find({4}));
+        CHECK(typed.differsOnlyInBody(map));
+        CHECK(map.differsOnlyInBody(map));
+        CHECK(map.body() != body); // which stays as it is
+        CHECK(typed == StoryMap({stories.at(1), body, stories.at(2)}));
+
+        const Ref<Story> note = ref(Story{{2}, StoryKind::Footnote, {}, "changed"});
+        const StoryMap noted = map.with({2}, note);
+        CHECK(noted.find({2}) == note);
+        CHECK(noted == StoryMap({note, stories.at(0), stories.at(2)}));
+        CHECK_FALSE(noted.differsOnlyInBody(map));
+        const StoryMap more = map.with({9}, make(9, StoryKind::Comment));
+        CHECK(more.all().size() == 4);
+        CHECK(more.all()[3]->id == StoryId{9});
+        const StoryMap less = map.with({4}, nullptr);
+        CHECK(less == StoryMap({stories.at(0), stories.at(1)}));
+        CHECK(map.with({8}, nullptr) == map);
+        CHECK(map.with({bodyId}, nullptr).body() == nullptr);
+        CHECK(map.with({bodyId}, make(bodyId, StoryKind::Header)).body() == nullptr);
+        CHECK(less.with({bodyId}, nullptr).with({bodyId}, body).body() == body);
+    }
 }
 
 TEST_CASE("an anchor table with other positions shares the payloads of the old one") {
