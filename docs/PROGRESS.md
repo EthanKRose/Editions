@@ -1,14 +1,15 @@
 # Progress
 
 **Milestone:** M2, editing on a page, planned in `docs/plans/M2.md`. M1 is finished and tagged `m1`.
-**Current task:** M2.2, the display text of a paragraph
-**Last verified commit:** 9c25d93 (M2.1; CI on three systems)
-**Next action:** review M2.2, then M2.3, line breaking. Ethan asked on 2026-12-22 to go on through M2 without check-ins.
+**Current task:** M2.5, incremental layout, and M2.7, geometry
+**Last verified commit:** 12434fe (M2.2; CI on three systems)
+**Next action:** review of M2.3 and M2.4 runs beside M2.5. Ethan asked on 2026-12-22 to go on through M2 without check-ins.
 
 ## M2: editing on a page
 
 - [x] M2.1 Text shaping on three systems
-- [ ] M2.2 to M2.15, see `docs/plans/M2.md`
+- [x] M2.2 Display text of a paragraph
+- [ ] M2.3 to M2.15, see `docs/plans/M2.md`
 
 ## M1: document core
 
@@ -67,6 +68,8 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Notes for later milestones
 
+- **M3:** Tables need `flowBlock`, `BreakState` and nested fragments (SPEC 7.3). Not shown yet: bar tabs, leaders of label tabs, restarts of note numbering. A paragraph that is all hidden still takes an empty line; Word shows none.
+- **M4, compare with Word:** the space between two paragraphs is the sum of both; rules of lines and pages that the spec did not give are listed in `docs/DECISIONS.md`, 2026-12-23.
 - **M3, moved from M2.6 (SPEC 7.8):** page number fields, together with headers and footers. Tests: `Page`, `NumPages`, `PageRef` with number formats; a missing target; a reference that grows from 9 to 10 and moves its own target; at most 5 passes; the shown numbers match the final pages; the document and `isModified()` are untouched. `computeDerivedData` does not carry `pageValues` over.
 - **M6:** In the `Final` view, a paragraph whose mark is deleted should be shown joined to the next one. Layout takes one paragraph at a time and does not do that; the view cannot be chosen before M6.
 - **M3:** Capitals, small capitals, horizontal scaling and the kerning limit are resolved but not shown yet (`inline_content.h`). Capitals need an upper-case function in core. The commands that set them come with the font dialog.

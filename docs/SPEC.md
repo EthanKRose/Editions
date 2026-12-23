@@ -537,6 +537,8 @@ FlowResult flowBlock(const Block&, const BreakState& from, Region&, Emu y, FlowC
 
 `Fragment` is an immutable tree of positioned lines, rows, cells, images and placeholders. Each keeps its `BlockId` and text range, which serve hit-testing, caret geometry and painting.
 
+**In M2** nothing nests on a page yet, so its items are a flat list of paragraphs and opaque boxes, `Builder::step()` places one of them, and a checkpoint holds the block ID, the text offset and the count of numbered notes before it. `flowBlock`, `BreakState` and the tree of fragments come with tables in M3.
+
 **Page builder.** For each page: choose the section's page template; lay out header and footer into their regions (a tall header pushes the body down); create one body region per column; flow blocks region by region. A page is finished when its last region is full or a page or section break is reached.
 
 **Progress rule.** Each new empty page places at least one line, row part, or object, even if it overflows. Repeated header rows and carried notes do not count as progress for a table row (7.7). Hence every document ends in finitely many pages.
