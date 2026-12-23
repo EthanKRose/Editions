@@ -1,0 +1,184 @@
+#include "app/layout_controller.h"
+
+#include "layout/derived_data.h"
+#include "platform/qt_text_shaper.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace de {
+
+namespace {
+
+// Whether the leaf is on the pages up to its end.
+bool reaches(const LayoutState& state, std::size_t leaf) {
+    return state.isComplete() || (!state.reach.empty() && state.reach.back().end > leaf);
+}
+
+struct Start {
+    std::unique_ptr<LayoutJob> job;
+    std::size_t changed = 0; // the first leaf that differs from the newest state
+};
+
+// The job for a version of the document. Pages come from the last complete state, or if that has none at the
+// front, from the newest one. Only a complete state has pages for behind the change (SPEC 7.9).
+Start startJob(const LayoutState& complete, const LayoutState& newest, const Document& document,
+               const DerivedData& derived, FlowCache& cache) {
+    Start result;
+    result.job = std::make_unique<LayoutJob>(newest, document, derived, cache);
+    result.changed = result.job->firstChange();
+    if (newest.isComplete())
+        return result;
+    auto other = std::make_unique<LayoutJob>(complete, document, derived, cache);
+    if (!other->state().pages.empty() || result.job->state().pages.empty())
+        result.job = std::move(other);
+    return result;
+}
+
+} // namespace
+
+LayoutTools::LayoutTools()
+    : makeShaper([] { return makeQtTextShaper(); }), clock([] { return std::chrono::steady_clock::now(); }),
+      workerDelay(50) {}
+
+LayoutController::LayoutController(QObject* parent, LayoutTools tools)
+    : QObject(parent), tools_(std::move(tools)), shaper_(tools_.makeShaper()),
+      lines_(std::make_shared<LineStore>()), cache_(*shaper_, lines_) {
+    delay_.setSingleShot(true);
+    delay_.setInterval(tools_.workerDelay);
+    connect(&delay_, &QTimer::timeout, this, &LayoutController::startWorker);
+    connect(this, &LayoutController::workerFinished, this, &LayoutController::takeResult,
+            Qt::QueuedConnection);
+    worker_ = std::jthread([this](const std::stop_token& stop) { work(stop); });
+}
+
+LayoutController::~LayoutController() = default;
+
+void LayoutController::setDocument(const Document& document) {
+    complete_ = state_ = {};
+    pages_.clear();
+    layOut(document);
+}
+
+void LayoutController::documentChanged(const Change& change) { layOut(change.after); }
+
+void LayoutController::layOut(const Document& document) {
+    ++generation_; // whatever the worker does is out of date
+    const auto start = tools_.clock();
+    auto [job, changed] =
+        startJob(complete_, state_, document, computeDerivedData(document, state_.derived), cache_);
+    // Nothing changed on the pages that there are: then nothing has to be reached either.
+    const bool hasGoal = state_.isComplete() || changed < job->state().leaves->all.size();
+    while (job->step()) {
+        const LayoutState& now = job->state();
+        if ((!hasGoal || reaches(now, changed)) &&
+            (now.pages.size() >= visibleEnd_ || tools_.clock() - start >= budget))
+            break;
+    }
+    job_ = std::move(job);
+    publish();
+}
+
+void LayoutController::ensureLaidOut(const Position& position) {
+    const std::vector<Leaf>& leaves = state_.leaves->all;
+    const auto found = std::ranges::find(leaves, position.block, &Leaf::id);
+    const auto leaf = static_cast<std::size_t>(found - leaves.begin());
+    if (!job_ || found == leaves.end() || reaches(state_, leaf))
+        return;
+    while (!reaches(job_->state(), leaf) && job_->step()) {
+    }
+    publish();
+}
+
+// Takes over what the job has done, and leaves the rest to the worker.
+void LayoutController::publish() {
+    if (job_)
+        state_ = job_->state();
+    if (state_.isComplete()) {
+        ++generation_;
+        delay_.stop();
+        job_.reset();
+        complete_ = state_;
+    } else {
+        delay_.start();
+    }
+    std::vector<Ref<PageLayout>> next = state_.pages;
+    if (!state_.isComplete() && pages_.size() > next.size())
+        next.insert(next.end(), pages_.begin() + static_cast<std::ptrdiff_t>(next.size()), pages_.end());
+    const auto differs = std::ranges::mismatch(pages_, next);
+    const auto first = static_cast<std::size_t>(differs.in2 - next.begin());
+    std::size_t last = std::max(pages_.size(), next.size());
+    while (pages_.size() == next.size() && last > first && pages_[last - 1] == next[last - 1])
+        --last;
+    pages_ = std::move(next);
+    Q_EMIT layoutChanged(first, last);
+}
+
+void LayoutController::startWorker() {
+    {
+        const std::scoped_lock lock(mutex_);
+        task_ = Task{generation_, complete_, state_};
+    }
+    hasTask_.notify_one();
+}
+
+void LayoutController::takeResult() {
+    std::optional<Result> result;
+    {
+        const std::scoped_lock lock(mutex_);
+        result = std::exchange(result_, std::nullopt);
+    }
+    if (!result || result->generation != generation_)
+        return;
+    if (!result->state) {
+        Q_EMIT layoutFailed();
+        return;
+    }
+    // The pages that were done here are the same, and stay the same objects.
+    std::ranges::copy(state_.pages, result->state->pages.begin());
+    state_ = *std::move(result->state);
+    job_.reset();
+    publish();
+}
+
+void LayoutController::work(const std::stop_token& stop) {
+    std::unique_ptr<TextShaper> shaper;
+    std::optional<FlowCache> cache;
+    while (true) {
+        std::optional<Task> task;
+        {
+            std::unique_lock lock(mutex_);
+            if (!hasTask_.wait(lock, stop, [this] { return task_.has_value(); }))
+                return;
+            task = std::exchange(task_, std::nullopt);
+        }
+        if (!task) // never
+            continue;
+        const std::uint64_t generation = task->generation;
+        const auto isOutOfDate = [&] { return stop.stop_requested() || generation_ != generation; };
+        Result result{generation, std::nullopt};
+        try {
+            if (!cache) {
+                shaper = tools_.makeShaper();
+                cache.emplace(*shaper, lines_);
+            }
+            const LayoutState& newest = task->partial;
+            const Start start = startJob(task->complete, newest, newest.document, newest.derived, *cache);
+            while (!isOutOfDate() && start.job->step()) {
+            }
+            result.state = start.job->state();
+        } catch (...) { // the cache may be left half done
+            cache.reset();
+            shaper.reset();
+        }
+        if (isOutOfDate())
+            continue;
+        {
+            const std::scoped_lock lock(mutex_);
+            result_ = std::move(result);
+        }
+        Q_EMIT workerFinished(QPrivateSignal());
+    }
+}
+
+} // namespace de

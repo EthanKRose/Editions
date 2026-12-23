@@ -30,6 +30,36 @@ std::size_t sizeOf(const ParagraphLayout& layout) {
 
 } // namespace
 
+std::size_t LineStore::bytes() const {
+    const std::scoped_lock lock(mutex_);
+    return bytes_;
+}
+
+Ref<LineStore::Entry> LineStore::find(const Paragraph& paragraph) const {
+    const std::scoped_lock lock(mutex_);
+    const auto found = entries_.find(&paragraph);
+    return found == entries_.end() ? nullptr : found->second;
+}
+
+void LineStore::put(Ref<Entry> entry) {
+    if (entry->bytes > maxBytes_)
+        return;
+    std::unordered_map<const Paragraph*, Ref<Entry>> old; // goes when the mutex is free again
+    const std::scoped_lock lock(mutex_);
+    if (const auto found = entries_.find(entry->paragraph.get()); found != entries_.end()) {
+        bytes_ -= found->second->bytes;
+        old.insert(entries_.extract(found));
+    }
+    if (bytes_ + entry->bytes > maxBytes_) {
+        old.swap(entries_);
+        bytes_ = 0;
+    }
+    const std::size_t bytes = entry->bytes;
+    const Paragraph* key = entry->paragraph.get(); // which the entry keeps alive
+    entries_.emplace(key, std::move(entry));
+    bytes_ += bytes;
+}
+
 bool FlowCache::hasSameLines(const Entry& a, const Entry& b) {
     return a.width == b.width && a.defaultTabStop == b.defaultTabStop && a.label == b.label &&
            isEqual(a.flow.props, b.flow.props) && isEqual(a.mark, b.mark) &&
@@ -59,31 +89,20 @@ Flow FlowCache::get(const Document& document, const DerivedData& derived, const 
     entry.width = width;
     entry.notesBefore = notesBefore;
 
-    const auto found = entries_.find(&paragraph);
-    if (found != entries_.end() && hasSameLines(found->second, entry)) {
-        entry.flow.layout = found->second.flow.layout;
-        entry.bytes = found->second.bytes;
-        found->second = std::move(entry); // so that the next comparison finds the same objects
-        return found->second.flow;
+    const Ref<Entry> known = lines_->find(paragraph);
+    if (known && hasSameLines(*known, entry)) {
+        entry.flow.layout = known->flow.layout;
+        entry.bytes = known->bytes;
+    } else {
+        entry.flow.layout = std::make_shared<const ParagraphLayout>(
+            breakLines({*entry.flow.content, *entry.flow.props, *entry.mark, label,
+                        entry.flow.labelLook.get(), entry.defaultTabStop, notesBefore},
+                       shaper_, width));
+        entry.bytes = sizeOf(*entry.flow.layout) + sizeOf(paragraph, *entry.flow.content);
     }
-    entry.flow.layout = std::make_shared<const ParagraphLayout>(
-        breakLines({*entry.flow.content, *entry.flow.props, *entry.mark, label, entry.flow.labelLook.get(),
-                    entry.defaultTabStop, notesBefore},
-                   shaper_, width));
-    entry.bytes = sizeOf(*entry.flow.layout) + sizeOf(paragraph, *entry.flow.content);
     Flow result = entry.flow;
-    if (found != entries_.end()) {
-        bytes_ -= found->second.bytes;
-        entries_.erase(found);
-    }
-    if (entry.bytes > maxBytes_)
-        return result;
-    if (bytes_ + entry.bytes > maxBytes_) {
-        entries_.clear();
-        bytes_ = 0;
-    }
-    bytes_ += entry.bytes;
-    entries_.emplace(&paragraph, std::move(entry));
+    // Known lines too, so that the next comparison finds the same objects.
+    lines_->put(std::make_shared<const Entry>(std::move(entry)));
     return result;
 }
 

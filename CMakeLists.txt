@@ -174,6 +174,12 @@ if(BUILD_TESTING)
                 -DEXIT=nonzero -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
     endif()
 
+    add_executable(layout_controller_test tests/ui/layout_controller_test.cpp)
+    target_include_directories(layout_controller_test PRIVATE tests)
+    target_link_libraries(layout_controller_test PRIVATE de_app de_layout Qt6::Core Catch2::Catch2)
+    de_set_warnings(layout_controller_test)
+    catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
+
     add_executable(main_window_test tests/ui/main_window_test.cpp)
     target_link_libraries(main_window_test PRIVATE de_app Qt6::Widgets Qt6::Test)
     de_set_warnings(main_window_test)
@@ -199,17 +205,22 @@ if(BUILD_TESTING)
     set_property(TEST ui_editions_starts APPEND PROPERTY ENVIRONMENT
         QT_PLUGIN_PATH=${PROJECT_BINARY_DIR}/test_plugins QT_QPA_GENERIC_PLUGINS=startup_probe)
 
-    if(DE_SANITIZE)  # proof that the sanitizers are active: each tiny program must be caught
-        foreach(probe IN ITEMS "heap_overflow=heap-buffer-overflow" "signed_overflow=signed integer overflow")
-            string(REGEX MATCH "^([^=]+)=(.*)$" unused "${probe}")
-            set(name ${CMAKE_MATCH_1})
-            set(report "${CMAKE_MATCH_2}")
-            add_executable(${name} tests/sanitizers/${name}.cpp)
-            add_test(NAME sanitizer.${name}
-                COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:${name}> "-DEXPECT=${report}" -DEXIT=nonzero
-                    -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
-        endforeach()
+    # Proof that the sanitizers are active: each tiny program must be caught.
+    set(probes)
+    if(DE_SANITIZE)
+        set(probes "heap_overflow=heap-buffer-overflow" "signed_overflow=signed integer overflow")
+    elseif(DE_SANITIZE_THREADS)
+        set(probes "data_race=data race")
     endif()
+    foreach(probe IN LISTS probes)
+        string(REGEX MATCH "^([^=]+)=(.*)$" unused "${probe}")
+        set(name ${CMAKE_MATCH_1})
+        set(report "${CMAKE_MATCH_2}")
+        add_executable(${name} tests/sanitizers/${name}.cpp)
+        add_test(NAME sanitizer.${name}
+            COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:${name}> "-DEXPECT=${report}" -DEXIT=nonzero
+                -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
+    endforeach()
 
     add_subdirectory(tests/build_rules)
 endif()

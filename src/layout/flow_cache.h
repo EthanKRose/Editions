@@ -6,8 +6,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 
 namespace de {
 
@@ -19,30 +22,19 @@ struct Flow {
     Ref<RunProps> labelLook = {}; // resolved, of the list label; null without one
 };
 
-// Makes the lines of leaves, and remembers them by the paragraph, which it keeps alive. The result is always
-// what breaking the paragraph again would give: remembered lines count only while everything they depend on
-// is the same, by value. So a new style sheet or list costs new lines only where it changes something.
-//
-// One thread at a time may use it, the one of its shaper: the user interface and the layout worker each have
-// their own. It holds about 64 MB at most and is emptied when it is full.
-class FlowCache {
+// Remembered lines, for FlowCaches on any threads. It is emptied when it is full. Its mutex is held only to
+// look something up or to put it in.
+class LineStore {
 public:
     static constexpr std::size_t defaultBytes = std::size_t{48} << 20U; // of lines and what they are of
 
-    // The shaper must outlive the cache.
-    explicit FlowCache(TextShaper& shaper, std::size_t maxBytes = defaultBytes)
-        : shaper_(shaper), maxBytes_(maxBytes) {}
+    explicit LineStore(std::size_t maxBytes = defaultBytes) : maxBytes_(maxBytes) {}
 
-    // The leaf is one of this document. `notesBefore` is how many numbered notes are before it.
-    Flow get(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
-             std::uint32_t notesBefore);
-    // Only the text of a paragraph.
-    Ref<InlineContent> content(const Document& document, const DerivedData& derived, const Leaf& leaf);
-
-    std::size_t bytes() const { return bytes_; } // of lines and what they are of; an estimate
+    std::size_t bytes() const; // an estimate
 
 private:
-    struct Entry {
+    friend class FlowCache;
+    struct Entry { // immutable once it is here
         Ref<Paragraph> paragraph;
         Flow flow;
         Ref<RunProps> mark; // resolved
@@ -51,14 +43,43 @@ private:
         std::uint32_t notesBefore = 0;
         std::size_t bytes = 0;
     };
+    Ref<Entry> find(const Paragraph& paragraph) const; // null if there is none
+    void put(Ref<Entry> entry);
+
+    mutable std::mutex mutex_; // of the next two
+    std::size_t bytes_ = 0;
+    std::unordered_map<const Paragraph*, Ref<Entry>> entries_;
+    const std::size_t maxBytes_;
+};
+
+// Makes the lines of leaves, and remembers them by the paragraph, which it keeps alive. The result is always
+// what breaking the paragraph again would give: remembered lines count only while everything they depend on
+// is the same, by value. So a new style sheet or list costs new lines only where it changes something.
+//
+// One thread at a time may use it, the one of its shaper: the user interface and the layout worker each have
+// their own, with one store for both. Then neither makes lines that the other has made. A cache holds about
+// 16 MB at most besides its store.
+class FlowCache {
+public:
+    // The shaper must outlive the cache. The store is never null.
+    explicit FlowCache(TextShaper& shaper, std::shared_ptr<LineStore> lines = std::make_shared<LineStore>())
+        : shaper_(shaper), lines_(std::move(lines)) {}
+
+    // The leaf is one of this document. `notesBefore` is how many numbered notes are before it.
+    Flow get(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
+             std::uint32_t notesBefore);
+    // Only the text of a paragraph.
+    Ref<InlineContent> content(const Document& document, const DerivedData& derived, const Leaf& leaf);
+
+private:
+    using Entry = LineStore::Entry;
     static bool hasSameLines(const Entry& a, const Entry& b);
     Ref<Line> boxFor(const Document& document, const OpaqueBlock& block, Emu width);
 
     TextShaper& shaper_;
-    std::size_t maxBytes_, bytes_ = 0;
+    std::shared_ptr<LineStore> lines_;
     StyleResolver resolver_;
     InlineContentCache contents_{std::size_t{16} << 20U};
-    std::unordered_map<const Paragraph*, Entry> entries_;
 };
 
 } // namespace de

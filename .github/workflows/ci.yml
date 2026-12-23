@@ -26,6 +26,7 @@ jobs:
           - {name: windows, os: windows-2025, arch: win64_msvc2022_64, cxx: cl, preset: debug, release: true}
           - {name: linux, os: ubuntu-24.04, arch: linux_gcc_64, cxx: g++, preset: debug, release: true}
           - {name: linux-sanitizers, os: ubuntu-24.04, arch: linux_gcc_64, cxx: clang++, preset: asan}
+          - {name: linux-threads, os: ubuntu-24.04, arch: linux_gcc_64, cxx: clang++, preset: tsan}
           - {name: format, os: ubuntu-24.04, arch: linux_gcc_64, cxx: g++}
     env:
       CXX: ${{ matrix.cxx }}

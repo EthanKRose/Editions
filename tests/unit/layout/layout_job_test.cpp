@@ -119,6 +119,21 @@ TEST_CASE("an edit that moves lines stops where the pages agree again") {
     CHECK(editing.to(withText(same, 8, u"x")) == 4);
 }
 
+TEST_CASE("a job tells the first leaf that is new or changed") {
+    const Document document = pages(rows(1), rows(1), rows(1));
+    const Editing editing(document);
+    FakeShaper shaper;
+    FlowCache cache(shaper);
+    const auto firstChange = [&](const LayoutState& base, const Document& next) {
+        return LayoutJob(base, next, computeDerivedData(next), cache).firstChange();
+    };
+    CHECK(firstChange(editing.state, withText(document, 2, u"y")) == 1);
+    CHECK(firstChange(editing.state, without(document, 1)) == 1);
+    CHECK(firstChange(editing.state, without(document, 2)) == 2); // there is none
+    CHECK(firstChange(editing.state, document) == 3);
+    CHECK(firstChange({}, document) == 0);
+}
+
 TEST_CASE("text that takes the place of a page break changes the space at the top of the next page") {
     const ParagraphProps spaced = only(&ParagraphProps::spaceBefore, pt(10));
     const Document document = pages(rows(4), p({r(u"x"), obj(Break{})}), with(spaced, rows(2)));

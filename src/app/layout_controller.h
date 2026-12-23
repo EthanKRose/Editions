@@ -1,0 +1,118 @@
+#pragma once
+
+#include "core/edit/editor.h"
+#include "layout/flow_cache.h"
+#include "layout/layout_state.h"
+#include "layout/page_builder.h"
+#include "layout/text_shaper.h"
+
+#include <QObject>
+#include <QTimer>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <span>
+#include <thread>
+#include <vector>
+
+namespace de {
+
+// What a LayoutController works with; tests bring their own.
+struct LayoutTools {
+    LayoutTools(); // the fonts of Qt, the steady clock and 50 ms
+
+    std::function<std::unique_ptr<TextShaper>()> makeShaper; // called once on each thread
+    Clock clock;                                             // for the budget
+    std::chrono::milliseconds workerDelay;                   // from the last edit to the start of the worker
+};
+
+// Keeps the pages of one document up to date while it is edited (docs/SPEC.md 7.10). After a change, it lays
+// out what the user sees at once, for about 6 ms, and leaves the rest to a thread of its own.
+//
+// Threads. Call everything from the thread of this object, which has an event loop; signals come there too,
+// but for workerFinished(). What is returned may be read on any thread once it is copied. The worker has its
+// own shaper and its own FlowCache, because neither may be shared, and gets and returns immutable values.
+// Only the store of lines is for both, so that a key far down needs no new lines for the pages before it.
+// Destroying the controller stops the worker and waits for it, at most for the lines of one
+// paragraph.
+class LayoutController : public QObject {
+    Q_OBJECT
+
+public:
+    static constexpr std::chrono::milliseconds budget{6};
+
+    explicit LayoutController(QObject* parent = nullptr, LayoutTools tools = {});
+    ~LayoutController() override;
+    LayoutController(const LayoutController&) = delete;
+    LayoutController(LayoutController&&) = delete;
+    LayoutController& operator=(const LayoutController&) = delete;
+    LayoutController& operator=(LayoutController&&) = delete;
+
+    // The first version of the document.
+    void setDocument(const Document& document);
+    // The next version. Lays out at once until the pages agree with the old ones, or else to the end of the
+    // visible pages or of the budget, but at least the paragraph where the change begins.
+    void documentChanged(const Change& change);
+    // Layout is urgent up to this page, which is not one of them.
+    void setVisibleEnd(std::size_t page) { visibleEnd_ = page; }
+    // Lays out at once up to the end of the paragraph, however long it takes. Nothing for a block that is
+    // not a leaf of the body.
+    void ensureLaidOut(const Position& position);
+
+    // The pages of the newest version, from the first one on: all, or as far as layout has got. Valid until
+    // the next call or event. Never null of a document once there was one.
+    const LayoutState& state() const { return state_; }
+    // The pages to show: those of state(), and while that is not complete, older ones in place of the rest.
+    std::span<const Ref<PageLayout>> pages() const { return pages_; }
+
+Q_SIGNALS:
+    // After each change, and when the rest is done. The pages from `first` up to but not including `last` are
+    // others than before; there may be none.
+    void layoutChanged(std::size_t first, std::size_t last);
+    // The worker could not do its work, for example for want of memory. The state stays as it is.
+    void layoutFailed();
+    // Comes from the thread of the worker, before the result is taken.
+    void workerFinished(QPrivateSignal);
+
+private:
+    struct Task {
+        std::uint64_t generation = 0;
+        LayoutState complete, partial; // partial is of the document to lay out
+    };
+    struct Result {
+        std::uint64_t generation = 0;
+        std::optional<LayoutState> state; // empty: failed
+    };
+
+    void layOut(const Document& document);
+    void publish();
+    void startWorker();
+    void takeResult();
+    void work(const std::stop_token& stop);
+
+    LayoutTools tools_;
+    std::unique_ptr<TextShaper> shaper_;
+    std::shared_ptr<LineStore> lines_; // of both threads
+    FlowCache cache_;
+    LayoutState complete_, state_;   // the last complete one, and the newest
+    std::unique_ptr<LayoutJob> job_; // goes on from state_; null if that is complete
+    std::vector<Ref<PageLayout>> pages_;
+    std::size_t visibleEnd_ = 1;
+    QTimer delay_;
+
+    std::atomic<std::uint64_t> generation_ = 0; // of state_; changed here, read by the worker
+    std::mutex mutex_;                          // of the next two
+    std::optional<Task> task_;
+    std::optional<Result> result_;
+    std::condition_variable_any hasTask_;
+    std::jthread worker_; // the last member, so that it ends first
+};
+
+} // namespace de

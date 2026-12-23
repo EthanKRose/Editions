@@ -6,10 +6,15 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
+#include <vector>
 
 using namespace de;
 using namespace de::test;
@@ -19,8 +24,11 @@ namespace {
 // Asks for the first paragraph of a document.
 struct Asked {
     FakeShaper shaper;
+    std::shared_ptr<LineStore> lines;
     FlowCache cache;
-    explicit Asked(std::size_t bytes = FlowCache::defaultBytes) : cache(shaper, bytes) {}
+    explicit Asked(std::shared_ptr<LineStore> store = std::make_shared<LineStore>())
+        : lines(std::move(store)), cache(shaper, lines) {}
+    explicit Asked(std::size_t bytes) : Asked(std::make_shared<LineStore>(bytes)) {}
 
     // Whether the lines had to be made.
     bool makes(const Document& document, Emu width = pt(100), std::uint32_t notesBefore = 0) {
@@ -100,18 +108,64 @@ TEST_CASE("the numbers of notes, list labels and the paragraph mark count for th
     CHECK(asked.makes(listed));
 }
 
+TEST_CASE("caches with one store find the lines of each other") {
+    const auto lines = std::make_shared<LineStore>();
+    Asked one(lines), other(lines);
+    Document document = doc(p(u"aaa bbb"));
+    CHECK(one.makes(document));
+    CHECK_FALSE(other.makes(document));
+    document.styles = ref([] {
+        StyleSheet sheet;
+        sheet.defaultRun = ref(bold());
+        return sheet;
+    }());
+    CHECK(other.makes(document));
+    CHECK_FALSE(one.makes(document));
+}
+
+TEST_CASE("two threads use one store of lines") { // the tsan preset runs this too
+    std::vector<Block> list;
+    for (std::uint64_t i = 1; i <= 50; ++i) {
+        Paragraph each = p(std::u16string(i, u'x'));
+        each.id = {i};
+        list.push_back(block(std::move(each)));
+    }
+    const Document document = withBody(doc(p()), BlockList(list));
+    const DerivedData derived = computeDerivedData(document);
+    const Leaves leaves(document);
+    const auto lines = std::make_shared<LineStore>(20'000); // is emptied now and then
+    std::atomic<int> wrong = 0;
+    const auto work = [&](Emu width) {
+        FakeShaper shaper, other;
+        FlowCache cache(shaper, lines), alone(other);
+        for (int round = 0; round < 20; ++round)
+            for (const Leaf& leaf : leaves.all) {
+                const Emu each = round % 2 == 0 ? width : pt(100);
+                const Flow flow = cache.get(document, derived, leaf, each, 0);
+                const Flow right = alone.get(document, derived, leaf, each, 0);
+                if (!std::ranges::equal(flow.layout->lines, right.layout->lines, isEqual<Line>))
+                    ++wrong;
+            }
+    };
+    {
+        const std::jthread one(work, pt(50)), two(work, pt(70));
+    }
+    CHECK(wrong == 0);
+    CHECK(lines->bytes() <= 20'000);
+}
+
 TEST_CASE("the cache of lines is bounded and keeps its keys alive") {
     Asked asked(20'000);
     for (int i = 0; i < 100; ++i) {
         CHECK(asked.makes(doc(p(std::u16string(100, u'x')))));
-        CHECK(asked.cache.bytes() <= 20'000);
+        CHECK(asked.lines->bytes() <= 20'000);
     }
-    CHECK(asked.cache.bytes() > 0);
+    CHECK(asked.lines->bytes() > 0);
     // Hidden text is in no line, but the cache keeps it.
     const Document hidden = doc(p({r(u"a"), r(std::u16string(5'000, u'x'), only(&RunProps::hidden, true))}));
     Asked roomy(100'000);
     CHECK(roomy.makes(hidden));
-    CHECK(roomy.cache.bytes() > 10'000);
+    CHECK(roomy.lines->bytes() > 10'000);
     Asked narrow(10'000);
     CHECK(narrow.makes(hidden));
     CHECK(narrow.makes(hidden)); // too large

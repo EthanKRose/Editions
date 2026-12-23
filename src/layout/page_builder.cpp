@@ -134,6 +134,7 @@ public:
         state_.document = std::move(document);
         state_.derived = std::move(derived);
         const Unchanged unchanged = Comparison(base_, state_).run();
+        firstChange_ = unchanged.front;
         const std::size_t before = base_.leaves->all.size();
         backInBase_ = before - unchanged.back;
         back_ = leaves().size() - unchanged.back;
@@ -149,6 +150,7 @@ public:
     }
 
     const LayoutState& state() const { return state_; }
+    std::size_t firstChange() const { return firstChange_; }
 
     bool step() {
         if (!state_.isComplete())
@@ -361,6 +363,7 @@ private:
     const LayoutState base_;
     FlowCache& cache_;
     LayoutState state_;
+    std::size_t firstChange_ = 0;
     std::size_t backInBase_ = 0, back_ = 0; // the first of the leaves at the back that are the same
     std::size_t nextInBase_ = 0;            // the pages before it start before the place that is reached
 
@@ -381,6 +384,7 @@ LayoutJob::LayoutJob(const LayoutState& base, Document document, DerivedData der
 LayoutJob::~LayoutJob() = default;
 bool LayoutJob::step() { return builder_->step(); }
 const LayoutState& LayoutJob::state() const { return builder_->state(); }
+std::size_t LayoutJob::firstChange() const { return builder_->firstChange(); }
 
 LayoutState layoutAll(const Document& document, const DerivedData& derived, TextShaper& shaper) {
     FlowCache cache(shaper);

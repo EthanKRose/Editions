@@ -5,6 +5,7 @@
 #include "layout/layout_state.h"
 #include "layout/text_shaper.h"
 
+#include <cstddef>
 #include <memory>
 
 namespace de {
@@ -45,8 +46,10 @@ public:
 
     // Places one more leaf, or what fits of it on the page. False when all is done.
     bool step();
-    // The pages that are finished. Valid until the next step.
+    // The pages that are finished. Valid until the next step: copy it for anyone who keeps it.
     const LayoutState& state() const;
+    // The first leaf that is new or shows something else than in `base`, or the number of leaves.
+    std::size_t firstChange() const;
 
 private:
     class Builder;
