@@ -14,7 +14,7 @@ include(cmake/AddLibrary.cmake)
 de_add_library(de_core DIR src/core ALLOWED utf8proc)
 target_link_libraries(de_core PRIVATE utf8proc)
 de_add_library(de_layout DIR src/layout ALLOWED de_core)
-target_link_libraries(de_layout INTERFACE de_core)  # PUBLIC once src/layout holds a .cpp file
+target_link_libraries(de_layout PUBLIC de_core)
 de_add_library(de_platform DIR src/platform ALLOWED de_core de_layout Qt6::Gui QT_ALLOWED)
 target_link_libraries(de_platform PUBLIC de_layout PRIVATE Qt6::Gui)
 de_add_library(de_app DIR src/app ALLOWED de_platform Qt6::Widgets QT_ALLOWED)
@@ -81,7 +81,10 @@ if(BUILD_TESTING)
     # one token: a list arrives joined by ";". The timeout catches a grapheme walk that turns quadratic.
     catch_discover_tests(de_core_tests EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
 
-    add_executable(de_layout_tests tests/unit/layout/fake_shaper_test.cpp)
+    add_executable(de_layout_tests
+        tests/unit/layout/derived_data_test.cpp
+        tests/unit/layout/fake_shaper_test.cpp
+        tests/unit/layout/offset_map_test.cpp)
     target_include_directories(de_layout_tests PRIVATE tests)
     target_link_libraries(de_layout_tests PRIVATE de_layout Catch2::Catch2WithMain)
     de_set_warnings(de_layout_tests)
