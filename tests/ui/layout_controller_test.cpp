@@ -79,6 +79,7 @@ public:
     std::atomic<std::size_t> passed = 0;
     std::size_t shapedAtOnce = 0;                     // by the thread of the user interface
     std::atomic<bool> fails = false, isMixed = false; // whether a shaper was used on another thread
+    bool failsAtOnce = false;                         // on the thread of the user interface
 
 private:
     std::mutex mutex_;
@@ -102,6 +103,8 @@ public:
             ++gate_.shapedAtOnce;
         if (isWorker_ && gate_.fails)
             throw std::runtime_error("no shape");
+        if (!isWorker_ && gate_.failsAtOnce)
+            throw std::runtime_error("no shape at once");
         return shaper_.shape(text, spans, base);
     }
     std::span<const Cluster> clusters(const ShapedText& text) const override {
@@ -367,6 +370,72 @@ TEST_CASE("layout: up to a position at once") {
     for (int i = 0; i < 100; ++i)
         QCoreApplication::processEvents();
     CHECK(session.signaled.size() == heard + 1);
+}
+
+TEST_CASE("layout: up to a page at once") {
+    Session session(longText(40));
+    session.waitForWorker();
+    session.controller->ensurePage(23);
+    CHECK(session.state().pages.size() == 24);
+    const std::size_t heard = session.signaled.size();
+    session.controller->ensurePage(23); // is there
+    CHECK(session.signaled.size() == heard);
+    session.controller->ensurePage(999);
+    CHECK(session.state().isComplete());
+    session.controller->ensurePage(999);
+    CHECK(session.signaled.size() == heard + 1);
+}
+
+TEST_CASE("layout: a failure at once is told, and does not stop the worker for good") {
+    Session session(longText(20));
+    session.waitForWorker();
+    const Document old = session.state().document;
+    const Document next = withText(old, 1, u"new");
+    session.gate.failsAtOnce = true;
+    CHECK_NOTHROW(session.controller->documentChanged({old, next, {}}));
+    CHECK(session.failures == 1);
+    CHECK_NOTHROW(session.controller->ensurePage(19));
+    CHECK(session.failures == 2);
+    session.gate.failsAtOnce = false;
+    session.gate.open();
+    for (int i = 0; i < 1000 && !session.state().isComplete(); ++i) { // of the old version
+        QCoreApplication::processEvents();
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    CHECK(session.state().isComplete());
+    session.change(next);
+    session.finish();
+    CHECK(session.failures == 2);
+}
+
+TEST_CASE("layout: deleting the last paragraph while pages are missing is shown at once") {
+    Session late(longText(20));
+    late.controller->ensurePage(19);
+    late.millisecondsPerLook = 10; // the budget is over at once
+    late.change(withText(late.state().document, 1, u"x\nx\nx"));
+    REQUIRE_FALSE(late.state().isComplete());
+    std::vector<Block> list;
+    const BlockList& all = body(late.state().document);
+    for (std::size_t i = 0; i + 1 < all.size(); ++i)
+        list.push_back(all.at(i));
+    late.change(withBody(late.state().document, BlockList(list)));
+    CHECK(late.state().isComplete());
+}
+
+TEST_CASE("layout: another document names all pages of the one before") {
+    Session session(longText(20), true);
+    session.finish();
+    session.signaled.clear();
+    const Document next = longText(4);
+    session.full = fullLayout(next);
+    session.controller->setDocument(next);
+    REQUIRE(session.signaled.size() == 1);
+    CHECK(session.signaled.front() == std::pair<std::size_t, std::size_t>(0, 20));
+    CHECK(session.controller->pages().size() == session.state().pages.size()); // none of the old ones
+    session.finish();
+    session.controller->setDocument(session.state().document); // refers to what is replaced
+    session.finish();
+    CHECK(session.state().pages.size() == 4);
 }
 
 TEST_CASE("layout: a new style shows the old pages until the new ones are there") {

@@ -26,7 +26,7 @@ struct Flow {
 // look something up or to put it in.
 class LineStore {
 public:
-    static constexpr std::size_t defaultBytes = std::size_t{48} << 20U; // of lines and what they are of
+    static constexpr std::size_t defaultBytes = std::size_t{128} << 20U; // of lines and what they are of
 
     explicit LineStore(std::size_t maxBytes = defaultBytes) : maxBytes_(maxBytes) {}
 

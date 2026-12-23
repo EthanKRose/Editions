@@ -134,9 +134,14 @@ std::size_t QtTextShaper::load(const QRawFont& font) {
     LoadedFace face{font, (QFontDatabase::hasFamily(family) ? family : font.familyName()).toStdU16String(),
                     font.styleName().toStdU16String()};
     face.headChecksum = headChecksum(font);
-    face.ascent = font.ascent();
-    face.descent = font.descent();
-    face.leading = font.leading();
+    // Damaged fonts say anything, and FreeType gives fonts of bitmaps a multiple of the truth. The tallest
+    // real ones, for Nastaliq and Zapfino, stay below 4 times their size.
+    const auto sane = [](double height, double usual) {
+        return height >= 0 && height <= 4 * shapingPixels ? height : usual * shapingPixels;
+    };
+    face.ascent = sane(font.ascent(), 1);
+    face.descent = sane(font.descent(), 0.25);
+    face.leading = sane(font.leading(), 0);
     loaded_.push_back(std::move(face));
     return loaded_.size() - 1;
 }

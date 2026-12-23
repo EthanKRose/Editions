@@ -55,16 +55,22 @@ public:
     LayoutController& operator=(const LayoutController&) = delete;
     LayoutController& operator=(LayoutController&&) = delete;
 
-    // The first version of the document.
-    void setDocument(const Document& document);
+    // The first version of the document, in the place of any other.
+    void setDocument(Document document);
     // The next version. Lays out at once until the pages agree with the old ones, or else to the end of the
     // visible pages or of the budget, but at least the paragraph where the change begins.
     void documentChanged(const Change& change);
     // Layout is urgent up to this page, which is not one of them.
     void setVisibleEnd(std::size_t page) { visibleEnd_ = page; }
+    // Before a Geometry is asked about a click, a caret or a key, the place must be in state(). These two see
+    // to that. They show a wait cursor after 200 ms.
+    //
     // Lays out at once up to the end of the paragraph, however long it takes. Nothing for a block that is
     // not a leaf of the body.
     void ensureLaidOut(const Position& position);
+    // The same up to and with this page, or the end of the document. For a click on an old one of pages(),
+    // whose text may be gone.
+    void ensurePage(std::size_t page);
 
     // The pages of the newest version, from the first one on: all, or as far as layout has got. Valid until
     // the next call or event. Never null of a document once there was one.
@@ -76,7 +82,8 @@ Q_SIGNALS:
     // After each change, and when the rest is done. The pages from `first` up to but not including `last` are
     // others than before; there may be none.
     void layoutChanged(std::size_t first, std::size_t last);
-    // The worker could not do its work, for example for want of memory. The state stays as it is.
+    // Pages could not be made, at once or by the worker, for example for want of memory. The state stays as
+    // it is, and the next change tries again.
     void layoutFailed();
     // Comes from the thread of the worker, before the result is taken.
     void workerFinished(QPrivateSignal);
@@ -91,8 +98,9 @@ private:
         std::optional<LayoutState> state; // empty: failed
     };
 
-    void layOut(const Document& document);
-    void publish();
+    void layOut(const Document& document, bool isAnother);
+    void layOutUntil(const std::function<bool(const LayoutState&)>& isEnough); // needs a job
+    void publish(bool isAnother = false); // document, whose pages may not stand beside the old ones
     void startWorker();
     void takeResult();
     void work(const std::stop_token& stop);

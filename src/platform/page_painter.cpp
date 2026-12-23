@@ -3,6 +3,7 @@
 #include "layout/run_font.h"
 #include "platform/qt_text_shaper_parts.h"
 
+#include <QByteArray>
 #include <QColor>
 #include <QFont>
 #include <QGlyphRun>
@@ -147,15 +148,23 @@ struct PagePainter::Known {
 private:
     // The font in the size of the id. The exact size is best, but with FreeType a QRawFont whose size was
     // changed draws nothing from 64 device pixels on, where Qt takes outlines instead of images. Such a font
-    // keeps its size and is drawn with a scale. That is right for all fonts, but slow for large letters.
+    // keeps its size and is drawn with a scale. That is right for all fonts, but slow for large letters. The
+    // same goes for an italic or bold that the system imitates: CoreText loses it with a new size.
     static Font sized(const FontId& id, const QRawFont& made) {
         if (!made.isValid())
             return {id, made};
         QRawFont exact = made;
         exact.setPixelSize(toPoints(id.size));
-        if (drawsLarge(exact))
+        if (!isImitated(id, made) && drawsLarge(exact))
             return {id, exact};
         return {id, made, toPoints(id.size) / made.pixelSize()};
+    }
+
+    // Whether the face itself lacks the look that was asked for, by the style bits of its header.
+    static bool isImitated(const FontId& id, const QRawFont& font) {
+        const QByteArray head = font.fontTable("head");
+        const int bits = head.size() > 45 ? head.at(45) : 0;
+        return (id.italic && (bits & 2) == 0) || (id.weight >= QFont::DemiBold && (bits & 1) == 0);
     }
 
     static bool drawsLarge(const QRawFont& font) {

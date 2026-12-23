@@ -3,6 +3,10 @@
 #include "layout/derived_data.h"
 #include "platform/qt_text_shaper.h"
 
+#include <QCursor>
+#include <QGuiApplication>
+#include <QScopeGuard>
+
 #include <algorithm>
 #include <utility>
 
@@ -54,21 +58,23 @@ LayoutController::LayoutController(QObject* parent, LayoutTools tools)
 
 LayoutController::~LayoutController() = default;
 
-void LayoutController::setDocument(const Document& document) {
+void LayoutController::setDocument(Document document) {
     complete_ = state_ = {};
-    pages_.clear();
-    layOut(document);
+    job_.reset();
+    layOut(document, true);
 }
 
-void LayoutController::documentChanged(const Change& change) { layOut(change.after); }
+void LayoutController::documentChanged(const Change& change) { layOut(change.after, false); }
 
-void LayoutController::layOut(const Document& document) {
+void LayoutController::layOut(const Document& document, bool isAnother) try {
     ++generation_; // whatever the worker does is out of date
     const auto start = tools_.clock();
     auto [job, changed] =
         startJob(complete_, state_, document, computeDerivedData(document, state_.derived), cache_);
-    // Nothing changed on the pages that there are: then nothing has to be reached either.
-    const bool hasGoal = state_.isComplete() || changed < job->state().leaves->all.size();
+    // Nothing changed on the pages that there are: then nothing has to be reached either. If the end was
+    // deleted, `changed` is behind the last leaf.
+    const bool hasGoal =
+        state_.isComplete() || changed < std::max(state_.leaves->all.size(), job->state().leaves->all.size());
     while (job->step()) {
         const LayoutState& now = job->state();
         if ((!hasGoal || reaches(now, changed)) &&
@@ -76,7 +82,11 @@ void LayoutController::layOut(const Document& document) {
             break;
     }
     job_ = std::move(job);
-    publish();
+    publish(isAnother);
+} catch (...) {
+    if (job_) // the pages of the version before
+        delay_.start();
+    Q_EMIT layoutFailed();
 }
 
 void LayoutController::ensureLaidOut(const Position& position) {
@@ -85,13 +95,36 @@ void LayoutController::ensureLaidOut(const Position& position) {
     const auto leaf = static_cast<std::size_t>(found - leaves.begin());
     if (!job_ || found == leaves.end() || reaches(state_, leaf))
         return;
-    while (!reaches(job_->state(), leaf) && job_->step()) {
-    }
+    layOutUntil([leaf](const LayoutState& state) { return reaches(state, leaf); });
+}
+
+void LayoutController::ensurePage(std::size_t page) {
+    if (job_ && state_.pages.size() <= page)
+        layOutUntil([page](const LayoutState& state) { return state.pages.size() > page; });
+}
+
+void LayoutController::layOutUntil(const std::function<bool(const LayoutState&)>& isEnough) try {
+    constexpr std::chrono::milliseconds patience{200};
+    const auto start = tools_.clock();
+    bool isWaiting = false;
+    const auto restore = qScopeGuard([&isWaiting] {
+        if (isWaiting)
+            QGuiApplication::restoreOverrideCursor();
+    });
+    while (!isEnough(job_->state()) && job_->step())
+        if (!isWaiting && tools_.clock() - start > patience) {
+            QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+            isWaiting = true;
+        }
     publish();
+} catch (...) {
+    job_.reset(); // left half done
+    delay_.start();
+    Q_EMIT layoutFailed();
 }
 
 // Takes over what the job has done, and leaves the rest to the worker.
-void LayoutController::publish() {
+void LayoutController::publish(bool isAnother) {
     if (job_)
         state_ = job_->state();
     if (state_.isComplete()) {
@@ -103,7 +136,7 @@ void LayoutController::publish() {
         delay_.start();
     }
     std::vector<Ref<PageLayout>> next = state_.pages;
-    if (!state_.isComplete() && pages_.size() > next.size())
+    if (!isAnother && !state_.isComplete() && pages_.size() > next.size())
         next.insert(next.end(), pages_.begin() + static_cast<std::ptrdiff_t>(next.size()), pages_.end());
     const auto differs = std::ranges::mismatch(pages_, next);
     const auto first = static_cast<std::size_t>(differs.in2 - next.begin());

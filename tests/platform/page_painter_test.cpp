@@ -198,6 +198,50 @@ TEST_CASE("paint: a font size between two whole ones is exact at any zoom") {
     CHECK(std::abs(small.bottom - small.top - 10.5 * capital) < 0.5);
 }
 
+TEST_CASE("paint: an italic and a bold that are imitated keep their look at any size") {
+    // Of the bundled Noto Serif there is one face only.
+    const auto letter = [](double size, bool isRaised, bool isItalic, bool isBold) {
+        RunProps props = only(&RunProps::fontAscii, u"Noto Serif");
+        props.fontHighAnsi = props.fontAscii;
+        props.size = pt(size);
+        props.italic = isItalic;
+        props.bold = isBold;
+        if (isRaised)
+            props.verticalPosition = VerticalPosition::Superscript;
+        return painted(*laidOut(doc(p({r(u"l", props)})), 40, 40).pages.at(0));
+    };
+    // The stem, without the serifs: how far it leans, and how much ink a row of it has, both of its height.
+    // shortcut: below 64 pixels only. Above, where Qt takes outlines, CoreText shows no imitated bold at all.
+    struct Stem {
+        double slant = 0, weight = 0;
+    };
+    const auto stemOf = [](const QImage& image) {
+        const Box all = found(ink(image));
+        const double height = all.bottom - all.top;
+        const auto middleAt = [&](double part) {
+            const int y = static_cast<int>((all.top + height * part) * zoom);
+            double dark = 0, moment = 0;
+            for (int x = 0; x < image.width(); ++x) {
+                const double here = 1 - qGray(image.pixel(x, y)) / 255.0;
+                dark += here;
+                moment += here * x;
+            }
+            return std::pair(moment / dark / zoom, dark / zoom);
+        };
+        const auto [upper, upperInk] = middleAt(0.35);
+        const auto [lower, lowerInk] = middleAt(0.65);
+        return Stem{(upper - lower) / (0.3 * height), (upperInk + lowerInk) / 2 / height};
+    };
+    for (const double size : {10.0, 10.5, 11.0, 11.5, 13.5})
+        for (const bool isRaised : {false, true}) {
+            CAPTURE(size, isRaised);
+            const Stem plain = stemOf(letter(size, isRaised, false, false));
+            CHECK(std::abs(plain.slant) < 0.08);
+            CHECK(stemOf(letter(size, isRaised, true, false)).slant > 0.1);
+            CHECK(stemOf(letter(size, isRaised, false, true)).weight > plain.weight * 1.05);
+        }
+}
+
 TEST_CASE("paint: color, highlight and automatic color") {
     RunProps marked = only(&RunProps::color, redText);
     marked.highlight = Highlight::Yellow;
@@ -553,6 +597,13 @@ TEST_CASE("paint: the changed area of a page is enough to bring its picture up t
         painter.end();
         CHECK(image == painted(after));
     }
+}
+
+TEST_CASE("paint: a font with a senseless height does not blow up the line") {
+    // FreeType gives this font of bitmaps 24 times its size. Elsewhere another font stands in for it.
+    const RunProps emoji = only(&RunProps::fontAscii, u"Apple Color Emoji");
+    const LayoutState state = laidOut(doc(p({r(u"a\U0001F600", emoji)})));
+    CHECK(item(state, 0).fragment->lines.at(0).line->height < pt(40));
 }
 
 TEST_CASE("paint: documents with all kinds of content, and lengths that make no sense") {
