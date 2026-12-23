@@ -52,7 +52,8 @@ Emu shapeAndCheck(const std::u16string& text, const std::vector<StyledSpan>& spa
             break;
         expect(cluster.advance >= 0, "width below zero", at);
         width += cluster.advance;
-        at = nextGrapheme(text, at);
+        at += nextGrapheme(std::u16string_view(text).substr(at),
+                           0); // from a boundary on: linear also for flags
     }
     INFO(firstMismatch);
     REQUIRE(mismatches == 0);
@@ -129,6 +130,8 @@ TEST_CASE("100,000 Latin letters without a space") {
 TEST_CASE("100,000 Hebrew letters without a space") { shapeAndCheck(repeat(u"\u05D0", 100'000)); }
 
 TEST_CASE("100,000 Arabic letters without a space") { shapeAndCheck(repeat(u"\u0628", 100'000)); }
+
+TEST_CASE("100,000 units of flags") { shapeAndCheck(repeat(u"\U0001F1EB\U0001F1F7", 25'000)); }
 
 TEST_CASE("100,000 characters that change direction and font all the time") {
     shapeAndCheck(repeat(u"a\u05D0", 50'000));

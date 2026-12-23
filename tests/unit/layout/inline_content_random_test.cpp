@@ -17,6 +17,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -238,7 +239,8 @@ Expected addReference(Document& document, std::uint32_t number, std::mt19937& ra
 void checkMap(const OffsetMap& map, const std::u16string& model, const Walk& walk) {
     std::vector<std::uint32_t> stops{0};
     while (stops.back() < model.size())
-        stops.push_back(static_cast<std::uint32_t>(nextGrapheme(model, stops.back())));
+        stops.push_back(stops.back() + static_cast<std::uint32_t>(
+                                           nextGrapheme(std::u16string_view(model).substr(stops.back()), 0)));
     for (std::uint32_t x = 0; x <= model.size(); ++x) {
         REQUIRE(map.toDisplay(x) == walk.places[x]);
         REQUIRE((x == 0 || map.toDisplay(x - 1) <= map.toDisplay(x)));

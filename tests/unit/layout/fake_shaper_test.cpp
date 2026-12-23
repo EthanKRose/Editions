@@ -63,3 +63,16 @@ TEST_CASE("fake shaper: Hebrew runs right to left, also as part of a line") {
     CHECK(shown(u"\u05D0\u05D1 ", rtl) == u" \u05D1\u05D0");
     CHECK(shown(u"a. \u05D0 12.", rtl) == u".12 \u05D0 .a");
 }
+
+// The timeout of the tests catches a quadratic walk.
+TEST_CASE("fake shaper: 100,000 units of flags") {
+    std::u16string text;
+    for (int i = 0; i < 25'000; ++i)
+        text += u"\U0001F1EB\U0001F1F7";
+    FakeShaper shaper;
+    const auto shaped = shaper.shape(text, {}, Direction::LeftToRight);
+    const auto clusters = shaper.clusters(*shaped);
+    REQUIRE(clusters.size() == 25'000);
+    CHECK(clusters[1].begin == 4);
+    CHECK(clusters.back().begin == text.size() - 4);
+}

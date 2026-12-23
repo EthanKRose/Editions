@@ -27,7 +27,7 @@ public:
         shaped->base = base;
         std::size_t span = 0;
         for (std::size_t at = 0; at < text.size();) {
-            const std::size_t next = nextGrapheme(text, at);
+            const std::size_t next = at + nextGrapheme(text.substr(at), 0); // linear also for flags
             while (span + 1 < spans.size() && spans[span + 1].begin <= at)
                 ++span;
             Glyph glyph;

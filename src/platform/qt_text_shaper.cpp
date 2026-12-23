@@ -174,7 +174,9 @@ void QtTextShaper::addClusters(ShapedParagraph& shaped, std::span<const StyledSp
     };
     std::size_t next = 0; // the next span to use
     std::size_t covered = 0;
-    for (std::size_t at = 0; at < shaped.text.size(); at = nextGrapheme(shaped.text, at)) {
+    const std::u16string_view text = shaped.text;
+    // From a boundary on: with the text before it, a long row of flags would take quadratic time.
+    for (std::size_t at = 0; at < text.size(); at += nextGrapheme(text.substr(at), 0)) {
         while (next < spans.size() && (shaped.styles.empty() || spans[next].begin <= at)) {
             const StyledSpan& span = spans[next];
             if (span.begin < span.end && span.end > covered && span.end > at) {
