@@ -12,6 +12,9 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <set>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace de {
@@ -149,31 +152,79 @@ std::optional<Border> ofTable(const TableProps& table, const Line& line) {
     return line.side == Side::Start ? table.borderStart : table.borderEnd;
 }
 
+bool isLine(const std::optional<Border>& border) { return border && border->style != BorderStyle::None; }
+
+// The borders that the cells have themselves, also from the style, but not those of the table.
+class OwnBorders {
+public:
+    OwnBorders(const Document& document, const Table& table) : document_(document), table_(table) {}
+
+    std::optional<Border> of(Index at, Side side) {
+        const Row& row = *table_.rows[at.row];
+        const TablePlace place{
+            table_.props, static_cast<std::uint32_t>(at.row), static_cast<std::uint32_t>(table_.rows.size()),
+            static_cast<std::uint32_t>(at.cell), static_cast<std::uint32_t>(row.cells.size())};
+        return resolver_.cell(document_, row.cells[at.cell]->props, place).*fieldOf(side);
+    }
+    TableProps ofTable() { return resolver_.table(document_, table_.props); }
+
+private:
+    const Document& document_;
+    const Table& table_;
+    StyleResolver resolver_;
+};
+
+// New borders, kept until all are known, since the change of a cell is recorded once.
+class NewBorders {
+public:
+    explicit NewBorders(const Table& table) : table_(table), now_(table.rows.size()) {}
+
+    void set(Index at, Side side, const Border& border) {
+        std::vector<std::optional<CellProps>>& row = now_[at.row];
+        row.resize(table_.rows[at.row]->cells.size());
+        std::optional<CellProps>& props = row[at.cell];
+        if (!props)
+            props = *table_.rows[at.row]->cells[at.cell]->props;
+        (*props).*fieldOf(side) = border;
+    }
+
+    Transaction transaction(const EditContext& context) const {
+        Revisions revisions(context);
+        std::vector<Ref<Row>> rows = table_.rows;
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            Row row = *rows[i];
+            for (std::size_t j = 0; j < now_[i].size(); ++j)
+                if (const std::optional<CellProps>& props = now_[i][j];
+                    props && *props != *row.cells[j]->props)
+                    row.cells[j] = std::make_shared<const Cell>(
+                        revisions.formatted(*row.cells[j], std::make_shared<const CellProps>(*props)));
+            if (row.cells != rows[i]->cells)
+                rows[i] = std::make_shared<const Row>(std::move(row));
+        }
+        const std::optional<ReplaceChildren> step =
+            stepForChanged(table_.id, 0, table_.rows, rows, std::equal_to<>());
+        return step ? Transaction{{*step}, context.selection, UndoLabel::TableFormat} : Transaction{};
+    }
+
+private:
+    const Table& table_;
+    std::vector<std::vector<std::optional<CellProps>>> now_;
+};
+
 } // namespace
 
 AreaBorders bordersOf(const EditContext& context) {
     const std::optional<TableArea> area = touchedArea(context.document, context.selection);
     if (!area)
         return {};
-    StyleResolver resolver;
-    const Table& table = *area->table;
-    const TableProps look = resolver.table(context.document, table.props);
-    const auto ownOf = [&](Index at, Side side) {
-        const Row& row = *table.rows[at.row];
-        const TablePlace place{
-            table.props, static_cast<std::uint32_t>(at.row), static_cast<std::uint32_t>(table.rows.size()),
-            static_cast<std::uint32_t>(at.cell), static_cast<std::uint32_t>(row.cells.size())};
-        return resolver.cell(context.document, row.cells[at.cell]->props, place).*fieldOf(side);
-    };
-    const auto isLine = [](const std::optional<Border>& border) {
-        return border && border->style != BorderStyle::None;
-    };
+    OwnBorders own(context.document, *area->table);
+    const TableProps look = own.ofTable();
     AreaBorders result, first;
     const Lines lines(*area);
     lines.each([&](const Line& line) {
-        std::optional<Border> shown = ownOf(line.at, line.side);
+        std::optional<Border> shown = own.of(line.at, line.side);
         for (const Index& other : lines.beyond(line))
-            if (const std::optional<Border> theirs = ownOf(other, opposite(line.side));
+            if (const std::optional<Border> theirs = own.of(other, opposite(line.side));
                 !isLine(shown) && (theirs || !shown))
                 shown = theirs;
         const Border border = shown ? *shown : ofTable(look, line).value_or(Border());
@@ -190,40 +241,54 @@ Transaction applyBorders(const EditContext& context, const AreaBorders& borders)
     const std::optional<TableArea> area = touchedArea(context.document, context.selection);
     if (!area)
         return {};
-    const Table& table = *area->table;
-    // First all changes of a cell, since each is recorded once.
-    std::vector<std::vector<std::optional<CellProps>>> now(table.rows.size());
-    const auto set = [&](Index at, Side side, const Border& border) {
-        std::vector<std::optional<CellProps>>& row = now[at.row];
-        row.resize(table.rows[at.row]->cells.size());
-        std::optional<CellProps>& props = row[at.cell];
-        if (!props)
-            props = *table.rows[at.row]->cells[at.cell]->props;
-        (*props).*fieldOf(side) = border;
-    };
+    NewBorders now(*area->table);
     const Lines lines(*area);
     lines.each([&](const Line& line) {
         const std::optional<Border>& border = borders.*line.which;
         if (!border)
             return;
-        set(line.at, line.side, *border);
+        now.set(line.at, line.side, *border);
         for (const Index& other : lines.beyond(line))
-            set(other, opposite(line.side), *border);
+            now.set(other, opposite(line.side), *border);
     });
-    Revisions revisions(context);
-    std::vector<Ref<Row>> rows = table.rows;
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        Row row = *rows[i];
-        for (std::size_t j = 0; j < now[i].size(); ++j)
-            if (const std::optional<CellProps>& props = now[i][j]; props && *props != *row.cells[j]->props)
-                row.cells[j] = std::make_shared<const Cell>(
-                    revisions.formatted(*row.cells[j], std::make_shared<const CellProps>(*props)));
-        if (row.cells != rows[i]->cells)
-            rows[i] = std::make_shared<const Row>(std::move(row));
-    }
-    const std::optional<ReplaceChildren> step =
-        stepForChanged(table.id, 0, table.rows, rows, std::equal_to<>());
-    return step ? Transaction{{*step}, context.selection, UndoLabel::TableFormat} : Transaction{};
+    return now.transaction(context);
+}
+
+Transaction changeBorders(const EditContext& context,
+                          const std::function<std::optional<Border>(std::optional<Border> AreaBorders::* line,
+                                                                    const Border& now)>& change) {
+    const std::optional<TableArea> area = touchedArea(context.document, context.selection);
+    if (!area)
+        return {};
+    OwnBorders own(context.document, *area->table);
+    const TableProps look = own.ofTable();
+    NewBorders now(*area->table);
+    const Lines lines(*area);
+    // Each side once: a cell over many columns is beyond the lines of all cells below it.
+    std::set<std::tuple<std::size_t, std::size_t, Side>> seen;
+    const auto changeSide = [&](const Line& line, const std::vector<Index>& beyond) {
+        if (!seen.emplace(line.at.row, line.at.cell, line.side).second)
+            return;
+        std::optional<Border> shown = own.of(line.at, line.side);
+        if (!shown && std::ranges::none_of(beyond, [&](const Index& other) {
+                return own.of(other, opposite(line.side)).has_value();
+            }))
+            shown = ofTable(look, line);
+        if (!isLine(shown))
+            return;
+        if (const std::optional<Border> border = change(line.which, *shown))
+            now.set(line.at, line.side, *border);
+    };
+    lines.each([&](const Line& line) {
+        const std::vector<Index> beyond = lines.beyond(line);
+        changeSide(line, beyond);
+        for (const Index& other : beyond) {
+            const Line back{other, opposite(line.side), line.which, line.isTableEdge};
+            if (!seen.contains({other.row, other.cell, back.side}))
+                changeSide(back, lines.beyond(back));
+        }
+    });
+    return now.transaction(context);
 }
 
 } // namespace de

@@ -280,6 +280,134 @@ TEST_CASE("new borders are recorded as formatting") {
     CHECK(s.editor.document() == before);
 }
 
+// The cases for changeBorders(): borders on single cells, given as props of the cell in this row and place.
+struct OnCell {
+    std::size_t row = 0, cell = 0;
+    std::optional<Border> CellProps::* side = nullptr;
+    Border border;
+};
+tables::Case withBorders(std::u16string_view text, const std::vector<OnCell>& borders,
+                         const TableProps& all) {
+    return tables::withTable(tables::parse(text), [&](Table& table) {
+        table.props = ref(all);
+        for (const OnCell& each : borders)
+            tables::changeRow(table, each.row, [&each](Row& row) {
+                Cell cell = *row.cells.at(each.cell);
+                CellProps props = *cell.props;
+                props.*each.side = each.border;
+                cell.props = ref(props);
+                row.cells.at(each.cell) = ref(std::move(cell));
+            });
+    });
+}
+const Border thin{BorderStyle::Single, 4, 0, {}}, dotted{BorderStyle::Dotted, 12, 0, {false, 0x00FF00}};
+Border wide(Border border) {
+    border.eighthPoints = 48;
+    return border;
+}
+std::optional<Border> widen(std::optional<Border> AreaBorders::* /*line*/, const Border& now) {
+    return wide(now);
+}
+
+// The table after changeBorders(), as one step that can be undone.
+Table changed(const tables::Case& start) {
+    Session s(start);
+    s.run(changeBorders(s.editor.context(), widen));
+    return s.table();
+}
+// Whether it is the table with these borders on its cells and no other change.
+bool has(const Table& table, std::u16string_view text, const std::vector<OnCell>& borders,
+         const TableProps& all = {}) {
+    return table == tables::tableOf(withBorders(text, borders, all).document);
+}
+
+TEST_CASE("each border at a line of a wide cell keeps what is not changed") {
+    const auto top = &CellProps::borderTop, bottom = &CellProps::borderBottom;
+    const std::u16string_view text = u"[a- / b ]c";
+    CHECK(has(changed(withBorders(text, {{1, 0, top, thin}, {1, 1, top, dotted}}, {})), text,
+              {{1, 0, top, wide(thin)}, {1, 1, top, wide(dotted)}}));
+    // The wide cell has one too, and the line of the table shows over none of them.
+    TableProps ruled;
+    ruled.borderInsideH = thin;
+    CHECK(has(changed(withBorders(text, {{0, 0, bottom, thin}, {1, 1, top, dotted}}, ruled)), text,
+              {{0, 0, bottom, wide(thin)}, {1, 1, top, wide(dotted)}}, ruled));
+    // Beside c it shows: b gets it, and the wide cell does not, where it would cover that of c.
+    CHECK(has(changed(withBorders(text, {{1, 1, top, dotted}}, ruled)), text,
+              {{1, 0, top, wide(thin)}, {1, 1, top, wide(dotted)}}, ruled));
+}
+
+TEST_CASE("each border beside a merged cell is changed") {
+    const auto start = &CellProps::borderStart;
+    const std::u16string_view text = u"@_a b / ^c d / e f";
+    CHECK(has(
+        changed(withBorders(text, {{0, 1, start, thin}, {1, 1, start, dotted}, {2, 1, start, dotted}}, {})),
+        text, {{0, 1, start, wide(thin)}, {1, 1, start, wide(dotted)}, {2, 1, start, dotted}}));
+}
+
+TEST_CASE("the change is told which line a border is at, also from right to left") {
+    TableProps props;
+    props.rightToLeft = true;
+    const auto start = &CellProps::borderStart, end = &CellProps::borderEnd;
+    const std::u16string_view text = u"[a ]b c";
+    Session s(withBorders(text, {{0, 0, start, thin}, {0, 0, end, thin}, {0, 2, start, dotted}}, props));
+    s.run(changeBorders(s.editor.context(), [](std::optional<Border> AreaBorders::* line, const Border& now) {
+        return line == &AreaBorders::insideV ? std::nullopt : std::optional(wide(now));
+    }));
+    CHECK(has(s.table(), text, {{0, 0, start, wide(thin)}, {0, 0, end, thin}, {0, 2, start, wide(dotted)}},
+              props));
+}
+
+TEST_CASE("a line of the table or its style is changed on the cells, where it shows") {
+    const auto start = &CellProps::borderStart, end = &CellProps::borderEnd;
+    const std::u16string_view text = u"[a b ]c";
+    TableProps ruled;
+    ruled.borderInsideV = thin;
+    const std::vector<OnCell> all{{0, 0, end, wide(thin)},
+                                  {0, 1, start, wide(thin)},
+                                  {0, 1, end, wide(thin)},
+                                  {0, 2, start, wide(thin)}};
+    CHECK(has(changed(withBorders(text, {}, ruled)), text, all, ruled));
+
+    Style style;
+    style.id = "Ruled";
+    style.kind = StyleKind::Table;
+    style.table = ref(ruled);
+    TableProps named;
+    named.style = style.id;
+    tables::Case styled = withBorders(text, {}, named);
+    StyleSheet sheet = *styled.document.styles;
+    sheet.styles.push_back(ref(style));
+    styled.document.styles = ref(sheet);
+    CHECK(has(changed(styled), text, all, named));
+
+    // None on one side of a line hides it. Nothing comes there, nor where there is no line at all.
+    const std::vector<OnCell> hidden{{0, 1, start, Border()}, {0, 1, end, Border()}};
+    CHECK(has(changed(withBorders(text, hidden, ruled)), text, hidden, ruled));
+    CHECK(has(changed(withBorders(text, {}, {})), text, {}));
+}
+
+TEST_CASE("changed borders are recorded once for each cell") {
+    const auto start = &CellProps::borderStart, end = &CellProps::borderEnd;
+    Session s(withBorders(u"[a ]b", {{0, 0, start, thin}, {0, 0, end, thin}, {0, 1, end, dotted}}, {}),
+              u"Ann");
+    const Document before = s.editor.document();
+    s.run(changeBorders(s.editor.context(), widen));
+    CHECK(s.cells([](const Cell& cell) { return cell.propsChange != nullptr; }) == "xx");
+    s.resolve(Resolution::Reject);
+    CHECK(s.editor.document() == before);
+}
+
+TEST_CASE("changed borders need a table and a change") {
+    Session outside(u"a b");
+    outside.run(changeBorders(outside.editor.context(), widen));
+    CHECK_FALSE(outside.editor.undo());
+    Session s(withBorders(u"[a ]b", {{0, 0, &CellProps::borderEnd, thin}}, {}));
+    CHECK(changeBorders(s.editor.context(), [](std::optional<Border> AreaBorders::* /*line*/,
+                                               const Border& /*now*/) {
+              return std::optional<Border>();
+          }).steps.empty());
+}
+
 TEST_CASE("a column needs room for the padding of its cells, and for some text") {
     Session s(u"a b c / d- e");
     CellProps padded;

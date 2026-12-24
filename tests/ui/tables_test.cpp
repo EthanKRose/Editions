@@ -763,6 +763,68 @@ private slots:
         QVERIFY(window.session().editor().document() == before);
     }
 
+    // Each border at the line is changed for itself, whichever of the cells there has it.
+    void theDialogChangesEachBorderAtOneLine() {
+        const Border thin{BorderStyle::Single, 4, 0, {}},
+            dotted{BorderStyle::Dotted, 12, 0, {false, 0x00FF00}};
+        const auto wide = [](Border border) {
+            border.eighthPoints = 48;
+            return std::optional(border);
+        };
+        const auto documentWith = [](const auto& change) {
+            const Document start = withTable(bare());
+            Table changed = get<Table>(body(start), 1);
+            change([&changed](std::size_t row, std::size_t index, const CellProps& props) {
+                Row line = *changed.rows.at(row);
+                if (props.gridSpan)
+                    line.cells.erase(line.cells.begin()); // it is as wide as both together
+                Cell one = *line.cells.at(index);
+                one.props = ref(props);
+                line.cells.at(index) = ref(std::move(one));
+                changed.rows.at(row) = ref(std::move(line));
+            });
+            return withBody(start, body(start).replace(1, ref(std::move(changed))));
+        };
+        const auto widen = [](MainWindow& window, const char* line) {
+            QVERIFY(inDialog<TableDialog>(window, "tableProperties", [line](TableDialog& dialog) {
+                QCOMPARE(field<CheckField>(dialog, line).checkState(), Qt::PartiallyChecked);
+                choose(dialog, "Border width", "6 pt");
+                dialog.accept();
+            }));
+        };
+        const auto cellAt = [](MainWindow& window, std::size_t row, std::size_t index) {
+            return *tableIn(window).rows.at(row)->cells.at(index)->props;
+        };
+
+        // e is over the columns of g and h.
+        MainWindow over(documentWith([&](const auto& set) {
+                            set(1, 0, only(&CellProps::gridSpan, 2U));
+                            set(2, 0, only(&CellProps::borderTop, thin));
+                            set(2, 1, only(&CellProps::borderTop, dotted));
+                        }),
+                        fakeTools());
+        QVERIFY(isReady(over));
+        const Selection all = allOf(over, 1, 8);
+        select(over, all.anchor, all.head);
+        widen(over, "Between rows");
+        QCOMPARE(cellAt(over, 2, 0).borderTop, wide(thin));
+        QCOMPARE(cellAt(over, 2, 1).borderTop, wide(dotted));
+
+        // The caret is in a, which goes on in d.
+        MainWindow beside(documentWith([&](const auto& set) {
+                              set(0, 0, only(&CellProps::verticalMerge, VerticalMerge::Start));
+                              set(1, 0, only(&CellProps::verticalMerge, VerticalMerge::Continue));
+                              set(0, 1, only(&CellProps::borderStart, thin));
+                              set(1, 1, only(&CellProps::borderStart, dotted));
+                          }),
+                          fakeTools());
+        QVERIFY(isReady(beside));
+        put(beside, 1);
+        widen(beside, "Right");
+        QCOMPARE(cellAt(beside, 0, 1).borderStart, wide(thin));
+        QCOMPARE(cellAt(beside, 1, 1).borderStart, wide(dotted));
+    }
+
     void theDialogSetsWidths() {
         const double unit = usualUnit().emu;
         const auto shownAs = [unit](double points) {

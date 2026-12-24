@@ -7,6 +7,7 @@
 #include "core/commands/tables.h"
 #include "core/edit/editor.h"
 
+#include <array>
 #include <optional>
 #include <vector>
 
@@ -30,7 +31,7 @@ private:
     QWidget* makeRows();
     QWidget* makeCells();
     BordersPage* makeBorders(const AreaBorders& now);
-    Result<Transaction> changeMixedBorders(const EditContext& context) const;
+    std::array<std::optional<Border> AreaBorders::*, 6> lines() const;
     std::vector<Emu> widths() const; // of all columns, or none if the user has not changed them
 
     TableArea area_;
