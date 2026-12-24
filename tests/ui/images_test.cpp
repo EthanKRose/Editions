@@ -314,6 +314,39 @@ private slots:
         QTRY_VERIFY(showsImage(window));
     }
 
+    // Each is decoded with 60 MB, as only a part of it shows, and 256 MB is the limit.
+    void moreThanFitsInMemoryIsShownAndThenThereIsRest() {
+        const auto large = [](int gray) {
+            QImage picture(4000, 3750, QImage::Format_Grayscale8);
+            picture.fill(static_cast<uint>(gray));
+            Image result = imageOf(bytesOf(picture, "png"), 30, 30);
+            result.pixelWidth = 4000;
+            result.pixelHeight = 3750;
+            result.crop = {49'500, 49'500, 49'500, 49'500};
+            return result;
+        };
+        const auto grayOf = [](std::size_t number) { return static_cast<int>(20 * number + 20); };
+        std::vector<Paragraph> lines;
+        for (std::size_t i = 0; i < 9; i += 3)
+            lines.push_back(p({obj(large(grayOf(i))), obj(large(grayOf(i + 1))), obj(large(grayOf(i + 2)))}));
+        MainWindow window(paper(lines[0], lines[1], lines[2]), fakeTools());
+        QVERIFY(isReady(window));
+        window.canvas().clearFocus(); // no caret that blinks
+        const auto areShown = [&] {
+            const QImage view = shown(window);
+            for (std::size_t i = 0; i < 9; ++i)
+                if (std::abs(qGray(colorAt(view, imageArea(window, i).center()).rgb()) - grayOf(i)) > 2)
+                    return false;
+            return true;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(areShown(), 30'000);
+        PaintWatcher watcher;
+        window.canvas().viewport()->installEventFilter(&watcher);
+        QTest::qWait(500);
+        QVERIFY(watcher.painted.isEmpty());
+        QVERIFY(areShown());
+    }
+
     // ---- Inserting ----
 
     void aFileIsInsertedAtTheSelection() {

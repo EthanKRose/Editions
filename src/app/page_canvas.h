@@ -166,7 +166,7 @@ private:
     std::optional<Rect> refresh(std::size_t page, bool isAhead = false);
     // The picture begins at `from`, in device pixels from the corner of the page. The area is in logical
     // pixels from there.
-    void draw(QPixmap& pixmap, QPoint from, const PageLayout& page, const QRectF& area, bool isAhead = false);
+    void draw(QPixmap& pixmap, QPoint from, const PageLayout& page, const QRectF& area);
     // Whether the picture of the page is mostly dark there, in the viewport. Looks at a few pixels only.
     bool isDark(std::size_t page, const QRectF& area) const;
     void shade(QPainter& painter, std::size_t page, const std::vector<PageRect>& rects, const QColor& color);

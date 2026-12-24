@@ -226,9 +226,7 @@ std::size_t PageCanvas::pictureBytes() const {
     return result;
 }
 
-void PageCanvas::draw(QPixmap& pixmap, QPoint from, const PageLayout& page, const QRectF& area,
-                      bool isAhead) {
-    images_.beginPaint(isAhead);
+void PageCanvas::draw(QPixmap& pixmap, QPoint from, const PageLayout& page, const QRectF& area) {
     QPainter painter(&pixmap);
     painter.translate(-from.toPointF() / devicePixelRatioF());
     drawPage(painter, page, area);
@@ -246,9 +244,11 @@ std::optional<Rect> PageCanvas::refresh(std::size_t index, bool isAhead) {
         picture.page->height == page->height) {
         const Ref<PageLayout> before = std::exchange(picture.page, page);
         changed = before == page ? std::nullopt : changedArea(*before, *page);
-        if (changed && !picture.pixmap.isNull())
+        if (changed && !picture.pixmap.isNull()) {
+            images_.beginPaint(isAhead);
             draw(picture.pixmap, picture.part.topLeft(), *page,
-                 toViewport(index, *changed).translated(-corner), isAhead);
+                 toViewport(index, *changed).translated(-corner));
+        }
     } else {
         picture = {page, exact, {}, {}, false};
     }
@@ -264,9 +264,10 @@ std::optional<Rect> PageCanvas::refresh(std::size_t index, bool isAhead) {
     if (!picture.pixmap.isNull()) // the user scrolls: most of it is there
         QPainter(&next).drawPixmap((picture.part.topLeft() - part.topLeft()).toPointF() / pixels,
                                    picture.pixmap);
+    images_.beginPaint(isAhead);
     for (const QRect& missing : QRegion(part) - picture.part)
         draw(next, part.topLeft(), *page,
-             QRectF(missing.topLeft().toPointF() / pixels, missing.size().toSizeF() / pixels), isAhead);
+             QRectF(missing.topLeft().toPointF() / pixels, missing.size().toSizeF() / pixels));
     picture.part = part;
     picture.pixmap = std::move(next);
     return changed;
@@ -460,8 +461,16 @@ void PageCanvas::restartBlinking() {
 
 void PageCanvas::paintEvent(QPaintEvent* event) {
     const auto [first, last] = visiblePages();
-    std::erase_if(pictures_,
-                  [first, last](const auto& each) { return each.first + 1 < first || each.first > last; });
+    const std::size_t gone = std::erase_if(
+        pictures_, [first, last](const auto& each) { return each.first + 1 < first || each.first > last; });
+    if (gone > 0) // the user has scrolled on
+        images_.dropWaiting([this](const Blob& blob) {
+            return std::ranges::any_of(pictures_, [&](const auto& each) {
+                return std::ranges::any_of(placedImages(*each.second.page), [&](const PlacedImage& placed) {
+                    return placed.image->blob == blob;
+                });
+            });
+        });
     QPainter painter(viewport());
     const QColor highlight =
         palette().color(hasFocus() ? QPalette::Active : QPalette::Inactive, QPalette::Highlight);

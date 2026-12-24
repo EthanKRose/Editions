@@ -15,7 +15,7 @@ ImageStore::ImageStore(QObject* parent, std::size_t mostBytes) : QObject(parent)
 void ImageStore::beginPaint(bool isAhead) {
     ++paint_;
     isAhead_ = isAhead;
-    bytesInPaint_ = 0;
+    std::erase_if(entries_, [](const auto& each) { return each.second.state == State::Gone; });
 }
 
 // With something for the entry itself, so that very many tiny ones have a limit too.
@@ -45,26 +45,18 @@ ImageStore::Entries::iterator ImageStore::exact(const Blob& blob, QSize size) {
 
 ImageStore::Answer ImageStore::find(const Image& image, QSize pixels) {
     const QSize size = sizeFor(image, pixels);
-    const std::size_t cost = costOf(size);
     auto found = exact(image.blob, size);
     const bool isNew = found == entries_.end();
-    if (isNew && bytesInPaint_ + cost <= mostBytes_) {
-        found =
-            entries_.emplace(image.blob.hash(), Entry{image.blob, size, 0, ++order_, isAhead_, false, {}});
-        bytes_ += cost;
-    }
-    if (found != entries_.end()) {
-        Entry& entry = found->second;
-        if (std::exchange(entry.paint, paint_) != paint_)
-            bytesInPaint_ += cost;
-        entry.isAhead = entry.isAhead && isAhead_;
-        if (isNew) {
-            trim();
-            decodeNext();
-        }
-        if (entry.isDone)
-            return {entry.image, entry.image.isNull()};
-    }
+    if (isNew)
+        found = entries_.emplace(image.blob.hash(),
+                                 Entry{image.blob, size, 0, ++order_, isAhead_, State::Waiting, {}});
+    Entry& entry = found->second;
+    entry.paint = paint_;
+    entry.isAhead = entry.isAhead && isAhead_;
+    if (isNew)
+        decodeNext();
+    if (entry.state == State::Kept)
+        return {entry.image, entry.image.isNull()};
     Answer result;
     const auto [first, last] = entries_.equal_range(image.blob.hash());
     for (auto each = first; each != last; ++each)
@@ -73,16 +65,31 @@ ImageStore::Answer ImageStore::find(const Image& image, QSize pixels) {
     return result;
 }
 
-// Never one of this paint: together they fit.
+// First what is out of sight, then what was used longest ago.
 void ImageStore::trim() {
     while (bytes_ > mostBytes_) {
-        const auto oldest = std::ranges::min_element(
-            entries_, {}, [](const auto& each) { return std::pair(each.second.paint, each.second.order); });
-        if (oldest == entries_.end() || oldest->second.paint == paint_)
+        auto oldest = entries_.end();
+        const auto rank = [](const Entry& entry) {
+            return std::tuple(!entry.isAhead, entry.paint, entry.order);
+        };
+        for (auto each = entries_.begin(); each != entries_.end(); ++each)
+            if (each->second.state == State::Kept &&
+                (oldest == entries_.end() || rank(each->second) < rank(oldest->second)))
+                oldest = each;
+        if (oldest == entries_.end())
             return;
         bytes_ -= costOf(oldest->second.size);
-        entries_.erase(oldest);
+        oldest->second.image = {};
+        oldest->second.state = State::Gone;
+        if (oldest->second.paint != paint_)
+            entries_.erase(oldest);
     }
+}
+
+void ImageStore::dropWaiting(const std::function<bool(const Blob&)>& isNeeded) {
+    std::erase_if(entries_, [&](const auto& each) {
+        return each.second.state == State::Waiting && !isNeeded(each.second.blob);
+    });
 }
 
 void ImageStore::decodeNext() {
@@ -93,7 +100,7 @@ void ImageStore::decodeNext() {
         return std::tuple(a.isAhead, b.paint, a.order) < std::tuple(b.isAhead, a.paint, b.order);
     };
     for (const auto& [hash, entry] : entries_)
-        if (!entry.isDone && (!next || isBefore(entry, *next)))
+        if (entry.state == State::Waiting && (!next || isBefore(entry, *next)))
             next = &entry;
     if (!next)
         return;
@@ -105,9 +112,11 @@ void ImageStore::decodeNext() {
 
 void ImageStore::finish(const Blob& blob, QSize size, QImage image) {
     if (const auto found = exact(blob, size); found != entries_.end()) { // else nobody needs it any more
-        found->second.isDone = true;
+        found->second.state = State::Kept;
         found->second.image = std::move(image);
+        bytes_ += costOf(size);
         Q_EMIT imageReady(blob);
+        trim(); // only now, so that each can be shown once
     }
     decodeNext();
 }
