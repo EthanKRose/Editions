@@ -296,6 +296,15 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
         endDrag();
         return;
     }
+    if (isPainting() && event->key() == Qt::Key_Escape) {
+        takeBrush(Brush::None);
+        return;
+    }
+    const Qt::KeyboardModifiers held = event->modifiers() & ~(Qt::KeypadModifier | Qt::ShiftModifier);
+    if ((event->key() == Qt::Key_Tab || event->key() == Qt::Key_Backtab) && held == Qt::NoModifier) {
+        typeTab(event->key() == Qt::Key_Backtab || event->modifiers().testFlag(Qt::ShiftModifier));
+        return;
+    }
     for (const auto& [move, select, to] : moveKeys)
         if (event->matches(move) || event->matches(select)) {
             this->move(to, event->matches(select));
@@ -459,7 +468,10 @@ void PageCanvas::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton)
         return;
     finishResizing();
+    const bool hasSelected = dragged_ && hasSelection();
     endDrag();
+    if (isPainting() && hasSelected)
+        paintFormat();
 }
 
 void PageCanvas::endDrag() {

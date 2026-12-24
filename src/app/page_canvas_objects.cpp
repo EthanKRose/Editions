@@ -66,6 +66,8 @@ std::optional<FrameHandle> PageCanvas::handleUnder(QPointF at) const {
 }
 
 void PageCanvas::showPointer(QPointF at) {
+    if (isPainting())
+        return;
     const std::optional<FrameHandle> handle = handleUnder(at);
     viewport()->setCursor(handle ? cursorOf(*handle) : pictureAt(at) ? Qt::ArrowCursor : Qt::IBeamCursor);
 }

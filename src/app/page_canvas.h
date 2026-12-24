@@ -3,6 +3,7 @@
 #include "app/document_session.h"
 #include "app/image_frame.h"
 #include "core/base/result.h"
+#include "core/commands/format_copy.h"
 #include "core/commands/text.h"
 #include "core/edit/editor.h"
 #include "layout/geometry.h"
@@ -99,6 +100,13 @@ public:
     // What is no picture is in message(), and does not keep the others out.
     void insertImages(const QStringList& files);
     bool isInserting() const { return !arrivals_.empty(); } // pictures that are still being read or packed
+    // Takes the formatting at the selection along, like with a brush. What the mouse selects next gets it:
+    // once, or if it lasts, until Escape. Or puts the brush away if it does not last and is in the hand.
+    void pickFormat(bool isLasting);
+    bool isPainting() const { return brush_ != Brush::None; }
+    void paintFormat(); // gives the selection the formatting that was picked last, if any
+    bool hasFormat() const { return picked_.has_value(); }
+    void typeTab(bool isBack); // or what else the key means at this place
     Caret caret() const { return {session_.editor().selection().head, affinity_}; }
     // Whether an input method has text that is not in the document yet.
     bool isComposing() const { return composition_.has_value(); }
@@ -268,6 +276,11 @@ private:
 
     std::optional<Composition> composition_;
     bool isResetting_ = false; // what the input method sends now is not wanted
+
+    enum class Brush : std::uint8_t { None, Once, Lasting };
+    void takeBrush(Brush brush);
+    std::optional<CopiedFormat> picked_;
+    Brush brush_ = Brush::None;
 
     std::vector<Arrival> arrivals_; // the first one is with the loader
     BackgroundJob loader_;

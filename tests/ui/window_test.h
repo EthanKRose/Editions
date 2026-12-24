@@ -24,9 +24,12 @@ namespace de::test {
 
 inline QtMessageHandler qtestHandler = nullptr;
 
-// The offscreen platform prints this whenever a window has a minimum size. Everything else passes through.
-inline void dropSizeHintNotice(QtMsgType type, const QMessageLogContext& context, const QString& message) {
-    if (message != QLatin1String("This plugin does not support propagateSizeHints()"))
+// The offscreen platform prints these whenever a window has a minimum size and when a menu opens. Everything
+// else passes through.
+inline void dropPlatformNotice(QtMsgType type, const QMessageLogContext& context, const QString& message) {
+    if (message != QLatin1String("This plugin does not support propagateSizeHints()") &&
+        message != QLatin1String("This plugin does not support raise()") &&
+        message != QLatin1String("This plugin does not support grabbing the keyboard"))
         qtestHandler(type, context, message);
 }
 
@@ -35,7 +38,7 @@ class WindowTest : public QObject {
 
 private slots:
     void initTestCase() {
-        qtestHandler = qInstallMessageHandler(dropSizeHintNotice);
+        qtestHandler = qInstallMessageHandler(dropPlatformNotice);
 #ifdef Q_OS_MACOS
         // The offscreen theme asks for "Sans Serif", which macOS lacks, and Qt warns about the lookup.
         QApplication::setFont(QFont(QStringLiteral("Helvetica")));

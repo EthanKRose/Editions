@@ -34,10 +34,7 @@
 
 namespace de {
 
-namespace {
-
-constexpr QRgb errorColor = 0xFFC00000;
-QColor colorOf(Highlight highlight) {
+QColor highlightColor(Highlight highlight) {
     switch (highlight) {
     case Highlight::None:
         return {};
@@ -77,6 +74,9 @@ QColor colorOf(Highlight highlight) {
     return {};
 }
 
+namespace {
+
+constexpr QRgb errorColor = 0xFFC00000;
 // The size in device pixels from which on Qt draws letters as outlines instead of images.
 double outlinesFrom() {
     static const int size = qEnvironmentVariableIntValue(largestGlyphImage);
@@ -229,7 +229,8 @@ private:
                 continue; // the tab behind a label has nothing else of its look
             if (isBehind) {
                 for (const Stretch& each : stretches) {
-                    const QColor marked = colorOf(each.look->props->highlight.value_or(Highlight::None));
+                    const QColor marked =
+                        highlightColor(each.look->props->highlight.value_or(Highlight::None));
                     fill(each.left, textTop_, each.right, textBottom_,
                          marked.isValid() ? marked : colorOf(each.look->props->shading.value_or(Shading())));
                 }
@@ -307,7 +308,7 @@ private:
         const Color color = look.props->color.value_or(Color());
         if (!color.automatic)
             return QColor::fromRgb(color.rgb);
-        const QColor marked = colorOf(look.props->highlight.value_or(Highlight::None));
+        const QColor marked = highlightColor(look.props->highlight.value_or(Highlight::None));
         const QColor behind = marked.isValid() ? marked : colorOf(look.props->shading.value_or(Shading()));
         return isDark(behind.isValid() ? behind : ground_) ? Qt::white : Qt::black;
     }

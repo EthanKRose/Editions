@@ -9,6 +9,7 @@ class QLabel;
 namespace de {
 
 class ActionRegistry;
+class FormatToolbar;
 class PageCanvas;
 
 // The window of one document, which it owns. Its widgets and actions belong to it through Qt's parent-child
@@ -27,6 +28,7 @@ public:
 
     DocumentSession& session() { return session_; }
     PageCanvas& canvas() { return *canvas_; }
+    FormatToolbar& toolbar() { return *toolbar_; }
     const ActionRegistry& registry() const { return *actions_; }
 
 private:
@@ -35,6 +37,7 @@ private:
     DocumentSession session_;
     PageCanvas* canvas_ = nullptr;
     ActionRegistry* actions_ = nullptr;
+    FormatToolbar* toolbar_ = nullptr;
     QLabel* page_ = nullptr;
     QLabel* zoom_ = nullptr;
 };
