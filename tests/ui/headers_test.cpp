@@ -223,6 +223,97 @@ private slots:
         QCOMPARE(said.last().front().toString(), QString("This page has no room for a header."));
     }
 
+    void aHeaderThatIsRefusedLeavesTheHistoryAlone() {
+        SectionProps low = paper();
+        low.pageHeight = pt(30);
+        low.marginTop = low.marginBottom = pt(2);
+        low.marginHeader = pt(29);
+        MainWindow window(lines(1, low), fakeTools());
+        QVERIFY(isReady(window));
+        click(window, at(1, 0));
+        type(window, "x");
+        press(window, "undo");
+        const QString said = actionOf(window, "redo")->text();
+        press(window, "editHeader");
+        QVERIFY(!isEditing(window));
+        QCOMPARE(actionOf(window, "redo")->text(), said);
+        press(window, "redo");
+        QCOMPARE(paragraph(window, 0)->text, std::u16string(u"xline"));
+    }
+
+    void aCaretInTheHiddenEndOfAHeaderIsTold() {
+        MainWindow window(withHeader(lines(1, headed()), p(u"ab")), fakeTools());
+        QVERIFY(isReady(window));
+        QString said;
+        QObject::connect(&window.canvas(), &PageCanvas::message, &window,
+                         [&said](const QString& text) { said = text; });
+        press(window, "editHeader");
+        for (int i = 0; i < 3; ++i)
+            press(window, Qt::Key_Return);
+        QCOMPARE(said, QString());
+        for (int i = 0; i < 12; ++i)
+            press(window, Qt::Key_Return);
+        type(window, "x");
+        QCOMPARE(said, QString("The page has no room for all of this header. The end of it is not shown."));
+        QVERIFY(press(window, QKeySequence::MoveToStartOfDocument)); // which shows
+        QCOMPARE(said, QString());
+    }
+
+    // ---- What else happens meanwhile ----
+
+    void theWayBackMovesWithTheText() {
+        MainWindow window(withHeader(lines(1, headed()), p(u"ab")), fakeTools());
+        QVERIFY(isReady(window));
+        click(window, at(3, 2));
+        press(window, "editHeader");
+        window.canvas().run([](const EditContext& now) -> Result<Transaction> {
+            Transaction made = insertText({now.document,
+                                           {at(3, 0), at(3, 0)},
+                                           now.tracking,
+                                           now.author,
+                                           now.clock,
+                                           now.ids,
+                                           now.typingProps,
+                                           now.wallClock},
+                                          u"new ");
+            made.selectionAfter = now.selection;
+            return made;
+        });
+        QVERIFY(isEditing(window));
+        press(window, Qt::Key_Escape);
+        QCOMPARE(head(window), at(3, 6));
+    }
+
+    void aChangeEndsADrag() {
+        MainWindow window(lines(1), fakeTools());
+        QVERIFY(isReady(window));
+        const auto send = [&window](QEvent::Type type, QPointF place) {
+            QWidget& view = *window.canvas().viewport();
+            QMouseEvent event(type, place, view.mapToGlobal(place),
+                              type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(&view, &event);
+        };
+        send(QEvent::MouseButtonPress, onPage(window, 0, 11, 25));
+        send(QEvent::MouseMove, onPage(window, 0, 25, 25));
+        QVERIFY(selection(window).anchor != selection(window).head);
+        window.canvas().run([](const EditContext& now) { return insertText(now, u"x"); });
+        const Selection now = selection(window);
+        send(QEvent::MouseMove, onPage(window, 0, 25, 45));
+        QCOMPARE(selection(window), now);
+    }
+
+    void whatIsComposedStaysInTheHeaderThatIsLeft() {
+        MainWindow window(withHeader(lines(1, headed()), p(u"ab")), fakeTools());
+        QVERIFY(isReady(window));
+        press(window, "editHeader");
+        QInputMethodEvent composing("ka", {});
+        QCoreApplication::sendEvent(&window.canvas(), &composing);
+        window.canvas().leaveHeader();
+        QVERIFY(!window.canvas().isComposing());
+        QCOMPARE(shownOn(window, 0), QString("kaab"));
+        QCOMPARE(paragraph(window, 0)->text, std::u16string(u"line"));
+    }
+
     // ---- Moving and selecting there ----
 
     void theKeysStayInTheHeader() {
@@ -534,13 +625,100 @@ private slots:
             dialog.accept();
         }));
         for (const std::size_t index : {0U, 1U}) {
-            QCOMPARE(section(index).pageWidth, std::optional<Emu>(210 * 36'000));
+            // A direction turns each by its own size.
+            QCOMPARE(section(index).pageWidth, std::optional<Emu>(index == 0 ? pt(150) : Emu{210} * 36'000));
             QCOMPARE(section(index).landscape, std::optional(false));
             QCOMPARE(section(index).marginLeft, std::optional(static_cast<Emu>(usualUnit().emu)));
         }
         press(window, "undo"); // one step
         QCOMPARE(section(0).pageWidth, std::optional(pt(200)));
         QCOMPARE(section(1).landscape, std::optional(true));
+    }
+
+    // Sections of 200 by 150, 100 by 300 and 200 by 150 points.
+    static Document sizes() {
+        Document document = lines(3, paper(), 11);
+        std::vector<Block> list(document.stories->body()->blocks.begin(),
+                                document.stories->body()->blocks.end());
+        Paragraph second = *std::get<Ref<Paragraph>>(list[21]);
+        SectionProps high = paper();
+        high.pageWidth = pt(100);
+        high.pageHeight = pt(300);
+        second.mark.sectionBreak = ref(high);
+        list[21] = ref(second);
+        return withBody(std::move(document), BlockList(list));
+    }
+    static std::vector<std::pair<double, double>> sizesIn(MainWindow& window) {
+        std::vector<std::pair<double, double>> result;
+        for (const SectionEnd& each : sectionsOf(window.session().editor().document()))
+            result.emplace_back(toPoints(each.props->pageWidth.value_or(0)),
+                                toPoints(each.props->pageHeight.value_or(0)));
+        return result;
+    }
+
+    void aDirectionTurnsEachSectionByItsOwnSize() {
+        MainWindow window(sizes(), fakeTools());
+        QVERIFY(isReady(window));
+        press(window, "selectAll");
+        using Sizes = std::vector<std::pair<double, double>>;
+        QVERIFY(inDialog<PageSetupDialog>(window, "pageSetup", [](PageSetupDialog& dialog) {
+            choose(dialog, "Direction of the paper", "Portrait");
+            dialog.accept();
+        }));
+        QCOMPARE(sizesIn(window), (Sizes{{150, 200}, {100, 300}, {150, 200}}));
+        const std::vector<SectionEnd> sections = sectionsOf(window.session().editor().document());
+        QCOMPARE(sections[0].props->landscape, std::optional(false));
+        press(window, "undo"); // one step
+        QCOMPARE(sizesIn(window), (Sizes{{200, 150}, {100, 300}, {200, 150}}));
+        // Also those that the dialog does not begin with.
+        click(window, at(1, 0));
+        QVERIFY(inDialog<PageSetupDialog>(window, "pageSetup", [](PageSetupDialog& dialog) {
+            choose(dialog, "Direction of the paper", "Portrait");
+            choose(dialog, "Apply to", "Whole document");
+            dialog.accept();
+        }));
+        QCOMPARE(sizesIn(window), (Sizes{{150, 200}, {100, 300}, {150, 200}}));
+    }
+
+    void aWidthAloneChangesOnlyTheWidths() {
+        MainWindow window(sizes(), fakeTools());
+        QVERIFY(isReady(window));
+        press(window, "selectAll");
+        const double ten = 10 * usualUnit().emu / fromPoints(1);
+        QVERIFY(inDialog<PageSetupDialog>(window, "pageSetup", [](PageSetupDialog& dialog) {
+            fill(dialog, "Paper width", "10");
+            dialog.accept();
+        }));
+        const auto now = sizesIn(window);
+        for (const auto& [width, height] : now)
+            QVERIFY(std::abs(width - ten) < 0.1);
+        QCOMPARE(now[0].second, 150.0);
+        QCOMPARE(now[1].second, 300.0);
+        press(window, "undo");
+        QCOMPARE(sizesIn(window)[1].first, 100.0);
+    }
+
+    void aSizeMustLeaveRoomInEachSection() {
+        Document document = sizes();
+        SectionProps wide = paper(); // the last one: no room when it is turned
+        wide.pageWidth = pt(300);
+        wide.pageHeight = pt(100);
+        wide.marginLeft = wide.marginRight = pt(45);
+        document.finalSection = ref(wide);
+        MainWindow window(document, fakeTools());
+        QVERIFY(isReady(window));
+        press(window, "selectAll");
+        QVERIFY(inDialog<PageSetupDialog>(window, "pageSetup", [](PageSetupDialog& dialog) {
+            choose(dialog, "Direction of the paper", "Portrait");
+            dialog.accept();
+            QVERIFY(dialog.isVisible());
+            bool isSaid = false;
+            for (const QLabel* each : dialog.findChildren<QLabel*>())
+                isSaid = isSaid || each->text().contains("leave no room");
+            QVERIFY(isSaid);
+            dialog.reject();
+        }));
+        QVERIFY(!window.session().editor().undoLabel());
     }
 
     void marginsMustLeaveRoom() {

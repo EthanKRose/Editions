@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -40,6 +41,11 @@ enum class SectionScope : std::uint8_t { Selected, Document };
 // footer that several sections show: the selection does not say on whose page the user is.
 Transaction applySectionProps(const EditContext& context, const SectionPropsPatch& patch, SectionScope scope,
                               std::optional<std::size_t> section = {});
+
+// The same with other changes for each section: `changed` gives its new properties.
+Transaction applySectionProps(const EditContext& context,
+                              const std::function<SectionProps(const SectionProps&)>& changed,
+                              SectionScope scope, std::optional<std::size_t> section = {});
 
 // What these sections share, empty where they differ or say nothing. Without headers, footers and notes.
 SectionProps sectionLookOf(const EditContext& context, SectionScope scope,

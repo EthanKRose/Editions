@@ -156,10 +156,8 @@ PageSetupDialog::PageSetupDialog(const EditContext& context, std::optional<std::
                            {areMany ? tr("Selected sections") : tr("This section"), tr("Whole document")}, 0);
     form->addRow(tr("&Apply to:"), scope_);
 
-    if (look_.pageWidth && look_.pageHeight) {
-        showSize({*look_.pageWidth, *look_.pageHeight});
-        showPaper();
-    }
+    showSize();
+    showPaper();
     auto* preview = new PagePreview(this);
     preview->setAccessibleName(tr("Preview"));
     auto* parts = new QHBoxLayout;
@@ -170,14 +168,10 @@ PageSetupDialog::PageSetupDialog(const EditContext& context, std::optional<std::
     // Before the fields are watched, so that the preview has all of them.
     connect(paper_, &QComboBox::activated, this, &PageSetupDialog::choosePaper);
     connect(direction_, &QComboBox::activated, this, &PageSetupDialog::turn);
-    for (NumberField* each : {width_, height_})
-        connect(each, &QLineEdit::textEdited, this, [this] {
-            isSizeChosen_ = true;
-            exact_.reset();
-            showPaper();
-        });
+    connect(width_, &QLineEdit::textEdited, this, [this] { takeLength(SizeStep::Kind::Width, *width_); });
+    connect(height_, &QLineEdit::textEdited, this, [this] { takeLength(SizeStep::Kind::Height, *height_); });
     watchFields();
-    const auto refresh = [this, preview] { preview->show(patch().applied(look_)); };
+    const auto refresh = [this, preview] { preview->show(changed(look_)); };
     connect(this, &FieldDialog::changed, preview, refresh);
     refresh();
     paper_->setFocus();
@@ -192,25 +186,34 @@ PageSetupDialog::Length PageSetupDialog::addLength(const QString& name,
 
 // ---- The size ----
 
-std::optional<PageSetupDialog::Size> PageSetupDialog::size() const {
-    if (exact_)
-        return exact_;
-    const std::optional<double> width = width_->number(), height = height_->number();
-    return width && height ? std::optional(Size{fromUnits(*width), fromUnits(*height)}) : std::nullopt;
+std::pair<std::optional<Emu>, std::optional<Emu>> PageSetupDialog::size() const {
+    std::optional<Emu> width = look_.pageWidth, height = look_.pageHeight;
+    for (const SizeStep& step : sizeSteps_) {
+        if (step.kind == SizeStep::Kind::Width)
+            width = step.length;
+        else if (step.kind == SizeStep::Kind::Height)
+            height = step.length;
+        else if (!width || !height)
+            width = height = std::nullopt; // which one is which differs from section to section
+        else if ((*width > *height) != step.isLandscape)
+            std::swap(width, height);
+    }
+    return {width, height};
 }
 
-void PageSetupDialog::showSize(const Size& size) {
-    exact_ = size;
-    width_->setText(numberText(inUnits(size.first)));
-    height_->setText(numberText(inUnits(size.second)));
+void PageSetupDialog::showSize() {
+    const auto [width, height] = size();
+    width_->setText(width ? numberText(inUnits(*width)) : QString());
+    height_->setText(height ? numberText(inUnits(*height)) : QString());
 }
 
 void PageSetupDialog::showPaper() {
-    const std::optional<Size> now = size();
+    const auto [width, height] = size();
     const QSignalBlocker noPaper(paper_), noDirection(direction_);
-    paper_->setCurrentIndex(now ? paperOf(now->first, now->second).value_or(paper_->count() - 1) : -1);
-    if (now)
-        direction_->setCurrentIndex(now->first > now->second ? 1 : 0);
+    const bool isKnown = width && height;
+    paper_->setCurrentIndex(isKnown ? paperOf(*width, *height).value_or(paper_->count() - 1) : -1);
+    if (isKnown)
+        direction_->setCurrentIndex(*width > *height ? 1 : 0);
 }
 
 void PageSetupDialog::choosePaper() {
@@ -220,18 +223,29 @@ void PageSetupDialog::choosePaper() {
         width_->selectAll();
         return;
     }
-    isSizeChosen_ = true;
     const Paper& paper = papers[index];
     const bool isTurned = direction_->currentIndex() == 1;
-    showSize(isTurned ? Size{paper.height, paper.width} : Size{paper.width, paper.height});
+    sizeSteps_ = {{SizeStep::Kind::Width, isTurned ? paper.height : paper.width},
+                  {SizeStep::Kind::Height, isTurned ? paper.width : paper.height}};
+    showSize();
     showPaper();
 }
 
 void PageSetupDialog::turn() {
-    const std::optional<Size> now = size();
-    if (now && (now->first > now->second) != (direction_->currentIndex() == 1))
-        showSize({now->second, now->first});
-    isSizeChosen_ = true;
+    sizeSteps_.push_back({SizeStep::Kind::Turn, 0, direction_->currentIndex() == 1});
+    showSize();
+    showPaper();
+}
+
+// Each key gives another number; only the last one since the paper was turned counts.
+void PageSetupDialog::takeLength(SizeStep::Kind kind, const NumberField& field) {
+    const auto turned =
+        std::ranges::find(sizeSteps_.rbegin(), sizeSteps_.rend(), SizeStep::Kind::Turn, &SizeStep::kind);
+    const auto old = std::ranges::find(turned.base(), sizeSteps_.end(), kind, &SizeStep::kind);
+    if (old != sizeSteps_.end())
+        sizeSteps_.erase(old);
+    if (const std::optional<double> number = field.number())
+        sizeSteps_.push_back({kind, fromUnits(*number)});
     showPaper();
 }
 
@@ -241,27 +255,39 @@ SectionScope PageSetupDialog::scope() const {
     return scope_->chosen() == 1 ? SectionScope::Document : SectionScope::Selected;
 }
 
-SectionPropsPatch PageSetupDialog::patch() const {
-    SectionPropsPatch result;
-    const std::optional<Size> now = size();
-    if (now && isSizeChosen_)
-        result.set(&SectionProps::pageWidth, now->first)
-            .set(&SectionProps::pageHeight, now->second)
-            .set(&SectionProps::landscape, now->first > now->second);
+// Each section keeps what the user has not touched, also of its size.
+SectionProps PageSetupDialog::changed(SectionProps section) const {
+    const PageLayout page = emptyPage(section);
+    Emu width = page.width, height = page.height;
+    for (const SizeStep& step : sizeSteps_) {
+        if (step.kind == SizeStep::Kind::Width)
+            width = step.length;
+        else if (step.kind == SizeStep::Kind::Height)
+            height = step.length;
+        else if ((width > height) != step.isLandscape)
+            std::swap(width, height);
+    }
+    if (width != page.width || height != page.height) {
+        section.pageWidth = width;
+        section.pageHeight = height;
+        section.landscape = width > height;
+    }
     for (const auto& [which, field] : lengths_)
         if (const std::optional<double> length = field->changed())
-            result.set(which, fromUnits(*length));
-    return result;
+            section.*which = fromUnits(*length);
+    return section;
 }
 
 Transaction PageSetupDialog::change(const EditContext& context) const {
-    return applySectionProps(context, patch(), scope(), section_);
+    return applySectionProps(
+        context, [this](const SectionProps& section) { return changed(section); }, scope(), section_);
 }
 
 void PageSetupDialog::accept() {
-    for (NumberField* each : {width_, height_})
-        if (!each->number() && !(each->text().isEmpty() && !look_.pageWidth)) {
-            complain(each->rule(), each);
+    const auto [width, height] = size();
+    for (const auto& [field, isKnown] : {std::pair(width_, width), std::pair(height_, height)})
+        if (!field->number() && !(field->text().isEmpty() && !isKnown)) {
+            complain(field->rule(), field);
             return;
         }
     const std::vector<SectionEnd> before = sectionsOf(context_.document);

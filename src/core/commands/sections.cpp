@@ -336,13 +336,20 @@ bool startsSection(const Document& document, Position at) {
 
 Transaction applySectionProps(const EditContext& context, const SectionPropsPatch& patch, SectionScope scope,
                               std::optional<std::size_t> section) {
+    return applySectionProps(
+        context, [&patch](const SectionProps& old) { return patch.applied(old); }, scope, section);
+}
+
+Transaction applySectionProps(const EditContext& context,
+                              const std::function<SectionProps(const SectionProps&)>& changed,
+                              SectionScope scope, std::optional<std::size_t> section) {
     const std::vector<SectionEnd> sections = sectionsOf(context.document);
     const auto [first, end] = touched(context, scope, section, sections.size());
     Revisions revisions(context);
     Transaction result{{}, context.selection, UndoLabel::SectionFormat};
     for (std::size_t i = first; i < end; ++i) {
         const SectionProps& old = *sections[i].props;
-        SectionProps now = patch.applied(old);
+        SectionProps now = changed(old);
         for (const StoryField field : storyFields)
             now.*field = old.*field;
         if (now != old)

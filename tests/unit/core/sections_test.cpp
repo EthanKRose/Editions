@@ -144,6 +144,27 @@ TEST_CASE("section formatting changes the touched sections, or all") {
     CHECK(widthsAfter(u"{ab}S {c^}S {d}", SectionScope::Document) == "999");
 }
 
+TEST_CASE("each section can get formatting that depends on its own") {
+    Session s(u"{a}S {b^}S {c}");
+    const Document before = s.document();
+    s.run(applySectionProps(
+        s.editor->context(),
+        [](const SectionProps& old) {
+            SectionProps now = old;
+            now.pageWidth = 10 + old.pageWidth.value_or(0);
+            now.headerDefault = StoryId{77}; // not by this command
+            return now;
+        },
+        SectionScope::Document));
+    const std::vector<SectionEnd> all = sectionsOf(s.document());
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        CHECK(widthOf(all[i].props) == static_cast<Emu>(11 + i));
+        CHECK_FALSE(all[i].props->headerDefault);
+    }
+    REQUIRE(s.editor->undo()); // one step
+    CHECK(s.document() == before);
+}
+
 TEST_CASE("tracked section formatting records the first old properties once, without headers") {
     for (const std::u16string_view text : {u"{a^}S {b}", u"{a}S {^b}"}) {
         Session s(text);
