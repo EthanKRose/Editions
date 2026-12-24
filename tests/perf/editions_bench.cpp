@@ -4,6 +4,7 @@
 #include "platform/page_painter.h"
 #include "platform/shaping_locale.h"
 #include "support/build.h"
+#include "support/page_numbers.h"
 
 #include <QApplication>
 #include <QEventLoop>
@@ -56,7 +57,8 @@ double since(Clock::time_point start) {
 
 // ---- The document ----
 
-// About 100 pages of A4 with headings, lists, tables, images and text in several looks.
+// About 100 pages of A4 with headings, lists, tables, images and text in several looks, and a header with the
+// number of the page and of all pages.
 class HundredPages {
 public:
     explicit HundredPages(std::uint32_t seed) : random_(seed) {}
@@ -92,6 +94,10 @@ public:
         numbering.abstracts.push_back({{0}, {level}, {}, {}, {}});
         numbering.instances.push_back({{1}, {0}, {}});
         result.numbering = ref(std::move(numbering));
+        Paragraph head = p({r(u"Page "), pageField(), r(u" of "), countField()});
+        head.id = {1'000'000}; // behind all of the body
+        result = withStory(result, Story{{2}, StoryKind::Header, blocks(std::move(head)), {}});
+        result.finalSection = ref(with(*result.finalSection, &SectionProps::headerDefault, StoryId{2}));
         return result;
     }
 
