@@ -14,6 +14,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <iterator>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -27,7 +29,8 @@ namespace {
 
 constexpr QSize anySize(1'000'000, 1'000'000);
 
-void append(Bytes& to, const Bytes& more) { to.insert(to.end(), more.begin(), more.end()); }
+// One by one: with insert() of a range, GCC 13 warns of an overflow that there is not.
+void append(Bytes& to, std::span<const std::byte> more) { std::ranges::copy(more, std::back_inserter(to)); }
 
 Bytes chunk(const char* type, const Bytes& content) {
     Bytes result(4);
@@ -45,9 +48,12 @@ Bytes packed(std::size_t size) {
     return result;
 }
 // With this behind the first part of a PNG, or behind the first two bytes of a JPEG.
-Bytes with(Bytes file, std::size_t at, const Bytes& more) {
-    file.insert(file.begin() + static_cast<std::ptrdiff_t>(at), more.begin(), more.end());
-    return file;
+Bytes with(const Bytes& file, std::size_t at, const Bytes& more) {
+    const std::span<const std::byte> all(file);
+    Bytes result;
+    for (const std::span<const std::byte> part : {all.first(at), std::span(more), all.subspan(at)})
+        append(result, part);
+    return result;
 }
 Bytes segment(int marker, const Bytes& content) {
     const auto length = static_cast<int>(content.size()) + 2;
@@ -59,7 +65,7 @@ Bytes segment(int marker, const Bytes& content) {
 Bytes neededOf(const Bytes& bytes) {
     Bytes result;
     for (const std::span<const std::byte> part : neededParts(bytes))
-        result.insert(result.end(), part.begin(), part.end());
+        append(result, part);
     return result;
 }
 bool has(const Bytes& bytes, std::string_view text) {

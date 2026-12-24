@@ -229,10 +229,10 @@ void LayoutController::work(const std::stop_token& stop) {
         }
         if (isOutOfDate())
             continue;
-        {
-            const std::scoped_lock lock(mutex_);
-            result_ = std::move(result);
-        }
+        // The signal within the lock, which takeResult() takes as well: this gives the order of the two
+        // threads to the thread sanitizer, which does not see the lock of Qt's event queue.
+        const std::scoped_lock lock(mutex_);
+        result_ = std::move(result);
         Q_EMIT workerFinished(QPrivateSignal());
     }
 }

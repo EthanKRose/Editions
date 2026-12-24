@@ -21,6 +21,17 @@
 #include <system_error>
 #include <utility>
 
+#if defined(__SANITIZE_ADDRESS__) // GCC
+#define DE_FINDS_LEAKS
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define DE_FINDS_LEAKS
+#endif
+#endif
+#ifdef DE_FINDS_LEAKS
+#include <sanitizer/lsan_interface.h>
+#endif
+
 namespace de {
 
 namespace {
@@ -227,6 +238,11 @@ std::vector<std::byte> toPng(const QImage& image, const std::stop_token& stop) {
     Target target(stop);
     QImageWriter writer(&target, "png");
     writer.setQuality(75); // which here is the time to pack it: a photo is 20% larger, and ready in a fifth
+#ifdef DE_FINDS_LEAKS
+    // When a write fails, libpng jumps out of Qt's function (write() in qpnghandler.cpp), which then does not
+    // free its list of rows, 8 bytes each. To let it go on instead would make closing wait for the picture.
+    const __lsan::ScopedDisabler leakOfQt;
+#endif
     if (!writer.write(image))
         return {};
     return std::move(target.bytes);

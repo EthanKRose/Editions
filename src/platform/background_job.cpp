@@ -9,7 +9,7 @@ void BackgroundJob::start(Work work, std::function<void()> done) {
     connect(
         this, &BackgroundJob::finished, this,
         [this] {
-            thread_.join();
+            thread_.join();             // which also tells the thread sanitizer that the signal came before
             std::exchange(done_, {})(); // it may start the next one
         },
         static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
