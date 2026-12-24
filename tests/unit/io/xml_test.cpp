@@ -107,6 +107,14 @@ TEST_CASE("the XML of an element is what was read, with the namespaces it needs 
     CHECK_FALSE(de::XmlDocument::parseFragment(x.xml(), {}, {}).ok());
 }
 
+TEST_CASE("a prefix that the element declares itself is not needed from outside") {
+    // A second declaration of it on the element would make the XML unreadable.
+    const auto document = parseXml(R"(<p:a xmlns:p="urn:1"><p:b xmlns:p="urn:2" p:c="3"><p:d/></p:b></p:a>)");
+    REQUIRE(document.ok());
+    CHECK(document.value().root().firstChild().namespaces().empty());
+    CHECK(document.value().root().namespaces().empty());
+}
+
 TEST_CASE("prefixes that only the text of an attribute names are needed too") {
     const auto document = parseXml(
         R"(<a xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="urn:14"
