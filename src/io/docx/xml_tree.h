@@ -5,7 +5,9 @@
 
 #include <pugixml.hpp>
 
+#include <bit>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -43,6 +45,9 @@ std::pair<std::string_view, std::string_view> splitName(std::string_view name);
 bool isDeclaration(std::string_view attribute, std::string_view& prefix);
 
 Error damagedXml();
+// Whether the encoding that the text of a part declares, if any, is the one it had: UTF-16 in this order of
+// bytes, or UTF-8 without one.
+Result<void> checkEncoding(std::string_view text, std::optional<std::endian> utf16);
 // What is left to check once the text is in UTF-8 (`checkText`), and what the tolerant pugixml lets pass or
 // never sees (`checkTree`), which also finds the namespaces. Neither is recursive.
 Result<void> checkText(std::string_view text, const Limits& limits, const CancelToken& cancel);

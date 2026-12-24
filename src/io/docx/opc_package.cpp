@@ -285,24 +285,32 @@ std::string_view OpcPackage::defaultType(std::string_view key) const {
 Result<void> OpcPackage::setPart(std::string_view name, std::string contentType, std::vector<std::byte> bytes,
                                  const CancelToken& cancel) {
     const auto key = partKey(name);
-    if (!key || *key == typesKey)
+    if (!key || *key == typesKey || isRelationshipsKey(*key))
         return refused("a part cannot have this name", std::string(name));
+    return store(*key, name, std::move(contentType), std::move(bytes), cancel);
+}
+
+Result<void> OpcPackage::store(const std::string& key, std::string_view name, std::string contentType,
+                               std::vector<std::byte> bytes, const CancelToken& cancel) {
     auto entry = pack(std::string(name), std::move(bytes), cancel);
     if (!entry)
         return entry.error();
-    Part& part = parts_[*key];
+    Part& part = parts_[key];
     areTypesValid_ = areTypesValid_ && !part.entry.name.empty() && part.contentType == contentType;
     part = {std::move(entry).value(), std::move(contentType), false};
     return {};
 }
 
-void OpcPackage::removePart(std::string_view name) {
+Result<void> OpcPackage::removePart(std::string_view name) {
     const auto key = partKey(name);
+    if (key && isRelationshipsKey(*key))
+        return refused("relationships are removed from their part", std::string(name));
     if (!key || parts_.erase(*key) == 0)
-        return;
+        return {};
     parts_.erase(relationshipsNameOf(*key));
     relationships_.erase(*key);
     areTypesValid_ = false;
+    return {};
 }
 
 Result<void> OpcPackage::setRelationships(std::string_view source, std::vector<Relationship> relationships) {
@@ -313,11 +321,14 @@ Result<void> OpcPackage::setRelationships(std::string_view source, std::vector<R
     const std::string name =
         relationshipsNameOf(source.empty() ? std::string_view{} : part->second.entry.name);
     if (relationships.empty()) {
-        removePart(name);
+        if (parts_.erase(relationshipsNameOf(key)) != 0)
+            areTypesValid_ = false;
         relationships_.erase(key);
         return {};
     }
-    if (const auto set = setPart(name, std::string(relationshipsType), relationshipsXml(relationships)); !set)
+    if (const auto set = store(relationshipsNameOf(key), name, std::string(relationshipsType),
+                               relationshipsXml(relationships), {});
+        !set)
         return set;
     relationships_[key] = std::move(relationships);
     return {};

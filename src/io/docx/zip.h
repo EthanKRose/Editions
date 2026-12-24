@@ -28,7 +28,8 @@ struct ZipEntry {
 };
 
 // All entries as the directory at the end of the archive lists them, without unpacking anything. Names are
-// not checked. Refuses a damaged directory, more entries than allowed, and encryption.
+// in UTF-8 unless they lie about it, and not checked. Refuses a damaged directory, more entries than allowed,
+// and encryption.
 Result<std::vector<ZipEntry>> readZip(std::vector<std::byte> archive, const Limits& limits);
 
 // The unpacked bytes. LimitExceeded as soon as there are more than `most`; otherwise fails if they do not

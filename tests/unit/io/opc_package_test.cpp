@@ -130,7 +130,7 @@ TEST_CASE("changing a copy leaves the original alone") {
                                                         {"a", "urn:t", "https://x/?a&\"", true}})
                 .ok());
     REQUIRE(copy.setRelationships("word/notes.xml", {{"rId1", "urn:t", "document.xml", false}}).ok());
-    copy.removePart("word/media/image1.png");
+    REQUIRE(copy.removePart("word/media/image1.png").ok());
 
     const de::OpcPackage again = reopened(copy);
     CHECK(again.parts().size() == 8);
@@ -154,7 +154,7 @@ TEST_CASE("a removed part takes its relationships and its content type along") {
     de::OpcPackage package = open(smallPackage()).value();
     REQUIRE(package.setPart("word/notes.xml", "application/notes+xml", bytes("<n/>")).ok());
     REQUIRE(package.setRelationships("word/notes.xml", {{"rId1", "urn:t", "a", true}}).ok());
-    package.removePart("Word/Notes.xml");
+    REQUIRE(package.removePart("Word/Notes.xml").ok());
     CHECK(package.find("word/_rels/notes.xml.rels") == nullptr);
     CHECK(package.relationships("word/notes.xml").empty());
     REQUIRE(package.setRelationships("word/document.xml", {}).ok());
@@ -168,7 +168,7 @@ TEST_CASE("an empty content type counts as none") { // found by random changes
         typesPart(mainType, R"(<Override PartName="/word/media/image1.png" ContentType=""/>)");
     de::OpcPackage package = open(entries).value();
     CHECK(package.find("word/media/image1.png")->contentType == "image/png");
-    package.removePart("custom/unknown.bin");
+    REQUIRE(package.removePart("custom/unknown.bin").ok());
     CHECK(reopened(package).find("word/media/image1.png")->contentType == "image/png");
 }
 
@@ -200,6 +200,49 @@ TEST_CASE("harmful names of parts are refused") {
     CHECK(mentions(problemOf(entries), "same name"));
     entries.back() = {"[content_types].XML", "x"};
     CHECK(mentions(problemOf(entries), "same name"));
+}
+
+TEST_CASE("names of old archives are checked in the form in which they are written") {
+    Entries entries = smallPackage();
+    entries.push_back({"word/caf\x82.png", "x"});
+    {
+        const auto package = open(entries);
+        REQUIRE(package.ok());
+        CHECK(reopened(package.value()).find("word/caf\xC3\xA9.png") != nullptr);
+    }
+    entries.push_back({"word/caf\xC3\xA9.png", "x"});
+    CHECK(mentions(problemOf(entries), "same name"));
+    entries.back() = {"../\x82.png", "x"};
+    CHECK(mentions(problemOf(entries), "name that is not allowed"));
+    entries.back() = {"\x82.png", "x", 0, 1U << 11U}; // says that it is UTF-8
+    CHECK(mentions(problemOf(entries), "name that is not allowed"));
+}
+
+TEST_CASE("lists of relationships are changed as such only") {
+    de::OpcPackage package = open(smallPackage()).value();
+    CHECK_FALSE(package.setPart("word/_rels/document.xml.rels", "x/y", bytes("<a/>")).ok());
+    CHECK_FALSE(package.setPart("_rels/.RELS", "x/y", bytes("<a/>")).ok());
+    CHECK_FALSE(package.removePart("word/_rels/Document.xml.rels").ok());
+    CHECK(package.relationships("word/document.xml").size() == 2);
+    CHECK(reopened(package).relationships("word/document.xml").size() == 2);
+    CHECK(package.setPart("word/other.rels", "x/y", bytes("<a/>")).ok()); // no such list
+    CHECK(package.removePart("word/none.xml").ok());
+}
+
+TEST_CASE("a list of relationships has the limits of one whatever its type and place") {
+    Entries entries = smallPackage();
+    const std::string list = relationshipsPart({relationshipTo("rId1", "image", std::string(2000, 'x'))});
+    entries.push_back({"custom/_rels/unknown.bin.rels", list});
+    entries[0].packed = typesPart(
+        mainType, R"(<Override PartName="/custom/_rels/unknown.bin.rels" ContentType="image/png"/>)");
+    de::Limits limits;
+    limits.xmlPart = list.size() - 1;
+    CHECK(mentions(problemOf(entries, limits), "an XML part: at most"));
+    limits.xmlPart = list.size();
+    limits.relationships = 4;
+    CHECK(problemOf(entries, limits).empty());
+    limits.relationships = 3; // without this list it would be enough
+    CHECK(problemOf(entries, limits) == "relationships of the file: at most 3");
 }
 
 TEST_CASE("folders in the archive are no parts, but their names count") {
@@ -349,4 +392,15 @@ TEST_CASE("reading ends when it is cancelled or the source fails") {
     const std::string file = zipOf(smallPackage());
     de::MemorySource source(bytesOf(file));
     CHECK(de::OpcPackage::read(source, {}, stop.get_token()).error().message == de::cancelledError().message);
+
+    class LostDisk : public de::ByteSource {
+    public:
+        de::Result<std::size_t> read(std::uint64_t offset, std::span<std::byte> into) override {
+            if (offset > 0)
+                return de::Error{de::ErrorCode::InvalidArgument, "the disk is gone", {}};
+            into[0] = std::byte{'P'};
+            return std::size_t{1};
+        }
+    } lost;
+    CHECK(de::OpcPackage::read(lost, {}).error().message == "the disk is gone");
 }

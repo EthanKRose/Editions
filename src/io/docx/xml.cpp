@@ -286,7 +286,8 @@ Result<XmlDocument> XmlDocument::parse(std::span<const std::byte> bytes, const L
     if (bytes.size() > limits.xmlPart)
         return tooLarge("an XML part", limits.xmlPart);
     std::string text;
-    if (const auto order = utf16Order(bytes)) {
+    const auto order = utf16Order(bytes);
+    if (order) {
         const std::u16string units = unitsOf(bytes, *order);
         if (hasLonelySurrogate(units) || units.size() * 2 != bytes.size())
             return damagedXml();
@@ -297,6 +298,8 @@ Result<XmlDocument> XmlDocument::parse(std::span<const std::byte> bytes, const L
     }
     if (text.starts_with("\xEF\xBB\xBF"))
         text.erase(0, 3);
+    if (const auto checked = checkEncoding(text, order); !checked)
+        return checked.error();
     return parseText(std::move(text), {}, limits, cancel);
 }
 

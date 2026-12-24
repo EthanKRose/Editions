@@ -178,6 +178,45 @@ private:
 
 Error damagedXml() { return {ErrorCode::InvalidArgument, "the XML is damaged", {}}; }
 
+Result<void> checkEncoding(std::string_view text, std::optional<std::endian> utf16) {
+    constexpr std::string_view start = "<?xml";
+    if (!text.starts_with(start) || text.size() == start.size() ||
+        whiteSpace.find(text[start.size()]) == std::string_view::npos)
+        return {};
+    const auto skipSpace = [&] {
+        text.remove_prefix(std::min(text.find_first_not_of(whiteSpace), text.size()));
+    };
+    text = text.substr(start.size(), std::min(text.find("?>"), text.size()) - start.size());
+    std::string encoding;
+    bool isDeclared = false;
+    for (skipSpace(); !text.empty(); skipSpace()) { // name = "value", with spaces wherever they please
+        const std::string_view name = text.substr(0, text.find_first_of(" \t\r\n="));
+        text.remove_prefix(name.size());
+        skipSpace();
+        if (!text.starts_with('='))
+            return damagedXml();
+        text.remove_prefix(1);
+        skipSpace();
+        const std::size_t end = text.empty() ? text.npos : text.find(text.front(), 1);
+        if (end == std::string_view::npos || (text.front() != '"' && text.front() != '\''))
+            return damagedXml();
+        if (name == "encoding") {
+            encoding = text.substr(1, end - 1);
+            isDeclared = true;
+        }
+        text.remove_prefix(end + 1);
+    }
+    std::ranges::transform(encoding, encoding.begin(),
+                           [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
+    if (!isDeclared || (utf16 ? encoding == "UTF-16" : encoding == "UTF-8") ||
+        (utf16 == std::endian::little && encoding == "UTF-16LE") ||
+        (utf16 == std::endian::big && encoding == "UTF-16BE"))
+        return {};
+    if (encoding == "UTF-8" || encoding == "UTF-16" || encoding == "UTF-16LE" || encoding == "UTF-16BE")
+        return damagedXml();
+    return Error{ErrorCode::InvalidArgument, "the XML is in an encoding that Editions does not read", {}};
+}
+
 Result<void> checkText(std::string_view text, const Limits& limits, const CancelToken& cancel) {
     std::size_t nextLook = 0;
     for (std::size_t at = 0; at < text.size();) {

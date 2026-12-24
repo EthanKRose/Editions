@@ -180,6 +180,30 @@ TEST_CASE("UTF-16 is read in both orders, and a mark at the beginning of UTF-8")
     CHECK(parseXml("\xEF\xBB\xBF<a>x</a>").value().root().text() == "x");
 }
 
+TEST_CASE("the encoding that XML declares must be the one it has") {
+    const auto utf16 = [](std::string_view text) {
+        std::string wide;
+        for (const char c : text)
+            wide += {c, '\0'};
+        return wide;
+    };
+    for (const std::string_view good : {"UTF-8", "utf-8"})
+        CHECK(problemOf("<?xml version=\"1.0\" encoding='" + std::string(good) + "' ?><a/>").empty());
+    CHECK(problemOf("<?xml version = '1.0' standalone='yes'?><a/>").empty());
+    CHECK(problemOf(utf16("<?xml version='1.0' encoding='utf-16'?><a/>")).empty());
+    CHECK(problemOf(utf16("<?xml version='1.0' encoding='UTF-16LE'?><a/>")).empty());
+    for (const std::string_view other : {"ISO-8859-1", "windows-1252", "US-ASCII", "UTF-7", "UTF-32", ""}) {
+        CAPTURE(other);
+        CHECK(problemOf("<?xml version='1.0' encoding='" + std::string(other) + "'?><a/>") ==
+              "the XML is in an encoding that Editions does not read");
+    }
+    CHECK(problemOf("<?xml version='1.0' encoding='UTF-16'?><a/>") == damaged);
+    CHECK(problemOf(utf16("<?xml version='1.0' encoding='UTF-8'?><a/>")) == damaged);
+    CHECK(problemOf(utf16("<?xml version='1.0' encoding='UTF-16BE'?><a/>")) == damaged);
+    CHECK(problemOf("<?xml version='1.0' encoding=UTF-8?><a/>") == damaged);
+    CHECK(problemOf("<?xml version='encoding=' encoding='UTF-8'?><a/>").empty());
+}
+
 TEST_CASE("a DOCTYPE is refused wherever it is and in every encoding") {
     CHECK(problemOf("<!DOCTYPE a><a/>").find("DOCTYPE") != std::string::npos);
     CHECK(problemOf("<?xml version='1.0'?> <!-- x --> <!DOCTYPE a [<!ENTITY b SYSTEM 'file:///etc/passwd'>]>"

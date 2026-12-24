@@ -19,5 +19,7 @@ std::optional<std::string> resolveTarget(std::string_view source, std::string_vi
 
 // Where the relationships of a part are, such as word/_rels/document.xml.rels. For both kinds of names.
 std::string relationshipsNameOf(std::string_view source);
+// Whether a partKey() is that of such a list.
+bool isRelationshipsKey(std::string_view key);
 
 } // namespace de

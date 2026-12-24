@@ -245,6 +245,30 @@ TEST_CASE("an archive too large for its sizes is not begun") {
     CHECK(sink.bytes().empty());
 }
 
+TEST_CASE("a name longer than an archive can say is not written, nor read") {
+    de::MemorySink sink;
+    de::ZipEntry entry = de::pack(std::string(65'535, 'a'), {}).value();
+    CHECK(de::writeZip(std::vector{entry}, sink).ok());
+    entry.name += 'a';
+    de::MemorySink none;
+    CHECK(de::writeZip(std::vector{entry}, none).error().code == de::ErrorCode::LimitExceeded);
+    CHECK(none.bytes().empty());
+    // Of the code page of old archives, each byte becomes three.
+    CHECK(read(zipOf({{std::string(21'845, '\xB0'), ""}})).ok());
+    CHECK(read(zipOf({{std::string(21'846, '\xB0'), ""}})).error().message == damaged);
+}
+
+TEST_CASE("a name that is no UTF-8 is read in the code page of old archives") {
+    constexpr std::uint16_t isUtf8 = 1U << 11U;
+    const auto nameOf = [](const char* name, std::uint16_t flags) {
+        return read(zipOf({{name, "", 0, flags}})).value().at(0).name;
+    };
+    CHECK(nameOf("caf\x82.png", 0) == "caf\xC3\xA9.png");
+    CHECK(nameOf("\x80\xE1\xFE\xFF", 0) == "\xC3\x87\xC3\x9F\xE2\x96\xA0\xC2\xA0");
+    CHECK(nameOf("caf\xC3\xA9.png", 0) == "caf\xC3\xA9.png"); // many programs forget the flag
+    CHECK(nameOf("caf\x82.png", isUtf8) == "caf\x82.png");    // for the checks of names
+}
+
 TEST_CASE("packing, unpacking and writing end when they are cancelled or the sink fails") {
     std::stop_source stop;
     stop.request_stop();

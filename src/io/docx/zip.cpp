@@ -1,5 +1,7 @@
 #include "io/docx/zip.h"
 
+#include "io/base/unicode.h"
+
 #include <miniz.h>
 
 #include <algorithm>
@@ -153,6 +155,33 @@ Result<void> unpackTo(const ZipEntry& entry, std::uint64_t most, std::uint64_t& 
     return {};
 }
 
+// The characters from 0x80 on of code page 437, in which names are that do not say that they are UTF-8.
+constexpr std::u16string_view codePage437 =
+    u"\u00C7\u00FC\u00E9\u00E2\u00E4\u00E0\u00E5\u00E7\u00EA\u00EB\u00E8\u00EF"
+    u"\u00EE\u00EC\u00C4\u00C5\u00C9\u00E6\u00C6\u00F4\u00F6\u00F2\u00FB\u00F9"
+    u"\u00FF\u00D6\u00DC\u00A2\u00A3\u00A5\u20A7\u0192\u00E1\u00ED\u00F3\u00FA"
+    u"\u00F1\u00D1\u00AA\u00BA\u00BF\u2310\u00AC\u00BD\u00BC\u00A1\u00AB\u00BB"
+    u"\u2591\u2592\u2593\u2502\u2524\u2561\u2562\u2556\u2555\u2563\u2551\u2557"
+    u"\u255D\u255C\u255B\u2510\u2514\u2534\u252C\u251C\u2500\u253C\u255E\u255F"
+    u"\u255A\u2554\u2569\u2566\u2560\u2550\u256C\u2567\u2568\u2564\u2565\u2559"
+    u"\u2558\u2552\u2553\u256B\u256A\u2518\u250C\u2588\u2584\u258C\u2590\u2580"
+    u"\u03B1\u00DF\u0393\u03C0\u03A3\u03C3\u00B5\u03C4\u03A6\u0398\u03A9\u03B4"
+    u"\u221E\u03C6\u03B5\u2229\u2261\u00B1\u2265\u2264\u2320\u2321\u00F7\u2248"
+    u"\u00B0\u2219\u00B7\u221A\u207F\u00B2\u25A0\u00A0";
+static_assert(codePage437.size() == 128);
+
+constexpr unsigned utf8Name = 1U << 11U; // a flag of an entry
+constexpr std::size_t longestName = std::numeric_limits<std::uint16_t>::max();
+
+std::string fromCodePage437(std::string_view name) {
+    std::u16string result;
+    for (const char c : name) {
+        const auto byte = static_cast<unsigned char>(c);
+        result += byte < 0x80 ? static_cast<char16_t>(byte) : codePage437[byte - 0x80U];
+    }
+    return toUtf8(result);
+}
+
 // Numbers of a ZIP archive, the lowest byte first.
 class Record {
 public:
@@ -177,7 +206,6 @@ private:
 void describe(Record& record, const ZipEntry& entry) {
     const bool isAscii =
         std::ranges::all_of(entry.name, [](char c) { return static_cast<unsigned char>(c) < 0x80; });
-    constexpr unsigned utf8Name = 1U << 11U;
     record.u16(20).u16(isAscii ? 0 : utf8Name).u16(entry.method);
     record.u16(0).u16(0x21); // midnight on 1980-01-01
     record.u32(entry.crc).u32(entry.packedSize).u32(entry.size).u16(entry.name.size()).u16(0);
@@ -221,6 +249,10 @@ Result<std::vector<ZipEntry>> readZip(std::vector<std::byte> archive, const Limi
             return damagedFile();
         ZipEntry entry;
         entry.name = directory.name(i);
+        if ((about.m_bit_flag & utf8Name) == 0 && !isUtf8(entry.name)) // many UTF-8 names do not say so
+            entry.name = fromCodePage437(entry.name);
+        if (entry.name.size() > longestName) // it could not be written
+            return damagedFile();
         entry.method = about.m_method;
         entry.crc = about.m_crc32;
         entry.size = about.m_uncomp_size;
@@ -299,6 +331,8 @@ Result<void> writeZip(std::span<const ZipEntry> entries, ByteSink& sink, const C
     std::uint64_t all = 22;
     bool fits = true;
     for (const ZipEntry& entry : entries) {
+        if (entry.name.size() > longestName)
+            return tooLarge("the name of a part", longestName);
         all += 30 + 46 + 2 * std::uint64_t{entry.name.size()} + entry.packedSize;
         fits = fits && entry.size <= most32;
     }

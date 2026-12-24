@@ -61,12 +61,13 @@ public:
     // The same as XML. The context of an error is the name of the part.
     static Result<XmlDocument> xmlOf(const Part& part, const Limits& limits, const CancelToken& cancel = {});
 
-    // Adds a part or replaces its content and type. Fails for a name that partKey() refuses. The three may
-    // throw std::bad_alloc.
+    // Adds a part or replaces its content and type. Fails for a name that partKey() refuses, and for that of
+    // a list of relationships, which setRelationships() writes. The three may throw std::bad_alloc.
     Result<void> setPart(std::string_view name, std::string contentType, std::vector<std::byte> bytes,
                          const CancelToken& cancel = {});
-    // With its own relationships. Those to it are for the caller.
-    void removePart(std::string_view name);
+    // With its own relationships. Those to it are for the caller. Does nothing if there is no such part, and
+    // fails for a list of relationships.
+    Result<void> removePart(std::string_view name);
     // All relationships of the source; none removes the list.
     Result<void> setRelationships(std::string_view source, std::vector<Relationship> relationships);
 
@@ -80,6 +81,8 @@ private:
     Result<void> checkParts(const Limits& limits, const CancelToken& cancel);
     Result<void> readAllRelationships(const Limits& limits, const CancelToken& cancel);
     Result<void> checkKind() const;
+    Result<void> store(const std::string& key, std::string_view name, std::string contentType,
+                       std::vector<std::byte> bytes, const CancelToken& cancel);
     std::string_view defaultType(std::string_view key) const; // empty if there is none
 
     Parts parts_;

@@ -93,4 +93,9 @@ std::string relationshipsNameOf(std::string_view source) {
     return std::string(source.substr(0, begin)) + "_rels/" + std::string(source.substr(begin)) + ".rels";
 }
 
+bool isRelationshipsKey(std::string_view key) {
+    const std::string_view folder = key.substr(0, key.rfind('/') + 1); // npos + 1 is 0
+    return key.ends_with(".rels") && (folder == "_rels/" || folder.ends_with("/_rels/"));
+}
+
 } // namespace de
