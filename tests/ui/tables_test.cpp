@@ -677,6 +677,44 @@ private slots:
         }));
     }
 
+    void leftAndRightAreThoseOfThePageInATableFromRightToLeft() {
+        TableProps props = bare();
+        props.rightToLeft = true;
+        MainWindow window(withTable(props), fakeTools());
+        QVERIFY(isReady(window));
+        put(window, 2);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [](TableDialog& dialog) {
+            QCOMPARE(field<QComboBox>(dialog, "Table alignment").currentText(), QString("Right"));
+            choose(dialog, "Table alignment", "Left");
+            click(dialog, "Left");
+            dialog.accept();
+        }));
+        QCOMPARE(tableIn(window).props->alignment, std::optional(Alignment::End));
+        const auto cellAt = [&window](std::size_t row, std::size_t column) {
+            return *tableIn(window).rows[row]->cells[column]->props;
+        };
+        QCOMPARE(cellAt(0, 1).borderEnd.value_or(Border()).style, BorderStyle::Single);
+        QVERIFY(!cellAt(0, 1).borderStart);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [](TableDialog& dialog) {
+            QVERIFY(field<CheckField>(dialog, "Left").isChecked());
+            QVERIFY(!field<CheckField>(dialog, "Right").isChecked());
+            QCOMPARE(field<QComboBox>(dialog, "Table alignment").currentText(), QString("Left"));
+            choose(dialog, "Table alignment", "Right");
+            dialog.accept();
+        }));
+        QCOMPARE(tableIn(window).props->alignment, std::optional(Alignment::Start));
+        // Of two rows, only the upper one has the line on the left.
+        select(window, allOf(window, 1, 5).anchor, allOf(window, 1, 5).head);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [](TableDialog& dialog) {
+            QCOMPARE(field<CheckField>(dialog, "Left").checkState(), Qt::PartiallyChecked);
+            QCOMPARE(field<CheckField>(dialog, "Right").checkState(), Qt::Unchecked);
+            choose(dialog, "Border width", "6 pt");
+            dialog.accept();
+        }));
+        QCOMPARE(cellAt(0, 1).borderEnd.value_or(Border()).eighthPoints, 48U);
+        QVERIFY(!cellAt(1, 1).borderEnd);
+    }
+
     // Each line keeps what was not touched.
     void theDialogChangesAPartOfMixedBorders() {
         MainWindow window(withTable(bare()), fakeTools());
