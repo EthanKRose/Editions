@@ -151,16 +151,32 @@ std::string toJson(const LayoutState& state) {
     for (std::size_t i = 0; i < state.pages.size(); ++i) {
         const PageLayout& page = *state.pages[i];
         const Rect& body = page.body.rect;
+        const auto rect = [&out](const Rect& each) {
+            out << '[' << points(each.x) << ", " << points(each.y) << ", " << points(each.width) << ", "
+                << points(each.height) << ']';
+        };
+        // Only what differs from most, as also below.
+        const auto addKind = [&out](RegionKind region, bool isRepeated) {
+            if (region != RegionKind::Body)
+                out << ", \"region\": \"" << (region == RegionKind::Header ? "header" : "footer") << '"';
+            out << (isRepeated ? ", \"repeated\": true" : "");
+        };
         out << (i > 0 ? ",\n" : "[\n") << "{\"page\": " << i + 1 << ", \"width\": " << points(page.width)
             << ", \"height\": " << points(page.height) << ", \"body\": [" << points(body.x) << ", "
-            << points(body.y) << ", " << points(body.width) << ", " << points(body.height)
-            << "], \"blocks\": [";
+            << points(body.y) << ", " << points(body.width) << ", " << points(body.height) << ']';
+        for (const Region* region : {&page.header, &page.footer})
+            if (region->story != StoryId{}) {
+                out << (region == &page.header ? ", \"header\": " : ", \"footer\": ");
+                rect(region->rect);
+            }
+        out << ", \"blocks\": [";
         for (std::size_t j = 0; j < page.items.size(); ++j) {
             const PlacedFragment& placed = page.items[j];
             const Point origin = placed.origin;
             const Ref<Fragment>& fragment = placed.fragment;
             out << (j > 0 ? ",\n" : "\n") << "  {\"block\": \"" << fragment->block.value
                 << "\", \"x\": " << points(origin.x);
+            addKind(placed.region, placed.isRepeated);
             if (const std::optional<ParagraphBox>& box = fragment->box) {
                 out << ", \"box\": [" << points(origin.x + box->rect.x) << ", "
                     << points(origin.y + box->rect.y) << ", " << points(box->rect.width) << ", "
@@ -182,10 +198,6 @@ std::string toJson(const LayoutState& state) {
             out << "]}";
         }
         out << ']';
-        const auto rect = [&out](const Rect& each) {
-            out << '[' << points(each.x) << ", " << points(each.y) << ", " << points(each.width) << ", "
-                << points(each.height) << ']';
-        };
         if (!page.cells.empty()) {
             out << ",\n  \"cells\": [";
             for (std::size_t j = 0; j < page.cells.size(); ++j) {
@@ -193,6 +205,7 @@ std::string toJson(const LayoutState& state) {
                 out << (j > 0 ? ",\n" : "\n") << "    {\"table\": \"" << cell.table.value
                     << "\", \"row\": " << cell.row << ", \"column\": " << cell.column << ", \"rect\": ";
                 rect(cell.rect);
+                addKind(cell.region, cell.isRepeated);
                 out << (cell.shading == Shading() ? "" : ", \"shaded\": true") << '}';
             }
             out << ']';

@@ -60,7 +60,8 @@ struct BlockPath {
 };
 
 // The node with this ID in any story of a valid document, or nothing. It walks the tree: most cheaply for
-// blocks that are not nested, and all of it if there is no such node.
+// blocks that are not nested, and all of it if there is no such node. In a long list it looks first near the
+// place where the last search ended, so searches in the order of the document are cheap wherever they are.
 std::optional<BlockPath> findNode(const Document& document, BlockId id);
 
 // Puts a changed version, of the same kind, in the place of the node at `path`, which was found in this

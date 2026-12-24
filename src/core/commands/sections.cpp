@@ -276,20 +276,26 @@ std::size_t sectionLeft(const Draft& draft, const Document& before) {
 std::size_t Draft::placeNewSections(const Document& before, bool hasTextBefore, std::size_t behind) {
     const std::vector<SectionEnd> old = sectionsOf(before);
     const std::vector<SectionEnd> sections = sectionsOf(document_);
-    const auto oldOf = [&](const SectionEnd& section) {
+    std::set<BlockId> oldEnds;
+    for (const SectionEnd& section : old)
+        oldEnds.insert(section.paragraph);
+    const auto isOld = [&](const SectionEnd& section) {
         const std::optional<BlockId> end = sectionEndOf(section.paragraph);
-        return end ? std::ranges::find(old, *end, &SectionEnd::paragraph) : old.end();
+        return end && oldEnds.contains(*end);
     };
     std::size_t losing = 0;
     std::size_t first = 0;
-    while (first < sections.size() && oldOf(sections[first]) != old.end())
+    while (first < sections.size() && isOld(sections[first]))
         ++first;
     std::size_t end = first; // behind the new ones, which are all in one place
-    while (end < sections.size() && oldOf(sections[end]) == old.end())
+    while (end < sections.size() && !isOld(sections[end]))
         ++end;
     if (first == end)
         return losing;
 
+    std::array<std::optional<StoryId>, storyFields.size()> shownThere; // before the edit, where they come
+    for (std::size_t i = 0; i < storyFields.size(); ++i)
+        shownThere.at(i) = shownIn(old, behind, storyFields.at(i));
     std::array<std::optional<StoryId>, storyFields.size()> moved; // from the first new one to the second
     for (std::size_t i = first; i < end; ++i) {
         SectionProps props = *findParagraph(document_, sections[i].paragraph)->mark.sectionBreak;
@@ -297,7 +303,7 @@ std::size_t Draft::placeNewSections(const Document& before, bool hasTextBefore, 
         for (std::size_t j = 0; j < storyFields.size(); ++j) {
             const StoryField field = storyFields.at(j);
             std::optional<StoryId>& own = props.*field;
-            const std::optional<StoryId> shown = shownIn(old, behind, field);
+            const std::optional<StoryId>& shown = shownThere.at(j);
             // One that the text shows here anyway may stay named: that changes nothing.
             if (!((*old[behind].props).*field) && own != shown) {
                 isLosing = isLosing || own;

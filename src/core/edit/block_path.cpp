@@ -43,11 +43,72 @@ template <class Node> bool findAt(const std::vector<Ref<Node>>& nodes, BlockId i
     return false;
 }
 
+TreeNode nodeOf(const Block& block) {
+    return std::visit([](const auto& node) { return TreeNode(node); }, block);
+}
+
+constexpr std::size_t nearChunks = 3; // a list of no more is searched as a whole
+
+// Where in a long list the last search of this thread ended. Steps and commands go through a document in
+// order, so the next block is mostly near it: without this, a pass over all blocks would take time by the
+// square of their number. It is only a guess, for any list, and never changes what is found, as long as IDs
+// are unique.
+thread_local std::size_t lastIndex = 0;
+
+void rememberIndex(const BlockList& list, std::size_t index) {
+    if (list.chunks().size() > nearChunks) // a short one inside a long one would spoil the guess for that
+        lastIndex = index;
+}
+
+// Looks only at the IDs of a container's own children, so that a big table in it costs nothing.
+bool findChild(const Block& block, BlockId id, Levels& levels) {
+    return std::visit(
+        [&]([[maybe_unused]] const auto& node) {
+            if constexpr (holdsBlocks<std::remove_cvref_t<decltype(*node)>>) {
+                if (const Block* found = node->children.find(id)) {
+                    levels.push_back({nodeOf(*found), node->children.indexOf(id)});
+                    return true;
+                }
+            }
+            return false;
+        },
+        block);
+}
+
+// Whether the node is in the chunks around `lastIndex`, or a child of a container there.
+bool findNear(const BlockList& list, BlockId id, Levels& levels) {
+    std::span<const Ref<BlockList::Chunk>> chunks = list.chunks();
+    if (chunks.size() <= nearChunks)
+        return false;
+    std::size_t start = 0;
+    while (chunks.size() > 2 && start + chunks[0]->size() + chunks[1]->size() <= lastIndex) {
+        start += chunks[0]->size();
+        chunks = chunks.subspan(1);
+    }
+    chunks = chunks.first(std::min(nearChunks, chunks.size()));
+    for (const bool isInside : {false, true}) {
+        std::size_t index = start;
+        for (const Ref<BlockList::Chunk>& chunk : chunks) {
+            for (const BlockList::Entry& entry : *chunk) {
+                if (isInside ? findChild(entry.block, id, levels) : entry.id == id) {
+                    levels.push_back({nodeOf(entry.block), index});
+                    lastIndex = index;
+                    return true;
+                }
+                ++index;
+            }
+        }
+    }
+    return false;
+}
+
 bool findIn(const BlockList& list, BlockId id, Levels& levels) {
+    if (findNear(list, id, levels))
+        return true;
     // First the IDs of the list itself: they are contiguous, so this reads no node.
     if (const Block* found = list.find(id)) {
-        levels.push_back(
-            {std::visit([](const auto& node) { return TreeNode(node); }, *found), list.indexOf(id)});
+        levels.push_back({nodeOf(*found), list.indexOf(id)});
+        rememberIndex(list, levels.back().index);
         return true;
     }
     std::size_t index = 0;
@@ -60,8 +121,10 @@ bool findIn(const BlockList& list, BlockId id, Levels& levels) {
                 return true;
             },
             block);
-        if (found)
+        if (found) {
+            rememberIndex(list, index);
             return true;
+        }
         ++index;
     }
     return false;
@@ -91,6 +154,12 @@ std::vector<Ref<Node>> spliced(std::vector<Ref<Node>> list, std::size_t index, s
     if (const auto* added = std::get_if<std::vector<Ref<Node>>>(&children))
         list.insert(to, added->begin(), added->end());
     return list;
+}
+
+// Puts the story with other blocks in its place. Does not copy the old list, which takes time in a long one.
+void replaceBlocks(Document& document, const Story& story, BlockList blocks) {
+    const auto& [id, kind, old, docxId] = story; // every member, so that a new one does not compile here
+    replaceStory(document, id, std::make_shared<const Story>(Story{id, kind, std::move(blocks), docxId}));
 }
 
 } // namespace
@@ -142,17 +211,14 @@ void replaceNode(Document& document, const BlockPath& path, TreeNode changed) {
             },
             path.levels[i].node);
     }
-    Story copy = *path.story;
-    copy.blocks = copy.blocks.replace(path.levels.back().index, blockOf(changed));
-    replaceStory(document, path.story->id, std::make_shared<const Story>(std::move(copy)));
+    replaceBlocks(document, *path.story,
+                  path.story->blocks.replace(path.levels.back().index, blockOf(changed)));
 }
 
 void replaceChildren(Document& document, const BlockPath& parent, std::size_t index, std::size_t count,
                      const Children& children) {
     if (parent.levels.empty()) {
-        Story copy = *parent.story;
-        copy.blocks = spliced(copy.blocks, index, count, children);
-        replaceStory(document, parent.story->id, std::make_shared<const Story>(std::move(copy)));
+        replaceBlocks(document, *parent.story, spliced(parent.story->blocks, index, count, children));
         return;
     }
     TreeNode changed = std::visit(

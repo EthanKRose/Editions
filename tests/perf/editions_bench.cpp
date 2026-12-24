@@ -1,3 +1,4 @@
+#include "app/action_registry.h"
 #include "app/main_window.h"
 #include "app/page_canvas.h"
 #include "core/style/default_document.h"
@@ -122,6 +123,13 @@ public:
             text += words(100);
         text.resize(100'000);
         return withBody(defaultA4(), Numberer(1).list(blocks(p(std::move(text)))));
+    }
+
+    Document shortParagraphs(std::size_t count) {
+        std::vector<Block> list;
+        for (; count > 0; --count)
+            list.push_back(block(p(words(8))));
+        return withBody(defaultA4(), Numberer(1).list(BlockList(list)));
     }
 
     // A page of paragraphs with borders in all styles, most of them waves, and wave underlines.
@@ -348,6 +356,10 @@ public:
             QKeyEvent event(QEvent::KeyPress, key, {}, text);
             QCoreApplication::sendEvent(&canvas(), &event);
         });
+    }
+
+    double trigger(const char* action) {
+        return frame([&] { window_.findChild<ActionRegistry*>()->action(action)->trigger(); });
     }
 
     // Into the text paragraph that is nearest to this part of the document, which comes into view first.
@@ -592,6 +604,19 @@ int main(int argc, char** argv) try {
     View longest(documents.longParagraph());
     longest.goTo(0);
     bench.add("key, paragraph of 100,000 letters", longest.type(20));
+
+    View many(documents.shortParagraphs(100'000));
+    many.waitForLayout();
+    many.trigger("selectAll");
+    std::vector<double> allBold, undone;
+    for (int i = 0; i < 3; ++i) {
+        allBold.push_back(many.trigger("bold"));
+        many.waitForLayout();
+        undone.push_back(many.trigger("undo"));
+        many.waitForLayout();
+    }
+    bench.add("100,000 paragraphs, all bold", allBold);
+    bench.add("100,000 paragraphs, undo", undone);
 
     return argc > 1 && !bench.isWithin(argv[1]) ? 1 : 0;
 } catch (const std::exception& error) {

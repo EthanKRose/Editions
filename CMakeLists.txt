@@ -51,6 +51,7 @@ if(BUILD_TESTING)
         tests/unit/core/letter_case_test.cpp
         tests/unit/core/legal_text_test.cpp
         tests/unit/core/list_labels_test.cpp
+        tests/unit/core/long_documents_test.cpp
         tests/unit/core/mapping_test.cpp
         tests/unit/core/outline_test.cpp
         tests/unit/core/paste_cells_test.cpp

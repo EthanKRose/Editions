@@ -5,6 +5,7 @@
 #include "support/fields.h"
 #include "support/golden.h"
 #include "support/layout.h"
+#include "support/tables.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -15,8 +16,8 @@
 // Pages with a body of 100 by 60 points at 10, 10. A letter is 5 points wide and a line 10 high, so a page
 // has 6 lines of 20 letters.
 
-using namespace de;
-using namespace de::test;
+// A namespace of its own, so that section() and rows() are these and not those of support/pages.h.
+namespace de::test::page_golden {
 
 namespace {
 
@@ -28,8 +29,8 @@ SectionProps section(double width = 120, double height = 80) {
     return result;
 }
 
-void check(const std::string& name, Document document) {
-    document.finalSection = ref(section());
+void check(const std::string& name, Document document, const SectionProps& last = section()) {
+    document.finalSection = ref(last);
     FakeShaper shaper;
     golden::check(name, golden::toJson(layoutAll(document, computeDerivedData(document), shaper)));
 }
@@ -114,3 +115,23 @@ TEST_CASE("golden pages: containers, and what stands in for tables, pictures, no
                                   p({r(u"x"), obj(image), r(u"note"), obj(NoteRef{{2}, false})}), chart,
                                   p(u"end"), story(StoryKind::Footnote, p(u"the note"))));
 }
+
+TEST_CASE("golden pages: a row split over pages below a repeated header row, and a page header") {
+    SectionProps headed = section(120, 90); // the same body, 10 points lower
+    headed.marginTop = pt(20);
+    headed.marginHeader = pt(5);
+    headed.headerDefault = StoryId{2};
+    TableProps props = ruled(1);
+    props.marginStart = props.marginEnd = pt(3);
+    // Page 1 has room for three lines of `c`. Page 2 is full of it, so the header row gives way there, and is
+    // back on page 3, where the rest fits below it.
+    check("pages-tables",
+          doc(p(u"a1"),
+              tableOf(props, {30, 50}, with(headerRow(), row(cell(p(u"h1")), cell(p(u"h2")))),
+                      row(cell(rows(u'b', 1)), cell(rows(u'c', 9))),
+                      row(cell(rows(u'd', 1)), cell(rows(u'e', 1)))),
+              p(u"f1"), story(StoryKind::Header, p(u"head"))),
+          headed);
+}
+
+} // namespace de::test::page_golden

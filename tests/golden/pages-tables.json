@@ -1,0 +1,80 @@
+[
+{"page": 1, "width": 120, "height": 90, "body": [10, 20, 100, 60], "header": [10, 5, 100, 10], "blocks": [
+  {"block": "1", "x": 10, "lines": [
+    {"range": "0-2", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "a1"}]}]},
+  {"block": "5", "x": 13, "lines": [
+    {"range": "0-2", "y": 31, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "h1"}]}]},
+  {"block": "7", "x": 43, "lines": [
+    {"range": "0-2", "y": 31, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "h2"}]}]},
+  {"block": "10", "x": 13, "lines": [
+    {"range": "0-2", "y": 42, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b1"}]}]},
+  {"block": "12", "x": 43, "lines": [
+    {"range": "0-3", "y": 42, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "c1"}]},
+    {"range": "3-6", "y": 52, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "c2"}]},
+    {"range": "6-9", "y": 62, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "c3"}]}]},
+  {"block": "19", "x": 10, "region": "header", "lines": [
+    {"range": "0-4", "y": 5, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 20, "text": "head"}]}]}],
+  "cells": [
+    {"table": "2", "row": 0, "column": 0, "rect": [10, 30, 30, 11]},
+    {"table": "2", "row": 0, "column": 1, "rect": [40, 30, 50, 11]},
+    {"table": "2", "row": 1, "column": 0, "rect": [10, 41, 30, 31]},
+    {"table": "2", "row": 1, "column": 1, "rect": [40, 41, 50, 31]}],
+  "lines": [[9.5, 30, 81, 1], [9.5, 30, 1, 11], [39.5, 30, 1, 11], [89.5, 30, 1, 11], [9.5, 41, 81, 1], [9.5, 41, 1, 31], [39.5, 41, 1, 31], [89.5, 41, 1, 31], [9.5, 72, 81, 1]]},
+{"page": 2, "width": 120, "height": 90, "body": [10, 20, 100, 60], "header": [10, 5, 100, 10], "blocks": [
+  {"block": "12", "x": 43, "lines": [
+    {"range": "9-12", "y": 21, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "c4"}]},
+    {"range": "12-15", "y": 31, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "c5"}]},
+    {"range": "15-18", "y": 41, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "c6"}]},
+    {"range": "18-21", "y": 51, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "c7"}]},
+    {"range": "21-24", "y": 61, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "c8"}]}]},
+  {"block": "19", "x": 10, "region": "header", "lines": [
+    {"range": "0-4", "y": 5, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 20, "text": "head"}]}]}],
+  "cells": [
+    {"table": "2", "row": 1, "column": 0, "rect": [10, 20, 30, 51]},
+    {"table": "2", "row": 1, "column": 1, "rect": [40, 20, 50, 51]}],
+  "lines": [[9.5, 20, 81, 1], [9.5, 20, 1, 51], [39.5, 20, 1, 51], [89.5, 20, 1, 51], [9.5, 71, 81, 1]]},
+{"page": 3, "width": 120, "height": 90, "body": [10, 20, 100, 60], "header": [10, 5, 100, 10], "blocks": [
+  {"block": "5", "x": 13, "repeated": true, "lines": [
+    {"range": "0-2", "y": 21, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "h1"}]}]},
+  {"block": "7", "x": 43, "repeated": true, "lines": [
+    {"range": "0-2", "y": 21, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "h2"}]}]},
+  {"block": "12", "x": 43, "lines": [
+    {"range": "24-26", "y": 32, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "c9"}]}]},
+  {"block": "15", "x": 13, "lines": [
+    {"range": "0-2", "y": 43, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "d1"}]}]},
+  {"block": "17", "x": 43, "lines": [
+    {"range": "0-2", "y": 43, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "e1"}]}]},
+  {"block": "18", "x": 10, "lines": [
+    {"range": "0-2", "y": 54, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "f1"}]}]},
+  {"block": "19", "x": 10, "region": "header", "lines": [
+    {"range": "0-4", "y": 5, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 20, "text": "head"}]}]}],
+  "cells": [
+    {"table": "2", "row": 0, "column": 0, "rect": [10, 20, 30, 11], "repeated": true},
+    {"table": "2", "row": 0, "column": 1, "rect": [40, 20, 50, 11], "repeated": true},
+    {"table": "2", "row": 1, "column": 0, "rect": [10, 31, 30, 11]},
+    {"table": "2", "row": 1, "column": 1, "rect": [40, 31, 50, 11]},
+    {"table": "2", "row": 2, "column": 0, "rect": [10, 42, 30, 11]},
+    {"table": "2", "row": 2, "column": 1, "rect": [40, 42, 50, 11]}],
+  "lines": [[9.5, 20, 81, 1], [9.5, 20, 1, 11], [39.5, 20, 1, 11], [89.5, 20, 1, 11], [9.5, 31, 81, 1], [9.5, 31, 1, 11], [39.5, 31, 1, 11], [89.5, 31, 1, 11], [9.5, 42, 81, 1], [9.5, 42, 1, 11], [39.5, 42, 1, 11], [89.5, 42, 1, 11], [9.5, 53, 81, 1]]}
+]
