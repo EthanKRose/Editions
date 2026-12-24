@@ -5,8 +5,10 @@
 #include "app/paragraph_dialog.h"
 #include "app/styles_dialog.h"
 #include "core/commands/styles.h"
+#include "ui/action_cases.h"
 #include "ui/controls.h"
 
+#include <QAbstractSpinBox>
 #include <QAccessible>
 #include <QCheckBox>
 #include <QDialogButtonBox>
@@ -14,7 +16,10 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QLocale>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSet>
+#include <QTabBar>
 #include <QTabWidget>
 
 #include <algorithm>
@@ -688,27 +693,68 @@ private slots:
         }));
     }
 
+    void allFieldsHaveNamesAndAreReachedByTab_data() {
+        QTest::addColumn<QString>("place");
+        QTest::addColumn<QStringList>("fields"); // some of those that have to be reached
+        QTest::addColumn<int>("least");          // of all that are, on all parts of the dialog
+        QTest::newRow("font") << "words" << QStringList{"Size", "Bold"} << 10;
+        QTest::newRow("paragraph") << "words" << QStringList{"Space before", "Position", "Above", "Shading"}
+                                   << 25;
+        QTest::newRow("styles") << "words" << QStringList{"Styles", "Based on"} << 9;
+        QTest::newRow("tableProperties")
+            << "cell" << QStringList{"Table width", "Row height", "Column width", "Above"} << 15;
+        QTest::newRow("pageSetup") << "words"
+                                   << QStringList{"Left margin", "Paper width", "Header from the edge"} << 12;
+        QTest::newRow("insertTable") << "words" << QStringList{"Columns", "Rows"} << 4;
+        QTest::newRow("image") << "picture" << QStringList{"Width", "Height", "Alternative text"} << 6;
+    }
     void allFieldsHaveNamesAndAreReachedByTab() {
-        MainWindow window(mixed());
+        QFETCH(const QString, place);
+        QFETCH(const QStringList, fields);
+        QFETCH(const int, least);
+        MainWindow window(everything(), fakeTools());
         QVERIFY(isReady(window));
-        for (const char* action : {"font", "paragraph", "styles"})
-            QVERIFY(inDialog<QDialog>(window, action, [&](QDialog& dialog) {
-                for (QWidget* each : dialog.findChildren<QWidget*>())
-                    if (each->focusPolicy() & Qt::TabFocus && !each->focusProxy() &&
-                        each->window() == &dialog && !each->objectName().startsWith("qt_"))
-                        QVERIFY2(
-                            !QAccessible::queryAccessibleInterface(each)->text(QAccessible::Name).isEmpty(),
-                            each->metaObject()->className());
+        goTo(window, place);
+        QVERIFY(inDialog<QDialog>(window, QTest::currentDataTag(), [&](QDialog& dialog) {
+            for (QWidget* each : dialog.findChildren<QWidget*>())
+                if (each->focusPolicy() & Qt::TabFocus && !each->focusProxy() && each->window() == &dialog &&
+                    !each->objectName().startsWith("qt_"))
+                    QVERIFY2(!QAccessible::queryAccessibleInterface(each)->text(QAccessible::Name).isEmpty(),
+                             each->metaObject()->className());
+            QSet<const QWidget*> reached;
+            auto* parts = dialog.findChild<QTabWidget*>();
+            for (int part = 0; part < (parts ? parts->count() : 1); ++part) {
+                if (parts) {
+                    parts->setCurrentIndex(part);
+                    parts->tabBar()->setFocus();
+                }
                 const QWidget* first = QApplication::focusWidget();
                 QVERIFY(first);
                 int count = 0;
                 do {
+                    reached += QApplication::focusWidget();
                     QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
                     ++count;
                 } while (QApplication::focusWidget() != first && count < 50);
-                QVERIFY(count > 8 && count < 50);
-                cancel(dialog);
-            }));
+                QVERIFY(count < 50);
+                for (const QWidget* each : dialog.findChildren<QWidget*>()) {
+                    const bool isField =
+                        qobject_cast<const QLineEdit*>(each) || qobject_cast<const QComboBox*>(each) ||
+                        qobject_cast<const QAbstractSpinBox*>(each) || qobject_cast<const QCheckBox*>(each) ||
+                        qobject_cast<const QPushButton*>(each) || qobject_cast<const QListWidget*>(each) ||
+                        qobject_cast<const QPlainTextEdit*>(each);
+                    if (isField && each->isVisible() && each->isEnabled() && !each->focusProxy())
+                        QVERIFY2(reached.contains(each), qPrintable(each->accessibleName()));
+                }
+            }
+            QStringList names;
+            for (const QWidget* each : std::as_const(reached))
+                names += each->accessibleName();
+            for (const QString& name : fields)
+                QVERIFY2(names.contains(name), qPrintable(name + " is not in " + names.join(", ")));
+            QVERIFY2(reached.size() >= least, qPrintable(QString::number(reached.size())));
+            cancel(dialog);
+        }));
     }
 };
 
