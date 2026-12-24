@@ -131,6 +131,9 @@
     {
       "name": "tsan",
       "configurePreset": "tsan",
+      "environment": {
+        "TSAN_OPTIONS": "suppressions=${sourceDir}/tests/tsan.supp"
+      },
       "output": {
         "outputOnFailure": true
       },

@@ -1,0 +1,4 @@
+# Qt is not built for the thread sanitizer, which therefore misses the lock around Qt's queue of events
+# and reports two threads that each put an event there. This leaves out only the memory functions that
+# QtCore calls itself. What our code reads and writes is checked as before.
+called_from_lib:libQt6Core.so
