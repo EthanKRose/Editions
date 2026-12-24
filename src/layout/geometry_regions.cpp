@@ -93,10 +93,15 @@ Geometry::Regions::beyond(std::uint32_t region, std::optional<Emu> from, bool is
 
 // ---- Questions ----
 
-std::optional<Caret> Geometry::hitTest(std::size_t page, Point point) const {
+std::optional<Caret> Geometry::hitTest(std::size_t page, Point point, RegionKind region) const {
     const auto& pages = state_.pages;
     if (page >= pages.size())
         return std::nullopt;
+    if (region != RegionKind::Body) {
+        const std::optional<Alone> alone = aloneAt(page, region);
+        return alone ? Geometry(alone->state).hitTest(0, {point.x, std::min(point.y, alone->end - 1)})
+                     : std::nullopt;
+    }
     std::optional<LineAt> closest = Regions(state_, page).closest(point);
     // Without text on this page, the last line before it, or the next one.
     const auto offer = [&](std::size_t other, std::size_t item) {

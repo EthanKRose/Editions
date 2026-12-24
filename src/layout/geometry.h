@@ -42,13 +42,26 @@ struct PageRect {
     bool operator==(const PageRect&) const = default;
 };
 
+// The part of a page that a click is in, and which header or footer that is.
+struct PageArea {
+    RegionKind kind = RegionKind::Body;
+    std::size_t section = 0; // as headerFooterOf() counts them
+    PagePart part = PagePart::Default;
+    std::optional<StoryId> story = {}; // that a header or footer shows, if there is one
+    bool operator==(const PageArea&) const = default;
+};
+
 // Answers where text is on the pages of a layout, and what text is at a place there (docs/SPEC.md 10). Cheap
 // to make; refers to the state, which must outlive it. Any thread may use it.
 //
 // A caret can stand at the grapheme boundaries of the paragraph's text, but not inside what a field shows,
 // and once where text is hidden. A paragraph that is all hidden has no place: a caret in it is shown at the
 // end of the paragraph before it, or else at the start of the next one, and moves on from there. Opaque
-// blocks have no carets. Positions outside of the body, or on pages that are not laid out yet, are nowhere.
+// blocks have no carets. Positions on pages that are not laid out yet, and in notes, are nowhere.
+//
+// A header or footer is on many pages at once. So the questions take the page that the user is at; the answer
+// is for the one closest to that which shows the story, and says which one it is. The keys stay in the story.
+// What is cut off from it has no place. For the body, that page does not matter.
 //
 // In a table, the text goes on cell by cell, and Up and Down stay in the column. Headers that repeat, and
 // what is in a cell that goes on from the one above it, have no place.
@@ -59,24 +72,29 @@ public:
 
     // The caret closest to a place on a page, which may be outside of the text. A field counts as one: its
     // closer end is taken. On a page without text, the text before it. Empty only if there is no text at all.
-    std::optional<Caret> hitTest(std::size_t page, Point point) const;
+    // In the header or footer if that is the region; empty if the page has none.
+    std::optional<Caret> hitTest(std::size_t page, Point point, RegionKind region = RegionKind::Body) const;
+    // Above the body is the header, and below it the footer, also of a page that has none. Empty if there is
+    // no such page.
+    std::optional<PageArea> areaAt(std::size_t page, Point point) const;
 
     // Without width, as high as the text beside it, or the line if that is empty.
-    std::optional<PageRect> caretRect(const Caret& caret) const;
+    std::optional<PageRect> caretRect(const Caret& caret, std::size_t page = 0) const;
 
     // As high as the lines, from top to bottom. A selected end of a paragraph or line shows as a small
     // rectangle behind the text. None for a caret.
     // If the ends are in different cells of a table, whole cells: those of selectedCells() in core.
     // Only those on the pages from `first` up to but not including `last`.
     std::vector<PageRect> selectionRects(const Selection& selection, std::size_t first = 0,
-                                         std::size_t last = std::numeric_limits<std::size_t>::max()) const;
+                                         std::size_t last = std::numeric_limits<std::size_t>::max(),
+                                         std::size_t page = 0) const;
 
     // Where a key takes the caret. `wantedX` is for Up and Down: the x on the page to stay close to, which
     // the caller keeps while these keys follow one another. The same caret if there is nowhere to go.
     //
     // Left and Right visit each caret of a line once, from one end to the other, also in mixed directions. At
     // its end they go on to the line that follows in the direction of the paragraph.
-    Caret moveCaret(const Caret& caret, Move move, Emu wantedX = 0) const;
+    Caret moveCaret(const Caret& caret, Move move, Emu wantedX = 0, std::size_t page = 0) const;
 
     // All the text of the cell after or before this place in the innermost table there, in reading order. Of
     // merged cells only the first counts. Empty outside of a table, and at its last or first cell.
@@ -90,6 +108,14 @@ private:
     };
     class LineView;
     class Regions;
+    // A header or footer as the only page of a document, whose body it is. All questions are answered there.
+    struct Alone {
+        LayoutState state;
+        std::size_t page = 0; // that it is on
+        Emu end = 0;          // of what shows of it
+    };
+    std::optional<Alone> aloneAt(std::size_t page, RegionKind kind) const; // none if the page has none
+    std::optional<Alone> aloneWith(BlockId block, std::size_t page) const; // none for the body
 
     std::optional<std::size_t> leafOf(BlockId block) const;
     std::optional<LineAt> lineOf(const Caret& caret) const;

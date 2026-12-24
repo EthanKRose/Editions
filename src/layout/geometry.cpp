@@ -125,7 +125,24 @@ std::optional<Geometry::LineAt> Geometry::lineOf(std::size_t leaf, const Caret& 
 
 // ---- Questions ----
 
-std::optional<PageRect> Geometry::caretRect(const Caret& asked) const {
+namespace {
+
+// Where that is on this page, if something of it is above `end`.
+std::optional<PageRect> shownPart(PageRect rect, std::size_t page, Emu end) {
+    if (rect.rect.y >= end)
+        return std::nullopt;
+    rect.page = page;
+    rect.rect.height = std::min(rect.rect.height, end - rect.rect.y);
+    return rect;
+}
+
+} // namespace
+
+std::optional<PageRect> Geometry::caretRect(const Caret& asked, std::size_t nearPage) const {
+    if (const std::optional<Alone> alone = aloneWith(asked.position.block, nearPage)) {
+        std::optional<PageRect> result = Geometry(alone->state).caretRect(asked);
+        return result ? shownPart(*result, alone->page, alone->end) : std::nullopt;
+    }
     const Caret caret = shown(asked);
     const std::optional<LineAt> at = lineOf(caret);
     if (!at)
@@ -135,7 +152,15 @@ std::optional<PageRect> Geometry::caretRect(const Caret& asked) const {
 }
 
 std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::size_t firstPage,
-                                               std::size_t lastPage) const {
+                                               std::size_t lastPage, std::size_t nearPage) const {
+    if (const std::optional<Alone> alone = aloneWith(selection.anchor.block, nearPage)) {
+        std::vector<PageRect> shown;
+        if (alone->page >= firstPage && alone->page < lastPage)
+            for (const PageRect& each : Geometry(alone->state).selectionRects(selection))
+                if (const auto rect = shownPart(each, alone->page, alone->end))
+                    shown.push_back(*rect);
+        return shown;
+    }
     Position from = selection.anchor, to = selection.head;
     std::optional<std::size_t> first = leafOf(from.block), last = leafOf(to.block);
     if (!first || !last || from == to)
@@ -194,7 +219,9 @@ std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::
     return result;
 }
 
-Caret Geometry::moveCaret(const Caret& asked, Move move, Emu wantedX) const {
+Caret Geometry::moveCaret(const Caret& asked, Move move, Emu wantedX, std::size_t nearPage) const {
+    if (const std::optional<Alone> alone = aloneWith(asked.position.block, nearPage))
+        return Geometry(alone->state).moveCaret(asked, move, wantedX);
     const Caret caret = shown(asked);
     const std::optional<LineAt> at = lineOf(caret);
     switch (move) {

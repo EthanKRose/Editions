@@ -103,6 +103,7 @@ if(BUILD_TESTING)
         tests/unit/layout/derived_data_test.cpp
         tests/unit/layout/fake_shaper_test.cpp
         tests/unit/layout/flow_cache_test.cpp
+        tests/unit/layout/geometry_header_test.cpp
         tests/unit/layout/geometry_table_test.cpp
         tests/unit/layout/geometry_test.cpp
         tests/unit/layout/golden_test.cpp
