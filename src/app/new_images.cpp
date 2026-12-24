@@ -74,13 +74,13 @@ QStringList localFiles(const QMimeData& data) {
     return result;
 }
 
-std::vector<std::byte> copiedBytes(const QMimeData& data) {
+std::optional<std::vector<std::byte>> copiedBytes(const QMimeData& data) {
     const QStringList formats = pictureFormats(data);
     if (formats.isEmpty())
         return {};
     const QByteArray bytes = data.data(formats.front());
     const auto* first = reinterpret_cast<const std::byte*>(bytes.constData());
-    return {first, first + bytes.size()};
+    return std::vector<std::byte>(first, first + bytes.size());
 }
 
 } // namespace de

@@ -134,9 +134,9 @@ bool PageCanvas::pastePicture() {
     const Selection place = session_.editor().selection();
     if (hasPicture(*offered)) {
         const QString name = tr("the picture on the clipboard");
-        if (std::vector<std::byte> bytes = copiedBytes(*offered); !bytes.empty()) {
+        if (std::optional<std::vector<std::byte>> bytes = copiedBytes(*offered)) {
             const Result<Image> made =
-                newImage(std::move(bytes), roomAt(endsOf(*session_.layout().state().leaves, place).first));
+                newImage(*std::move(bytes), roomAt(endsOf(*session_.layout().state().leaves, place).first));
             if (made.ok())
                 insertAt(place, {made.value()});
             else

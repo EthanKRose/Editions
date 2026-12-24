@@ -8,6 +8,7 @@
 #include <QStringList>
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 class QMimeData;
@@ -31,7 +32,8 @@ Result<Transaction> insertAll(const EditContext& context, const std::vector<Imag
 bool hasPicture(const QMimeData& data);
 // The files on this computer. Not those of a network share, where Windows would log in, nor web addresses.
 QStringList localFiles(const QMimeData& data);
-// The bytes of a picture in one of our formats, as another program has left them. Empty if there are none.
-std::vector<std::byte> copiedBytes(const QMimeData& data);
+// The bytes of a picture that another program offers in one of our formats; it can break its word, and then
+// they are empty. Nothing if it offers none.
+std::optional<std::vector<std::byte>> copiedBytes(const QMimeData& data);
 
 } // namespace de

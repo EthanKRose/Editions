@@ -216,6 +216,25 @@ template <class Widget> Widget& field(QWidget& dialog, const char* name) {
     qFatal("no field %s", name);
 }
 
+// Names a PNG but gives no bytes, and beside it something that Qt would decode.
+class PromisedPng : public QMimeData {
+public:
+    explicit PromisedPng(int* asked) : asked_(asked) {}
+    QStringList formats() const override { return {"image/png", "image/tiff", "application/x-qt-image"}; }
+    bool hasFormat(const QString& format) const override { return formats().contains(format); }
+
+protected:
+    QVariant retrieveData(const QString& format, QMetaType /*type*/) const override {
+        if (format != "application/x-qt-image")
+            return QByteArray();
+        ++*asked_;
+        return quarters(9, 9);
+    }
+
+private:
+    int* asked_;
+};
+
 class PaintWatcher : public QObject {
 public:
     bool eventFilter(QObject* watched, QEvent* event) override {
@@ -595,6 +614,17 @@ private slots:
         press(window, "paste");
         QCOMPARE(countOf(window), std::size_t{1});
         QVERIFY(status(window).startsWith("Not inserted: the picture on the clipboard."));
+    }
+
+    void noOtherDecoderIsAskedForAFormatThatIsEmpty() {
+        MainWindow window(paper(p()), fakeTools());
+        QVERIFY(isReady(window));
+        int asked = 0;
+        QGuiApplication::clipboard()->setMimeData(new PromisedPng(&asked));
+        press(window, "paste");
+        QTRY_VERIFY(status(window).startsWith("Not inserted: the picture on the clipboard."));
+        QCOMPARE(asked, 0);
+        QCOMPARE(countOf(window), std::size_t{0});
     }
 
     void filesOnTheClipboardAreInserted() {
