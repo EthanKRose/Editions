@@ -173,6 +173,17 @@ TEST_CASE("a reference that flips ends with the number of the final pages") {
     CHECK(textOn(shown.state, 9) == "target");
 }
 
+TEST_CASE("a count in a header that flips keeps the room of the longer number") {
+    // With VIII the header has two lines and the body needs nine pages; with IX one, and eight are enough.
+    const Document document = inSection(
+        doc(rows(88), story(StoryKind::Header, p({r(u"xxxxxxxx xxxxxxxx "), countField(u"\\* ROMAN")}))),
+        with(headed(), &SectionProps::headerDefault, StoryId{2}));
+    const Settled shown = settled(document);
+    CHECK(shown.passes <= LayoutPasses::most);
+    CHECK(shown.state.pages.size() == 9);
+    CHECK(shown::header(shown.state, 0) == "xxxxxxxx xxxxxxxx @5 IX@15");
+}
+
 TEST_CASE("after five passes the numbers are those of the pages, whatever is still to move") {
     // Each section begins with a reference to the end of the one before. Its second digit takes a line more,
     // which moves the end of this section to a next page, and so on: a pass for each section.
