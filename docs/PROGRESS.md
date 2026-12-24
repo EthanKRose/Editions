@@ -1,7 +1,7 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, planned in `docs/plans/M3.md`. M2 is finished and tagged `m2`.
-**Current task:** M3.3, tables: written; the fixes from its review are being made. Then M3.4
+**Current task:** M3.4, headers, footers and page numbers. M3.1 to M3.3 are written; the check of the last table fixes is running
 **Last verified commit:** a244ada (end of M2; CI run 51338550660, all six jobs)
 **Next action:** go on with `docs/plans/M3.md` on the branch `m3-everyday-formatting`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
 
@@ -99,6 +99,7 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Known problems
 
+- In a table of 1,600 rows with fitted columns, the first key that changes all columns takes 22 ms; the others stay below 16 ms (p95 14.9).
 - With tracking on, a section whose own break is marked as deleted can lose a header that only a tracked new break had brought, until the changes are accepted or rejected (header law, seeds 122415231 and 122419766). Decide in M6.
 - A pasted section often loses a header of its own; the paste reports it (SPEC 5.5).
 - One table row is one step of layout: in a cell of 10,000 paragraphs a key takes 0.1 s and opening it 0.7 s.

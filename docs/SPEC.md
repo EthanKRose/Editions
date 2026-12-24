@@ -594,7 +594,8 @@ Available body height only shrinks while a region is filled, and refused lines a
 - Header rows repeat on each page. They are dropped if they take more than half the region.
 - If a row does not fit on a new page below the repeated header, the header is dropped for that page. If the row still does not fit, it is split, even if it is `cantSplit`.
 - `TableGrid` turns `vMerge` cells into rectangles. A vertical merge's content is one flow across its rows; missing height is added to the last row. If a page break falls inside, the break state of the merged cell continues in the next row part.
-- **Borders:** a cell's own border beats the table's, also if it is "none". Of two cells the heavier wins: lines times the number of the style, then the order of the style list, then the darker color, then the first. Borders beside a cell take no room; those above a row are in the row.
+- **Borders:** a cell's own border beats the table's, also if it is "none". Of two cells the heavier wins: lines times the number of the style, then the order of the style list, then the width, then the darker color, then the first. Borders beside a cell take no room; those above a row are in the row.
+- Space before a paragraph and cell margins that are higher than the page give way to the text, as in the body.
 - In cells, page breaks and the rules for keeping lines together do not count. If all rows are headers, none repeat.
 - Nested tables use the same code. A row's height never depends on later pages.
 
@@ -668,7 +669,7 @@ struct LayoutState { DocumentRef doc; std::vector<Ref<PageLayout>> pages; TableW
 - **No provisional page.** If the budget ends before the edited page is reached, the UI thread goes on up to that page. Typing is then slower but correct. This is rare: lines of unchanged paragraphs come from the shared store, so a key on the last pages right after one that moves all lines takes 3 ms on 99 pages. The known exception is a key far down within the first quarter of a second after a style change: 195 ms, because every line is new. To be measured again when tables arrive (M3).
 - If one paragraph needs more than the budget, the UI thread finishes that paragraph anyway. Typing is then slower but correct.
 - Pages not yet recomputed are shown in their old form. If the user acts on one (click, caret move), the UI thread lays out up to it with a wait cursor after 200 ms.
-- Each thread has its own shaper. The broken lines are shared, in a `LineStore` protected by a mutex held only for lookup and insert, limited to 128 MB. When it is full, lines go that the newest document does not have; if that is not enough, new lines are not kept, so a pass over a larger document shapes what does not fit.
+- Each thread has its own shaper. The broken lines are shared, in a `LineStore` protected by a mutex held only for lookup and insert, limited to 128 MB. When it is full, lines go that the newest document does not have; if that is not enough, new lines are not kept, so a pass over a larger document shapes what does not fit. The shaped text of table cells is kept as well (`ShapedStore`, about 32 MB), and lines know in which other widths they stay the same, so that a column that gets wider costs little.
 - Use `std::jthread`. Do not use `std::atomic<std::shared_ptr>`: the current Apple toolchain rejects it. Use a mutex.
 
 ## 8. Files (`src/io`)
