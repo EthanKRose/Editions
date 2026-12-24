@@ -101,9 +101,8 @@ Result<PreparedSlice> prepareSlice(
 //   there is none (joinOf). The text behind the caret goes on after an open end; otherwise it is, even if
 //   empty, a paragraph of its own.
 // - Cells, copied as selectedCells() says, fill those of a table one by one, from the first that the
-// selection
-//   touches on, and the table gets the rows and columns that are missing. An Error says so if they are merged
-//   in different ways.
+//   selection touches on, and the table gets the rows and columns that are missing. An Error says so if they
+//   are merged in different ways.
 // With tracking on, what is pasted is marked as inserted, behind the old text, which is marked as deleted
 // (SPEC 6.4). Containers and opaque blocks cannot be marked: they are left out, and the blocks in them are
 // pasted.

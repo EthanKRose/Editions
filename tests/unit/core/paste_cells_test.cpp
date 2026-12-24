@@ -152,24 +152,26 @@ TEST_CASE("empty cells over empty cells change nothing") {
 }
 
 TEST_CASE("cells are pasted within the limits") {
-    const auto resultOf = [](std::size_t columns, const Table& source) {
+    const auto resultOf = [](std::size_t columns, const Table& source, std::size_t rows = 1) {
         std::vector<Block> list;
         Table wide;
-        Row row;
         std::uint64_t id = 1;
         wide.id = {id++};
-        row.id = {id++};
-        for (std::size_t i = 0; i < columns; ++i) {
-            wide.grid.push_back(fromPoints(1));
-            Cell each = cell(p());
-            each.id = {id++};
-            Paragraph inside = p();
-            inside.id = {id++};
-            each.children = blocks(inside);
-            row.cells.push_back(ref(each));
+        wide.grid.assign(columns, fromPoints(1));
+        for (std::size_t i = 0; i < rows; ++i) {
+            Row row;
+            row.id = {id++};
+            for (std::size_t j = 0; j < columns; ++j) {
+                Cell each = cell(p());
+                each.id = {id++};
+                Paragraph inside = p();
+                inside.id = {id++};
+                each.children = blocks(inside);
+                row.cells.push_back(ref(each));
+            }
+            wide.rows.push_back(ref(row));
         }
         const Position last{{id - 1}, 0};
-        wide.rows = {ref(row)};
         Paragraph behind = p();
         behind.id = {id};
         Editor editor(doc(wide, behind));
@@ -186,6 +188,12 @@ TEST_CASE("cells are pasted within the limits") {
     Table high = two;
     high.rows.assign(102, ref(row(cell(p(u"x")), cell(p(u"y")))));
     CHECK(resultOf(1000, high) == "the table would get too many new cells");
+    Table wide = two;
+    Row sixty;
+    sixty.cells.assign(60, ref(cell(p(u"x"))));
+    wide.rows = {ref(sixty)};
+    CHECK(resultOf(1, wide, 1000) == "done");
+    CHECK(resultOf(1, wide, 2000) == "the table would get too many new cells"); // in the old rows
 }
 
 } // namespace de::test::paste_cells

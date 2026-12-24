@@ -1,5 +1,6 @@
 #include "core/commands/paste_cells.h"
 
+#include "core/base/document_limits.h"
 #include "core/commands/cell_selection.h"
 #include "core/commands/draft.h"
 #include "core/commands/revisions.h"
@@ -218,18 +219,21 @@ private:
 // The table with the rows and columns that are missing. The area is one cell at its last row and column.
 Result<Table> grown(const EditContext& context, TableArea area, std::size_t rows, std::size_t columns) {
     const std::size_t oldRows = area.table->rows.size(), oldColumns = area.table->grid.size();
+    const std::size_t newRows = rows - std::min(rows, oldRows);
+    const std::size_t newColumns = columns - std::min(columns, oldColumns);
+    // Too many columns are refused below, by their own name.
+    if (oldRows * newColumns + newRows * (oldColumns + newColumns) > maxNewTableCells &&
+        columns <= DocumentLimits().tableColumns)
+        return Error{ErrorCode::LimitExceeded, "the table would get too many new cells", "paste"};
     Table result = *area.table;
-    if (columns > oldColumns) {
+    if (newColumns > 0) {
         area.firstColumn = oldColumns - 1;
         area.endColumn = oldColumns;
-        Result<Table> wider = withNewColumns(context, area, false, columns - oldColumns);
+        Result<Table> wider = withNewColumns(context, area, false, newColumns);
         if (!wider)
             return wider.error();
         result = std::move(wider).value();
     }
-    const std::size_t newRows = rows - std::min(rows, oldRows);
-    if (newRows * result.grid.size() > maxNewTableCells)
-        return Error{ErrorCode::LimitExceeded, "the table would get too many new cells", "paste"};
     if (newRows > 0) {
         area.table = std::make_shared<const Table>(std::move(result));
         area.firstRow = oldRows - 1;
