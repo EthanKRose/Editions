@@ -34,6 +34,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -351,17 +352,22 @@ public:
 
     // Into the text paragraph that is nearest to this part of the document, which comes into view first.
     void goTo(double part) {
-        std::vector<Ref<Paragraph>> all;
-        const Document& document = window_.session().editor().document();
-        for (const Block& each : body(document))
-            if (const auto* held = std::get_if<Ref<Paragraph>>(&each); held && (*held)->text.size() > 200)
+        goAmong(part, [](const Paragraph& each) { return each.text.size() > 200; });
+    }
+    void goToListItem(double part) {
+        goAmong(part, [](const Paragraph& each) { return each.props->numbering.has_value(); });
+    }
+
+    // Into the middle of a table whose columns fit what is in them, as they do in a new one.
+    void goToCell(double part) {
+        std::vector<Ref<Table>> all;
+        for (const Block& each : body(window_.session().editor().document()))
+            if (const auto* held = std::get_if<Ref<Table>>(&each);
+                held && !(*held)->props->fixedLayout.value_or(false))
                 all.push_back(*held);
-        const Paragraph& chosen = *all[static_cast<std::size_t>(part * static_cast<double>(all.size() - 1))];
-        const Position place{chosen.id, static_cast<std::uint32_t>(chosen.text.size() / 2)};
-        if (!window_.session().editor().setSelection({place, place}).ok())
-            fail("no such place");
-        press(Qt::Key_X, QStringLiteral("x"));
-        waitForLayout();
+        const Table& chosen = *all.at(static_cast<std::size_t>(part * static_cast<double>(all.size() - 1)));
+        const Row& row = *chosen.rows[chosen.rows.size() / 2];
+        put({std::get<Ref<Paragraph>>(row.cells[1]->children.at(0))->id, 0});
     }
 
     // Into the middle cell of a row of the table that the document begins with.
@@ -369,11 +375,7 @@ public:
         const Document document = window_.session().editor().document();
         const auto& rows = std::get<Ref<Table>>(body(document).at(0))->rows;
         const Row& row = *rows[static_cast<std::size_t>(part * static_cast<double>(rows.size() - 1))];
-        const Position place{std::get<Ref<Paragraph>>(row.cells[1]->children.at(0))->id, 0};
-        if (!window_.session().editor().setSelection({place, place}).ok())
-            fail("no such cell");
-        press(Qt::Key_X, QStringLiteral("x"));
-        waitForLayout();
+        put({std::get<Ref<Paragraph>>(row.cells[1]->children.at(0))->id, 0});
     }
 
     // Into the header of the page in view, a new one the first time.
@@ -432,6 +434,26 @@ public:
         return result;
     }
 
+    // The same at 60 frames a second, so that the pictures come meanwhile. What the window does before the
+    // next frame counts too, but not the pause.
+    std::vector<double> scrollSteadily() {
+        QScrollBar& bar = *canvas().verticalScrollBar();
+        bar.setValue(0);
+        std::vector<double> result;
+        while (bar.value() < bar.maximum()) {
+            const auto start = Clock::now();
+            double busy = frame([&] { bar.setValue(bar.value() + 400); });
+            while (since(start) < 16) {
+                const auto turn = Clock::now();
+                QCoreApplication::processEvents();
+                busy += since(turn);
+                std::this_thread::sleep_for(std::chrono::microseconds{500});
+            }
+            result.push_back(busy);
+        }
+        return result;
+    }
+
     // All that is in the window at a sharp zoom, drawn from nothing.
     std::vector<double> redraw(int count) {
         std::vector<double> result;
@@ -457,6 +479,22 @@ public:
     }
 
 private:
+    void put(const Position& place) {
+        if (!window_.session().editor().setSelection({place, place}).ok())
+            fail("no such place");
+        press(Qt::Key_X, QStringLiteral("x"));
+        waitForLayout();
+    }
+    void goAmong(double part, const std::function<bool(const Paragraph&)>& isWanted) {
+        std::vector<Ref<Paragraph>> all;
+        for (const Block& each : body(window_.session().editor().document()))
+            if (const auto* held = std::get_if<Ref<Paragraph>>(&each); held && isWanted(**held))
+                all.push_back(*held);
+        const Paragraph& chosen =
+            *all.at(static_cast<std::size_t>(part * static_cast<double>(all.size() - 1)));
+        put({chosen.id, static_cast<std::uint32_t>(chosen.text.size() / 2)});
+    }
+
     Clock::time_point start_ = Clock::now(); // before the window is made
     MainWindow window_;
     PaintCounter paints_;
@@ -518,6 +556,20 @@ int main(int argc, char** argv) try {
     for (const auto& [name, part] : {std::pair{"beginning", 0.0}, {"end", 1.0}}) {
         view.goToHeader(part);
         bench.add(std::string("header, key, ") + name, view.type(50));
+    }
+
+    for (const int zoom : {100, 200}) {
+        View mixed(document); // which has decoded no picture yet
+        const std::string at = std::to_string(zoom) + "%, ";
+        mixed.canvas().setZoom(zoom / 100.0);
+        mixed.waitForLayout();
+        bench.add(at + "scroll while pictures come", mixed.scrollSteadily());
+        for (const auto& [name, part] : {std::pair{"beginning", 0.0}, {"middle", 0.5}, {"end", 1.0}}) {
+            mixed.goToCell(part);
+            bench.add(at + "key, cell, " + name, mixed.type(50));
+            mixed.goToListItem(part);
+            bench.add(at + "key, list item, " + name, mixed.type(50));
+        }
     }
 
     View bordered(documents.borderedPage());
