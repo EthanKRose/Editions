@@ -64,6 +64,17 @@ TEST_CASE("a declaration of a namespace ends with its element") {
     CHECK(first.next().namespaceUri() == "urn:1");
 }
 
+TEST_CASE("an element tells which namespaces it declares") {
+    const auto document = parseXml(
+        R"(<w:a xmlns:w="urn:w" mc:Ignorable="x" xmlns:mc="urn:mc" xmlns="urn:d&amp;"><b xmlns=""/><c/></w:a>)");
+    REQUIRE(document.ok());
+    const de::XmlElement a = document.value().root();
+    CHECK(a.declarations() ==
+          std::vector<de::NamespaceBinding>{{"w", "urn:w"}, {"mc", "urn:mc"}, {"", "urn:d&"}});
+    CHECK(a.firstChild().declarations() == std::vector<de::NamespaceBinding>{{"", ""}});
+    CHECK(a.firstChild().next().declarations().empty());
+}
+
 TEST_CASE("attributes have the namespace of their own prefix only") {
     const auto document =
         parseXml(R"(<w:p xmlns="urn:d" xmlns:w="urn:w" w:val="a&amp;b" val="c" xml:space="preserve"/>)");

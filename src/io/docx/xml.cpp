@@ -167,6 +167,14 @@ std::vector<XmlAttribute> XmlElement::attributes() const {
     return result;
 }
 
+std::vector<NamespaceBinding> XmlElement::declarations() const {
+    std::vector<NamespaceBinding> result;
+    if (scope_ != outer_)
+        for (const auto& [prefix, uri] : scope_->bindings)
+            result.push_back({std::string(prefix), std::string(uri)});
+    return result;
+}
+
 std::optional<std::string_view> XmlElement::attribute(std::string_view namespaceUri,
                                                       std::string_view localName) const {
     for (const pugi::xml_attribute attribute : nodeOf(node_).attributes()) {

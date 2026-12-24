@@ -43,7 +43,10 @@ public:
     XmlElement next() const;
     XmlElement child(std::string_view namespaceUri, std::string_view localName) const; // the first such one
 
-    std::vector<XmlAttribute> attributes() const;
+    std::vector<XmlAttribute> attributes() const; // without the declarations
+    // The namespaces that the element itself declares, in the order of the file. The default one has no
+    // prefix, and no URI either where it ends.
+    std::vector<NamespaceBinding> declarations() const;
     // An attribute without a prefix is in no namespace, whatever its element is in.
     std::optional<std::string_view> attribute(std::string_view namespaceUri,
                                               std::string_view localName) const;
