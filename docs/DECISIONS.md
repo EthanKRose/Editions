@@ -94,3 +94,5 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-23 | New documents kern text from 1 point on | Current versions of Word name a kerning limit in their own defaults, and text looks better |
 | 2026-12-23 | Small capitals are drawn at 80% of the size | LibreOffice does it so; Word's factor is not documented. Compare in M4 |
 | 2026-12-23 | Some borders are drawn plainer: Thick is one line, Double and Triple have equal lines and gaps, corners of patterns are not aligned | Few cases in the painter; nobody has missed them yet |
+| 2026-12-23 | A selection between two cells of a table acts on whole cells, and Delete empties them but leaves the table | What is changed must be what the screen shows as selected; Word does the same |
+| 2026-12-23 | With changes pending, text in a section whose own break is marked as deleted may show no header | Which headers a section has is not tracked. Taking the header over at once would make rejecting inexact. Look at it again in M6 |

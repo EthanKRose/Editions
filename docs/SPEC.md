@@ -300,6 +300,7 @@ Mapping is still used for positions outside the document: other views' selection
 - **Input methods** may replace a range inside a grapheme cluster: such a range snaps only out of surrogate pairs. Everything else snaps to whole clusters.
 - A selection that contains a whole table, `Wrapper` or `FieldBlock` removes it. The paragraphs on both sides are then joined if they have the same parent.
 - When a deleted paragraph mark has nothing to join with, the edge rules in 6.5 apply. Tracked and untracked deletion call the same function for this.
+- **A selection between two cells of one table** means the whole cells of the rectangle that the screen shows. Deleting empties them, typing and pasting put the new content in the first one, copying takes them as a table, formatting and the looks for the toolbar cover them only. Page and section breaks are refused there, as in any cell. Comments take the text from start to end. A selection that begins or ends outside the table means text.
 - **Table commands (P)** work on the innermost table that holds both ends of the selection, and on the rows and columns the selection touches; without such a table they do nothing. As many rows or columns are inserted as are touched, but only one if both ends of the selection are in the same cell, also when that cell is merged. New rows and columns copy the properties of the touched row or column they are next to, without content or tracking. A row inserted above a header row is a header row too, so that the header still starts at the top; any other new row is not; an insertion inside a merge extends the merge. Inserting columns keeps the width of the table by scaling the columns; deleting them makes it narrower. Deleting all rows or all columns removes the table. A new table goes in place of an empty paragraph's position or between the two halves of a split one, has columns of equal width that fill the space available there, and is refused inside an inline content control.
 - **Inside an inline content control,** Enter and the paragraph ends of a paste become line breaks, and pasted tables become text, because such a control cannot span paragraphs.
 - **Size limits.** Commands that nest tables, add columns or insert images enforce `DocumentLimits` (block nesting, table columns, image size; same values as in 8.6) and refuse with a message at that moment, not at the next save.
@@ -314,7 +315,7 @@ A `Slice` holds blocks, open ends, its own anchors, and the styles, numbering de
 | Note references | The note story is copied under a new ID. Where notes are not allowed (headers, notes, comments), the reference is removed |
 | Styles, numbering | From another document: an existing one with the same name is used, otherwise the definition is added with what it is based on |
 | Field markers | Within one document, complete groups get a new `PairId`; incomplete groups lose their markers and keep their text. In another document all markers go and the text stays, because their XML can hold deleted text and names; this is reported |
-| Section breaks | Removed where rule 3 of 4.3 forbids them |
+| Section breaks | Removed where rule 3 of 4.3 forbids them. The text before and behind the caret keeps its headers. The first pasted section shows those of the text before; a pasted section keeps one of its own only for the kinds that the section behind names itself, or where it is the same one. Others are dropped and reported |
 | Bookmarks; comments | Kept only if the name is not in the document, ignoring case, and a dropped one is reported. A hidden one (name starts with `_`) whose name is taken gets a new name instead, together with the pasted fields and links that refer to it. A field or link from another document that refers to a hidden bookmark which is not pasted along gets an unused name too, so it shows the missing target instead of a wrong one; `_top`, the start of the document in Word, stays. From another document, a name that something in the target only refers to counts as taken as well; within one document it does not, so that cut and paste keeps references. Comments are copied as new threads, and dropped and reported where none may be (6.2) |
 | Opaque content | Pasted within the same document, in any story (8.4). Elsewhere dropped with a status message, because it depends on parts of its package |
 | Tables without rows | Dropped with a status message |
@@ -431,7 +432,7 @@ The author name is a setting. **(P)** It is asked for when tracking or commentin
 
 **Not tracked:** widths of tables and columns, which headers and footers a section has, whether even pages have their own, styles, and the size and alternative text of pictures. Rejecting the changes of a section keeps its headers and footers.
 
-**When two sections become one,** by deletion, accepting or rejecting, the one that stays names the headers and footers it showed before, its own or inherited. One exception: if only a tracked inserted break named a header and that break goes, the header is kept only if no other section names it. A story that no section names goes. Commands for a caret in a header that several sections show need the number of the section on that page.
+**When two sections become one,** by deletion, accepting or rejecting, the one that stays names the headers and footers it showed before, its own or inherited. One exception: if only a tracked inserted break named a header and that break goes, the header is kept only if no other section names it; this holds when rejecting, and for a section whose own end is marked as deleted. A story that no section names goes. Commands for a caret in a header that several sections show need the number of the section on that page.
 
 ### 6.5 Accept and reject
 
@@ -542,7 +543,9 @@ FlowResult flowBlock(const Block&, const BreakState& from, Region&, Emu y, FlowC
 
 `Fragment` is an immutable tree of positioned lines, rows, cells, images and placeholders. Each keeps its `BlockId` and text range, which serve hit-testing, caret geometry and painting.
 
-**In M2** nothing nests on a page yet, so its items are a flat list of paragraphs and opaque boxes, `Builder::step()` places one of them, and a checkpoint holds the block ID, the text offset and the count of numbered notes before it. `flowBlock`, `BreakState` and the tree of fragments come with tables in M3.
+**In M2** nothing nests on a page yet, so its items are a flat list of paragraphs and opaque boxes, `Builder::step()` places one of them, and a checkpoint holds the block ID, the text offset and the count of numbered notes before it. 
+
+**Since M3** a page has flat lists of fragments, cells and border lines, each at its place on the page; a cell names the cell around it. Painting and clicks so need no recursion; layout recurses, bounded by `DocumentLimits::blockNesting`. A table row is the unit of paging, of remembering and of comparing, and `BreakState` says for each cell where it goes on.
 
 **Page builder.** For each page: choose the section's page template; lay out header and footer into their regions (a tall header pushes the body down); create one body region per column; flow blocks region by region. A page is finished when its last region is full or a page or section break is reached.
 
@@ -591,6 +594,8 @@ Available body height only shrinks while a region is filled, and refused lines a
 - Header rows repeat on each page. They are dropped if they take more than half the region.
 - If a row does not fit on a new page below the repeated header, the header is dropped for that page. If the row still does not fit, it is split, even if it is `cantSplit`.
 - `TableGrid` turns `vMerge` cells into rectangles. A vertical merge's content is one flow across its rows; missing height is added to the last row. If a page break falls inside, the break state of the merged cell continues in the next row part.
+- **Borders:** a cell's own border beats the table's, also if it is "none". Of two cells the heavier wins: lines times the number of the style, then the order of the style list, then the darker color, then the first. Borders beside a cell take no room; those above a row are in the row.
+- In cells, page breaks and the rules for keeping lines together do not count. If all rows are headers, none repeat.
 - Nested tables use the same code. A row's height never depends on later pages.
 
 ### 7.8 Page numbers and convergence
