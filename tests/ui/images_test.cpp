@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QDebug>
 #include <QDoubleSpinBox>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
@@ -398,10 +399,14 @@ private slots:
             return true;
         };
         QTRY_VERIFY_WITH_TIMEOUT(areShown(), 30'000);
+        // areShown() paints for itself, and so can see the last picture before the window has painted it.
+        window.canvas().viewport()->repaint();
         PaintWatcher watcher;
         window.canvas().viewport()->installEventFilter(&watcher);
         QTest::qWait(500);
-        QVERIFY(watcher.painted.isEmpty());
+        QString painted;
+        QDebug(&painted) << watcher.painted << "and the last picture is at" << imageArea(window, 9);
+        QVERIFY2(watcher.painted.isEmpty(), qPrintable(painted));
         QVERIFY(areShown());
         // To the edges: a neighbor that had to go must not leave a grey line where it was touched.
         const QImage view = shown(window);
