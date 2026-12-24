@@ -97,8 +97,8 @@ void PageCanvas::loadNext() {
 void PageCanvas::insertReady() {
     if (holds_ > 0)
         return;
-    if (ready_)
-        insertArrival(*std::exchange(ready_, {}));
+    if (std::optional<NewImages> ready = std::exchange(ready_, {}))
+        insertArrival(*std::move(ready));
     loadNext();
 }
 

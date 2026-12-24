@@ -371,7 +371,7 @@ private slots:
         window.canvas().setZoom(PageCanvas::minZoom); // both are visible
         open(window);
         look(window, "a", "6000 matches");
-        QCOMPARE(window.canvas().markedCount(), std::size_t{2 * 2000});
+        QCOMPARE(window.canvas().markedCount(), std::size_t{4000});
     }
 
     void aMatchInAHeaderIsShown() {

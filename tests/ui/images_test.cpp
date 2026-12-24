@@ -577,7 +577,7 @@ private slots:
     }
 
     void oneInsertionHasALimit() {
-        QCOMPARE(mostInsertedBytes, std::size_t{1} << 30); // SPEC 10
+        QCOMPARE(mostInsertedBytes, std::size_t{1'073'741'824}); // SPEC 10
         Files files;
         const Bytes small = bytesOf(quarters(20, 20), "png"), large = bytesOf(quarters(300, 200), "bmp");
         const std::size_t most = small.size() * 2;
