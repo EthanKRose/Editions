@@ -86,6 +86,7 @@ TEST_CASE("the first page of a section, and even pages, can have others") {
     const auto headers = [](const Document& each) {
         const LayoutState state = laidOut(each);
         std::vector<std::string> result;
+        result.reserve(state.pages.size());
         for (std::size_t page = 0; page < state.pages.size(); ++page)
             result.push_back(header(state, page));
         return result;
@@ -169,6 +170,7 @@ TEST_CASE("a header holds tables and all else that the body does") {
     CHECK(page.body.rect.y == pt(79));
     const auto regionsOf = [](const auto& list) {
         std::vector<RegionKind> result;
+        result.reserve(list.size());
         for (const auto& each : list)
             result.push_back(each.region);
         return result;

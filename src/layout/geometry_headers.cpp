@@ -49,7 +49,7 @@ std::optional<Geometry::Alone> Geometry::aloneAt(std::size_t page, RegionKind ki
         if (cell.region == kind) {
             cell.region = RegionKind::Body;
             cell.around = moved(cell.around);
-            only.cells.push_back(std::move(cell));
+            only.cells.push_back(cell);
         }
     for (PlacedFragment item : whole.items)
         if (item.region == kind) {

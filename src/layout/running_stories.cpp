@@ -77,7 +77,9 @@ Ref<RunningStory> RunningStories::storyOf(StoryKind kind, std::size_t section, c
                                           const Ref<RunningStory>& old) {
     const std::optional<StoryId> id =
         stories_[section][kind == StoryKind::Header ? 0 : 1][static_cast<std::size_t>(role.part)];
-    const Ref<Story> story = id ? after_.document.stories->find(*id) : nullptr;
+    if (!id)
+        return nullptr;
+    const Ref<Story> story = after_.document.stories->find(*id);
     if (!story || story->kind != kind)
         return nullptr;
     const SectionProps& props = *after_.leaves->sections[section];

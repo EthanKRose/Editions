@@ -161,7 +161,7 @@ TEST_CASE("left and right visit every place once in visual order") {
 
 TEMPLATE_TEST_CASE_SIG("random mixed text on many lines and pages", "", ((std::uint32_t part), part), 0, 1,
                        2) {
-    std::mt19937 random(7 + part);
+    std::mt19937 random(7 + part); // NOLINT(bugprone-random-generator-seed): tests are deterministic
     for (int round = 0; round < 20; ++round) {
         INFO("round " << round);
         const ParagraphProps props = rightToLeft(round % 2 != 0);

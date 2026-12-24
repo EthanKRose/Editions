@@ -82,7 +82,7 @@ TEST_CASE("a reference shows the page of its target in the format of the section
     CHECK(textOn(settled(document).state, 0) == "ii iv 4");
     // The place in the paragraph counts.
     document = withBookmark(pages(p({pageRef(u"in")}), rows(12)), u"in", {{2}, 18}, {{2}, 19});
-    CHECK(textOn(settled(document).state, 0).starts_with("3"));
+    CHECK(textOn(settled(document).state, 0).starts_with('3'));
 }
 
 TEST_CASE("a page field without a value shows what was saved") {

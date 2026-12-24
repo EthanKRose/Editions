@@ -443,12 +443,12 @@ TEST_CASE("clicks and keys in the body pass by the header and footer") {
     REQUIRE(state.pages.size() == 2);
     const Geometry geometry(state);
     const auto block = [&](std::size_t page, double y) {
-        return geometry.hitTest(page, {pt(12), pt(y)})->position.block;
+        return found(geometry.hitTest(page, {pt(12), pt(y)})).position.block;
     };
     const BlockId first = state.leaves->all.front().id(), last = state.leaves->all.back().id();
     CHECK(block(0, 6) == first);
     CHECK(block(1, 149) == last);
-    const Caret start = *geometry.hitTest(0, {pt(12), pt(6)});
+    const Caret start = found(geometry.hitTest(0, {pt(12), pt(6)}));
     CHECK(geometry.moveCaret(start, Move::Up, pt(12)) == start);
     Caret at = start;
     for (int i = 0; i < 21; ++i)
