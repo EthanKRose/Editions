@@ -34,9 +34,26 @@ void drawDamagedSign(QPainter& painter, const QRectF& box, double pixel) {
     painter.restore();
 }
 
+// Whether the painter turns nothing, so that a box can have whole pixels.
+bool isUpright(const QTransform& toDevice) { return toDevice.type() <= QTransform::TxScale; }
+
 } // namespace
 
-void drawGreyBox(QPainter& painter, const QRectF& box, double pixel) {
+QRect pixelsOf(const QRectF& box) {
+    static constexpr double most = 1e9, sameness = 1e-4;
+    const auto rounded = [](double edge) {
+        return static_cast<int>(std::floor(std::clamp(edge, -most, most) + 0.5 + sameness));
+    };
+    const QPoint from(rounded(box.left()), rounded(box.top()));
+    return {from, QSize(std::max(rounded(box.right()) - from.x(), 1),
+                        std::max(rounded(box.bottom()) - from.y(), 1))};
+}
+
+void drawGreyBox(QPainter& painter, const QRectF& place, double pixel) {
+    const QTransform toDevice = painter.deviceTransform();
+    const QRectF box = isUpright(toDevice)
+                           ? toDevice.inverted().mapRect(pixelsOf(toDevice.mapRect(place)).toRectF())
+                           : place;
     painter.fillRect(box, QColor(0xA0, 0xA0, 0xA0));
     const double edge = std::max(0.5, pixel);
     if (box.width() > 2 * edge && box.height() > 2 * edge)
@@ -75,21 +92,22 @@ void drawImage(QPainter& painter, const QRectF& box, const Image& image, ImageSo
 
     const QRectF visible = box & full;
     painter.save();
+    const double x = found.image.width() / full.width(), y = found.image.height() / full.height();
+    QRectF part((visible.left() - full.left()) * x, (visible.top() - full.top()) * y, visible.width() * x,
+                visible.height() * y);
     const QTransform toDevice = painter.deviceTransform();
-    if (found.image.size() == pixels && toDevice.type() <= QTransform::TxScale) {
-        // Pixel by pixel, from a whole one on.
-        const auto count = [pixel](double length) { return qRound(length / pixel); };
-        const QRect part = QRect(count(visible.left() - full.left()), count(visible.top() - full.top()),
-                                 count(visible.width()), count(visible.height())) &
-                           found.image.rect();
+    if (isUpright(toDevice)) {
+        // Pixel by pixel if there are as many. The place can have one more or less, as it depends on where it
+        // begins; then one of the picture shows twice or not at all, and the others stay sharp.
+        const bool isSharp = found.image.size() == pixels;
+        if (isSharp)
+            part = pixelsOf(part) & found.image.rect();
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, !isSharp);
         painter.setWorldTransform(toDevice.inverted() * painter.worldTransform());
-        painter.drawImage(toDevice.map(visible.topLeft()).toPoint(), found.image, part);
+        painter.drawImage(pixelsOf(toDevice.mapRect(visible)).toRectF(), found.image, part);
     } else {
-        const double x = found.image.width() / full.width(), y = found.image.height() / full.height();
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        painter.drawImage(visible, found.image,
-                          QRectF((visible.left() - full.left()) * x, (visible.top() - full.top()) * y,
-                                 visible.width() * x, visible.height() * y));
+        painter.drawImage(visible, found.image, part);
     }
     painter.restore();
 }

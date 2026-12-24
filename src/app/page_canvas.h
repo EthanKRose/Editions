@@ -183,13 +183,12 @@ private:
     void showLayout(std::size_t first, std::size_t last); // these pages are new
     // The picture; returns what changed on the page. `isAhead`: nobody sees it yet.
     std::optional<Rect> refresh(std::size_t page, bool isAhead = false);
-    // The picture begins at `from`, in device pixels from the corner of the page. The area is in logical
-    // pixels from there.
-    void draw(QPixmap& pixmap, QPoint from, const PageLayout& page, const QRectF& area);
+    // The picture begins at `from`. That and the area are in device pixels from the corner of the page.
+    void draw(QPixmap& pixmap, QPoint from, const PageLayout& page, const QRect& area);
     // Whether the picture of the page is mostly dark there, in the viewport. Looks at a few pixels only.
     bool isDark(std::size_t page, const QRectF& area) const;
     void shade(QPainter& painter, std::size_t page, const std::vector<PageRect>& rects, const QColor& color);
-    void drawPage(QPainter& painter, const PageLayout& page, const QRectF& area);
+    void drawPage(QPainter& painter, const PageLayout& page, const QRect& area);
     void showImage(const Blob& blob); // it is ready
 
     // In page_canvas_matches.cpp.

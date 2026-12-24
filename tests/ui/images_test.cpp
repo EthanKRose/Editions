@@ -244,6 +244,21 @@ template <class Widget> Widget& field(QWidget& dialog, const char* name) {
     return **found;
 }
 
+// How many pixels of the first page have a color of the grey box.
+int greyPixels(MainWindow& window) {
+    const QImage view = shown(window);
+    const double pixels = view.devicePixelRatio();
+    const QRectF page = window.canvas().pageRect(0).adjusted(2, 2, -2, -2);
+    const QRect area = QRectF(page.topLeft() * pixels, page.size() * pixels).toRect() & view.rect();
+    int result = 0;
+    for (int y = area.top(); y <= area.bottom(); ++y)
+        for (int x = area.left(); x <= area.right(); ++x) {
+            const QRgb color = view.pixel(x, y);
+            result += color == qRgb(0xE6, 0xE6, 0xE6) || color == qRgb(0xA0, 0xA0, 0xA0) ? 1 : 0;
+        }
+    return result;
+}
+
 // Names a PNG but gives no bytes, and beside it something that Qt would decode.
 class PromisedPng : public QMimeData {
 public:
@@ -367,12 +382,47 @@ private slots:
         QTRY_VERIFY(showsImage(window));
     }
 
+    // Many end exactly between two pixels, where it is easy to round to different sides.
+    void noGreyLineStaysBesidePictures() {
+        std::vector<Block> list;
+        for (int i = 0; i < 12; ++i) {
+            std::vector<Piece> pieces;
+            for (int j = 0; j < 10; ++j) {
+                Image image = photo(120 + i, 80 + j); // each another one
+                image.width = pt(20 + (7 * i + 3 * j) % 40 / 4.0);
+                image.height = pt(12 + (5 * i + j) % 32 / 4.0);
+                pieces.push_back(obj(image));
+            }
+            Paragraph line = p(pieces);
+            line.id = {static_cast<std::uint64_t>(i) + 1};
+            list.push_back(block(std::move(line)));
+        }
+        Document document = withBody(pages(p()), BlockList(list));
+        document.finalSection = ref(section(400, 300));
+        for (const double zoom : {1.0, 1.1, 1.25}) {
+            MainWindow window(document, fakeTools()); // new, or a picture for another zoom is there at once
+            window.resize(900, 1000);
+            window.canvas().setZoom(zoom);
+            QVERIFY(isReady(window));
+            const auto areShown = [&] {
+                const QImage view = shown(window);
+                return std::ranges::all_of(imagesOn(window), [&](const PlacedImage& each) {
+                    return colorAt(view, inside(areaOf(window, each.rect), 0.2, 0.2)) == QColor(Qt::red);
+                });
+            };
+            QTRY_VERIFY(areShown());
+            QCOMPARE(greyPixels(window), 0);
+        }
+    }
+
     // Each is decoded with 60 MB, as only a part of it shows, and 256 MB is the limit.
     void moreThanFitsInMemoryIsShownAndThenThereIsRest() {
-        const auto large = [](int gray) {
+        const auto large = [](int gray, double width) {
             QImage picture(4000, 3750, QImage::Format_Grayscale8);
             picture.fill(static_cast<uint>(gray));
             Image result = imageOf(bytesOf(picture, "png"), 30, 30);
+            result.width = pt(width);
+            result.height = pt(30.3);
             result.pixelWidth = 4000;
             result.pixelHeight = 3750;
             result.crop = {49'500, 49'500, 49'500, 49'500};
@@ -382,9 +432,9 @@ private slots:
         const auto lineOf = [&](std::size_t first, std::size_t last) {
             std::vector<Piece> pieces;
             for (std::size_t i = first; i < last; ++i)
-                pieces.push_back(obj(large(grayOf(i))));
+                pieces.push_back(obj(large(grayOf(i), 29.8 + 0.23 * static_cast<double>(i))));
             // With no room between the lines.
-            return with(only(&ParagraphProps::lineSpacing, LineSpacing{LineSpacingRule::Exactly, pt(30)}),
+            return with(only(&ParagraphProps::lineSpacing, LineSpacing{LineSpacingRule::Exactly, pt(30.3)}),
                         p(pieces));
         };
         // Four fit. When the last ones come, those above them are gone.
@@ -409,13 +459,7 @@ private slots:
         QVERIFY2(watcher.painted.isEmpty(), qPrintable(painted));
         QVERIFY(areShown());
         // To the edges: a neighbor that had to go must not leave a grey line where it was touched.
-        const QImage view = shown(window);
-        for (std::size_t i = 0; i < 10; ++i) {
-            const QRectF area = imageArea(window, i).adjusted(1, 1, -1, -1);
-            for (const QPointF place :
-                 {inside(area, 0, 0.5), inside(area, 1, 0.5), inside(area, 0.5, 0), inside(area, 0.5, 1)})
-                QVERIFY(std::abs(qGray(colorAt(view, place).rgb()) - grayOf(i)) <= 2);
-        }
+        QCOMPARE(greyPixels(window), 0);
     }
 
     // ---- Inserting ----

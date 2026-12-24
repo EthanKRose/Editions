@@ -198,6 +198,43 @@ TEST_CASE("paint: pixels are not mixed, wherever the picture begins", "[pictures
     CHECK(shown.pixelColor(corner - QPoint(1, 0)) == QColor(Qt::white));
 }
 
+TEST_CASE("paint: a picture and its grey box take the same whole pixels", "[pictures]") {
+    // Three beside each other, which begin and end between two pixels.
+    QImage red(200, 150, QImage::Format_RGB32);
+    red.fill(Qt::red);
+    NotYet notYet;
+    AtOnce exact, whole;
+    whole.isWhole = true;
+    for (const double scale : {1.25, 1.5, 1.75, 2.2, 5.0 / 3})
+        for (int step = 0; step < 24; ++step) {
+            CAPTURE(scale, step);
+            std::vector<Piece> pieces;
+            for (int i = 0; i < 3; ++i) {
+                Image image = imageOf(red);
+                image.width = pt(20 + (step + i) / 8.0);
+                image.height = pt(15 + step / 7.0);
+                if (i == 1)
+                    image.crop.left = 30'000;
+                pieces.push_back(obj(image));
+            }
+            const LayoutState state = pagesOf(doc(p(pieces)));
+            const PageLayout& page = *state.pages.at(0);
+            const QImage grey = painted(page, &notYet, {}, scale);
+            for (AtOnce* source : {&exact, &whole}) {
+                const QImage shown = painted(page, source, {}, scale);
+                std::size_t reds = 0, others = 0;
+                for (int y = 0; y < shown.height(); ++y)
+                    for (int x = 0; x < shown.width(); ++x) {
+                        const bool isPlace = grey.pixelColor(x, y) != QColor(Qt::white);
+                        reds += isPlace ? 1U : 0U;
+                        others += shown.pixelColor(x, y) != QColor(isPlace ? Qt::red : Qt::white) ? 1U : 0U;
+                    }
+                CHECK(reds > 0);
+                CHECK(others == 0);
+            }
+        }
+}
+
 TEST_CASE("paint: a picture of another size fills its place", "[pictures]") {
     const LayoutState state = pagesOf(doc(p({obj(imageOf(quarters(60, 40)))})));
     AtOnce source;

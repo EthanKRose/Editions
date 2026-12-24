@@ -1,5 +1,6 @@
 #include "app/page_canvas.h"
 
+#include "platform/image_painter.h"
 #include "platform/placed_images.h"
 
 #include <QColor>
@@ -221,7 +222,7 @@ std::size_t PageCanvas::pictureBytes() const {
     return result;
 }
 
-void PageCanvas::draw(QPixmap& pixmap, QPoint from, const PageLayout& page, const QRectF& area) {
+void PageCanvas::draw(QPixmap& pixmap, QPoint from, const PageLayout& page, const QRect& area) {
     QPainter painter(&pixmap);
     painter.translate(-from.toPointF() / devicePixelRatioF());
     drawPage(painter, page, area);
@@ -241,8 +242,9 @@ std::optional<Rect> PageCanvas::refresh(std::size_t index, bool isAhead) {
         changed = before == page ? std::nullopt : changedArea(*before, *page);
         if (changed && !picture.pixmap.isNull()) {
             images_.beginPaint(isAhead);
+            const QRectF area = toViewport(index, *changed).translated(-corner);
             draw(picture.pixmap, picture.part.topLeft(), *page,
-                 toViewport(index, *changed).translated(-corner));
+                 QRectF(area.topLeft() * pixels, area.size() * pixels).toAlignedRect());
         }
     } else {
         picture = {page, exact, {}, {}, false};
@@ -261,19 +263,17 @@ std::optional<Rect> PageCanvas::refresh(std::size_t index, bool isAhead) {
                                    picture.pixmap);
     images_.beginPaint(isAhead);
     for (const QRect& missing : QRegion(part) - picture.part)
-        draw(next, part.topLeft(), *page,
-             QRectF(missing.topLeft().toPointF() / pixels, missing.size().toSizeF() / pixels));
+        draw(next, part.topLeft(), *page, missing);
     picture.part = part;
     picture.pixmap = std::move(next);
     return changed;
 }
 
-// The painter begins at the corner of the page. The area is in logical pixels from there.
-void PageCanvas::drawPage(QPainter& painter, const PageLayout& page, const QRectF& area) {
-    // Whole device pixels, or else an edge would mix the old picture with the new one.
+// The painter begins at the corner of the page. The area is in pixels of the device from there, whole ones,
+// or else an edge would mix the old picture with the new one.
+void PageCanvas::drawPage(QPainter& painter, const PageLayout& page, const QRect& area) {
     const double pixels = devicePixelRatioF();
-    const QRectF all = QRectF(area.topLeft() * pixels, area.size() * pixels).toAlignedRect().toRectF();
-    const QRectF whole(all.topLeft() / pixels, all.size() / pixels);
+    const QRectF whole(area.topLeft().toPointF() / pixels, area.size().toSizeF() / pixels);
     painter.fillRect(whole, Qt::white);
     painter.scale(scale(), scale());
     const auto length = [this](double value) { return fromPoints(value / scale()); };
@@ -296,9 +296,8 @@ void PageCanvas::showImage(const Blob& blob) {
                 const double pixels = devicePixelRatioF();
                 const QRectF area = toViewport(index, each.rect);
                 const QRectF onPage = area.translated(-pageRect(index).topLeft());
-                const QPointF from = (onPage.topLeft() * pixels).toPoint();
-                const QPointF to = (onPage.bottomRight() * pixels).toPoint();
-                draw(picture.pixmap, picture.part.topLeft(), *picture.page, {from / pixels, to / pixels});
+                draw(picture.pixmap, picture.part.topLeft(), *picture.page,
+                     pixelsOf(QRectF(onPage.topLeft() * pixels, onPage.size() * pixels)));
                 viewport()->update(area.adjusted(-1, -1, 1, 1).toAlignedRect());
             }
     }
