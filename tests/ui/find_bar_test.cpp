@@ -467,7 +467,10 @@ private slots:
             field<QLineEdit>(window.findBar(), "Find").setText(each);
         QVERIFY(window.findBar().findChild<BackgroundJob*>()->isRunning());
         window.findBar().dismiss();
-        QTRY_VERIFY(!window.findBar().findChild<BackgroundJob*>()->isRunning());
+        // Without the pauses of QTRY_VERIFY, which are long beside a fast search.
+        while (window.findBar().findChild<BackgroundJob*>()->isRunning() && timer.elapsed() < 10'000)
+            QCoreApplication::processEvents();
+        QVERIFY(!window.findBar().findChild<BackgroundJob*>()->isRunning());
         QVERIFY2(timer.nsecsElapsed() < whole / 2, qPrintable(QString::number(whole)));
     }
 

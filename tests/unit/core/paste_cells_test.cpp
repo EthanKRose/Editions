@@ -1,5 +1,7 @@
+#include "core/commands/resolve_revisions.h"
 #include "core/commands/slice.h"
 #include "core/commands/tables.h"
+#include "core/edit/block_path.h"
 #include "support/commands.h"
 #include "support/slices.h"
 #include "support/table_notation.h"
@@ -55,6 +57,51 @@ TEST_CASE("pasted cells fill the cells from the first selected one on") {
     // What was selected beyond them stays.
     check(u"T({a[}|{b}|{c} / {d}|{e}|{f]}) {}", paste(u"T({[x}|{]y}) {}"),
           u"T({x}|{y^}|{c} / {d}|{e}|{f}) {}");
+}
+
+TEST_CASE("a bookmark in an empty cell stays in it when the cell is filled") {
+    const auto from = parse(u"T({[x} {y}|{]z}) {}");
+    const auto to = parse(u"{before} T({^}|{}) {}");
+    const Slice slice = copySlice(from.document, from.selection);
+    const Position place = to.selection.head;
+    Document document = to.document;
+    REQUIRE(applyStep(document, SetAnchor{{77},
+                                          AnchorRecord{{{77}, AnchorKind::Bookmark, place, place},
+                                                       ref(AnchorPayload{u"mark", {}, {}})}})
+                .ok());
+    for (const bool isTracking : {false, true}) {
+        Editor editor(document);
+        editor.setTracking(isTracking);
+        editor.setAuthor(u"Ann");
+        REQUIRE(editor.setSelection(to.selection).ok());
+        const Result<Transaction> made = pasteSlice(editor.context(), slice);
+        REQUIRE(made.ok());
+        const auto ran = editor.run(made.value());
+        INFO((ran.ok() ? "" : ran.error().message));
+        REQUIRE(ran.ok());
+        for (int i = 0; i < 2; ++i) { // also when it is accepted
+            const auto anchor = editor.document().anchors->find({77});
+            CHECK((anchor && anchor->anchor.start == place));
+            const std::optional<BlockPath> path = findNode(editor.document(), place.block);
+            CHECK((path && path->levels.size() == 4)); // in a cell
+            REQUIRE(editor.run(resolveRevisions(editor.context(), {}, Resolution::Accept)).ok());
+        }
+    }
+}
+
+TEST_CASE("a cell that ends in a content control is filled with tracking on") {
+    const auto from = parse(u"T({[x}|{]z}) {}");
+    const auto to = parse(u"T(W({^})|{}) {}");
+    Editor editor(to.document);
+    editor.setTracking(true);
+    editor.setAuthor(u"Ann");
+    REQUIRE(editor.setSelection(to.selection).ok());
+    const Result<Transaction> made = pasteSlice(editor.context(), copySlice(from.document, from.selection));
+    REQUIRE(made.ok());
+    REQUIRE(editor.run(made.value()).ok());
+    CHECK(findNode(editor.document(), to.selection.head.block)); // the places in it stay
+    REQUIRE(editor.undo());
+    CHECK(editor.document() == to.document);
 }
 
 TEST_CASE("cells beyond the last row or column of a table are added") {

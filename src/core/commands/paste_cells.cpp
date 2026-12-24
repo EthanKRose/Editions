@@ -166,26 +166,24 @@ public:
         Draft draft(alone, endOf(now));
         std::vector<Block> blocks(added.begin(), added.end());
         const BlockId first = blockId(blocks.front());
+        const Paragraph& rest = lastOf(now); // without tracking the only one
         if (revisions_.isOn()) {
             for (Block& block : blocks)
                 block = revisions_.inserted(block);
             const Paragraph& like = lastOf(empty);
             if (const auto to = revisions_.insertBlocks(draft, like, blocks, true, false, context_.ids))
                 moved_[first] = *to;
+            if (!findParagraph(draft.document(), rest.id))
+                keepId(draft, first, blockId(blocks.back()), rest.id);
             return draft.document().stories->body()->blocks;
         }
         insertBlocks(draft, blocks, context_.ids);
         const auto* last = std::get_if<Ref<Paragraph>>(&blocks.back());
-        if (!last)
-            return draft.document().stories->body()->blocks;
-        const Paragraph& rest = lastOf(now); // the only one
-        draft.add(joinOf(**last, rest));
-        // The paragraph that was there stays, with the places in it.
-        const BlockList& all = draft.document().stories->body()->blocks;
-        const std::size_t index = std::holds_alternative<Ref<Paragraph>>(all.at(0)) ? 0 : all.size() - 1;
-        Paragraph kept = *std::get<Ref<Paragraph>>(all.at(index));
-        moved_[std::exchange(kept.id, rest.id)] = {rest.id, 0};
-        return all.replace(index, std::make_shared<const Paragraph>(std::move(kept)));
+        if (last) {
+            draft.add(joinOf(**last, rest));
+            keepId(draft, first, (*last)->id, rest.id);
+        }
+        return draft.document().stories->body()->blocks;
     }
 
     // Where a place in the added blocks is now.
@@ -196,6 +194,22 @@ public:
     }
 
 private:
+    // The old paragraph has been joined to the last of the added ones. The first block takes its ID if it is
+    // a paragraph, or else the last, so that the places in it stay in the cell.
+    void keepId(Draft& draft, BlockId first, BlockId last, BlockId old) {
+        Ref<Paragraph> paragraph = findParagraph(draft.document(), first);
+        if (!paragraph)
+            paragraph = findParagraph(draft.document(), last);
+        const std::optional<BlockPath> path =
+            paragraph ? findNode(draft.document(), paragraph->id) : std::nullopt;
+        if (!path)
+            return; // a step has failed, and so will the transaction
+        Paragraph kept = *paragraph;
+        moved_[std::exchange(kept.id, old)] = {old, 0};
+        draft.add(ReplaceChildren{parentOf(*path), path->levels.front().index, 1,
+                                  std::vector<Block>{std::make_shared<const Paragraph>(std::move(kept))}});
+    }
+
     const EditContext& context_;
     Revisions& revisions_;
     std::unordered_map<BlockId, Position> moved_; // starts of paragraphs

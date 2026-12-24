@@ -275,6 +275,12 @@ Document withNamesTaken(const Document& document, const Selection& selection) {
     return result;
 }
 
+// Whether a paste of it over a table fills the cells there one by one.
+bool isTableOnly(const Slice& slice) {
+    const Ref<Story> body = slice.isEmpty() ? nullptr : slice.content.stories->body();
+    return body && body->blocks.size() == 1 && std::holds_alternative<Ref<Table>>(body->blocks.at(0));
+}
+
 // Runs a command on a new editor with this document, and accepts it if it is tracked. Null if something is
 // wrong.
 std::optional<Edited> editedBy(const EditCommand& command, Session& session, const Choices& choices,
@@ -300,6 +306,12 @@ std::optional<Edited> editedBy(const EditCommand& command, Session& session, con
     own.copiedElsewhere = session.copiedElsewhere;
     if (!isTracking) {
         const bool inLine = pastesInLine(session.editor);
+        // Something beside a table makes a paste one of blocks. If that is what cannot be marked, the two
+        // pastes are not the same.
+        const Slice& pasted = command.name == "paste" ? own.copied : own.copiedElsewhere;
+        if (command.name.starts_with("paste") &&
+            isTableOnly(pasted) != isTableOnly(tracked_edits::unwrapped(pasted, inLine)))
+            return {};
         own.copied = tracked_edits::unwrapped(std::move(own.copied), inLine);
         own.copiedElsewhere = tracked_edits::unwrapped(std::move(own.copiedElsewhere), inLine);
     }

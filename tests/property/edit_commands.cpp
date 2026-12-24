@@ -499,10 +499,16 @@ void paste(Session& session, const Slice& slice) {
         return;
     }
     const std::size_t twins = countTwins(session.editor.document());
-    session.run(pasteSlice(session.editor.context(), slice),
-                replacing(session, std::vector<std::string_view>{
-                                       "nesting of tables, content controls and contents lists: at most 32",
-                                       "the copied cells and the cells here are merged in different ways"}));
+    Allowed allowed = replacing(
+        session,
+        std::vector<std::string_view>{"nesting of tables, content controls and contents lists: at most 32",
+                                      "the copied cells and the cells here are merged in different ways"});
+    // Copied cells replace those from the caret on, which may be the very same.
+    allowed.sameResult = allowed.sameResult ||
+                         (!slice.isEmpty() && slice.content.stories->body()->blocks.size() == 1 &&
+                          std::holds_alternative<Ref<Table>>(slice.content.stories->body()->blocks.at(0)) &&
+                          touchedArea(session.editor.document(), session.editor.selection()));
+    session.run(pasteSlice(session.editor.context(), slice), allowed);
     if (countTwins(session.editor.document()) > twins)
         session.fail("a pasted bookmark has the name of another one, so references to that may change");
 }
