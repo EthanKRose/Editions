@@ -604,6 +604,18 @@ private slots:
         QGuiApplication::clipboard()->setMimeData(filesAsMime({files.add("a.png", quarters(20, 20))}));
         press(window, "paste");
         QCOMPARE(countOf(window), std::size_t{1});
+        // Finder adds the name as text.
+        QMimeData* named = filesAsMime({files.add("b.png", quarters(20, 20))});
+        named->setText("b.png");
+        QGuiApplication::clipboard()->setMimeData(named);
+        QVERIFY(isEnabled(window, "paste"));
+        press(window, "paste");
+        QTRY_COMPARE(countOf(window), std::size_t{2});
+        QVERIFY(!textOf(window).contains("b.png"));
+        press(window, "pastePlain");
+        QVERIFY(textOf(window).contains("b.png")); // for who wants the name
+        press(window, "undo");
+        press(window, "undo");
         // A web address is text, as before.
         auto* web = new QMimeData;
         web->setUrls({QUrl("https://example.com/a.png")});

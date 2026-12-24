@@ -121,7 +121,14 @@ void PageCanvas::refuse(const QStringList& names, bool hasOthers) {
 
 bool PageCanvas::pastePicture() {
     const QMimeData* offered = QGuiApplication::clipboard()->mimeData();
-    if (!offered || offered->hasFormat(QStringLiteral("text/plain")))
+    if (!offered)
+        return false;
+    // Before the text, which for files of Finder is their names.
+    if (const QStringList files = localFiles(*offered); !files.isEmpty()) {
+        insertImages(files);
+        return true;
+    }
+    if (offered->hasFormat(QStringLiteral("text/plain")))
         return false;
     endComposition();
     const Selection place = session_.editor().selection();
@@ -146,10 +153,6 @@ bool PageCanvas::pastePicture() {
         pastes_.push_back({image, place});
         packNextPaste();
         Q_EMIT message(tr("The picture is being pasted."));
-        return true;
-    }
-    if (const QStringList files = localFiles(*offered); !files.isEmpty()) {
-        insertFiles(files, place);
         return true;
     }
     return false;
