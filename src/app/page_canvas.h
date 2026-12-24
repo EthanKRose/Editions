@@ -172,6 +172,7 @@ private:
     };
 
     double scale() const { return zoom_ * 96 / 72; } // logical pixels for a point
+    QPointF exactCorner(std::size_t page) const;     // of pageRect(), not yet on a whole pixel
     double snapped(double length) const;             // to whole device pixels
     PageRange visiblePages() const;
     Place placeAt(QPointF at) const; // there must be a page

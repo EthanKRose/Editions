@@ -319,7 +319,10 @@ private slots:
             const QPointF point = onPage(canvas, 0, place);
             for (int i = 0; i < times; ++i) {
                 pinch(canvas, place, by);
-                QVERIFY(isClose(onPage(canvas, 0, place), point, 0.5));
+                // Two roundings: scroll bars have whole logical pixels, and pages begin at whole ones of the
+                // device. This is in points.
+                const double most = (0.5 + 0.5 / canvas.devicePixelRatioF()) / (canvas.zoom() * 96 / 72);
+                QVERIFY(isClose(onPage(canvas, 0, place), point, most + 1e-6));
             }
         };
         pinchOften(300, 0.002);

@@ -109,17 +109,20 @@ bool PageCanvas::arrange() {
     return isNew;
 }
 
+QPointF PageCanvas::exactCorner(std::size_t page) const {
+    const QScrollBar& bar = *horizontalScrollBar();
+    const double middle = (viewport()->width() + bar.maximum()) / 2.0 - bar.value();
+    return places_[page].topLeft() + QPointF(middle, -verticalScrollBar()->value());
+}
+
 QRectF PageCanvas::pageRect(std::size_t page) const {
     if (page >= places_.size())
         return {};
-    const QScrollBar& bar = *horizontalScrollBar();
-    const double middle = (viewport()->width() + bar.maximum()) / 2.0 - bar.value();
-    const QRectF& place = places_[page];
+    const QPointF corner = exactCorner(page);
     // The pixels are those of the window, and at a scale like 150% the viewport can begin between two.
     const QPointF start = viewport()->mapTo(window(), QPoint());
-    return {QPointF(snapped(start.x() + middle + place.x()) - start.x(),
-                    snapped(start.y() + place.y() - verticalScrollBar()->value()) - start.y()),
-            place.size()};
+    return {QPointF(snapped(start.x() + corner.x()) - start.x(), snapped(start.y() + corner.y()) - start.y()),
+            places_[page].size()};
 }
 
 QRectF PageCanvas::toViewport(std::size_t page, const Rect& rect) const {
@@ -181,7 +184,10 @@ void PageCanvas::setZoom(double zoom, QPointF fixed) {
     const Place place = isHeld ? held_->place : placeAt(fixed);
     zoom_ = std::clamp(zoom, minZoom, maxZoom);
     arrange();
-    const QPointF moved = toViewport(place.page, {place.point.x, place.point.y, 0, 0}).topLeft() - fixed;
+    // From the exact corner, or else it would be rounded once more than it has to be.
+    const QPointF corner = place.page < places_.size() ? exactCorner(place.page) : QPointF();
+    const QPointF moved =
+        corner + QPointF(toPoints(place.point.x), toPoints(place.point.y)) * scale() - fixed;
     horizontalScrollBar()->setValue(horizontalScrollBar()->value() + qRound(moved.x()));
     verticalScrollBar()->setValue(verticalScrollBar()->value() + qRound(moved.y()));
     if (gesture_.isActive())
