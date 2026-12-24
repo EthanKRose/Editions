@@ -15,6 +15,8 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QMimeData>
+#include <QScopeGuard>
+#include <QTimer>
 
 #include <algorithm>
 #include <memory>
@@ -104,9 +106,12 @@ void PageCanvas::insertReady() {
 
 void PageCanvas::holdPictures(const std::function<void()>& action) {
     ++holds_;
+    // Also if the action throws. Not at once, as inserting could throw as well.
+    const auto release = qScopeGuard([this] {
+        --holds_;
+        QTimer::singleShot(0, this, &PageCanvas::insertReady);
+    });
     action();
-    --holds_;
-    insertReady();
 }
 
 void PageCanvas::insertArrival(NewImages loaded) {

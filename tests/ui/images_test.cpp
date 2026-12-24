@@ -47,6 +47,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <system_error>
 #include <utility>
 #include <variant>
@@ -714,6 +715,24 @@ private slots:
         QCOMPARE(paragraph(window, 0)->runs[0].end, 9U);
         window.canvas().undo();
         QVERIFY(!window.session().editor().undoLabel());
+    }
+
+    void anErrorInAnActionDoesNotHoldPicturesBack() {
+        Files files;
+        MainWindow window(paper(p()), fakeTools());
+        QVERIFY(isReady(window));
+        window.canvas().insertImages({files.add("a.png", quarters(20, 40))});
+        const auto* loader = window.canvas().findChild<BackgroundJob*>(Qt::FindDirectChildrenOnly);
+        QVERIFY(loader);
+        const auto fail = [&] {
+            // The picture is ready by then, and waits.
+            QVERIFY(QTest::qWaitFor([&] { return !loader->isRunning(); }, 60'000));
+            QCOMPARE(countOf(window), std::size_t{0});
+            throw std::runtime_error("no memory");
+        };
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, window.canvas().holdPictures(fail));
+        QVERIFY(isInserted(window));
+        QCOMPARE(countOf(window), std::size_t{1});
     }
 
     // Those of the dialog itself come behind those from before.
