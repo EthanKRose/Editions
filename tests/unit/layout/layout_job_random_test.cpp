@@ -243,9 +243,10 @@ template <class Check> void changeTablesAtRandom(std::uint32_t seed, const Check
     }
 }
 
-// Every 16th seed of the range, from this part on.
-template <class Run> void forSeeds(property::SeedRange seeds, std::uint32_t part, const Run& run) {
-    for (std::uint64_t seed = std::uint64_t{seeds.first} + part; seed <= seeds.second; seed += 16) {
+// The seeds of the range that are in this part of so many.
+template <class Run>
+void forSeeds(property::SeedRange seeds, std::uint32_t part, std::uint32_t parts, const Run& run) {
+    for (std::uint64_t seed = std::uint64_t{seeds.first} + part; seed <= seeds.second; seed += parts) {
         INFO("seed " << seed);
         Oracle oracle(static_cast<std::uint32_t>(seed));
         std::size_t versions = 0;
@@ -263,6 +264,19 @@ template <class Run> void forSeeds(property::SeedRange seeds, std::uint32_t part
 // Which share of the pages of a version is from the one before, without layout from nothing.
 class Reuse {
 public:
+    // The mean of the shares over documents, each with the versions that `run(seed, check)` makes.
+    template <class Run> static double mean(const Run& run) {
+        constexpr std::uint32_t seeds = 48;
+        double result = 0;
+        for (std::uint32_t seed = 1; seed <= seeds; ++seed) {
+            Reuse reuse;
+            run(seed, [&reuse](const Document& document) { reuse.check(document); });
+            result += reuse.shares_ / static_cast<double>(reuse.layouts_) / seeds;
+        }
+        return result;
+    }
+
+private:
     void check(const Document& document) {
         LayoutJob job(state_, document, computeDerivedData(document, state_.derived), cache_);
         while (job.step()) {
@@ -270,15 +284,13 @@ public:
         const auto same = std::ranges::count_if(job.state().pages, [this](const Ref<PageLayout>& page) {
             return std::ranges::find(state_.pages, page) != state_.pages.end();
         });
-        shares += static_cast<double>(same) / static_cast<double>(job.state().pages.size());
-        ++layouts;
+        shares_ += static_cast<double>(same) / static_cast<double>(job.state().pages.size());
+        ++layouts_;
         state_ = job.state();
     }
 
-    std::size_t layouts = 0;
-    double shares = 0;
-
-private:
+    std::size_t layouts_ = 0;
+    double shares_ = 0;
     FakeShaper shaper_;
     FlowCache cache_{shaper_};
     LayoutState state_;
@@ -289,29 +301,25 @@ private:
 // Many parts, so that none takes long with a sanitizer. DE_PROPERTY_SEEDS works here as in
 // tests/property/undo_test.cpp.
 TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random edits", "",
-                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) {
-    forSeeds(property::chosenSeeds({1, 64}), part,
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+                       17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31) {
+    forSeeds(property::chosenSeeds({1, 64}), part, 32,
              [](std::uint32_t seed, const auto& check) { editAtRandom(seed, check); });
 }
 
 TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random changes of tables", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) {
-    forSeeds(property::chosenSeeds({1, 160}), part,
+    forSeeds(property::chosenSeeds({1, 160}), part, 16,
              [](std::uint32_t seed, const auto& check) { changeTablesAtRandom(seed, check); });
 }
 
-TEST_CASE("most pages of random documents are taken from the version before") {
-    // By document: in one with very narrow columns, a single row can be 200 pages long, and is laid out
-    // whole. The documents are small, and many edits reach far.
-    double edits = 0, tables = 0;
-    for (std::uint32_t seed = 1; seed <= 48; ++seed) {
-        Reuse edited, changed;
-        editAtRandom(seed, [&edited](const Document& document) { edited.check(document); });
-        changeTablesAtRandom(seed, [&changed](const Document& document) { changed.check(document); });
-        edits += edited.shares / static_cast<double>(edited.layouts) / 48;
-        tables += changed.shares / static_cast<double>(changed.layouts) / 48;
-    }
-    INFO("reused " << edits << " after edits, " << tables << " after changes of tables");
-    CHECK(edits > 0.5);
-    CHECK(tables > 0.45);
+// By document: in one with very narrow columns, a single row can be 200 pages long, and is laid out whole.
+// The documents are small, and many edits reach far.
+TEST_CASE("most pages of random documents are taken from the version before an edit") {
+    CHECK(Reuse::mean([](std::uint32_t seed, const auto& check) { editAtRandom(seed, check); }) > 0.5);
+}
+
+TEST_CASE("many pages of random documents are taken from the version before a change of a table") {
+    CHECK(Reuse::mean([](std::uint32_t seed, const auto& check) { changeTablesAtRandom(seed, check); }) >
+          0.45);
 }
