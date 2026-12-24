@@ -3,7 +3,7 @@
 **Milestone:** M3, everyday formatting, planned in `docs/plans/M3.md`. M2 is finished and tagged `m2`.
 **Current task:** M3.6 and M3.7, toolbar, dialogs, lists, find and replace. M3.1 to M3.5 are written; the review of M3.5 is running
 **Last verified commit:** a244ada (end of M2; CI run 51338550660, all six jobs)
-**Next action:** go on with `docs/plans/M3.md` on the branch `m3-everyday-formatting`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
+**Next action:** the fixes from the review of M3.5, then M3.6 with M3.7 on the branch `m3-everyday-formatting`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
 
 ## M2: editing on a page
 
@@ -99,8 +99,8 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Known problems
 
-- In a table of 1,600 rows with fitted columns the slowest keys take 16 to 20 ms (p95, offscreen), since M3.3; the 14.9 noted then does not come back. Being worked on.
-- At 400% zoom on a sharp screen a key is close to the budget: p95 12 to 18 ms in ten runs offscreen, over 16 in two. Pictures are not the cause.
+- In a table of 1,600 rows with fitted columns, a key that makes the longest word of a column longer places all rows up to the caret again: 16 to 23 ms (p95, offscreen), about one key in ten. Faster only with rows placed on several threads, or an old page shown for a moment. Decide in M8, with the other work on speed.
+- At 400% zoom on a sharp screen a key takes 12 to 18 ms (p95, offscreen), over 16 in some runs: the page is wider than the window, so most keys scroll sideways and all of the window is painted again. Keeping the picture in tiles would solve it. Decide in M8.
 - WebP pictures show only where Qt has its `qtimageformats` plugin; the Homebrew Qt here has not. To decide with the installers (M8).
 - Colour profiles of pictures are not converted: photos in Display P3 look slightly duller.
 - A picture in a header cannot be selected by a click until headers can be edited (M3.9).

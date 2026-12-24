@@ -615,7 +615,7 @@ A document can have two stable results: a reference that says 9 keeps its target
 
 Header and footer fields are handled per page: headers are laid out per (story, page number, page count). A changed page count only touches pages that show it.
 
-**Geometry.** A story shows on many pages, so `caretRect`, `selectionRects` and `moveCaret` take the page the person is at and answer for the nearest page that shows the story. `hitTest(page, point, region)` looks in one region; `areaAt(page, point)` says which region, section, `PagePart` and story a point is in. Text that is cut off has no caret.
+**Geometry.** A story shows on many pages, so `caretRect`, `selectionRects` and `moveCaret` take the page the person is at and answer for the nearest page that shows the story. `hitTest(page, point, region)` looks in one region; `areaAt(page, point)` says which region, section, `PagePart` and story a point is in. Text that is cut off has no caret, and no key or click leads there; a line whose top still shows is not cut off.
 
 ### 7.9 Incremental layout
 

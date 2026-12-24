@@ -102,3 +102,4 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-23 | The app sets `QT_NO_GUI_THREADPOOL` | Qt splits large pictures over threads of its own, which our thread check cannot follow and which take cores from typing; decoding took no longer without. The variable is not documented: check it at each Qt update |
 | 2026-12-23 | If a program offers text and a picture, paste takes the text | A spreadsheet offers both, and its text is what is wanted |
 | 2026-12-23 | Shift does nothing while a picture is resized | What Word does could not be checked |
+| 2026-12-23 | Two times stay over the 16 ms for now: some keys in a fitted table of 1,600 rows, and keys at 400% zoom | They are rare and exceed it by a few ms; a real cure is a larger change to painting or threads. M8 decides, with measurements in a real window |
