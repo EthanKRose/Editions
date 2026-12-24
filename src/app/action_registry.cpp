@@ -137,7 +137,7 @@ ActionRegistry::Entry& ActionRegistry::add(const char* id, const QString& menu, 
     action->setToolTip(
         tr("%1 (%2)").arg(name.remove(QChar('&')), action->shortcut().toString(QKeySequence::NativeText)));
     if (run)
-        connect(action, &QAction::triggered, this, run);
+        connect(action, &QAction::triggered, this, [this, run] { canvas_.holdPictures(run); });
     return entries_.emplace_back(Entry{QLatin1String(id), menu, action, std::move(isEnabled)});
 }
 

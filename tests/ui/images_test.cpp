@@ -1,5 +1,6 @@
 #include "app/image_dialog.h"
 #include "core/commands/text.h"
+#include "platform/background_job.h"
 #include "platform/placed_images.h"
 #include "support/pictures.h"
 #include "ui/editing.h"
@@ -7,6 +8,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QColorDialog>
 #include <QDebug>
 #include <QDoubleSpinBox>
 #include <QDragEnterEvent>
@@ -20,11 +22,13 @@
 #include <QLineEdit>
 #include <QList>
 #include <QLocale>
+#include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPlainTextEdit>
 #include <QRegion>
+#include <QScopeGuard>
 #include <QScrollBar>
 #include <QStatusBar>
 #include <QTemporaryDir>
@@ -631,6 +635,95 @@ private slots:
             QVERIFY(isReady(window));
             window.canvas().insertImages(QStringList(20, path));
         }
+    }
+
+    // Or the dialog would be for another text than when it was opened.
+    void picturesWaitWhileADialogIsOpen_data() {
+        QTest::addColumn<QString>("dialog");
+        QTest::addColumn<bool>("isClosed"); // the window meanwhile
+        for (const char* dialog : {"font", "More Colors…"})
+            for (const bool isClosed : {false, true})
+                QTest::addRow("%s%s", dialog, isClosed ? ", and the window closes" : "")
+                    << dialog << isClosed;
+    }
+    void picturesWaitWhileADialogIsOpen() {
+        QFETCH(const QString, dialog);
+        QFETCH(const bool, isClosed);
+        Files files;
+        MainWindow window(paper(p(u"hello world")), fakeTools());
+        QVERIFY(isReady(window));
+        const Selection chosen{at(1, 11), at(1, 9)};
+        select(window, chosen.anchor, chosen.head);
+        window.canvas().insertImages({files.add("a.png", quarters(1500, 1000))});
+        window.canvas().insertImages({files.add("b.png", quarters(20, 40))});
+        const auto* loader = window.canvas().findChild<BackgroundJob*>(Qt::FindDirectChildrenOnly);
+        QVERIFY(loader);
+        QVERIFY(loader->isRunning());
+        bool wasThere = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto* open = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(open);
+            auto end = qScopeGuard([open] { open->reject(); }); // if a check fails
+            QVERIFY(QTest::qWaitFor([&] { return !loader->isRunning(); }, 60'000));
+            QCOMPARE(textOf(window), QString("hello world"));
+            QCOMPARE(selection(window), chosen);
+            if (isClosed)
+                window.close();
+            if (auto* colors = qobject_cast<QColorDialog*>(open))
+                colors->setCurrentColor(Qt::red);
+            else
+                open->findChild<QCheckBox*>()->click();
+            wasThere = true;
+            end.dismiss();
+            open->accept();
+        });
+        if (dialog == "font") {
+            press(window, "font");
+        } else {
+            const auto& all = window.registry().entries();
+            const auto colors = std::ranges::find(all, QString("textColor"), &ActionRegistry::Entry::id);
+            colors->action->menu()->actions().back()->trigger();
+        }
+        QVERIFY(wasThere);
+        QVERIFY(isInserted(window));
+        // Text that was changed meanwhile stays, as always.
+        QCOMPARE(textOf(window), QString::fromUtf16(u"hello wor\uFFFC\uFFFCld"));
+        QCOMPARE(imageAt(window, 0, 0).pixelWidth, 1500U);
+        QCOMPARE(imageAt(window, 0, 1).pixelWidth, 20U);
+        window.canvas().undo();
+        window.canvas().undo();
+        QCOMPARE(textOf(window), QString("hello world"));
+        QCOMPARE(paragraph(window, 0)->runs.size(), std::size_t{2}); // the dialog was for these two letters
+        QCOMPARE(paragraph(window, 0)->runs[0].end, 9U);
+        window.canvas().undo();
+        QVERIFY(!window.session().editor().undoLabel());
+    }
+
+    // Those of the dialog itself come behind those from before.
+    void picturesFromTheFileDialogWaitForThoseBefore() {
+        Files files;
+        const QString path = files.add("b.png", quarters(20, 40));
+        MainWindow window(paper(p()), fakeTools());
+        QVERIFY(isReady(window));
+        window.canvas().insertImages({files.add("a.png", quarters(1500, 1000))});
+        const auto* loader = window.canvas().findChild<BackgroundJob*>(Qt::FindDirectChildrenOnly);
+        QVERIFY(loader);
+        QTimer::singleShot(0, &window, [&] {
+            auto* open = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            QVERIFY(open);
+            auto end = qScopeGuard([open] { open->reject(); }); // if a check fails
+            QVERIFY(QTest::qWaitFor([&] { return !loader->isRunning(); }, 60'000));
+            QCOMPARE(countOf(window), std::size_t{0});
+            open->selectFile(path);
+            open->findChild<QLineEdit*>()->setText(path);
+            end.dismiss();
+            QMetaObject::invokeMethod(open, "accept");
+        });
+        press(window, "insertImage");
+        QVERIFY(isInserted(window));
+        QCOMPARE(countOf(window), std::size_t{2});
+        QCOMPARE(imageAt(window, 0, 0).pixelWidth, 1500U);
+        QCOMPARE(imageAt(window, 0, 1).pixelWidth, 20U);
     }
 
     void theFileDialogInserts() {

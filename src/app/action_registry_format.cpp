@@ -88,8 +88,10 @@ void ActionRegistry::addText() {
             ->setIcon(swatch(toQColor(color)));
     colors->addSeparator();
     colors->addAction(tr("More Colors…"), this, [this, apply] {
-        if (const std::optional<Color> color = pickColor(look().text.color.value_or(Color{}), &canvas_))
-            apply(RunPropsPatch().set(&RunProps::color, *color));
+        canvas_.holdPictures([&] {
+            if (const std::optional<Color> color = pickColor(look().text.color.value_or(Color{}), &canvas_))
+                apply(RunPropsPatch().set(&RunProps::color, *color));
+        });
     });
     QMenu* highlights = addMenu("highlight", tr("&Highlight"), withShift(Qt::Key_Y));
     for (const auto& [name, highlight] : namedHighlights())

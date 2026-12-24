@@ -83,15 +83,30 @@ void PageCanvas::expect(LoadImages load, const Selection& place) {
 
 // Reading a disk, or making a PNG of a large screenshot, takes longer than a person should wait for a key.
 void PageCanvas::loadNext() {
-    if (loader_.isRunning() || arrivals_.empty())
+    if (loader_.isRunning() || holds_ > 0 || arrivals_.empty())
         return;
     const auto loaded = std::make_shared<NewImages>();
     loader_.start([loaded, load = std::move(arrivals_.front().load)](
                       const std::stop_token& stop) { *loaded = load(stop); },
                   [this, loaded] {
-                      insertArrival(std::move(*loaded));
-                      loadNext();
+                      ready_ = std::move(*loaded);
+                      insertReady();
                   });
+}
+
+void PageCanvas::insertReady() {
+    if (holds_ > 0)
+        return;
+    if (ready_)
+        insertArrival(*std::exchange(ready_, {}));
+    loadNext();
+}
+
+void PageCanvas::holdPictures(const std::function<void()>& action) {
+    ++holds_;
+    action();
+    --holds_;
+    insertReady();
 }
 
 void PageCanvas::insertArrival(NewImages loaded) {

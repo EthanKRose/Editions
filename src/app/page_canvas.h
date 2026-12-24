@@ -2,6 +2,7 @@
 
 #include "app/document_session.h"
 #include "app/image_frame.h"
+#include "app/new_images.h"
 #include "core/base/result.h"
 #include "core/commands/format_copy.h"
 #include "core/commands/text.h"
@@ -41,7 +42,6 @@ namespace de {
 
 struct FoundText;
 struct ImageRoom;
-struct NewImages;
 struct TextMatch;
 
 // Text of an input method that is not in the document yet: the pages show a copy of the document with it.
@@ -111,6 +111,9 @@ public:
     // What is no picture is in message(), and does not keep the others out.
     void insertImages(const QStringList& files);
     bool isInserting() const { return !arrivals_.empty(); } // pictures that are still being read or packed
+    // Does something that can open a dialog. Pictures that are ready meanwhile go in, in their order, once it
+    // is over: the dialog is for the text that is selected now.
+    void holdPictures(const std::function<void()>& action);
     // Takes the formatting at the selection along, like with a brush. What the mouse selects next gets it:
     // once, or if it lasts, until Escape. Or puts the brush away if it does not last and is in the hand.
     void pickFormat(bool isLasting);
@@ -273,6 +276,7 @@ private:
     Selection insertAt(const Selection& place, const std::vector<Image>& images, bool withCaret);
     void expect(LoadImages load, const Selection& place);
     void loadNext();
+    void insertReady();
     void insertArrival(NewImages loaded);
     void moveArrivals(const Change& change);
     void refuse(const QStringList& names, bool hasOthers); // says so; there may be others that were inserted
@@ -379,8 +383,10 @@ private:
     std::optional<CopiedFormat> picked_;
     Brush brush_ = Brush::None;
 
-    std::vector<Arrival> arrivals_; // the first one is with the loader
-    BackgroundJob loader_;
+    std::vector<Arrival> arrivals_;  // the first one is with the loader, or
+    std::optional<NewImages> ready_; // it waits until nothing holds it
+    int holds_ = 0;
+    BackgroundJob loader_{this};
     std::optional<Caret> dropAt_; // while a file is dragged over the view
 
     std::shared_ptr<const FoundText> matches_;
