@@ -27,6 +27,9 @@ Ref<Table> tableOf(const SelectedCells& selected);
 // the first one: at its start, or with `caretBehind` behind what is only marked. Rows, columns and cells
 // stay. Nothing if the selection is not one over several cells.
 std::optional<Draft> withoutCells(const EditContext& context, bool isTracking, bool caretBehind = true);
+// The same for these cells of the document, wherever the selection is.
+Draft withoutCells(const EditContext& context, const SelectedCells& cells, bool isTracking,
+                   bool caretBehind = true);
 // How text looks that is put in their place: like the first character in the first of them, or null.
 Ref<RunProps> lookOfCells(const EditContext& context);
 

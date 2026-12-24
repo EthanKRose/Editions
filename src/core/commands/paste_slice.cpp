@@ -1,5 +1,6 @@
 #include "core/commands/cell_selection.h"
 #include "core/commands/draft.h"
+#include "core/commands/paste_cells.h"
 #include "core/commands/revisions.h"
 #include "core/commands/slice.h"
 #include "core/commands/slice_prepare.h"
@@ -110,6 +111,8 @@ Result<Transaction> pasteSlice(const EditContext& context, const Slice& slice, D
         rangeBetween(context.document, context.selection.anchor, context.selection.head);
     if (!range)
         return Transaction{};
+    if (std::optional<Result<Transaction>> cells = pasteCells(context, slice, dropped))
+        return *std::move(cells);
     const auto& [from, to] = *range;
     Revisions revisions(context);
     const std::optional<Draft> cleared = withoutCells(context, false);

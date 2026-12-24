@@ -374,7 +374,7 @@ TEST_CASE("a seed gives the same documents everywhere, with every command of M1.
         INFO((failure ? failure->report : std::string()));
         REQUIRE_FALSE(failure);
     }
-    CHECK(hash.value() == 18384601498699256490U);
+    CHECK(hash.value() == 10396419197502192392U);
 }
 
 } // namespace de::test::property

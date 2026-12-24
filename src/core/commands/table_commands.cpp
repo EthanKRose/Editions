@@ -38,12 +38,9 @@ Transaction replaced(const EditContext& context, const TableArea& area, Table ch
 
 // --- Rows
 
-Transaction insertRows(const EditContext& context, RowSide side) {
-    const std::optional<TableArea> area = touchedArea(context.document, context.selection);
-    if (!area)
-        return {};
-    Table changed = *area->table;
-    const std::size_t at = side == RowSide::Above ? area->firstRow : area->endRow;
+Table withNewRows(const EditContext& context, const TableArea& area, RowSide side, std::size_t count) {
+    Table changed = *area.table;
+    const std::size_t at = side == RowSide::Above ? area.firstRow : area.endRow;
     const Row& like = *changed.rows[side == RowSide::Above ? at : at - 1];
     const bool isBetween = at > 0 && at < changed.rows.size();
 
@@ -78,7 +75,7 @@ Transaction insertRows(const EditContext& context, RowSide side) {
         row.shells = commonShells(*changed.rows[at - 1], *changed.rows[at]);
 
     std::vector<Ref<Row>> added;
-    for (std::size_t count = area->newRows(); count > 0; --count) {
+    for (; count > 0; --count) {
         row.id = context.ids.next<BlockId>();
         row.cells.clear();
         for (CellsLike& each : cells)
@@ -86,7 +83,15 @@ Transaction insertRows(const EditContext& context, RowSide side) {
         added.push_back(revisions.inserted(shared(row)));
     }
     changed.rows.insert(changed.rows.begin() + signedOf(at), added.begin(), added.end());
-    return replaced(context, *area, std::move(changed), UndoLabel::InsertRows, at, area->firstColumn);
+    return changed;
+}
+
+Transaction insertRows(const EditContext& context, RowSide side) {
+    const std::optional<TableArea> area = touchedArea(context.document, context.selection);
+    if (!area)
+        return {};
+    return replaced(context, *area, withNewRows(context, *area, side, area->newRows()), UndoLabel::InsertRows,
+                    side == RowSide::Above ? area->firstRow : area->endRow, area->firstColumn);
 }
 
 Transaction deleteRows(const EditContext& context) {
@@ -115,19 +120,14 @@ Transaction deleteRows(const EditContext& context) {
 
 // --- Columns
 
-Result<Transaction> insertColumns(const EditContext& context, ColumnSide side) {
-    const std::optional<TableArea> area = touchedArea(context.document, context.selection);
-    if (!area)
-        return Transaction{};
-    const Table& table = *area->table;
-    const std::size_t count = area->newColumns();
+Result<Table> withNewColumns(const EditContext& context, const TableArea& area, bool isBefore,
+                             std::size_t count) {
+    const Table& table = *area.table;
     constexpr std::size_t most = DocumentLimits().tableColumns;
     if (table.grid.size() + count > most)
         return Error{ErrorCode::LimitExceeded, "table columns: at most " + std::to_string(most), "insert"};
-    const bool isReversed = StyleResolver().table(context.document, table.props).rightToLeft == true;
-    const bool isBefore = (side == ColumnSide::Left) != isReversed;
     const ColumnChange change{isBefore ? ColumnChange::Kind::InsertBefore : ColumnChange::Kind::InsertAfter,
-                              isBefore ? area->firstColumn : area->endColumn, count};
+                              isBefore ? area.firstColumn : area.endColumn, count};
 
     // A new column is as wide as the one beside it, or as the mean if that has no width.
     const ColumnWidths oldWidths(table.grid);
@@ -142,10 +142,21 @@ Result<Transaction> insertColumns(const EditContext& context, ColumnSide side) {
         widths = table.grid;
         widths.insert(widths.begin() + signedOf(change.at), count, 0);
     }
-    return replaced(context, *area,
-                    withColumns(table, change, std::move(widths), oldWidths, newWidths, context.ids,
-                                Revisions(context).insertedMark()),
-                    UndoLabel::InsertColumns, area->firstRow, static_cast<std::size_t>(change.at));
+    return withColumns(table, change, std::move(widths), oldWidths, newWidths, context.ids,
+                       Revisions(context).insertedMark());
+}
+
+Result<Transaction> insertColumns(const EditContext& context, ColumnSide side) {
+    const std::optional<TableArea> area = touchedArea(context.document, context.selection);
+    if (!area)
+        return Transaction{};
+    const bool isReversed = StyleResolver().table(context.document, area->table->props).rightToLeft == true;
+    const bool isBefore = (side == ColumnSide::Left) != isReversed;
+    Result<Table> changed = withNewColumns(context, *area, isBefore, area->newColumns());
+    if (!changed)
+        return changed.error();
+    return replaced(context, *area, std::move(changed).value(), UndoLabel::InsertColumns, area->firstRow,
+                    isBefore ? area->firstColumn : area->endColumn);
 }
 
 Transaction deleteColumns(const EditContext& context) {

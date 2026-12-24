@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/base/result.h"
 #include "core/commands/draft.h"
 #include "core/commands/table_grid.h"
 #include "core/commands/tables.h"
@@ -88,6 +89,13 @@ Table withColumns(const Table& old, const ColumnChange& change, std::vector<Emu>
                   const Ref<RevisionMarks>& marks = nullptr);
 // The table without these columns. It gets narrower, or with `keepsWidth` the others get wider.
 Table withoutColumns(const Table& old, std::size_t first, std::size_t end, bool keepsWidth, IdSource& ids);
+
+// The table of the area with this many new rows beside it, as insertRows() makes them.
+Table withNewRows(const EditContext& context, const TableArea& area, RowSide side, std::size_t count);
+// The same for columns, before the area in the grid or after it, as insertColumns() makes them. Refuses more
+// than DocumentLimits::tableColumns.
+Result<Table> withNewColumns(const EditContext& context, const TableArea& area, bool isBefore,
+                             std::size_t count);
 
 // How many of the first rows of the old version of a table are left in the new one.
 std::size_t rowsLeftBefore(const Table& old, const Table& now, std::size_t row);

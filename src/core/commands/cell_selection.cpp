@@ -71,16 +71,19 @@ Ref<Table> tableOf(const SelectedCells& selected) {
 
 std::optional<Draft> withoutCells(const EditContext& context, bool isTracking, bool caretBehind) {
     const std::optional<SelectedCells> selected = selectedCells(context.document, context.selection);
-    if (!selected)
-        return {};
-    const auto [from, to] = contentOf(*selected->cells.front());
+    return selected ? std::optional(withoutCells(context, *selected, isTracking, caretBehind)) : std::nullopt;
+}
+
+Draft withoutCells(const EditContext& context, const SelectedCells& cells, bool isTracking,
+                   bool caretBehind) {
+    const auto [from, to] = contentOf(*cells.cells.front());
     Draft result(context.document, isTracking && caretBehind ? to : from);
     if (isTracking) {
-        Revisions(context).deleteCells(result, *selected);
+        Revisions(context).deleteCells(result, cells);
         return result;
     }
-    const std::unordered_set<Ref<Cell>> going(selected->cells.begin(), selected->cells.end());
-    const Table& table = *selected->area.table;
+    const std::unordered_set<Ref<Cell>> going(cells.cells.begin(), cells.cells.end());
+    const Table& table = *cells.area.table;
     std::vector<Ref<Row>> rows = table.rows;
     for (Ref<Row>& row : rows) {
         Row now = *row;
@@ -89,7 +92,7 @@ std::optional<Draft> withoutCells(const EditContext& context, bool isTracking, b
                 continue;
             Cell empty = *cell;
             empty.children = emptied(cell->children);
-            if (cell == selected->cells.front())
+            if (cell == cells.cells.front())
                 result.moveCaret({blockId(empty.children.at(0)), 0});
             if (empty != *cell)
                 cell = std::make_shared<const Cell>(std::move(empty));

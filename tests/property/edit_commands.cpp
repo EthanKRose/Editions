@@ -500,7 +500,9 @@ void paste(Session& session, const Slice& slice) {
     }
     const std::size_t twins = countTwins(session.editor.document());
     session.run(pasteSlice(session.editor.context(), slice),
-                replacing(session, {"nesting of tables, content controls and contents lists: at most 32"}));
+                replacing(session, std::vector<std::string_view>{
+                                       "nesting of tables, content controls and contents lists: at most 32",
+                                       "the copied cells and the cells here are merged in different ways"}));
     if (countTwins(session.editor.document()) > twins)
         session.fail("a pasted bookmark has the name of another one, so references to that may change");
 }

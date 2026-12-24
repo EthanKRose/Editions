@@ -1,6 +1,9 @@
 #include "core/commands/slice.h"
+#include "core/commands/table_grid.h"
+#include "core/commands/tables.h"
 #include "core/commands/text.h"
 #include "core/derived/field_instruction.h"
+#include "core/edit/block_path.h"
 #include "support/random_documents.h"
 #include "support/slices.h"
 
@@ -426,6 +429,58 @@ std::optional<Range> rangeOf(const AnchorRecord& record, const Placed& story) {
     return Range{kind, name.starts_with(u'_') ? u"_" : name, inside};
 }
 
+// --- Cells over cells: not in the model, which has no rows and columns to add
+
+// The table of a slice that fills cells one by one there.
+Ref<Table> cellsFor(const Slice& slice, const Document& target, const Selection& selection) {
+    if (slice.isEmpty() || !touchedArea(target, selection))
+        return nullptr;
+    const BlockList& body = slice.content.stories->body()->blocks;
+    const auto* table = body.size() == 1 ? std::get_if<Ref<Table>>(&body.at(0)) : nullptr;
+    std::size_t shown = 0;
+    if (table)
+        for (const Ref<Row>& row : (*table)->rows)
+            shown += static_cast<std::size_t>(
+                std::ranges::count_if(row->cells, [](const Ref<Cell>& cell) { return !continues(*cell); }));
+    return shown > 1 ? *table : nullptr;
+}
+
+// The letters of the cells that show, by their place, counted from a row and a column on.
+using CellTexts = std::map<std::tuple<std::size_t, std::uint64_t, std::uint64_t>, std::u16string>;
+CellTexts textsOf(const Table& table, std::size_t firstRow = 0, std::uint64_t firstColumn = 0) {
+    CellTexts result;
+    for (std::size_t i = 0; i < table.rows.size(); ++i) {
+        const std::vector<Place> places = placesOf(*table.rows[i]);
+        for (std::size_t j = 0; j < places.size(); ++j) {
+            const Cell& cell = *table.rows[i]->cells[j];
+            if (continues(cell))
+                continue;
+            std::u16string& text = result[{i + firstRow, places[j].column + firstColumn, places[j].span}];
+            for (const auto& [unit, look] : placed(cell.children).units)
+                if (unit > 0x3000 && unit != objectCharacter)
+                    text += unit;
+        }
+    }
+    return result;
+}
+
+// Every copied cell is in its place, and no other cell is another one now.
+void requireFilled(const Table& source, const TableArea& area, const Document& after) {
+    const std::optional<BlockPath> path = findNode(after, area.table->id);
+    const Ref<Table> table = path ? std::get<Ref<Table>>(path->levels.front().node) : nullptr;
+    REQUIRE(table);
+    const CellTexts now = textsOf(*table);
+    CellTexts wanted = textsOf(*area.table);
+    for (const auto& [place, text] : textsOf(source, area.firstRow, area.firstColumn))
+        wanted[place] = text;
+    for (const auto& [place, text] : now)
+        REQUIRE((wanted.contains(place) || text.empty())); // else in a new row or column
+    for (const auto& [place, text] : wanted) {
+        REQUIRE(now.contains(place));
+        REQUIRE(now.at(place) == text);
+    }
+}
+
 } // namespace
 
 TEST_CASE("copying any range and pasting it anywhere does what a plain model does") {
@@ -462,6 +517,31 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
         const Slice slice = copySlice(source, {to, from});
         if (from == to) {
             REQUIRE(slice.isEmpty());
+            continue;
+        }
+
+        if (const Ref<Table> cells = cellsFor(slice, target, selection)) {
+            Editor filled(target);
+            REQUIRE(filled.setSelection(selection).ok());
+            const Result<Transaction> made = pasteSlice(filled.context(), slice);
+            if (!made) {
+                REQUIRE(made.error().message.starts_with("the copied cells and the cells here"));
+                ++seen["other merges"];
+                continue;
+            }
+            REQUIRE(obeysRule1(target, made.value().steps));
+            const Result<void> done = filled.run(made.value());
+            INFO((done ? std::string() : done.error().message));
+            REQUIRE(done.ok());
+            const Document after = filled.document();
+            INFO("after:    " << print(after, filled.selection(), random.kind));
+            REQUIRE(validate(after).empty());
+            requireFilled(*cells, *touchedArea(target, selection), after);
+            ++seen["cells"];
+            REQUIRE(filled.undo());
+            REQUIRE(filled.document() == target);
+            REQUIRE(filled.redo());
+            REQUIRE(filled.document() == after);
             continue;
         }
 
@@ -612,6 +692,8 @@ TEST_CASE("copying any range and pasting it anywhere does what a plain model doe
     CHECK(seen["anchor"] > 25);
     CHECK(seen["brought"] > 2);
     CHECK(seen["kept"] > 5);
+    CHECK(seen["cells"] > 10);
+    CHECK(seen["other merges"] > 2);
 }
 
 TEST_CASE("many pastes one after the other can all be undone") {
@@ -630,8 +712,10 @@ TEST_CASE("many pastes one after the other can all be undone") {
             REQUIRE(editor.setSelection({random.pick(2) == 0 ? head : random.place(editor.document()), head})
                         .ok());
             const Result<Transaction> transaction = pasteSlice(editor.context(), slice);
-            if (!transaction) { // tables pasted into each other
-                REQUIRE(transaction.error().code == ErrorCode::LimitExceeded);
+            if (!transaction) { // tables pasted into each other, or cells that do not fit
+                const Error& error = transaction.error();
+                REQUIRE((error.code == ErrorCode::LimitExceeded ||
+                         error.message.starts_with("the copied cells and the cells here")));
                 continue;
             }
             const Result<void> done = editor.run(transaction.value());
