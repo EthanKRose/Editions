@@ -120,14 +120,14 @@ void PageCanvas::refuse(const QStringList& names, bool hasOthers) {
 // ---- The clipboard ----
 
 bool PageCanvas::pastePicture() {
-    const QMimeData* data = QGuiApplication::clipboard()->mimeData();
-    if (!data || data->hasFormat(QStringLiteral("text/plain")))
+    const QMimeData* offered = QGuiApplication::clipboard()->mimeData();
+    if (!offered || offered->hasFormat(QStringLiteral("text/plain")))
         return false;
     endComposition();
     const Selection place = session_.editor().selection();
-    if (hasPicture(*data)) {
+    if (hasPicture(*offered)) {
         const QString name = tr("the picture on the clipboard");
-        if (std::vector<std::byte> bytes = copiedBytes(*data); !bytes.empty()) {
+        if (std::vector<std::byte> bytes = copiedBytes(*offered); !bytes.empty()) {
             const Result<Image> made =
                 newImage(std::move(bytes), roomAt(endsOf(*session_.layout().state().leaves, place).first));
             if (made.ok())
@@ -136,7 +136,7 @@ bool PageCanvas::pastePicture() {
                 refuse({name}, false);
             return true;
         }
-        const auto image = data->imageData().value<QImage>();
+        const auto image = offered->imageData().value<QImage>();
         if (image.isNull() ||
             static_cast<std::uint64_t>(image.width()) * static_cast<std::uint64_t>(image.height()) >
                 DocumentLimits().imagePixels) {
@@ -148,7 +148,7 @@ bool PageCanvas::pastePicture() {
         Q_EMIT message(tr("The picture is being pasted."));
         return true;
     }
-    if (const QStringList files = localFiles(*data); !files.isEmpty()) {
+    if (const QStringList files = localFiles(*offered); !files.isEmpty()) {
         insertFiles(files, place);
         return true;
     }
