@@ -32,11 +32,11 @@ public:
     const LayoutState state;
 
     Position at(char16_t name, std::uint32_t offset = 0) const {
-        for (const Leaf& leaf : state.leaves->all)
-            if (leaf.paragraph && (*leaf.paragraph)->text.starts_with(name))
-                return {leaf.id(), offset};
-        FAIL("no paragraph " << static_cast<int>(name));
-        return {};
+        const auto leaf = std::ranges::find_if(state.leaves->all, [name](const Leaf& each) {
+            return each.paragraph && (*each.paragraph)->text.starts_with(name);
+        });
+        REQUIRE(leaf != state.leaves->all.end());
+        return {leaf->id(), offset};
     }
     // "b2" is behind the second letter of b.
     std::string name(const std::optional<Position>& place) const {
