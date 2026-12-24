@@ -228,8 +228,10 @@ if(BUILD_TESTING)
         target_include_directories(${name}_test PRIVATE tests)
         target_link_libraries(${name}_test PRIVATE de_app de_platform Qt6::Widgets Qt6::Test)
         de_set_warnings(${name}_test)
-        add_test(NAME ui_${name} COMMAND ${name}_test)
-        list(APPEND ui_tests ui_${name})
+        if(NOT name STREQUAL "actions")
+            add_test(NAME ui_${name} COMMAND ${name}_test)
+            list(APPEND ui_tests ui_${name})
+        endif()
         list(APPEND ui_autogen ${name}_test_autogen)
     endforeach()
     target_sources(actions_test PRIVATE tests/ui/action_cases.h)
@@ -257,6 +259,12 @@ if(BUILD_TESTING)
 
     set_tests_properties(${ui_tests} ui_editions_starts
         PROPERTIES ENVIRONMENT "${ui_test_environment}" RUN_SERIAL ON)  # their timers dislike a loaded machine
+    # About a thousand small windows, by key and by mouse. No timer matters here, so the parts run beside each other.
+    foreach(part RANGE 3)
+        add_test(NAME ui_actions_${part} COMMAND actions_test)
+        set_tests_properties(ui_actions_${part}
+            PROPERTIES ENVIRONMENT "${ui_test_environment};DE_PARTS=4;DE_PART=${part}")
+    endforeach()
     # Windows often scales by 150%, and then widgets can begin between two pixels.
     foreach(name IN ITEMS page_canvas editing images toolbar find_bar tables headers)
         add_test(NAME ui_${name}_at_150 COMMAND ${name}_test)

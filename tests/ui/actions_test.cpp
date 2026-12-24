@@ -1,18 +1,23 @@
 #include "app/action_registry.h"
+#include "app/header_bar.h"
 #include "app/main_window.h"
 #include "ui/action_cases.h"
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
 #include <QColorDialog>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMetaObject>
 #include <QStatusBar>
 #include <QTest>
 #include <QTimer>
+#include <QToolBar>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <cstddef>
@@ -35,10 +40,60 @@ void pressKey(QKeyCombination keys) {
         QTest::keyClick(QApplication::focusWidget(), keys.key(), keys.keyboardModifiers());
 }
 
-// Presses the key. If that opens a dialog or menu, which has an event loop of its own, `act` gets it. Returns
-// whether what opened is what was expected.
-bool pressAnd(MainWindow& window, const QKeySequence& keys, Opens opens,
-              const std::function<void(QWidget&)>& act) {
+// A desktop gives the focus back to the window behind a dialog or menu; the offscreen platform does not.
+bool goBackTo(MainWindow& window) {
+    if (!window.isActiveWindow())
+        window.activateWindow();
+    return QTest::qWaitForWindowActive(&window);
+}
+
+using Act = std::function<void()>; // a key or a click
+
+void clickOn(QMenu& menu, QAction* action) {
+    // Until the platform has shown it, a menu does not know where it is, or thinks that it is where it was.
+    QVERIFY(QTest::qWaitForWindowExposed(&menu) && QTest::qWaitFor([&menu] {
+                return menu.frameGeometry().contains(menu.mapToGlobal(menu.rect().center()));
+            }));
+    // One that is longer than the screen scrolls.
+    for (int i = 0; i < 100 && !menu.rect().contains(menu.actionGeometry(action)); ++i) {
+        const bool isBelow = menu.actionGeometry(action).bottom() > menu.rect().bottom();
+        const QPointF middle = menu.rect().center();
+        QWheelEvent turn(middle, menu.mapToGlobal(middle), {}, {0, isBelow ? -120 : 120}, Qt::NoButton, {},
+                         Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(&menu, &turn);
+    }
+    const QRect place = menu.actionGeometry(action);
+    QVERIFY(!place.isEmpty() && menu.rect().contains(place));
+    QTest::mouseMove(&menu, place.center());
+    QTest::mouseClick(&menu, Qt::LeftButton, {}, place.center());
+}
+
+// Clicks the entry of the menu bar. If it has a menu, that is open then, and nothing else is if it cannot be
+// used.
+void clickEntry(MainWindow& window, QAction* action) {
+    QMenuBar& bar = *window.menuBar();
+    const QList<QAction*> all = bar.actions();
+    const auto top = std::ranges::find_if(
+        all, [action](const QAction* each) { return each->menu()->actions().contains(action); });
+    QVERIFY(top != all.end());
+    const QRect place = bar.actionGeometry(*top);
+    QVERIFY(!place.isEmpty() && bar.rect().contains(place));
+    QTest::mouseMove(&bar, place.center()); // a menu takes no click where the pointer was when it opened
+    QTest::mouseClick(&bar, Qt::LeftButton, {}, place.center());
+    QMenu& menu = *(*top)->menu();
+    const bool isEnabled = action->isEnabled(); // which the click can change
+    clickOn(menu, action);
+    if (!isEnabled) {
+        QVERIFY(menu.isVisible()); // such a click does nothing at all
+        menu.close();
+    } else if (const QMenu* choices = action->menu()) {
+        QVERIFY(QTest::qWaitFor([choices] { return choices->isVisible(); }));
+    }
+}
+
+// Presses the key or the button. If that opens a dialog or menu, which has an event loop of its own, `act`
+// gets it. Returns whether what opened is what was expected.
+bool pressAnd(MainWindow& window, const Act& press, Opens opens, const std::function<void(QWidget&)>& act) {
     bool wasDialog = false;
     QTimer watch; // not a single shot, as nobody knows when the dialog is there
     QObject::connect(&watch, &QTimer::timeout, &window, [&] {
@@ -54,26 +109,37 @@ bool pressAnd(MainWindow& window, const QKeySequence& keys, Opens opens,
             open->close();
     });
     watch.start(0);
-    pressKey(keys[0]);
+    press();
     watch.stop();
     QWidget* menu = QApplication::activePopupWidget();
     if (menu) {
         if (opens == Opens::Menu)
             act(*menu);
-        if (QWidget* open = QApplication::activePopupWidget())
+        while (QWidget* open = QApplication::activePopupWidget()) // also those around it
             open->close();
     }
-    if (opens == Opens::Dialog || opens == Opens::Menu) {
-        // A desktop gives the focus back to the window behind a dialog; the offscreen platform does not.
-        window.activateWindow();
-        if (!QTest::qWaitForWindowActive(&window))
-            return false;
-    }
-    return wasDialog == (opens == Opens::Dialog) && (menu != nullptr) == (opens == Opens::Menu);
+    return goBackTo(window) && wasDialog == (opens == Opens::Dialog) &&
+           (menu != nullptr) == (opens == Opens::Menu);
 }
 
-// Whether the key asks the window to close, as the first step to the end of the app.
-bool asksToClose(MainWindow& window, const QKeySequence& keys) {
+void clickButtonOf(QDialog& dialog, QDialogButtonBox::ButtonRole role) {
+    const auto* box = dialog.findChild<QDialogButtonBox*>();
+    QVERIFY(box);
+    const QList<QAbstractButton*> all = box->buttons();
+    const auto button =
+        std::ranges::find(all, role, [box](QAbstractButton* each) { return box->buttonRole(each); });
+    QVERIFY(button != all.end() && (*button)->isVisible() && (*button)->isEnabled());
+    QTest::mouseClick(*button, Qt::LeftButton);
+}
+
+// CTest runs the rows in parts beside each other: DE_PART of DE_PARTS, from 0. Without these it is all rows.
+bool isInThisPart(int row) {
+    return row % std::max(qEnvironmentVariableIntValue("DE_PARTS"), 1) ==
+           qEnvironmentVariableIntValue("DE_PART");
+}
+
+// Whether the key or the click asks the window to close, as the first step to the end of the app.
+bool asksToClose(MainWindow& window, const Act& press) {
     class Refusal : public QObject {
     public:
         bool eventFilter(QObject* watched, QEvent* event) override {
@@ -87,10 +153,10 @@ bool asksToClose(MainWindow& window, const QKeySequence& keys) {
         bool wasAsked = false;
     } refusal;
     window.installEventFilter(&refusal);
-    QTimer::singleShot(0, &window, [&] { pressKey(keys[0]); });
+    QTimer::singleShot(0, &window, press);
     QTimer::singleShot(20'000, &refusal, [] { QCoreApplication::exit(); });
     QApplication::exec();
-    return refusal.wasAsked;
+    return goBackTo(window) && refusal.wasAsked;
 }
 
 } // namespace
@@ -118,31 +184,66 @@ private slots:
         QTest::addColumn<QString>("place");
         QTest::addColumn<int>("key");
         const MainWindow window;
+        int row = 0;
         for (const QString& place : placesIn(everywhere))
             for (const ActionRegistry::Entry& entry : window.registry().entries()) {
                 const QList<QKeySequence> keys = entry.action->shortcuts();
                 for (int key = 0; key < std::max<int>(static_cast<int>(keys.size()), 1); ++key)
-                    QTest::addRow("%s, %s, %s", qPrintable(place), qPrintable(entry.id),
-                                  qPrintable(keys.value(key).toString()))
-                        << entry.id << place << key;
+                    if (isInThisPart(row++))
+                        QTest::addRow("%s, %s, %s", qPrintable(place), qPrintable(entry.id),
+                                      qPrintable(keys.value(key).toString()))
+                            << entry.id << place << key;
             }
     }
     void eachActionWorksOrIsDisabled() {
-        QFETCH(const QString, id);
-        QFETCH(const QString, place);
-        bool hasCase = false;
-        for (const Case& each : cases())
-            if (id == each.id) {
-                hasCase = true;
-                runCase(each, place);
-                if (QTest::currentTestFailed())
-                    return;
+        QFETCH(const int, key);
+        runCases([key](MainWindow& /*window*/, const QAction* action) {
+            const QKeySequence keys = action->shortcuts().value(key);
+            QCOMPARE(keys.count(), 1);
+            pressKey(keys[0]);
+        });
+    }
+
+    // By a click on its entry in the menu bar, and on its button wherever a bar has one that can be seen.
+    void eachActionWorksByMouse_data() {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<QString>("place");
+        QTest::addColumn<QString>("from");
+        MainWindow window;
+        int row = 0;
+        for (const QString& place : placesIn(everywhere))
+            for (const ActionRegistry::Entry& entry : window.registry().entries()) {
+                QStringList from{"menu bar"};
+                if (window.toolbar().widgetForAction(entry.action))
+                    from += "toolbar";
+                if (place == "header" && window.headerBar().widgetForAction(entry.action))
+                    from += "header bar";
+                for (const QString& each : from)
+                    if (isInThisPart(row++))
+                        QTest::addRow("%s, %s, %s", qPrintable(place), qPrintable(entry.id), qPrintable(each))
+                            << entry.id << place << each;
             }
-        QVERIFY2(hasCase, "an action without a case in this file");
+    }
+    void eachActionWorksByMouse() {
+        QFETCH(const QString, from);
+        const auto click = [from](MainWindow& window, QAction* action) {
+            if (from == "menu bar") {
+                clickEntry(window, action);
+                return;
+            }
+            const QToolBar& bar =
+                from == "toolbar" ? static_cast<QToolBar&>(window.toolbar()) : window.headerBar();
+            QWidget* button = bar.widgetForAction(action);
+            QVERIFY(button->isVisible());
+            QTest::mouseClick(button, Qt::LeftButton);
+        };
+        runCases(click, true);
     }
 
     // Those of the menus that are actions themselves, such as colors.
     void eachChoiceOfAMenuWorks() {
+        if (!isInThisPart(0))
+            return;
         const MainWindow model;
         std::size_t count = 0;
         for (const ActionRegistry::Entry& entry : model.registry().entries()) {
@@ -192,21 +293,39 @@ private:
     static void takeChoice(MainWindow& window, const QByteArray& id, qsizetype index,
                            void (QDialog::*end)() = &QDialog::reject) {
         const QKeySequence keys = actionOf(window, id)->shortcut();
-        QVERIFY(pressAnd(window, keys, Opens::Menu, [&](QWidget& menu) {
-            for (qsizetype i = 0; i <= index; ++i)
-                QTest::keyClick(&menu, Qt::Key_Down);
-            QTimer::singleShot(0, &window, [end] {
-                if (auto* dialog = qobject_cast<QColorDialog*>(QApplication::activeModalWidget())) {
-                    dialog->setCurrentColor(QColor(1, 2, 3));
-                    (dialog->*end)();
-                }
-            });
-            QTest::keyClick(&menu, Qt::Key_Return);
-        }));
+        QVERIFY(pressAnd(
+            window, [&keys] { pressKey(keys[0]); }, Opens::Menu,
+            [&](QWidget& menu) {
+                for (qsizetype i = 0; i <= index; ++i)
+                    QTest::keyClick(&menu, Qt::Key_Down);
+                QTimer::singleShot(0, &window, [end] {
+                    if (auto* dialog = qobject_cast<QColorDialog*>(QApplication::activeModalWidget())) {
+                        dialog->setCurrentColor(QColor(1, 2, 3));
+                        (dialog->*end)();
+                    }
+                });
+                QTest::keyClick(&menu, Qt::Key_Return);
+            }));
     }
 
-    static void runCase(const Case& each, const QString& place) {
-        QFETCH(const int, key);
+    using Trigger = std::function<void(MainWindow&, QAction*)>;
+
+    // Goes on by the mouse too, or by keys.
+    static void runCases(const Trigger& trigger, bool isByMouse = false) {
+        QFETCH(const QString, id);
+        QFETCH(const QString, place);
+        bool hasCase = false;
+        for (const Case& each : cases())
+            if (id == each.id) {
+                hasCase = true;
+                runCase(each, place, trigger, isByMouse);
+                if (QTest::currentTestFailed())
+                    return;
+            }
+        QVERIFY2(hasCase, "an action without a case in this file");
+    }
+
+    static void runCase(const Case& each, const QString& place, const Trigger& trigger, bool isByMouse) {
         static const Document document = everything();
         MainWindow window(document, fakeTools());
         QVERIFY(isReady(window));
@@ -218,45 +337,52 @@ private:
         if (works && each.prepare)
             each.prepare(window);
 
-        const QAction* action = actionOf(window, each.id);
+        QAction* action = actionOf(window, each.id);
+        const Act press = [&] { trigger(window, action); };
         const QList<QAction*> menus = window.menuBar()->actions();
         QVERIFY(std::ranges::any_of(
             menus, [action](const QAction* menu) { return menu->menu()->actions().contains(action); }));
         QVERIFY(action->isVisible());
         QCOMPARE(action->isEnabled(), works);
-        const QKeySequence keys = action->shortcuts().value(key);
-        QCOMPARE(keys.count(), 1);
         const State before = stateOf(window);
         const auto changes = [&] { return differences(before, stateOf(window)); };
         if (!works) {
-            QVERIFY(pressAnd(window, keys, Opens::Nothing, {}));
+            QVERIFY(pressAnd(window, press, Opens::Nothing, {}));
             QCOMPARE(changes(), QStringList());
             return;
         }
         if (each.opens == Opens::Quits) {
-            QVERIFY(asksToClose(window, keys));
+            QVERIFY(asksToClose(window, press));
             QCOMPARE(changes(), QStringList());
             return;
         }
 
         // First let go of what it opens.
         if (each.opens != Opens::Nothing) {
-            QVERIFY(pressAnd(window, keys, each.opens, [&](QWidget& opened) {
-                if (auto* dialog = qobject_cast<QDialog*>(&opened); dialog && each.change)
+            QVERIFY(pressAnd(window, press, each.opens, [&](QWidget& opened) {
+                auto* dialog = qobject_cast<QDialog*>(&opened);
+                if (dialog && each.change)
                     each.change(*dialog);
-                QTest::keyClick(&opened, Qt::Key_Escape);
+                if (dialog && isByMouse)
+                    clickButtonOf(*dialog, QDialogButtonBox::RejectRole);
+                else
+                    QTest::keyClick(&opened, Qt::Key_Escape);
                 QVERIFY(!opened.isVisible());
             }));
             QCOMPARE(changes(), QStringList());
         }
 
-        QVERIFY(pressAnd(window, keys, each.opens, [&](QWidget& opened) {
+        QVERIFY(pressAnd(window, press, each.opens, [&](QWidget& opened) {
             if (auto* dialog = qobject_cast<QDialog*>(&opened)) {
                 if (each.change)
                     each.change(*dialog);
-                // Not a slot of QDialog that is public in each class that has its own.
-                QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
-            } else { // the second choice, as the first one is what there is
+                if (isByMouse)
+                    clickButtonOf(*dialog, QDialogButtonBox::AcceptRole);
+                else // Not a slot of QDialog that is public in each class that has its own.
+                    QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+            } else if (auto* menu = qobject_cast<QMenu*>(&opened); menu && isByMouse) {
+                clickOn(*menu, menu->actions().at(1)); // the second choice, as the first one is what there is
+            } else {
                 for (const Qt::Key next : {Qt::Key_Down, Qt::Key_Down, Qt::Key_Return})
                     QTest::keyClick(&opened, next);
             }
@@ -275,9 +401,9 @@ private:
             return;
         }
         const bool isUndo = QLatin1String(each.id) == QLatin1String("undo");
-        press(window, isUndo ? "redo" : "undo");
+        de::test::press(window, isUndo ? "redo" : "undo");
         QVERIFY(window.session().editor().document() == before.document);
-        press(window, isUndo ? "undo" : "redo");
+        de::test::press(window, isUndo ? "undo" : "redo");
         QVERIFY(window.session().editor().document() == now.document);
     }
 };

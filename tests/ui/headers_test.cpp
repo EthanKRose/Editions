@@ -198,6 +198,11 @@ private slots:
         press(window, "editHeader");
         QVERIFY(window.headerBar().isVisible());
         QCOMPARE(window.headerBar().findChild<QLabel*>("part")->text(), QString("Header, section 1"));
+        for (const char* id : {"editHeader", "editFooter", "leaveHeader", "differentFirstPage",
+                               "differentEvenPages", "sameAsBefore", "pageNumber", "pageCount"}) {
+            const QWidget* button = window.headerBar().widgetForAction(actionOf(window, id));
+            QVERIFY2(button && button->isVisible(), id);
+        }
         for (QToolButton* each : window.headerBar().findChildren<QToolButton*>())
             if (each->defaultAction()) {
                 QVERIFY(!each->accessibleName().isEmpty() || !each->text().isEmpty());
