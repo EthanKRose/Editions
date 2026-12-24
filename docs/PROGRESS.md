@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, planned in `docs/plans/M3.md`. M2 is finished and tagged `m2`.
-**Current task:** M3.6 and M3.7, toolbar, dialogs, lists, find and replace. M3.1 to M3.5 are written; the review of M3.5 is running
+**Current task:** M3.6 and M3.7, toolbar, dialogs, lists, find and replace. M3.1 to M3.5 are written; the 8 findings of the review of M3.5 are fixed, and a second review checks the fixes
 **Last verified commit:** a244ada (end of M2; CI run 51338550660, all six jobs)
-**Next action:** the fixes from the review of M3.5, then M3.6 with M3.7 on the branch `m3-everyday-formatting`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
+**Next action:** M3.6 with M3.7, then M3.8 with M3.9, on the branch `m3-everyday-formatting`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
 
 ## M2: editing on a page
 

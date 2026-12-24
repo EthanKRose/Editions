@@ -100,6 +100,7 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-23 | These page fields show their saved text: a target in a header or note, a switch we do not support, a locked or deleted field | A saved number is better than a wrong one |
 | 2026-12-23 | The space above the body counts as header and that below as footer, also where a page has none | So a double click there can start one (M3.9) |
 | 2026-12-23 | The app sets `QT_NO_GUI_THREADPOOL` | Qt splits large pictures over threads of its own, which our thread check cannot follow and which take cores from typing; decoding took no longer without. The variable is not documented: check it at each Qt update |
-| 2026-12-23 | If a program offers text and a picture, paste takes the text | A spreadsheet offers both, and its text is what is wanted |
+| 2026-12-23 | If a program offers text and a picture, paste takes the text; copied files go before both | A spreadsheet offers both, and its text is what is wanted; Finder offers the names of files as text |
+| 2026-12-24 | At most 100 scans of a JPEG are read | Programs write about ten; a small file with 10,000 took 6 s |
 | 2026-12-23 | Shift does nothing while a picture is resized | What Word does could not be checked |
 | 2026-12-23 | Two times stay over the 16 ms for now: some keys in a fitted table of 1,600 rows, and keys at 400% zoom | They are rare and exceed it by a few ms; a real cure is a larger change to painting or threads. M8 decides, with measurements in a real window |
