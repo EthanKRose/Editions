@@ -525,6 +525,9 @@ std::optional<PlacedRows> TableFlow::place(const TableAt& table, std::uint32_t r
     Emu height = part.height;
     if (part.isDone)
         height = std::max<Emu>(std::min(std::max(height, least), inside), part.roomAbove);
+    if (mustPlace) // it has lines, although the cell around it may leave it no room
+        for (const RowCell& cell : part.cells)
+            height = std::max(height, part.roomAbove + cell.marginTop + overflowOf(*cell.content, 0));
     part.isExact = false;
     for (RowCell& cell : part.cells)
         cell.alignment = VerticalAlignment::Top;

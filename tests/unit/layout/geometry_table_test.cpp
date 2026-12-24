@@ -160,6 +160,23 @@ TEST_CASE("up and down stay in the column") {
     CHECK(nested.keys(nested.at(u'z'), Move::Up, 41) == "c0");
 }
 
+TEST_CASE("up and down where the margins of a cell are higher than the page") {
+    const Named state(p(u"x"),
+                      fixedTable({40}, row(with(only(&CellProps::marginTop, pt(700)), text(u"a"))),
+                                 row(with(only(&CellProps::marginBottom, pt(700)), text(u"b")))),
+                      p(u"z"));
+    CHECK(state.keys(state.at(u'x'), Move::Down, 1) == "a0 b0 z0");
+    CHECK(state.keys(state.at(u'z'), Move::Up, 1) == "b0 a0 x0");
+    // They leave no room for the row of the table in the cell, but for its text.
+    const Table inner = fixedTable({20}, row(text(u"i")));
+    const Named nested(
+        p(u"x"), fixedTable({40}, row(with(only(&CellProps::marginTop, pt(700)), cell(inner, p(u"b"))))),
+        p(u"z"));
+    CHECK(shown::cells(*nested.state.pages.at(1)) == "0,0 40x50  0,40 20x10");
+    CHECK(nested.keys(nested.at(u'x'), Move::Down, 1) == "i0 b0 z0");
+    CHECK(nested.keys(nested.at(u'z'), Move::Up, 1) == "b0 i0 x0");
+}
+
 TEST_CASE("up and down over merged cells") {
     const Named state(fixedTable({40, 40}, row(with(merged(VerticalMerge::Start), text(u"a")), text(u"b")),
                                  row(with(merged(VerticalMerge::Continue), cell(p())), text(u"c")),
