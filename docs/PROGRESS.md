@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, planned in `docs/plans/M3.md`. M2 is finished and tagged `m2`.
-**Current task:** M3.10, closing M3. M3.1 to M3.9 are written and reviewed, and what the reviews found is fixed; a second look at the last fixes is running. The test over all actions and the new benchmark rows are in
+**Current task:** M3.10, closing M3. M3.1 to M3.9 are written and reviewed, and what the reviews found is fixed; the last four small findings are being fixed. The test over all actions and the new benchmark rows are in
 **Last verified commit:** a244ada (end of M2; CI run 51338550660, all six jobs)
-**Next action:** keep bookmarks and comments in their cell when it is emptied (known problem below), then the milestone review of M3 on the branch `m3-everyday-formatting`, and the merge. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
+**Next action:** the last small findings and two rare errors of tracked pastes (known problem below), then the milestone review of M3 on the branch `m3-everyday-formatting`, and the merge. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
 
 ## M2: editing on a page
 
@@ -106,7 +106,7 @@ The milestone review confirmed 8 minor findings. All are fixed.
 - Replace All of 29,000 matches takes 0.16 s.
 - A key in a header of a 100-page document with page numbers takes 12 to 16 ms (p95, offscreen), and 32 ms in a header of 700 letters, because each page has a header of its own. Decide in M8.
 - No date can be put into a header: the core has no date field.
-- When the cells of a selection are emptied, a bookmark or comment in them can go to the cell before (about 7% of random cases). `withoutCells()` and `resolveRevisions()` share the rule and must change together.
+- With tracking on, two rare errors of pastes into tables: rejecting a paste over cells leaves an opaque range around old text (property seed 7001582), and a pasted table inside a table differs from the untracked one (seed 7002923). 2 of 4,000 fresh seeds.
 - Copied cells pasted over themselves make an undo step that shows nothing.
 - The font dialog has no hidden text or letter spacing, and borders have no field for their distance to the text.
 - A section that starts on an even or odd page starts on the next page; no empty page is put in.
