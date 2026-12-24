@@ -27,6 +27,14 @@ void* operator new(std::size_t size) {
             return memory;
     throw std::bad_alloc();
 }
+// std::stable_sort of libstdc++ calls this one, and the address sanitizer has its own if it is missing here.
+void* operator new(std::size_t size, const std::nothrow_t& /*tag*/) noexcept {
+    try {
+        return operator new(size);
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
 void operator delete(void* memory) noexcept { std::free(memory); } // NOLINT(cppcoreguidelines-no-malloc)
 void operator delete(void* memory, std::size_t /*size*/) noexcept {
     std::free(memory); // NOLINT(cppcoreguidelines-no-malloc)

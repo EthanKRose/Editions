@@ -109,7 +109,8 @@ void PageCanvas::holdPictures(const std::function<void()>& action) {
     // Also if the action throws. Not at once, as inserting could throw as well.
     const auto release = qScopeGuard([this] {
         --holds_;
-        QTimer::singleShot(0, this, &PageCanvas::insertReady);
+        if (!arrivals_.empty() && !loader_.isRunning()) // else the loader calls it, or there is nothing
+            QTimer::singleShot(0, this, &PageCanvas::insertReady);
     });
     action();
 }
