@@ -2,11 +2,15 @@
 
 #include "core/model/validate.h"
 #include "io/docx/docx_reading.h"
+#include "io/docx/property_rules.h"
 #include "io/docx/story_reader.h"
+#include "io/docx/theme_fonts.h"
 #include "io/docx/word_names.h"
 
 #include <memory>
 #include <new>
+#include <optional>
+#include <string>
 #include <utility>
 
 namespace de {
@@ -17,14 +21,50 @@ Error noDocument(const Part& part) {
     return {ErrorCode::InvalidArgument, "the text of the document is damaged", part.entry.name};
 }
 
+// Reads the part that the main one names with a relationship of this kind, if there is one, by
+// read(root, part). A part that is damaged or not there is reported.
+template <class Read>
+void readPartOf(const PartReading& main, std::string_view kind, std::string_view uri, std::string_view root,
+                const Read& read) {
+    DocxReading& reading = main.document;
+    bool isFirst = true;
+    for (const Relationship& each : reading.package.relationships(main.name)) {
+        if (each.type != std::string(relationshipUri) + "/" + std::string(kind))
+            continue;
+        if (!std::exchange(isFirst, false)) {
+            reading.add(LossSeverity::Approximated, LossCode::Repeated, each.target);
+            continue;
+        }
+        const Part* const part = main.target(each);
+        if (part == nullptr) {
+            reading.addDamaged(each.target);
+        } else if (const auto xml = reading.xmlOf(*part, uri, {root})) {
+            PartReading inside(reading, *part);
+            read(xml->root(), inside);
+        }
+    }
+}
+
 ImportResult readDocument(const std::shared_ptr<const OpcPackage>& package, const Limits& limits,
                           const CancelToken& cancel) {
     const Part& main = *package->mainPart(); // which a package that was read has
     DocxReading reading{*package, limits, cancel};
     ImportResult result;
+    Document& document = result.document;
+    document.original = package;
     result.isTemplate = main.contentType.find("template") != std::string::npos;
 
     PartReading part(reading, main);
+    readPartOf(part, "theme", drawingUri, "theme",
+               [&](const XmlElement& root, PartReading& /*inside*/) { reading.theme = themeFontsOf(root); });
+    readPartOf(part, "numbering", wordUri, "numbering", [&](const XmlElement& root, PartReading& inside) {
+        document.numbering = std::make_shared<const Numbering>(readNumbering(root, inside));
+    });
+    readPartOf(part, "styles", wordUri, "styles", [&](const XmlElement& root, PartReading& inside) {
+        document.styles = std::make_shared<const StyleSheet>(readStyles(root, inside));
+    });
+    reading.areStylesKnown = true;
+
     const std::optional<XmlDocument> xml = reading.xmlOf(main, wordUri, {"document"});
     const XmlElement body = xml ? xml->root().child(wordUri, "body") : XmlElement();
     if (!body)
@@ -33,10 +73,8 @@ ImportResult readDocument(const std::shared_ptr<const OpcPackage>& package, cons
     reading.stories.push_back(std::make_shared<const Story>(
         Story{bodyId, StoryKind::Body, StoryReader(part, StoryKind::Body).read(body), main.entry.name}));
 
-    Document& document = result.document;
     document.stories = std::make_shared<const StoryMap>(std::move(reading.stories));
     document.anchors = std::make_shared<const AnchorTable>(std::move(reading.anchors));
-    document.original = package;
     result.report = std::move(reading.report);
     result.isPartial = reading.isPartial;
     return result;

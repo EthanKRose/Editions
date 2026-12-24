@@ -10,6 +10,7 @@
 #include "io/base/limits.h"
 #include "io/base/loss_report.h"
 #include "io/docx/opc_package.h"
+#include "io/docx/theme_fonts.h"
 #include "io/docx/xml.h"
 
 #include <cstddef>
@@ -28,17 +29,6 @@ namespace de {
 // Internal to the .docx importer: ends the reading. DocxImporter::read() catches it and returns the error.
 struct ReadingStopped {
     Error error;
-};
-
-// The fonts of the theme, for w:asciiTheme and its like. Empty where the theme names none.
-struct ThemeFonts {
-    struct Fonts {
-        std::u16string latin, eastAsia, complex;
-    };
-    Fonts major, minor;
-
-    // Of a name such as minorHAnsi. Empty if the theme has no font for it.
-    std::u16string_view find(std::string_view name) const;
 };
 
 // Internal to the .docx importer: one file while it is read, shared by the readers of its parts.

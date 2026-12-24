@@ -7,17 +7,6 @@
 
 namespace de {
 
-std::u16string_view ThemeFonts::find(std::string_view name) const {
-    const Fonts& fonts = name.starts_with("major") ? major : minor;
-    if (name == "majorAscii" || name == "majorHAnsi" || name == "minorAscii" || name == "minorHAnsi")
-        return fonts.latin;
-    if (name == "majorEastAsia" || name == "minorEastAsia")
-        return fonts.eastAsia;
-    if (name == "majorBidi" || name == "minorBidi")
-        return fonts.complex;
-    return {};
-}
-
 void DocxReading::add(LossSeverity severity, LossCode code, std::string_view detail,
                       std::optional<Position> first) {
     ++reported;

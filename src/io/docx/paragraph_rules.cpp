@@ -33,14 +33,6 @@ void readList(PropElement& element, ParagraphProps& props) {
                                     std::string(element.element().name()) + " " + std::to_string(*id));
 }
 
-void readNumbering(PropElement& element, ParagraphProps& props) {
-    element.children(paragraphNumberRules(), props);
-}
-
-void readBorders(PropElement& element, ParagraphProps& props) {
-    element.children(paragraphBorderRules(), props);
-}
-
 void readTab(PropElement& element, ParagraphProps& props) {
     const auto position = element.takeLength("pos", twip, -longest, longest);
     if (!position)
@@ -95,9 +87,9 @@ constexpr std::array rules{
     Rule{"pageBreakBefore", flag<&ParagraphProps::pageBreakBefore>},
     Rule{"framePr"},
     Rule{"widowControl", flag<&ParagraphProps::widowControl>},
-    Rule{"numPr", &readNumbering},
+    Rule{"numPr", &readInside<ParagraphProps, &paragraphNumberRules>},
     Rule{"suppressLineNumbers"},
-    Rule{"pBdr", &readBorders},
+    Rule{"pBdr", &readInside<ParagraphProps, &paragraphBorderRules>},
     Rule{"shd", &readShading<ParagraphProps, &ParagraphProps::shading>},
     Rule{"tabs", &readTabs},
     Rule{"suppressAutoHyphens"},
@@ -146,12 +138,8 @@ std::span<const Rule> paragraphNumberRules() { return numberRules; }
 std::span<const Rule> paragraphBorderRules() { return borderRules; }
 std::span<const Rule> tabRules() { return oneTab; }
 
-ParagraphProps readParagraphProps(const XmlElement& element, PartReading& part) {
-    ParagraphProps result;
-    PropElement all(element, part, result.unknown);
-    all.children(paragraphRules(), result);
-    all.finish();
-    return result;
+Ref<ParagraphProps> readParagraphProps(const XmlElement& element, PartReading& part) {
+    return readProps(element, part, paragraphRules());
 }
 
 } // namespace de

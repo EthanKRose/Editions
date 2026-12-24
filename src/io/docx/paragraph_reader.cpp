@@ -78,7 +78,7 @@ ParagraphLook StoryReader::readLook(const XmlElement& element, Place /*place*/) 
     all.children(paragraphRules(), props, {"rPr"});
     all.finish();
     result.props = std::make_shared<const ParagraphProps>(std::move(props));
-    result.mark = sharedRunProps(element.child(wordUri, "rPr"), part_);
+    result.mark = readRunProps(element.child(wordUri, "rPr"), part_);
     if (document_.reported == before)
         part_.paragraphs.emplace(std::move(xml), result);
     return result;
@@ -110,7 +110,7 @@ void StoryReader::readInlineWrapper(const XmlElement& element, std::size_t depth
 
 void StoryReader::readRun(const XmlElement& element) {
     reportAttributes(element, document_);
-    const Ref<RunProps> props = sharedRunProps(element.child(wordUri, "rPr"), part_);
+    const Ref<RunProps> props = readRunProps(element.child(wordUri, "rPr"), part_);
     bool isFirst = true;
     for (XmlElement child = element.firstChild(); child; child = child.next()) {
         if (child.is(wordUri, "rPr")) {

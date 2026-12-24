@@ -3,8 +3,11 @@
 #include "io/docx/prop_element.h"
 #include "io/docx/unknown_content.h"
 
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <utility>
 
 namespace de {
 
@@ -14,6 +17,23 @@ namespace de {
 inline constexpr Emu twip = emuPerTwip;
 inline constexpr Emu halfPoint = emuPerPoint / 2;
 inline constexpr Emu longest = Emu{22} * 914400; // 22 inches, for indents, spaces and pages (SPEC 8.6)
+
+// All of an element. Nothing gives the empty properties.
+template <class P>
+Ref<P> readProps(const XmlElement& element, PartReading& part, std::span<const ChildRule<P>> rules) {
+    if (!element)
+        return emptyOf<P>();
+    P result;
+    PropElement all(element, part, result.unknown);
+    all.children(rules, result);
+    all.finish();
+    return std::make_shared<const P>(std::move(result));
+}
+
+// An element such as w:pBdr, whose children are for the same struct.
+template <class P, std::span<const ChildRule<P>> (*Rules)()> void readInside(PropElement& element, P& props) {
+    element.children(Rules(), props);
+}
 
 template <class P, std::optional<bool> P::* Field> void readFlag(PropElement& element, P& props) {
     props.*Field = element.takeOnOff();
@@ -37,6 +57,12 @@ void readName(PropElement& element, P& props) {
 }
 
 void reportUnknownStyle(PropElement& element, const StyleId& id, StyleKind kind);
+
+// The same for a style that may be missing without a report.
+template <class P, std::optional<StyleId> P::* Field> void readId(PropElement& element, P& props) {
+    if (const auto id = element.take("val"))
+        props.*Field = legalUtf8(*id);
+}
 
 // The name of a style, which is kept and reported if there is no such style of this kind.
 template <class P, std::optional<StyleId> P::* Field, StyleKind Kind>

@@ -185,7 +185,9 @@ if(BUILD_TESTING)
         tests/fuzz/fuzz_entries.cpp
         tests/fuzz/seeds.cpp
         tests/unit/io/byte_stream_test.cpp
+        tests/unit/io/docx_numbering_test.cpp
         tests/unit/io/docx_properties_test.cpp
+        tests/unit/io/docx_styles_test.cpp
         tests/unit/io/docx_text_test.cpp
         tests/unit/io/docx_unknown_test.cpp
         tests/unit/io/file_format_test.cpp

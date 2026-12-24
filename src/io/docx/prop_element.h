@@ -22,6 +22,9 @@ namespace de {
 
 class PropElement;
 
+// A whole number that is not negative, such as an ID. Nothing for anything else, also for one above 2^31 - 1.
+std::optional<std::uint32_t> idOf(std::optional<std::string_view> text);
+
 // One child, in the namespace of WordprocessingML, that an element may have. A list of them is in the order
 // that the schema asks for (ECMA-376 part 1, annex A.1, and part 4 for "left" and "right"), so it is also the
 // order for writing. It has all children that the schema knows.
@@ -58,6 +61,7 @@ public:
     // number without one; "12pt" says it itself.
     std::optional<std::int64_t> takeNumber(std::string_view name, std::int64_t least, std::int64_t most);
     std::optional<Emu> takeLength(std::string_view name, Emu unit, Emu least, Emu most);
+    std::optional<TableWidth> takeWidth(); // w:w with w:type
     std::optional<Color> takeColor(std::string_view name);
     // If the name is not listed, the nearest value. Then the attribute stays, so a writer can write it again
     // as long as the model has that value.

@@ -98,6 +98,13 @@ OpaqueXml inside(std::string_view path, OpaqueXml kept) {
 
 } // namespace
 
+std::optional<std::uint32_t> idOf(std::optional<std::string_view> text) {
+    const std::optional<Measure> measure = text ? measureOf(*text) : std::nullopt;
+    if (!measure || !measure->unit.empty() || measure->value < 0 || measure->value > INT32_MAX)
+        return {};
+    return static_cast<std::uint32_t>(measure->value);
+}
+
 PropElement::PropElement(const XmlElement& element, PartReading& part, UnknownProps& unknown,
                          std::string path)
     : element_(element), part_(&part), unknown_(&unknown), path_(std::move(path)) {
@@ -169,6 +176,34 @@ std::optional<Emu> PropElement::takeLength(std::string_view name, Emu unit, Emu 
         part_->document.add(LossSeverity::Approximated, LossCode::OutOfRange,
                             std::string(element_.name()) + " " + std::string(name));
     return std::llround(kept);
+}
+
+std::optional<TableWidth> PropElement::takeWidth() {
+    constexpr std::int64_t fiftieths = 50;         // of a percent
+    constexpr std::int64_t most = 600 * fiftieths; // that the schema allows for a table
+    const auto text = peek("w").value_or("0");
+    TableWidth result;
+    if (text.ends_with('%')) {
+        const auto measure = measureOf(text);
+        if (!measure || measure->unit != "%")
+            return {};
+        take("w");
+        take("type");
+        result.kind = WidthKind::Percent;
+        result.value = std::llround(std::clamp(measure->value * fiftieths, 0.0, static_cast<double>(most)));
+        return result;
+    }
+    const auto kind = peek("type") ? takeName("type", widthKindNames) : WidthKind::Length;
+    if (!kind)
+        return {};
+    result.kind = *kind;
+    if (*kind == WidthKind::Percent)
+        result.value = takeNumber("w", 0, most).value_or(0);
+    else if (*kind == WidthKind::Length)
+        result.value = takeLength("w", emuPerTwip, 0, Emu{22} * 914400).value_or(0);
+    else
+        take("w"); // which says nothing then
+    return result;
 }
 
 std::optional<Color> PropElement::takeColor(std::string_view name) {

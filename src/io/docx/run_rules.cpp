@@ -2,7 +2,8 @@
 #include "io/docx/property_rules.h"
 
 #include <array>
-#include <memory>
+#include <string>
+#include <utility>
 
 namespace de {
 
@@ -102,15 +103,7 @@ constexpr std::array rules{
 
 std::span<const ChildRule<RunProps>> runRules() { return rules; }
 
-RunProps readRunProps(const XmlElement& element, PartReading& part) {
-    RunProps result;
-    PropElement all(element, part, result.unknown);
-    all.children(runRules(), result);
-    all.finish();
-    return result;
-}
-
-Ref<RunProps> sharedRunProps(const XmlElement& element, PartReading& part) {
+Ref<RunProps> readRunProps(const XmlElement& element, PartReading& part) {
     if (!element)
         return emptyOf<RunProps>();
     std::string xml = element.xml();
@@ -118,7 +111,7 @@ Ref<RunProps> sharedRunProps(const XmlElement& element, PartReading& part) {
     if (known != part.runs.end())
         return known->second;
     const std::size_t before = part.document.reported;
-    auto result = std::make_shared<const RunProps>(readRunProps(element, part));
+    const Ref<RunProps> result = readProps(element, part, runRules());
     if (part.document.reported == before)
         part.runs.emplace(std::move(xml), result);
     return result;

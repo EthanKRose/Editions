@@ -11,18 +11,47 @@
 namespace de {
 
 // For each element with properties, its children in the order of the schema: what the reader takes from them,
-// and where a writer puts them. "Direct" children only; those of w:pBdr and its like have tables of their
-// own, for the same struct.
+// and where a writer puts them. The children of w:pBdr and its like have tables of their own, for the struct
+// of the element around them.
 
-std::span<const ChildRule<RunProps>> runRules();                   // w:rPr
+std::span<const ChildRule<RunProps>> runRules(); // w:rPr
+
 std::span<const ChildRule<ParagraphProps>> paragraphRules();       // w:pPr
 std::span<const ChildRule<ParagraphProps>> paragraphNumberRules(); // w:numPr
 std::span<const ChildRule<ParagraphProps>> paragraphBorderRules(); // w:pBdr
 std::span<const ChildRule<ParagraphProps>> tabRules();             // w:tabs
 
-// All of the element. Runs share objects that are equal; a paragraph look does as well.
-RunProps readRunProps(const XmlElement& element, PartReading& part);
-ParagraphProps readParagraphProps(const XmlElement& element, PartReading& part);
-Ref<RunProps> sharedRunProps(const XmlElement& element, PartReading& part); // none: no properties
+std::span<const ChildRule<TableProps>> tableRules();       // w:tblPr
+std::span<const ChildRule<TableProps>> tableBorderRules(); // w:tblBorders
+std::span<const ChildRule<TableProps>> tableMarginRules(); // w:tblCellMar
+std::span<const ChildRule<RowProps>> rowRules();           // w:trPr
+std::span<const ChildRule<CellProps>> cellRules();         // w:tcPr
+std::span<const ChildRule<CellProps>> cellBorderRules();   // w:tcBorders
+std::span<const ChildRule<CellProps>> cellMarginRules();   // w:tcMar
+
+std::span<const ChildRule<Style>> styleRules();                 // w:style
+std::span<const ChildRule<TablePartStyle>> tablePartRules();    // w:tblStylePr
+std::span<const ChildRule<StyleSheet>> styleSheetRules();       // w:styles
+std::span<const ChildRule<StyleSheet>> defaultRules();          // w:docDefaults
+std::span<const ChildRule<StyleSheet>> defaultRunRules();       // w:rPrDefault
+std::span<const ChildRule<StyleSheet>> defaultParagraphRules(); // w:pPrDefault
+std::span<const ChildRule<Numbering>> numberingRules();         // w:numbering
+std::span<const ChildRule<AbstractNumbering>> abstractRules();  // w:abstractNum
+std::span<const ChildRule<NumberingLevel>> levelRules();        // w:lvl
+std::span<const ChildRule<NumberingInstance>> instanceRules();  // w:num
+std::span<const ChildRule<LevelOverride>> levelOverrideRules(); // w:lvlOverride
+
+// All of one element. Nothing gives the empty properties.
+Ref<ParagraphProps> readParagraphProps(const XmlElement& element, PartReading& part);
+// The same object for elements with the same XML in one part.
+Ref<RunProps> readRunProps(const XmlElement& element, PartReading& part);
+Ref<TableProps> readTableProps(const XmlElement& element, PartReading& part);
+Ref<RowProps> readRowProps(const XmlElement& element, PartReading& part);
+Ref<CellProps> readCellProps(const XmlElement& element, PartReading& part);
+
+// Those of a whole part, with the repairs of SPEC 8.3. Both also tell the DocxReading which styles and lists
+// there are; the lists come first.
+Numbering readNumbering(const XmlElement& root, PartReading& part);
+StyleSheet readStyles(const XmlElement& root, PartReading& part);
 
 } // namespace de
