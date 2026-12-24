@@ -46,10 +46,12 @@ FindBar::FindBar(DocumentSession& session, PageCanvas& canvas, QWidget* parent)
     status_->setObjectName(QStringLiteral("status"));
     note_->setObjectName(QStringLiteral("note"));
     note_->setWordWrap(true);
+    for (QLineEdit* each : {find_, with_})
+        each->setMinimumWidth(120);
     auto* close = new QPushButton(tr("Close"));
 
     auto* options = new QHBoxLayout;
-    for (QWidget* each : std::initializer_list<QWidget*>{previous_, next_, matchCase_, wholeWords_, status_})
+    for (QWidget* each : std::initializer_list<QWidget*>{previous_, next_, matchCase_, wholeWords_})
         options->addWidget(each);
     options->addStretch(1);
     options->addWidget(close);
@@ -67,7 +69,10 @@ FindBar::FindBar(DocumentSession& session, PageCanvas& canvas, QWidget* parent)
     rows->addWidget(withLabel, 1, 0);
     rows->addWidget(with_, 1, 1);
     rows->addWidget(replacing_, 1, 2);
-    rows->addWidget(note_, 2, 1, 1, 2);
+    auto* state = new QHBoxLayout;
+    state->addWidget(status_);
+    state->addWidget(note_, 1);
+    rows->addLayout(state, 2, 1, 1, 2);
     rows->setColumnStretch(1, 1);
     rows->setColumnStretch(2, 2);
     replacingLabel_ = withLabel;

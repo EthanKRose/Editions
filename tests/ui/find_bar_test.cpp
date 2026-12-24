@@ -102,7 +102,9 @@ private slots:
                          each->metaObject()->className());
             }
         QCOMPARE(count, 9);
-        QVERIFY(window.findBar().minimumSizeHint().width() <= 800);
+        window.resize(window.minimumSizeHint());
+        QVERIFY(window.width() <= 800);
+        QVERIFY(field<QLineEdit>(window.findBar(), "Find").width() >= 100);
     }
 
     // ---- Finding ----
