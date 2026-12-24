@@ -73,11 +73,11 @@ jobs:
         if: matrix.release
         run: cmake --workflow --preset release
 
-      # For crashes only, until tests/perf/ci.txt holds the table of a run here.
+      # Fails if a row takes over three times what tests/perf/ci.txt holds: the slowest of four runs here.
       - name: Benchmarks
         if: matrix.name == 'linux'
         timeout-minutes: 5
-        run: build/release/editions_bench
+        run: build/release/editions_bench tests/perf/ci.txt
         env:
           QT_QPA_PLATFORM: offscreen
 
