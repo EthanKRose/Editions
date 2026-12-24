@@ -221,7 +221,7 @@ if(BUILD_TESTING)
     catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
 
     foreach(name IN ITEMS main_window page_canvas editing input_method clipboard images toolbar
-                          format_dialogs lists)
+                          format_dialogs lists find_bar)
         add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h tests/ui/editing.h tests/ui/controls.h)
         target_include_directories(${name}_test PRIVATE tests)
         target_link_libraries(${name}_test PRIVATE de_app de_platform Qt6::Widgets Qt6::Test)

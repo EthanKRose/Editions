@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/look_reader.h"
+#include "core/commands/find.h"
 #include "core/commands/format.h"
 
 #include <QKeySequence>
@@ -44,6 +45,8 @@ public:
 Q_SIGNALS:
     void refreshed();
     void toolbarWanted(); // the focus in it
+    void findBarWanted(bool withReplace);
+    void matchWanted(de::FindDirection direction);
 
 private:
     // The menu of an entry with choices.
@@ -55,6 +58,7 @@ private:
     // The entry is valid until the next one is added.
     Entry& add(const char* id, const QString& menu, const QString& text, const QList<QKeySequence>& keys,
                const std::function<void()>& run, std::function<bool()> isEnabled = {});
+    void addFinding();    // to the menu Edit
     void addDialogs();    // the menu Format: dialogs,
     void addText();       // characters,
     void addParagraphs(); // paragraphs and lists,

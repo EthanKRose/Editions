@@ -179,13 +179,14 @@ private slots:
         for (const de::ActionRegistry::Entry& entry : window.registry().entries())
             ids += entry.id;
         QCOMPARE(ids,
-                 QStringList({"quit",         "undo",           "redo",        "cut",         "copy",
-                              "paste",        "pastePlain",     "selectAll",   "zoomIn",      "zoomOut",
-                              "actualSize",   "goToToolbar",    "insertImage", "font",        "paragraph",
-                              "styles",       "bold",           "italic",      "underline",   "textColor",
-                              "highlight",    "copyFormat",     "pasteFormat", "clearFormat", "alignLeft",
-                              "alignCenter",  "alignRight",     "justify",     "lineSpacing", "bulletList",
-                              "numberedList", "multilevelList", "indentMore",  "indentLess",  "image"}));
+                 QStringList({"quit",           "undo",        "redo",        "cut",        "copy",
+                              "paste",          "pastePlain",  "selectAll",   "find",       "findNext",
+                              "findPrevious",   "replace",     "zoomIn",      "zoomOut",    "actualSize",
+                              "goToToolbar",    "insertImage", "font",        "paragraph",  "styles",
+                              "bold",           "italic",      "underline",   "textColor",  "highlight",
+                              "copyFormat",     "pasteFormat", "clearFormat", "alignLeft",  "alignCenter",
+                              "alignRight",     "justify",     "lineSpacing", "bulletList", "numberedList",
+                              "multilevelList", "indentMore",  "indentLess",  "image"}));
     }
 
     void aLayoutThatFailsIsReported() {

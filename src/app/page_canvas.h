@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <stop_token>
 #include <utility>
@@ -38,8 +39,10 @@ class QPainter;
 
 namespace de {
 
+struct FoundText;
 struct ImageRoom;
 struct NewImages;
+struct TextMatch;
 
 // Text of an input method that is not in the document yet: the pages show a copy of the document with it.
 struct Composition {
@@ -106,7 +109,11 @@ public:
     bool isPainting() const { return brush_ != Brush::None; }
     void paintFormat(); // gives the selection the formatting that was picked last, if any
     bool hasFormat() const { return picked_.has_value(); }
-    void typeTab(bool isBack); // or what else the key means at this place
+    // Marks these on the visible pages, as far as their paragraphs are still the same; null marks nothing.
+    void setMatches(std::shared_ptr<const FoundText> matches);
+    std::size_t markedCount();                // how many places are marked there
+    bool selectMatch(const TextMatch& match); // and shows it; false if it is on no page
+    void typeTab(bool isBack);                // or what else the key means at this place
     Caret caret() const { return {session_.editor().selection().head, affinity_}; }
     // Whether an input method has text that is not in the document yet.
     bool isComposing() const { return composition_.has_value(); }
@@ -118,6 +125,7 @@ Q_SIGNALS:
     void viewChanged();
     // For the user: why nothing happened. Empty when the next command has worked.
     void message(const QString& text);
+    void escapePressed(); // with nothing in the canvas to end by it
     // A double click on a picture, which is selected.
     void pictureActivated();
 
@@ -183,6 +191,14 @@ private:
     void shade(QPainter& painter, std::size_t page, const std::vector<PageRect>& rects, const QColor& color);
     void drawPage(QPainter& painter, const PageLayout& page, const QRectF& area);
     void showImage(const Blob& blob); // it is ready
+
+    // In page_canvas_matches.cpp.
+    struct Marks {
+        Ref<PageLayout> page;
+        std::vector<PageRect> rects;
+    };
+    const std::vector<PageRect>& marksOn(std::size_t index); // valid until the next call
+    void drawMatches(QPainter& painter, std::size_t page);
 
     QRect caretArea() const; // empty if it is nowhere
     void updateCaret();      // draws it again soon
@@ -285,6 +301,9 @@ private:
     std::vector<Arrival> arrivals_; // the first one is with the loader
     BackgroundJob loader_;
     std::optional<Caret> dropAt_; // while a file is dragged over the view
+
+    std::shared_ptr<const FoundText> matches_;
+    std::map<std::size_t, Marks> marks_; // of the pages that were seen since the search
 
     PagePainter painter_;
     ImageStore images_;

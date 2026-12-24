@@ -9,6 +9,7 @@ class QLabel;
 namespace de {
 
 class ActionRegistry;
+class FindBar;
 class FormatToolbar;
 class PageCanvas;
 
@@ -29,6 +30,7 @@ public:
     DocumentSession& session() { return session_; }
     PageCanvas& canvas() { return *canvas_; }
     FormatToolbar& toolbar() { return *toolbar_; }
+    FindBar& findBar() { return *findBar_; }
     const ActionRegistry& registry() const { return *actions_; }
 
 private:
@@ -38,6 +40,7 @@ private:
     PageCanvas* canvas_ = nullptr;
     ActionRegistry* actions_ = nullptr;
     FormatToolbar* toolbar_ = nullptr;
+    FindBar* findBar_ = nullptr;
     QLabel* page_ = nullptr;
     QLabel* zoom_ = nullptr;
 };

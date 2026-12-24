@@ -300,6 +300,10 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
         takeBrush(Brush::None);
         return;
     }
+    if (event->key() == Qt::Key_Escape) {
+        Q_EMIT escapePressed();
+        return;
+    }
     const Qt::KeyboardModifiers held = event->modifiers() & ~(Qt::KeypadModifier | Qt::ShiftModifier);
     if ((event->key() == Qt::Key_Tab || event->key() == Qt::Key_Backtab) && held == Qt::NoModifier) {
         typeTab(event->key() == Qt::Key_Backtab || event->modifiers().testFlag(Qt::ShiftModifier));

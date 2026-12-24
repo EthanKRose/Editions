@@ -1,6 +1,7 @@
 #include "app/main_window.h"
 
 #include "app/action_registry.h"
+#include "app/find_bar.h"
 #include "app/format_toolbar.h"
 #include "app/page_canvas.h"
 
@@ -8,6 +9,8 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QStatusBar>
+#include <QVBoxLayout>
+#include <QWidget>
 
 #include <utility>
 
@@ -16,13 +19,22 @@ namespace de {
 MainWindow::MainWindow(Document document, LayoutTools tools)
     : session_(std::move(document), std::move(tools)), canvas_(new PageCanvas(session_, this)),
       actions_(new ActionRegistry(session_, *canvas_, this)),
-      toolbar_(new FormatToolbar(*actions_, session_, *canvas_, this)), page_(new QLabel(this)),
-      zoom_(new QLabel(this)) {
+      toolbar_(new FormatToolbar(*actions_, session_, *canvas_, this)),
+      findBar_(new FindBar(session_, *canvas_, this)), page_(new QLabel(this)), zoom_(new QLabel(this)) {
     setWindowTitle(tr("Editions (preview: cannot save)"));
     resize(1024, 768);
-    setCentralWidget(canvas_);
+    auto* content = new QWidget(this);
+    auto* layout = new QVBoxLayout(content);
+    layout->setContentsMargins({});
+    layout->setSpacing(0);
+    layout->addWidget(canvas_, 1);
+    layout->addWidget(findBar_); // below, so that the text stays where it is when the bar opens
+    setCentralWidget(content);
     addToolBar(toolbar_);
     connect(actions_, &ActionRegistry::toolbarWanted, toolbar_, &FormatToolbar::takeFocus);
+    connect(actions_, &ActionRegistry::findBarWanted, findBar_, &FindBar::open);
+    connect(actions_, &ActionRegistry::matchWanted, findBar_, &FindBar::go);
+    connect(canvas_, &PageCanvas::escapePressed, findBar_, &FindBar::dismiss);
     canvas_->setFocus();
 
     QMenu* menu = nullptr;
@@ -55,6 +67,7 @@ MainWindow::MainWindow(Document document, LayoutTools tools)
 
 // What shows the session goes before it.
 MainWindow::~MainWindow() {
+    delete findBar_;
     delete toolbar_;
     delete actions_;
     delete canvas_;

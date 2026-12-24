@@ -320,8 +320,9 @@ void PageCanvas::paintEvent(QPaintEvent* event) {
         });
     QPainter painter(viewport());
     const QColor highlight =
-        palette().color(hasFocus() ? QPalette::Active : QPalette::Inactive, QPalette::Highlight);
+        palette().color(hasFocus() || matches_ ? QPalette::Active : QPalette::Inactive, QPalette::Highlight);
     const auto drawMarks = [&](std::size_t page) {
+        drawMatches(painter, page);
         shade(painter, page, selected_, highlight);
         drawComposition(painter, page);
     };

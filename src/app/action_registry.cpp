@@ -58,6 +58,7 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
         [&canvas] { canvas.pastePlain(); }, [this] { return canPastePlain_; });
     add("selectAll", edit, tr("Select &All"), QKeySequence::keyBindings(QKeySequence::SelectAll),
         [&canvas] { canvas.selectAll(); });
+    addFinding();
 
     // On many keyboards, the plus without Shift is an equals sign.
     auto zoomInKeys = QKeySequence::keyBindings(QKeySequence::ZoomIn);
