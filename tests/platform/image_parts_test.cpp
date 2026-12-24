@@ -120,6 +120,45 @@ TEST_CASE("image parts: a JPEG without comments, profiles and what is behind its
     }
 }
 
+TEST_CASE("image parts: a JPEG with filling before its markers") {
+    // Any number of FF may stand before a marker, also before those within a scan.
+    Bytes plain = bytesOf({0xFF, 0xD8}), filled = plain;
+    const auto add = [&](const Bytes& part, int filling) {
+        append(plain, part);
+        append(filled, Bytes(static_cast<std::size_t>(filling), std::byte{0xFF}));
+        append(filled, part);
+    };
+    Bytes divisors(65, std::byte{1});
+    divisors[0] = std::byte{0};
+    add(segment(0xDB, divisors), 1);
+    add(segment(0xDD, bytesOf({0, 1})), 2); // a restart marker behind each block
+    add(segment(0xC0, bytesOf({8, 0, 8, 0, 32, 1, 1, 0x11, 0})), 3);
+    for (const int table : {0x00, 0x10}) { // a difference of 7 bits, and the end of a block
+        Bytes codes(18);
+        codes[0] = static_cast<std::byte>(table);
+        codes[1] = std::byte{1};
+        codes[17] = table == 0 ? std::byte{7} : std::byte{0};
+        add(segment(0xC4, codes), 1);
+    }
+    const auto block = [](int first) { return bytesOf({first, 0x7F}); };
+    add(segment(0xDA, bytesOf({1, 1, 0, 0, 63, 0})), 4);
+    add(block(0x40), 0);
+    add(bytesOf({0xFF, 0xD0}), 1);
+    add(block(0x7F), 0);
+    add(bytesOf({0xFF, 0xD1}), 2);
+    add(block(0x20), 0);
+    add(bytesOf({0xFF, 0xD2}), 5);
+    add(block(0x60), 0);
+    add(bytesOf({0xFF, 0xD9}), 3);
+
+    const QImage expected = decodeImage(plain, anySize);
+    REQUIRE(expected.size() == QSize(32, 8));
+    CHECK(expected.pixel(4, 4) != expected.pixel(28, 4));
+    CHECK(expected.pixel(12, 4) != expected.pixel(20, 4));
+    CHECK(has(neededOf(filled), "\x60\x7F"));
+    CHECK(decodeImage(filled, anySize) == expected);
+}
+
 TEST_CASE("image parts: a JPEG with very many scans ends after a hundred") {
     const auto bytesWith = [](int scans) { // 64 by 64 grey pixels, all in the first one
         Bytes result = bytesOf({0xFF, 0xD8});

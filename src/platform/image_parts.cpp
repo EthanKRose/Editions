@@ -52,7 +52,7 @@ Parts partsOfPng(Bytes bytes) {
 
 // Where the packed data of a scan end, at a marker.
 std::size_t endOfScan(Bytes bytes, std::size_t at) {
-    for (; at < bytes.size(); at += 2) {
+    while (at < bytes.size()) {
         const auto* first =
             static_cast<const std::byte*>(std::memchr(bytes.data() + at, 0xFF, bytes.size() - at));
         if (!first)
@@ -61,7 +61,11 @@ std::size_t endOfScan(Bytes bytes, std::size_t at) {
         if (at + 1 >= bytes.size())
             break;
         const auto next = std::to_integer<unsigned>(bytes[at + 1]);
-        if (next != 0 && (next < 0xD0 || next > 0xD7))
+        if (next == 0xFF) // filling, which may stand before each marker
+            ++at;
+        else if (next == 0 || (next >= 0xD0 && next <= 0xD7))
+            at += 2;
+        else
             return at;
     }
     return bytes.size();
