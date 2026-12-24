@@ -4,31 +4,32 @@
 #include "core/derived/number_text.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <variant>
+#include <vector>
 
 namespace de {
 
 namespace {
 
-// A field that depends on pages.
+// What the instruction of such a field asks for.
 struct PageField {
-    BlockId paragraph;
-    std::uint32_t offset = 0;
-    const Field* field = nullptr;
-    // Of the instruction:
     bool isSupported = true;            // else it shows its saved result
     std::optional<NumberFormat> format; // else that of the section
     bool isLowerCase = false;
     std::u16string target; // of a PageRef, the name of a bookmark
 
-    std::u16string textOf(std::uint32_t number, std::optional<NumberFormat> usual) const {
-        std::u16string result = numberText(number, format.value_or(usual.value_or(NumberFormat::Decimal)));
+    FieldValue valueOf(std::uint32_t number, std::optional<NumberFormat> usual) const {
+        std::u16string text = numberText(number, format.value_or(usual.value_or(NumberFormat::Decimal)));
         if (isLowerCase)
-            std::ranges::transform(result, result.begin(), lowerCase);
-        return result;
+            std::ranges::transform(text, text.begin(), lowerCase);
+        return {std::move(text), false};
     }
 };
 
@@ -56,11 +57,8 @@ void readFormat(PageField& use, std::u16string_view name) {
         use.isSupported = false;
 }
 
-PageField read(const Paragraph& paragraph, std::uint32_t offset, const Field& field) {
+PageField read(const Field& field) {
     PageField result;
-    result.paragraph = paragraph.id;
-    result.offset = offset;
-    result.field = &field;
     const FieldInstruction instruction = parseInstruction(field.spec.instruction, u"*#");
     for (const FieldSwitch& each : instruction.switches) {
         if (each.letter == u'*' && each.value)
@@ -76,7 +74,8 @@ PageField read(const Paragraph& paragraph, std::uint32_t offset, const Field& fi
     return result;
 }
 
-// Those of these leaves, in their order. As in core, a deleted one has no value.
+// Calls `visit(leaf, offset, field)` for those of these leaves, in their order. As in core, a deleted one has
+// no value.
 template <class Visit> void eachPageField(const Leaves& leaves, const Visit& visit) {
     for (const Leaf& leaf : leaves.all) {
         if (!leaf.hasFields)
@@ -86,31 +85,196 @@ template <class Visit> void eachPageField(const Leaves& leaves, const Visit& vis
         for (std::size_t at = paragraph.text.find(u'\uFFFC'); at != std::u16string::npos;
              at = paragraph.text.find(u'\uFFFC', at + 1), ++object) {
             const auto* field = std::get_if<Ref<Field>>(&*object);
-            if (!field ||
-                ((*field)->spec.kind != FieldKind::Page && (*field)->spec.kind != FieldKind::NumPages &&
-                 (*field)->spec.kind != FieldKind::PageRef))
+            const FieldKind kind = field ? (*field)->spec.kind : FieldKind::Unknown;
+            if (kind != FieldKind::Page && kind != FieldKind::NumPages && kind != FieldKind::PageRef)
                 continue;
             const auto run = std::ranges::upper_bound(paragraph.runs, at, {}, &Run::end);
             if (!run->marks || !run->marks->deleted)
-                visit(paragraph, static_cast<std::uint32_t>(at), **field);
+                visit(leaf, static_cast<std::uint32_t>(at), **field);
         }
     }
 }
 
+// The same for all that have a place in DerivedData::pageValues: those of the body, and those of headers and
+// footers but for Page.
+template <class Visit> void eachPageField(const Document& document, const Leaves& body, const Visit& visit) {
+    eachPageField(body, visit);
+    for (const Ref<Story>& story : document.stories->all())
+        if (story->kind == StoryKind::Header || story->kind == StoryKind::Footer)
+            eachPageField(Leaves(*story, document.finalSection),
+                          [&visit](const Leaf& leaf, std::uint32_t offset, const Field& field) {
+                              if (field.spec.kind != FieldKind::Page)
+                                  visit(leaf, offset, field);
+                          });
+}
+
+// The page that a place in the body is on.
+std::size_t pageOf(const LayoutState& state, std::size_t leaf, std::uint32_t offset, FlowCache& cache) {
+    const std::vector<LayoutState::Reach>& reach = state.reach;
+    const std::size_t unit = state.leaves->unitOf(leaf), last = state.pages.size() - 1;
+    auto page = static_cast<std::size_t>(std::ranges::lower_bound(reach, unit, {}, &LayoutState::Reach::end) -
+                                         reach.begin());
+    if (page >= last || reach[page].end != unit)
+        return std::min(page, last);
+    // The next page begins in it, or right before it.
+    const Leaf& found = state.leaves->all[leaf];
+    const std::uint32_t display = cache.content(state.document, state.derived, found)->map.toDisplay(offset);
+    if (!found.place.table) {
+        const auto behind = std::ranges::upper_bound(reach, unit, {}, &LayoutState::Reach::end);
+        const auto first = state.pages.begin() + static_cast<std::ptrdiff_t>(page);
+        const auto there = std::partition_point(
+            first, state.pages.begin() + (behind - reach.begin()),
+            [display](const Ref<PageLayout>& each) { return each->end.offset <= display; });
+        return std::min(static_cast<std::size_t>(there - state.pages.begin()), last);
+    }
+    // In a row each cell goes on for itself.
+    std::size_t result = page;
+    for (; page <= last; ++page) {
+        for (const PlacedFragment& item : state.pages[page]->items) {
+            if (item.fragment->block != found.id() || item.isRepeated)
+                continue;
+            if (item.fragment->lines.front().line->begin <= display)
+                result = page;
+        }
+        if (reach[page].end != unit)
+            break;
+    }
+    return result;
+}
+
+// Where bookmarks begin, by the exact name or else without regard to case. The first one wins, as in core.
+class Bookmarks {
+public:
+    explicit Bookmarks(const Document& document) {
+        const AnchorTable& anchors = *document.anchors;
+        for (std::size_t i = 0; i < anchors.size(); ++i)
+            if (anchors.anchors()[i].kind == AnchorKind::Bookmark) {
+                const std::u16string& name = anchors.payload(i)->name;
+                exact_.try_emplace(name, anchors.anchors()[i].start);
+                folded_.try_emplace(foldedName(name), anchors.anchors()[i].start);
+            }
+    }
+    std::optional<Position> find(const std::u16string& name) const {
+        if (const auto found = exact_.find(name); found != exact_.end())
+            return found->second;
+        const auto found = folded_.find(foldedName(name));
+        return found != folded_.end() ? std::optional(found->second) : std::nullopt;
+    }
+
+private:
+    std::unordered_map<std::u16string, Position> exact_, folded_;
+};
+
 } // namespace
 
+DerivedData::PageValues pageValuesOf(const LayoutState& state, FlowCache& cache) {
+    DerivedData::PageValues result;
+    const Leaves& leaves = *state.leaves;
+    std::optional<Bookmarks> bookmarks;
+    std::unordered_map<BlockId, std::size_t> body; // the leaves, once a reference asks for one
+    const auto numberAt = [&](const PageField& use, std::size_t leaf, std::uint32_t offset) {
+        const LayoutState::Role& role = state.roles[pageOf(state, leaf, offset, cache)];
+        return use.valueOf(role.number, leaves.sections[role.section]->pageNumberFormat);
+    };
+    eachPageField(state.document, leaves, [&](const Leaf& leaf, std::uint32_t offset, const Field& field) {
+        const PageField use = read(field);
+        if (!use.isSupported)
+            return;
+        FieldValue& value = result[{leaf.id(), offset}];
+        if (field.spec.kind == FieldKind::NumPages) {
+            value = use.valueOf(static_cast<std::uint32_t>(state.pages.size()), {});
+            return;
+        }
+        if (field.spec.kind == FieldKind::Page) {
+            value = numberAt(use, static_cast<std::size_t>(&leaf - leaves.all.data()), offset);
+            return;
+        }
+        if (!bookmarks) {
+            bookmarks.emplace(state.document);
+            for (std::size_t i = 0; i < leaves.all.size(); ++i)
+                if (leaves.all[i].paragraph)
+                    body.emplace(leaves.all[i].id(), i);
+        }
+        const std::optional<Position> target = bookmarks->find(use.target);
+        if (!target) {
+            value.missingTarget = true;
+            return;
+        }
+        if (const auto found = body.find(target->block); found != body.end())
+            value = numberAt(use, found->second, target->offset);
+        else
+            result.erase({leaf.id(), offset});
+    });
+    return result;
+}
+
+DerivedData nextDerivedData(const Document& document, const LayoutState& before) {
+    DerivedData result = computeDerivedData(document, before.derived);
+    const DerivedData& old = before.derived;
+    if (old.pageValues.empty())
+        return result;
+    // A field keeps its object, but may move in its paragraph. A copy of it can share the object: then they
+    // go by their order.
+    struct Known {
+        std::vector<DerivedData::FieldPlace> places;
+        std::size_t next = 0;
+    };
+    std::unordered_map<const Field*, Known> known;
+    eachPageField(before.document, *before.leaves,
+                  [&known](const Leaf& leaf, std::uint32_t offset, const Field& field) {
+                      known[&field].places.emplace_back(leaf.id(), offset);
+                  });
+    eachPageField(document, Leaves(document),
+                  [&](const Leaf& leaf, std::uint32_t offset, const Field& field) {
+                      const auto found = known.find(&field);
+                      if (found == known.end())
+                          return;
+                      Known& at = found->second;
+                      const DerivedData::FieldPlace& place = at.places[at.next];
+                      at.next = std::min(at.next + 1, at.places.size() - 1);
+                      if (const auto value = old.pageValues.find(place); value != old.pageValues.end())
+                          result.pageValues[{leaf.id(), offset}] = value->second;
+                      if (const auto extra = old.extraWidth(place.first, place.second))
+                          result.extraWidths[{leaf.id(), offset}] = *extra;
+                  });
+    return result;
+}
+
+void keepWidths(const LayoutState& state, DerivedData& derived, FlowCache& cache, bool isExact) {
+    const auto widthIn = [&](const DerivedData& data, const Leaf& leaf, std::uint32_t offset) {
+        const Ref<InlineContent> content = cache.content(state.document, data, leaf);
+        const auto field = std::ranges::find(content->fields, offset, &InlineField::model);
+        return field == content->fields.end() || field->begin == field->end
+                   ? Emu{0}
+                   : cache.textWidth(*content, field->begin, field->end);
+    };
+    eachPageField(state.document, *state.leaves,
+                  [&](const Leaf& leaf, std::uint32_t offset, const Field& /*field*/) {
+                      const FieldValue *old = state.derived.value(leaf.id(), offset),
+                                       *now = derived.value(leaf.id(), offset);
+                      if (!now)
+                          return;
+                      Emu& extra = derived.extraWidths[{leaf.id(), offset}];
+                      if (old && *old == *now)
+                          return;
+                      extra = widthIn(state.derived, leaf, offset) - widthIn(derived, leaf, offset);
+                      if (!isExact)
+                          extra = std::max<Emu>(0, extra);
+                  });
+}
+
 void addPageNumbers(DerivedData& derived, const Leaves& leaves, std::uint32_t number, NumberFormat format) {
-    eachPageField(leaves, [&](const Paragraph& paragraph, std::uint32_t offset, const Field& field) {
+    eachPageField(leaves, [&](const Leaf& leaf, std::uint32_t offset, const Field& field) {
         if (field.spec.kind != FieldKind::Page)
             return;
-        if (const PageField use = read(paragraph, offset, field); use.isSupported)
-            derived.pageValues[{paragraph.id, offset}] = {use.textOf(number, format), false};
+        if (const PageField use = read(field); use.isSupported)
+            derived.pageValues[{leaf.id(), offset}] = use.valueOf(number, format);
     });
 }
 
 bool showsPageNumber(const Leaves& leaves) {
     bool result = false;
-    eachPageField(leaves, [&](const Paragraph&, std::uint32_t, const Field& field) {
+    eachPageField(leaves, [&](const Leaf&, std::uint32_t, const Field& field) {
         result = result || field.spec.kind == FieldKind::Page;
     });
     return result;

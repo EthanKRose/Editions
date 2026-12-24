@@ -76,7 +76,8 @@ inline Document withRandomHeader(Document document, std::uint64_t index, std::mt
     Paragraph first = pick(2) == 0
                           ? rows(static_cast<int>(1 + pick(pick(6) == 0 ? 12 : 3)))
                           : p({r(u"Page "), field(FieldKind::Page, u" PAGE ", {}, u"1"), r(u" of "),
-                               field(FieldKind::NumPages, u" NUMPAGES ", {}, u"1"), r(u" pages in all")});
+                               field(FieldKind::NumPages, u" NUMPAGES ", {}, u"1"), r(u" pages, end "),
+                               field(FieldKind::PageRef, u" PAGEREF mark ", u"mark", u"1")});
     if (pick(4) == 0)
         first = with(boxed(), first);
     BlockList content = blocks(std::move(first));
@@ -93,11 +94,11 @@ inline Document withRandomSections(const Document& document, std::mt19937& rando
     return withSections(document, [&](SectionProps& each) {
         if (pick(3) == 0)
             return;
-        std::optional<StoryId>* const slots[] = {&each.headerDefault, &each.headerFirst, &each.headerEven,
-                                                 &each.footerDefault, &each.footerFirst, &each.footerEven};
+        std::optional<StoryId>* const members[] = {&each.headerDefault, &each.headerFirst, &each.headerEven,
+                                                   &each.footerDefault, &each.footerFirst, &each.footerEven};
         for (std::uint64_t i = 0; i < 6; ++i)
             if (const std::size_t kind = pick(4); kind < 2)
-                *slots[i] =
+                *members[i] =
                     kind == 0 ? std::nullopt : std::optional(StoryId{firstHeader + i / 3 * 3 + pick(3)});
         each.marginHeader = pt(static_cast<double>(pick(8)));
         each.marginFooter = pt(static_cast<double>(pick(12)));

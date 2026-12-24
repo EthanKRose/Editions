@@ -172,6 +172,22 @@ Ref<ParagraphProps> FlowCache::props(const Document& document, const Leaf& leaf)
                           : emptyOf<ParagraphProps>();
 }
 
+Emu FlowCache::textWidth(const InlineContent& content, std::uint32_t begin, std::uint32_t end) {
+    std::vector<StyledSpan> spans;
+    for (StyledSpan span : content.spans)
+        if (span.begin < end && span.end > begin) {
+            span.begin = std::max(span.begin, begin) - begin;
+            span.end = std::min(span.end, end) - begin;
+            spans.push_back(std::move(span));
+        }
+    const Ref<ShapedText> shaped = shaper_.shape(std::u16string_view(content.text).substr(begin, end - begin),
+                                                 spans, Direction::LeftToRight);
+    Emu result = 0;
+    for (const Cluster& cluster : shaper_.clusters(*shaped))
+        result += cluster.advance;
+    return result;
+}
+
 Ref<InlineContent> FlowCache::content(const Document& document, const DerivedData& derived,
                                       const Leaf& leaf) {
     return contents_.get(document, *leaf.paragraph, derived, RevisionView::AllMarkup, resolver_, leaf.place);

@@ -88,6 +88,9 @@ public:
     // Only the text of a paragraph.
     Ref<InlineContent> content(const Document& document, const DerivedData& derived, const Leaf& leaf);
 
+    // How wide this part of the text is, from `begin` up to `end`, when nothing is beside it.
+    Emu textWidth(const InlineContent& content, std::uint32_t begin, std::uint32_t end);
+
     // The properties of tables, rows and cells, with the same memory of styles.
     StyleResolver& resolver() { return resolver_; }
     RowStore& rows() { return lines_->rows(); }

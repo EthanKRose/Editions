@@ -118,6 +118,7 @@ if(BUILD_TESTING)
         tests/unit/layout/offset_map_test.cpp
         tests/unit/layout/page_builder_test.cpp
         tests/unit/layout/page_golden_test.cpp
+        tests/unit/layout/page_numbers_test.cpp
         tests/unit/layout/page_random_test.cpp
         tests/unit/layout/shaped_store_test.cpp
         tests/unit/layout/table_test.cpp

@@ -56,7 +56,7 @@ struct RowEntry {
     Ref<Numbering> numbering;
     Emu defaultTabStop = 0;
     std::vector<ListLabel> labels;
-    std::vector<std::optional<FieldValue>> values;
+    std::vector<std::pair<std::optional<FieldValue>, std::optional<Emu>>> values; // with extra widths
     Ref<RowNeeds> needs;
     // And the layout.
     Ref<Row> above, below;

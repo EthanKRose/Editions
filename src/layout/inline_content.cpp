@@ -125,12 +125,17 @@ private:
     void addField(const Field& field, const SpanLook& look, std::uint32_t offset) {
         const FieldValue* value = derived_.value(paragraph_.id, offset);
         missingTarget_ = value && value->missingTarget;
-        InlineField shown{offset, length(), 0, showsSaved(value), missingTarget_};
+        InlineField shown{offset,
+                          length(),
+                          0,
+                          showsSaved(value),
+                          missingTarget_,
+                          derived_.extraWidth(paragraph_.id, offset)};
         if (shown.isSaved) {
             addSaved(field, look, 0);
             const bool isReference = missingTarget_ || field.spec.kind == FieldKind::Ref;
             if (isReference && length() == shown.begin)
-                addText(missingReference, {look.props, look.marks, true, false});
+                addText(missingReference, {look.props, look.marks, true});
         } else {
             SpanLook own = look;
             own.missingTarget = missingTarget_;
@@ -141,11 +146,20 @@ private:
                     break;
                 }
             }
-            addText(value->text, own);
+            addWidened(value->text, own, shown.extraWidth.value_or(0));
         }
         missingTarget_ = false;
         shown.end = length();
         content_.fields.push_back(shown);
+    }
+
+    void addWidened(const std::u16string& text, SpanLook look, Emu extra) {
+        const std::size_t before = text.empty() ? 0 : text.size() - 1; // the last letter takes the rest
+        look.extraSpacing = before == 0 ? 0 : extra / static_cast<Emu>(before + 1);
+        extra -= look.extraSpacing * static_cast<Emu>(before);
+        addText(std::u16string_view(text).substr(0, before), look);
+        look.extraSpacing = extra;
+        addText(std::u16string_view(text).substr(before), look);
     }
 
     // `depth` is that of the text the field stands in.
@@ -226,6 +240,7 @@ private:
             spans.back().end = end; // the spacing is the same for all scripts
             return;
         }
+        span.letterSpacing += look.extraSpacing;
         span.begin = begin;
         span.end = end;
         spans.push_back(std::move(span));
@@ -247,8 +262,8 @@ private:
 } // namespace
 
 bool operator==(const SpanLook& a, const SpanLook& b) {
-    return a.missingTarget == b.missingTarget && a.isSmall == b.isSmall && isEqual(a.props, b.props) &&
-           isEqual(a.marks, b.marks);
+    return a.missingTarget == b.missingTarget && a.isSmall == b.isSmall && a.extraSpacing == b.extraSpacing &&
+           isEqual(a.props, b.props) && isEqual(a.marks, b.marks);
 }
 
 bool InlineItem::isNumberedNote() const {

@@ -1,6 +1,8 @@
 #include "app/layout_controller.h"
 
 #include "layout/derived_data.h"
+#include "layout/layout_passes.h"
+#include "layout/page_numbers.h"
 #include "platform/qt_text_shaper.h"
 
 #include <QCursor>
@@ -69,8 +71,7 @@ void LayoutController::setDocument(Document document) {
 void LayoutController::layOut(const Document& document, bool isAnother) try {
     ++generation_; // whatever the worker does is out of date
     const auto start = tools_.clock();
-    auto [job, changed] =
-        startJob(complete_, state_, document, computeDerivedData(document, state_.derived), cache_);
+    auto [job, changed] = startJob(complete_, state_, document, nextDerivedData(document, state_), cache_);
     // Nothing changed on the pages that there are: then nothing has to be reached either. If the end was
     // deleted, `changed` is behind the last leaf.
     const bool hasGoal =
@@ -124,7 +125,7 @@ void LayoutController::layOutUntil(const std::function<bool(const LayoutState&)>
 }
 
 // Takes over what the job has done, and leaves the rest to the worker.
-void LayoutController::publish(bool isAnother) {
+void LayoutController::publish(bool isAnother, bool isSettled) {
     if (job_)
         state_ = job_->state();
     if (state_.isComplete()) {
@@ -132,6 +133,8 @@ void LayoutController::publish(bool isAnother) {
         delay_.stop();
         job_.reset();
         complete_ = state_;
+        if (!isSettled && !LayoutPasses(state_, cache_).isDone())
+            delay_.start();
     } else {
         delay_.start();
     }
@@ -167,11 +170,14 @@ void LayoutController::takeResult() {
         Q_EMIT layoutFailed();
         return;
     }
-    // The pages that were done here are the same, and stay the same objects.
-    std::ranges::copy(state_.pages, result->state->pages.begin());
+    // The pages that were done here stay the same objects, but for those with other page numbers.
+    std::vector<Ref<PageLayout>>& pages = result->state->pages;
+    for (std::size_t i = 0; i < std::min(pages.size(), state_.pages.size()); ++i)
+        if (*pages[i] == *state_.pages[i])
+            pages[i] = state_.pages[i];
     state_ = *std::move(result->state);
     job_.reset();
-    publish();
+    publish(false, true);
 }
 
 void LayoutController::work(const std::stop_token& stop) {
@@ -199,7 +205,12 @@ void LayoutController::work(const std::stop_token& stop) {
             const Start start = startJob(task->complete, newest, newest.document, newest.derived, *cache);
             while (!isOutOfDate() && start.job->step()) {
             }
-            result.state = start.job->state();
+            if (!isOutOfDate()) { // so it is complete
+                LayoutPasses passes(start.job->state(), *cache);
+                while (!isOutOfDate() && passes.step()) {
+                }
+                result.state = passes.state();
+            }
         } catch (...) { // the cache may be left half done
             cache.reset();
             shaper.reset();

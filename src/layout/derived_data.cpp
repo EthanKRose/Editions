@@ -22,6 +22,11 @@ const FieldValue* DerivedData::value(BlockId paragraph, std::uint32_t offset) co
     return found == pageValues.end() ? fields.find(paragraph, offset) : &found->second;
 }
 
+std::optional<Emu> DerivedData::extraWidth(BlockId paragraph, std::uint32_t offset) const {
+    const auto found = extraWidths.find({paragraph, offset});
+    return found == extraWidths.end() ? std::nullopt : std::optional(found->second);
+}
+
 DerivedData computeDerivedData(const Document& document, const DerivedData& previous) {
     DerivedData result;
     result.fields = computeFieldValues(document, previous.fields);

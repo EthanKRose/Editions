@@ -13,11 +13,22 @@ namespace de {
 
 namespace {
 
-// The story as a document of its own, with the fields and lists of the whole one.
+// The story as a document of its own, with the lists and fields of the whole one. Of the page numbers it
+// takes only its own: there can be as many as pages.
 LayoutState stateOf(const LayoutState& whole, const Ref<Leaves>& leaves) {
     LayoutState result;
     result.document = whole.document;
-    result.derived = whole.derived;
+    result.derived.labels = whole.derived.labels;
+    result.derived.fields = whole.derived.fields;
+    const auto takeOf = [](BlockId id, auto& to, const auto& all) {
+        for (auto each = all.lower_bound({id, 0}); each != all.end() && each->first.first == id; ++each)
+            to.insert(*each);
+    };
+    for (const Leaf& leaf : leaves->all)
+        if (leaf.hasFields) {
+            takeOf(leaf.id(), result.derived.pageValues, whole.derived.pageValues);
+            takeOf(leaf.id(), result.derived.extraWidths, whole.derived.extraWidths);
+        }
     result.leaves = leaves;
     result.columns.resize(leaves->tables.size());
     return result;

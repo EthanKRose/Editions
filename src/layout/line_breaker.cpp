@@ -25,7 +25,7 @@ struct Atom {
     bool isSpace = false;
     const InlineItem* item = nullptr;
     std::uint32_t segment = noSegment; // of text, or that an item shows; an index in segments_
-    bool isInLetter = false;           // a later part of a letter that is several capitals
+    bool isInLetter = false; // a later part of a letter that is several capitals, or of a page number
 
     static constexpr std::uint32_t noSegment = 0xFFFFFFFF;
     bool endsLine() const { return breakAfter == LineBreak::Mandatory; }
@@ -231,11 +231,19 @@ private:
                 continue;
             const std::size_t next = i + 1 < clusters.size() ? clusters[i + 1].begin : text.size();
             const bool isBlank = next == cluster.begin + 1 && isSpace(text[cluster.begin]);
-            atoms_.push_back({begin + cluster.begin, cluster.advance, cluster.breakAfter, isBlank, nullptr,
-                              static_cast<std::uint32_t>(segments_.size()),
-                              hasCapitals_ && isInLetter(begin + cluster.begin)});
+            const std::uint32_t at = begin + cluster.begin;
+            const bool isJoined = isInWholeField(begin + static_cast<std::uint32_t>(next));
+            atoms_.push_back({at, cluster.advance, isJoined ? LineBreak::None : cluster.breakAfter, isBlank,
+                              nullptr, static_cast<std::uint32_t>(segments_.size()),
+                              isInWholeField(at) || (hasCapitals_ && isInLetter(at))});
         }
         segments_.push_back({begin, shaped, end - begin});
+    }
+
+    // Whether a field goes on here that is as one letter.
+    bool isInWholeField(std::uint32_t offset) const {
+        const auto field = std::ranges::upper_bound(content_.fields, offset, {}, &InlineField::end);
+        return field != content_.fields.end() && field->begin < offset && field->extraWidth;
     }
 
     // Whether a letter goes on here that is several capitals. A field is one unit of the model too, but can

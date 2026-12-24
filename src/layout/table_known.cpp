@@ -84,7 +84,7 @@ Ref<RowEntry> TableFlow::textOf(const Table& table, std::uint32_t row, std::size
     Ref<RowEntry> known = entryOf(table, row);
     const Document& document = state_.document;
     std::vector<ListLabel> labels;
-    std::vector<std::optional<FieldValue>> values;
+    std::vector<std::pair<std::optional<FieldValue>, std::optional<Emu>>> values;
     bool hasNotes = false;
     for (std::size_t i = leaf, end = leaf + leavesIn(*table.rows[row]); i < end; ++i) {
         const Leaf& each = state_.leaves->all[i];
@@ -97,7 +97,8 @@ Ref<RowEntry> TableFlow::textOf(const Table& table, std::uint32_t row, std::size
         for (std::uint32_t at = 0; each.hasFields && at < text.size(); ++at)
             if (text[at] == u'\uFFFC') {
                 const FieldValue* value = state_.derived.value(each.id(), at);
-                values.push_back(value ? std::optional(*value) : std::nullopt);
+                values.emplace_back(value ? std::optional(*value) : std::nullopt,
+                                    state_.derived.extraWidth(each.id(), at));
             }
     }
     if (known->numbering && known->numbering == document.numbering &&

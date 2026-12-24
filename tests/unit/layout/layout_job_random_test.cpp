@@ -4,6 +4,7 @@
 #include "property/start_document.h"
 #include "support/fake_shaper.h"
 #include "support/headers.h"
+#include "support/page_numbers.h"
 #include "support/pages.h"
 #include "support/random_tables.h"
 
@@ -34,11 +35,15 @@ public:
 
     // Lays out the next version from each state that is left from the ones before.
     void check(const Document& document) {
-        const DerivedData derived = computeDerivedData(document, complete_.derived);
+        const DerivedData derived = nextDerivedData(document, complete_);
         const LayoutState full = layoutAll(document, derived, shaper_);
-        work += (full.leaves->all.size() + full.pages.size()) * (3 + parts_.size());
-        for (const Ref<PageLayout>& page : full.pages)
-            work += (page->items.size() + page->cells.size() + page->lines.size()) * (3 + parts_.size());
+        std::size_t size = full.leaves->all.size() + full.pages.size();
+        for (const Ref<PageLayout>& page : full.pages) {
+            size += page->cells.size() + page->lines.size();
+            for (const PlacedFragment& item : page->items)
+                size += item.fragment->lines.size();
+        }
+        work += size * (3 + parts_.size());
         for (const LayoutState& part : parts_) // the second edit comes before the job for the first one ends
             finish(part, document, derived, full);
 
@@ -64,12 +69,26 @@ public:
         }
         isRight =
             isRight && job.state().isComplete() && job.state() == full && job.state().reach == full.reach;
-        complete_ = job.state();
+        // And until the page numbers are right.
+        LayoutPasses passes(job.state(), cache_);
+        while (passes.step()) {
+        }
+        complete_ = passes.state();
+        if (passes.count() > 1) {
+            work += size * passes.count();
+            ++corrected;
+            isRight = isRight && complete_ == layoutAll(document, complete_.derived, shaper_);
+        }
+        if (isRight)
+            wrong = wrongNumber(complete_);
+        isRight = isRight && passes.count() <= LayoutPasses::most && wrong.empty();
         parts_ = std::move(parts);
     }
 
     bool isRight = true;
-    std::size_t work = 0; // about how much was laid out, in things on pages
+    std::string wrong;         // a page number that is
+    std::size_t work = 0;      // about how much was laid out, in lines, cells and borders
+    std::size_t corrected = 0; // versions whose numbers took another pass
 
 private:
     void finish(const LayoutState& base, const Document& document, const DerivedData& derived,
@@ -221,7 +240,7 @@ template <class Check> void editAtRandom(std::uint32_t seed, const Check& check)
     Document start =
         withTableLooks(withLayout(property::startDocument(seed), random), random, 3, seed % 4 == 0);
     if (seed % 4 != 1)
-        start = withRandomHeaders(start, random);
+        start = withRandomNumbers(withRandomHeaders(start, random), random);
     property::RandomEdits edits(seed);
     Editor editor(start, edits.clock(), edits.wallClock());
     TableStyler tables;
@@ -256,7 +275,7 @@ template <class Check> void changeTablesAtRandom(std::uint32_t seed, const Check
         });
     document = withBody(document, list);
     if (seed % 4 == 3)
-        document = withRandomHeaders(document, random);
+        document = withRandomNumbers(withRandomHeaders(document, random), random);
     check(document);
     for (std::size_t change = 0; change < 25; ++change) {
         const Document next =
@@ -268,9 +287,9 @@ template <class Check> void changeTablesAtRandom(std::uint32_t seed, const Check
 }
 
 // A few documents get so long that all of their versions take a minute with a sanitizer. Their last versions
-// are left out: with this bound, about 10 of 64 documents that are edited have
-// any, and one of 160 whose tables change.
-constexpr std::size_t mostWork = 200'000;
+// are left out: with this bound, those of 12 of the 64 documents that are edited, and of one of the 160 whose
+// tables change.
+constexpr std::size_t mostWork = 250'000;
 
 // The seeds of the range that are in this part of so many.
 template <class Run>
@@ -285,7 +304,7 @@ void forSeeds(property::SeedRange seeds, std::uint32_t part, std::uint32_t parts
             oracle.check(document);
             ++versions;
         });
-        INFO("the last of " << versions << " versions");
+        INFO("the last of " << versions << " versions; " << oracle.wrong);
         REQUIRE(oracle.isRight);
     }
 }

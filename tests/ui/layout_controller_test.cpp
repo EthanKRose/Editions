@@ -2,6 +2,7 @@
 
 #include "layout/page_builder.h"
 #include "support/fake_shaper.h"
+#include "support/page_numbers.h"
 #include "support/pages.h"
 
 #include <QCoreApplication>
@@ -131,6 +132,7 @@ LayoutState fullLayout(const Document& document) {
 struct Session {
     Gate gate;
     int millisecondsPerLook = 1;
+    bool hasNumbers = false; // of pages: then the pages are not those of a single pass
     std::chrono::steady_clock::time_point now;
     std::unique_ptr<LayoutController> controller;
     LayoutState full; // of the newest version
@@ -139,8 +141,9 @@ struct Session {
     int failures = 0;
 
     explicit Session(const Document& document, bool isOpen = false,
-                     std::chrono::milliseconds delay = std::chrono::milliseconds{0}, std::size_t visible = 1)
-        : gate(isOpen), full(fullLayout(document)) {
+                     std::chrono::milliseconds delay = std::chrono::milliseconds{0}, std::size_t visible = 1,
+                     bool numbers = false)
+        : gate(isOpen), hasNumbers(numbers), full(fullLayout(document)) {
         LayoutTools tools;
         tools.makeShaper = [this, main = std::this_thread::get_id()] {
             return std::make_unique<GatedShaper>(gate, main);
@@ -171,9 +174,11 @@ struct Session {
     void check(std::size_t first, std::size_t last) {
         signaled.emplace_back(first, last);
         const std::vector<Ref<PageLayout>>& pages = state().pages;
-        REQUIRE(pages.size() <= full.pages.size());
-        CHECK(std::ranges::equal(pages, std::span(full.pages).first(pages.size()), isEqual<PageLayout>));
-        CHECK(state().isComplete() == (pages.size() == full.pages.size()));
+        if (!hasNumbers) {
+            REQUIRE(pages.size() <= full.pages.size());
+            CHECK(std::ranges::equal(pages, std::span(full.pages).first(pages.size()), isEqual<PageLayout>));
+            CHECK(state().isComplete() == (pages.size() == full.pages.size()));
+        }
         // The range says what is new on the screen.
         const auto next = controller->pages();
         CHECK(std::ranges::equal(pages, next.first(pages.size())));
@@ -513,4 +518,63 @@ TEST_CASE("layout: random changes at any time") {
             session.waitUntil([&] { return session.state().isComplete(); });
     }
     session.finish();
+}
+
+TEST_CASE("layout: page numbers come from the worker, and until then those of the last layout show") {
+    // Page 2 says where the last paragraph is, and each header how many pages there are.
+    Document document = longText(20);
+    Paragraph head = p({r(u"P "), pageField(), r(u" of "), countField({}, u"7")});
+    head.id = {1000};
+    document = withStory(document, Story{{2}, StoryKind::Header, blocks(std::move(head)), {}});
+    SectionProps props = *document.finalSection;
+    props.headerDefault = StoryId{2};
+    props.marginHeader = 0;
+    document.finalSection = ref(props);
+    document = withBody(document, withParagraph(body(document), {4}, [](Paragraph& each) {
+                            const Paragraph other = p({pageRef(u"end", {}, u"5"), r(u"\nx")});
+                            each.text = other.text;
+                            each.runs = other.runs;
+                            each.objects = other.objects;
+                        }));
+    document = withBookmark(document, u"end", 50);
+
+    Session session(document, false, std::chrono::milliseconds{0}, 1, true);
+    const LayoutController& controller = *session.controller;
+    CHECK(shown::header(session.state(), 0) == "P 1 of 7@0"); // what was saved
+    const auto isRight = [&session] {
+        return session.state().isComplete() && wrongNumber(session.state()).empty();
+    };
+    session.gate.open();
+    Session::waitUntil(isRight);
+    CHECK(shown::header(session.state(), 0) == "P 1 of 20@0");
+    CHECK(session.state().document.stories == document.stories);
+
+    // A key on a page: no other page is new, and there is nothing left for the worker.
+    const auto settle = [] {
+        for (int i = 0; i < 100; ++i)
+            QCoreApplication::processEvents();
+    };
+    settle();
+    std::size_t passed = session.gate.passed, signaled = session.signaled.size();
+    session.millisecondsPerLook = 0;
+    session.controller->setVisibleEnd(100);
+    session.change(withText(session.state().document, 30, u"xy\nx"));
+    CHECK(isRight());
+    CHECK(session.signaled.back() == std::pair<std::size_t, std::size_t>{11, 12});
+    settle();
+    CHECK(session.gate.passed == passed);
+    CHECK(session.signaled.size() == signaled + 1);
+
+    // One that adds a page: at once with the old count, then with the new one.
+    const Ref<PageLayout> first = controller.pages()[0];
+    session.change(withText(session.state().document, 30, u"xy\nx\nx"));
+    REQUIRE(session.state().pages.size() == 21);
+    CHECK(shown::header(session.state(), 20) == "P 21 of 20@0");
+    CHECK(controller.pages()[0] == first);
+    Session::waitUntil(isRight);
+    CHECK(shown::header(session.state(), 20) == "P 21 of 21@0");
+    signaled = session.signaled.size();
+    settle();
+    CHECK(session.signaled.size() == signaled); // that is the end of it
+    CHECK_FALSE(session.gate.isMixed);
 }

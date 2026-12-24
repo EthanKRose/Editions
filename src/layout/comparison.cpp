@@ -217,7 +217,8 @@ private:
                 continue;
             const FieldValue* a = before_.derived.value(paragraph.id, i);
             const FieldValue* b = after_.derived.value(paragraph.id, i);
-            if (!a != !b || (a && *a != *b))
+            if (!a != !b || (a && *a != *b) ||
+                before_.derived.extraWidth(paragraph.id, i) != after_.derived.extraWidth(paragraph.id, i))
                 return false;
         }
         return true;

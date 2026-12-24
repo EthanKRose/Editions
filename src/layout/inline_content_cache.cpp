@@ -23,7 +23,8 @@ bool showsValues(const InlineContent& content, BlockId paragraph, const DerivedD
     return std::ranges::all_of(content.fields, [&](const InlineField& field) {
         const FieldValue* value = derived.value(paragraph, field.model);
         const bool isMissing = value && value->missingTarget;
-        if (field.isSaved != showsSaved(value) || field.missingTarget != isMissing)
+        if (field.isSaved != showsSaved(value) || field.missingTarget != isMissing ||
+            field.extraWidth != derived.extraWidth(paragraph, field.model))
             return false;
         if (field.isSaved || field.begin == field.end) // the saved result is that of the paragraph
             return field.isSaved || value->text.empty();

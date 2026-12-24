@@ -28,6 +28,7 @@ struct SpanLook {
     Ref<RevisionMarks> marks;   // null: no tracked change, or RevisionView::Final
     bool missingTarget = false; // a cross-reference to nothing, to be shown as an error
     bool isSmall = false;       // small capitals of letters that were none: see fullSize() in run_font.h
+    Emu extraSpacing = 0;       // behind each letter, of a field with an extra width
 };
 bool operator==(const SpanLook&, const SpanLook&); // deep
 
@@ -46,10 +47,11 @@ bool operator==(const InlineItem&, const InlineItem&); // deep
 
 // Where a field is shown.
 struct InlineField {
-    std::uint32_t model = 0;          // its offset in the paragraph
-    std::uint32_t begin = 0, end = 0; // its text in the display text, which can be empty
-    bool isSaved = false;             // shows its saved result, for want of a value or a target
-    bool missingTarget = false;       // a cross-reference to nothing
+    std::uint32_t model = 0;            // its offset in the paragraph
+    std::uint32_t begin = 0, end = 0;   // its text in the display text, which can be empty
+    bool isSaved = false;               // shows its saved result, for want of a value or a target
+    bool missingTarget = false;         // a cross-reference to nothing
+    std::optional<Emu> extraWidth = {}; // of DerivedData, spread over its letters
     bool operator==(const InlineField&) const = default;
 };
 

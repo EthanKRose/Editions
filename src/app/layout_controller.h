@@ -40,6 +40,10 @@ struct LayoutTools {
 // but for workerFinished(). What is returned may be read on any thread once it is copied. The worker has its
 // own shaper and its own FlowCache, because neither may be shared, and gets and returns immutable values.
 // Only the store of lines is for both, so that a key far down needs no new lines for the pages before it.
+//
+// The worker also does the passes for page numbers (SPEC 7.8). Until it is done, those of the last layout
+// show, and a document that was just opened shows what was saved in it.
+//
 // Destroying the controller stops the worker and waits for it, at most for the lines of one
 // paragraph.
 class LayoutController : public QObject {
@@ -103,7 +107,9 @@ private:
 
     void layOut(const Document& document, bool isAnother);
     void layOutUntil(const std::function<bool(const LayoutState&)>& isEnough); // needs a job
-    void publish(bool isAnother = false); // document, whose pages may not stand beside the old ones
+    // `isAnother`: document, whose pages may not stand beside the old ones. `isSettled`: the page numbers are
+    // those of the pages, or as close as they get; else that is looked at.
+    void publish(bool isAnother = false, bool isSettled = false);
     void startWorker();
     void takeResult();
     void work(const std::stop_token& stop);

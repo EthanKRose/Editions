@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 
@@ -20,9 +21,15 @@ struct DerivedData {
 
     Ref<Labels> labels = emptyOf<Labels>(); // never null
     FieldValues fields;                     // of the same version as the labels
-    // Of the fields that depend on pages, by paragraph and offset. Layout fills it; without it, and in what
-    // computeDerivedData() returns, it is empty.
-    std::map<std::pair<BlockId, std::uint32_t>, FieldValue> pageValues = {};
+    // Of the fields that depend on pages, by paragraph and offset. See page_numbers.h: in what
+    // computeDerivedData() returns, it is empty. A Page field in a header is not here, but laid out for each
+    // number.
+    using FieldPlace = std::pair<BlockId, std::uint32_t>;
+    using PageValues = std::map<FieldPlace, FieldValue>;
+    PageValues pageValues = {};
+    // How much wider some of these are than their text, or narrower, so that the lines stay as they are
+    // (SPEC 7.8). No line breaks in one that is here, also with 0: what is in lines depends only on widths.
+    std::map<FieldPlace, Emu> extraWidths = {};
 
     // The label of a list paragraph, or null. Valid as long as `labels`.
     const ListLabel* label(BlockId paragraph) const;
@@ -30,6 +37,7 @@ struct DerivedData {
     // `fields`. Null if there is neither: then it shows its saved result. Valid as long as this object is
     // unchanged.
     const FieldValue* value(BlockId paragraph, std::uint32_t offset) const;
+    std::optional<Emu> extraWidth(BlockId paragraph, std::uint32_t offset) const;
 };
 
 // `previous`, what this returned for an earlier version of the same document, makes it faster and never
