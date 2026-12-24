@@ -1,6 +1,7 @@
 #include "layout/page_builder.h"
 
 #include "support/fake_shaper.h"
+#include "support/headers.h"
 #include "support/pages.h"
 #include "support/tables.h"
 
@@ -609,4 +610,62 @@ TEST_CASE("one paragraph over many pages") {
     CHECK(editing.to(withText(editing.state.document, 3, u"y")) <= 2);
     editing.to(withText(editing.state.document, 1, u"x\nx\nx\nx\nx\nx"));
     editing.to(document);
+}
+
+TEST_CASE("an edit takes the pages whose headers show the same, and of the others all but the header") {
+    const auto withHeader = [text = longText(100)](Paragraph header) { // the body has the ID 1
+        header.id = {1'000'000};
+        SectionProps props = *text.finalSection;
+        props.marginHeader = 0;
+        props.headerDefault = StoryId{2};
+        return inSection(withStory(text, Story{{2}, StoryKind::Header, blocks(std::move(header)), {}}),
+                         props);
+    };
+    const auto numbered = [] { return p({r(u"Page "), field(FieldKind::Page, u" PAGE ", {}, u"1")}); };
+    const Document document = withHeader(numbered());
+    Editing editing(document);
+    REQUIRE(editing.state.pages.size() == 100);
+    CHECK(shown::header(editing.state, 41) == "Page 42@0");
+    CHECK(editing.to(withText(document, 124, u"y\nx")) == 1);
+
+    // One page more: those behind it keep their text.
+    CHECK(editing.to(document) == 1);
+    std::size_t before = editing.shaper.shapings;
+    CHECK(editing.to(inserted(document, 125, rows(5), 5000)) == 52); // one looked at it
+    CHECK(editing.shaper.shapings == before + 5 + 50); // the page with the number 51 has its old header
+
+    // Another header is laid out once, and on each page there is something new.
+    before = editing.shaper.shapings;
+    CHECK(editing.to(withHeader(p(u"same"))) == 100);
+    CHECK(editing.shaper.shapings == before + 1);
+    // One that looks the same is not, and one that is higher moves the lines but shapes only itself.
+    CHECK(editing.to(withHeader(p(u"same"))) == 0);
+    before = editing.shaper.shapings;
+    CHECK(editing.to(withHeader(rows(3))) > 100);
+    CHECK(editing.state.pages[0]->body.rect.y == pt(30));
+    CHECK(editing.shaper.shapings == before + 3);
+}
+
+TEST_CASE("a header that gets higher lays out only the pages that show it") {
+    // Two sections of 20 pages, each with its own header.
+    Document document = longText(40);
+    const auto props = [](std::uint64_t id) {
+        SectionProps result = section();
+        result.marginHeader = 0;
+        result.headerDefault = StoryId{id};
+        return result;
+    };
+    const auto header = [](Document to, std::uint64_t id, int lines) {
+        Paragraph text = rows(lines);
+        text.id = {id * 1'000'000};
+        return withStory(std::move(to), Story{{id}, StoryKind::Header, blocks(std::move(text)), {}});
+    };
+    document = changed(document, 50, [&](Paragraph& each) { each.mark.sectionBreak = ref(props(2)); });
+    document = header(header(inSection(document, props(3)), 2, 1), 3, 1);
+    Editing editing(document);
+    REQUIRE(editing.state.pages.size() == 40);
+    CHECK(editing.to(header(document, 2, 2)) == 25); // four lines on a page instead of five
+    CHECK(editing.state.pages.size() == 45);
+    CHECK(editing.to(document) == 20);
+    CHECK(editing.to(header(document, 3, 2)) == 25);
 }

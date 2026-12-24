@@ -120,14 +120,14 @@ public:
     void run() {
         for (const CellBox& cell : page_.cells) // those of tables in a cell come later
             if (isInArea(cell.rect.y, cell.rect.height))
-                fillBox(painter_, inPoints(cell.rect), colorOf(cell.shading));
+                drawIn(cell.region, [&] { fillBox(painter_, inPoints(cell.rect), colorOf(cell.shading)); });
         for (const bool isShading : {true, false})
             for (const PlacedFragment& placed : page_.items)
                 drawClipped(placed, [&] { drawParagraphBox(placed, isShading); });
         for (const TableLine& line : page_.lines)
             if (const Emu over = fromPoints(pixel_);
                 isInArea(line.rect.y - over, line.rect.height + 2 * over))
-                drawTableLine(painter_, line);
+                drawIn(line.region, [&] { drawTableLine(painter_, line); });
         for (const bool isBehind : {true, false})
             for (const PlacedFragment& placed : page_.items)
                 drawClipped(placed, [&] {
@@ -145,16 +145,30 @@ private:
         const std::optional<Rect>& area = options_.area;
         return !area || (top < area->y + area->height && top + height > area->y);
     }
-    // Draws something of a fragment, cut to its cell if that has a height of its own.
-    template <class Draw> void drawClipped(const PlacedFragment& placed, const Draw& draw) {
-        if (placed.cell == noCell || !page_.cells[placed.cell].isClipped) {
-            draw();
-            return;
-        }
+    template <class Draw> void drawWithin(const QRectF& clip, const Draw& draw) {
         painter_.save();
-        painter_.setClipRect(inPoints(page_.cells[placed.cell].rect), Qt::IntersectClip);
+        painter_.setClipRect(clip, Qt::IntersectClip);
         draw();
         painter_.restore();
+    }
+    // Draws something in a region, cut off below if the region has more than fits.
+    template <class Draw> void drawIn(RegionKind kind, const Draw& draw) {
+        const Region& region = kind == RegionKind::Header   ? page_.header
+                               : kind == RegionKind::Footer ? page_.footer
+                                                            : page_.body;
+        if (region.isCut)
+            drawWithin(inPoints({0, 0, page_.width, region.rect.y + region.rect.height}), draw);
+        else
+            draw();
+    }
+    // Draws something of a fragment, also cut to its cell if that has a height of its own.
+    template <class Draw> void drawClipped(const PlacedFragment& placed, const Draw& draw) {
+        drawIn(placed.region, [&] {
+            if (placed.cell == noCell || !page_.cells[placed.cell].isClipped)
+                draw();
+            else
+                drawWithin(inPoints(page_.cells[placed.cell].rect), draw);
+        });
     }
 
     void drawParagraphBox(const PlacedFragment& placed, bool isShading) {

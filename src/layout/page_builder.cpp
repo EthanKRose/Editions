@@ -4,12 +4,14 @@
 #include "layout/empty_page.h"
 #include "layout/line_breaker.h"
 #include "layout/paragraph_stack.h"
+#include "layout/running_stories.h"
 #include "layout/table_flow.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -35,6 +37,7 @@ public:
         state_.leaves = std::make_shared<const Leaves>(document);
         state_.document = std::move(document);
         state_.derived = std::move(derived);
+        running_.emplace(base_, state_, cache);
         const Unchanged unchanged = unchangedLeaves(base_, state_, tables_);
         firstChange_ = unchanged.front;
         const std::size_t before = base_.leaves->all.size();
@@ -46,7 +49,8 @@ public:
         while (kept < base_.pages.size() && (isSame || base_.reach[kept].seen < unchanged.front))
             ++kept;
         if (kept > 0) {
-            take(0, kept, 0, 0);
+            taking_ = Taking{0, kept, 0, 0};
+            take();
         } else {
             const Spot first{shownFrom(0)};
             begin(first, checkpointAt(first, true));
@@ -57,7 +61,9 @@ public:
     std::size_t firstChange() const { return firstChange_; }
 
     bool step() {
-        if (!state_.isComplete())
+        if (taking_ && !state_.isComplete())
+            take();
+        else if (!state_.isComplete())
             placeLeaf();
         return !state_.isComplete();
     }
@@ -83,6 +89,12 @@ private:
         Emu y = 0; // in the body
         std::size_t lines = 0;
         std::optional<PlacedRows> rows = {};
+    };
+
+    // Pages of the base that go on in this version, from `next` up to `end`. The leaf `from` in the base is
+    // `to` here.
+    struct Taking {
+        std::size_t next = 0, end = 0, from = 0, to = 0;
     };
 
     const std::vector<Leaf>& leaves() const { return state_.leaves->all; }
@@ -318,6 +330,8 @@ private:
             return piece.rows || (flowOf(piece.first.leaf).content && !isHidden(piece.first.leaf));
         });
         const Checkpoint start = page_.end;
+        RunningStories::place(page_, role_);
+        state_.roles.push_back(role_);
         state_.pages.push_back(std::make_shared<const PageLayout>(std::move(page_)));
         state_.reach.push_back({next.leaf, std::max({at_.leaf, next.leaf, seen_}), hasText});
         hasText_ = hadText_ || hasText;
@@ -368,7 +382,8 @@ private:
                 ++nextInBase_;
             if (nextInBase_ < base_.pages.size() && base_.pages[nextInBase_]->start == start &&
                 endsAlike(nextInBase_)) {
-                take(nextInBase_, base_.pages.size(), backInBase_, back_);
+                taking_ = Taking{nextInBase_, base_.pages.size(), backInBase_, back_};
+                take();
                 return;
             }
         }
@@ -384,13 +399,48 @@ private:
                std::any_of(base_.reach.begin(), from, std::mem_fn(hasText)) == hasText_;
     }
 
-    // Takes these pages of the base, and goes on behind them. Their leaf `from` in the base is `to` here.
-    void take(std::size_t first, std::size_t last, std::size_t from, std::size_t to) {
-        for (std::size_t i = first; i < last; ++i) {
+    // Takes the pages of taking_, but of those with another header or footer than before only the first one:
+    // the next step goes on. Behind them, or at one whose body has another size now, starts a new page.
+    void take() {
+        while (taking_ && taking_->next < taking_->end) {
+            const std::size_t i = taking_->next;
             const LayoutState::Reach& reach = base_.reach[i];
-            state_.pages.push_back(base_.pages[i]);
+            const LayoutState::Role& old = base_.roles[i];
+            const std::size_t first =
+                i > 0 ? base_.reach[i - 1].end - taking_->from + taking_->to : shownFrom(0);
+            const LayoutState::Role role = roleAt(first, &old);
+            const bool isSame = role.header == old.header && role.footer == old.footer;
+            Ref<PageLayout> page = base_.pages[i];
+            if (!isSame) {
+                PageLayout next = emptyPageFrom(page->start, role);
+                if (next.body != page->body)
+                    break;
+                next.end = page->end;
+                const auto takeBody = [](auto& to, const auto& all) {
+                    std::ranges::copy_if(all, std::back_inserter(to),
+                                         [](const auto& each) { return each.region == RegionKind::Body; });
+                };
+                takeBody(next.items, page->items);
+                takeBody(next.cells, page->cells);
+                takeBody(next.lines, page->lines);
+                RunningStories::place(next, role);
+                if (next != *page)
+                    page = std::make_shared<const PageLayout>(std::move(next));
+            }
+            const std::size_t from = taking_->from, to = taking_->to;
+            state_.pages.push_back(std::move(page));
             state_.reach.push_back({reach.end - from + to, reach.seen - from + to, reach.hasText});
+            state_.roles.push_back(role);
             hasText_ = hasText_ || reach.hasText;
+            ++taking_->next;
+            if (!isSame && taking_->next < taking_->end)
+                return;
+        }
+        taking_.reset();
+        if (state_.pages.empty()) {
+            const Spot first{shownFrom(0)};
+            startPage(first, checkpointAt(first, true));
+            return;
         }
         const Checkpoint& start = state_.pages.back()->end;
         const std::size_t leaf = state_.reach.back().end;
@@ -405,10 +455,27 @@ private:
         startPage({leaf, start.linesBefore, start.inside}, start);
     }
 
+    // What the next page is, if it begins with this leaf. `old`: see RunningStories.
+    LayoutState::Role roleAt(std::size_t leaf, const LayoutState::Role* old) {
+        const std::size_t section =
+            leaf < leaves().size() ? leaves()[leaf].section : state_.leaves->sections.size() - 1;
+        return running_->roleOf(section, state_.roles.empty() ? nullptr : &state_.roles.back(), old);
+    }
+
+    static PageLayout emptyPageFrom(const Checkpoint& start, const LayoutState::Role& role) {
+        PageLayout result = emptyPage(start.section ? *start.section : *emptyOf<SectionProps>());
+        result.start = start;
+        RunningStories::makeRoom(result, role);
+        return result;
+    }
+
     void startPage(const Spot& next, const Checkpoint& start) {
         at_ = next;
-        page_ = emptyPage(start.section ? *start.section : *emptyOf<SectionProps>());
-        page_.start = start;
+        const std::size_t index = state_.pages.size();
+        role_ = state_.isComplete()
+                    ? LayoutState::Role()
+                    : roleAt(next.leaf, index < base_.roles.size() ? &base_.roles[index] : nullptr);
+        page_ = emptyPageFrom(start, role_);
         pieces_.clear();
         lastBreak_.reset();
         y_ = below_ = 0;
@@ -475,8 +542,12 @@ private:
     std::optional<TableAt> table_; // the last one that was asked for
     std::size_t tableIndex_ = 0;
 
+    std::optional<RunningStories> running_;
+    std::optional<Taking> taking_;
+
     // The page being filled.
     PageLayout page_;
+    LayoutState::Role role_;
     std::vector<Piece> pieces_;
     std::optional<PlacedRows> header_; // repeated at the top, for the rows that come next
     Emu y_ = 0;                        // the end of the last line, in the body

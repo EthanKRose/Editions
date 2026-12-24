@@ -66,6 +66,11 @@ Leaves::Leaves(const Document& document) {
     sections.push_back(document.finalSection);
 }
 
+Leaves::Leaves(const Story& story, const Ref<SectionProps>& section) {
+    Collector(*this).add(story.blocks, {});
+    sections.assign(all.empty() ? 1 : all.back().section + 1, section);
+}
+
 const LeafRow* Leaves::rowOf(std::size_t leaf) const {
     const auto found = std::ranges::upper_bound(rows, leaf, {}, &LeafRow::end);
     return found != rows.end() && found->first <= leaf ? &*found : nullptr;

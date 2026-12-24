@@ -161,6 +161,8 @@ std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::
         std::size_t leaf = page > 0 ? state_.reach[page - 1].end : 0; // those on a page are in their order
         for (std::size_t i = 0; i < items.size(); ++i) {
             const Fragment& fragment = *items[i].fragment;
+            if (items[i].region != RegionKind::Body) // these are behind the body
+                break;
             if (items[i].isRepeated)
                 continue;
             while (leaf <= *last && state_.leaves->all[leaf].id() != fragment.block)

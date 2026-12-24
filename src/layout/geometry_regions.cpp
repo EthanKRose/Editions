@@ -27,7 +27,7 @@ std::vector<Geometry::Regions::Piece> Geometry::Regions::piecesOf(std::uint32_t 
     std::vector<Piece> result;
     for (std::size_t i = 0; i < page_.items.size(); ++i) {
         const PlacedFragment& item = page_.items[i];
-        if (item.cell != region || !item.fragment->content)
+        if (item.cell != region || !item.fragment->content || item.region != RegionKind::Body)
             continue;
         for (std::size_t j = 0; j < item.fragment->lines.size(); ++j) {
             const PlacedLine& line = item.fragment->lines[j];
@@ -36,7 +36,8 @@ std::vector<Geometry::Regions::Piece> Geometry::Regions::piecesOf(std::uint32_t 
         }
     }
     for (std::uint32_t i = 0; i < page_.cells.size(); ++i)
-        if (const CellBox& cell = page_.cells[i]; cell.around == region && !cell.isRepeated)
+        if (const CellBox& cell = page_.cells[i];
+            cell.around == region && !cell.isRepeated && cell.region == RegionKind::Body)
             result.push_back({cell.rect.y, cell.rect.y + cell.rect.height, {}, i});
     return result;
 }
@@ -100,7 +101,7 @@ std::optional<Caret> Geometry::hitTest(std::size_t page, Point point) const {
     // Without text on this page, the last line before it, or the next one.
     const auto offer = [&](std::size_t other, std::size_t item) {
         const PlacedFragment& placed = pages[other]->items[item];
-        if (!closest && placed.fragment->content && !placed.isRepeated)
+        if (!closest && placed.fragment->content && !placed.isRepeated && placed.region == RegionKind::Body)
             closest = LineAt{other, item, other < page ? placed.fragment->lines.size() - 1 : 0};
     };
     for (std::size_t other = page; !closest && other-- > 0;)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/base/units.h"
+#include "core/model/ids.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -18,13 +19,15 @@ struct Rect {
     bool operator==(const Rect&) const = default;
 };
 
-// Headers, footers and notes get theirs with M3 and M5. That of a cell is only a width.
-enum class RegionKind : std::uint8_t { Body };
+// Notes get theirs with M5. That of a cell is only a width.
+enum class RegionKind : std::uint8_t { Body, Header, Footer };
 
 // A rectangle that content flows into (docs/SPEC.md 7.3).
 struct Region {
     RegionKind kind = RegionKind::Body;
-    Rect rect;
+    Rect rect = {};
+    StoryId story = {}; // that a header or footer shows; 0 for the body, and where there is none
+    bool isCut = false; // the content is higher, and what is below the end of `rect` is not shown
     bool operator==(const Region&) const = default;
 };
 

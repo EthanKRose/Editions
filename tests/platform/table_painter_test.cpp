@@ -2,6 +2,7 @@
 #include "platform/page_painter.h"
 #include "platform/qt_text_shaper.h"
 #include "support/carets.h"
+#include "support/headers.h"
 #include "support/tables.h"
 
 #include <QColor>
@@ -123,6 +124,46 @@ TEST_CASE("paint: what does not fit in an exact height is cut off") {
     CHECK_FALSE(has(cut, black, {0, 19, 150, 60}));
     table.rows[0] = ref(with(rowHeight(8), row(cell(p(u"HHH\nHHH")))));
     CHECK(has(painted(pageOf(table)), black, {0, 19, 150, 60}));
+}
+
+TEST_CASE("paint: a header that is too high is cut off where the body begins") {
+    Document document =
+        doc(p(),
+            story(StoryKind::Header,
+                  tableOf(ruled(2), {80}, row(with(shaded(0xFFFF00), cell(p(u"HHH"), rows(9))))), p(u"HHH")));
+    SectionProps props = headed();
+    props.headerDefault = StoryId{2};
+    document.finalSection = ref(props);
+    const auto shaper = makeQtTextShaper();
+    const PageLayout page = *layoutAll(document, computeDerivedData(document), *shaper).pages.at(0);
+    REQUIRE(page.header.isCut);
+    const QImage image = painted(page);
+    const int end = static_cast<int>(toPoints(page.body.rect.y));
+    CHECK(end == 80);
+    CHECK(at(image, 85, 60) == yellow);
+    CHECK(at(image, 85, end - 1) == yellow);
+    CHECK(has(image, black, {8, end - 4, 4, 2})); // the border
+    for (const QRgb color : {yellow, black})
+        CHECK_FALSE(has(image, color, {0, end + 1, 119, 60}));
+}
+
+TEST_CASE("paint: more or less of a header that is cut off is in the changed area") {
+    const auto with = [](double margin) {
+        SectionProps props = headed();
+        props.headerDefault = StoryId{2};
+        props.marginTop = pt(margin);
+        Document document = doc(test::with(only(&ParagraphProps::spaceBefore, pt(20)), p()),
+                                story(StoryKind::Header, rows(40)));
+        document.finalSection = ref(props);
+        return laidOut(document).pages.at(0);
+    };
+    const PageLayout before = *with(20), after = *with(90);
+    REQUIRE(before.body.rect.y == pt(80));
+    REQUIRE(after.body.rect.y == pt(90));
+    const Rect area = found(changedArea(before, after));
+    CHECK(area.y <= pt(80));
+    CHECK(area.y + area.height >= pt(120));
+    CHECK_FALSE(changedArea(before, *with(20)));
 }
 
 TEST_CASE("paint: a cell or a border that changes is in the changed area") {

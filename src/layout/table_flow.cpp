@@ -75,11 +75,11 @@ std::vector<TableFlow::Unit> TableFlow::unitsOf(const BlockList& blocks, std::si
     return result;
 }
 
-TableFlow::CellFlow TableFlow::flowCell(const Cell& cell, std::size_t leaf, std::uint32_t notesBefore,
+TableFlow::CellFlow TableFlow::flowCell(const BlockList& blocks, std::size_t leaf, std::uint32_t notesBefore,
                                         Emu width, const BreakState& from, Emu room, bool mustPlace) {
     // shortcut: each page of a cell looks at all of its blocks; keep the units if cells of thousands of
     // paragraphs turn up.
-    const std::vector<Unit> units = unitsOf(cell.children, leaf);
+    const std::vector<Unit> units = unitsOf(blocks, leaf);
     const auto shownFrom = [&units](std::size_t index) {
         while (index < units.size() && units[index].isHidden)
             ++index;
@@ -221,6 +221,14 @@ TableFlow::CellFlow TableFlow::flowCell(const Cell& cell, std::size_t leaf, std:
     return result;
 }
 
+PlacedRows TableFlow::story(const BlockList& blocks, Emu width) {
+    CellFlow flow = flowCell(blocks, 0, 0, width, {}, maxLength, true);
+    PlacedRows result;
+    result.content = std::move(flow.content);
+    result.height = flow.isDone ? flow.height : maxLength;
+    return result;
+}
+
 // ---- Rows ----
 
 RowLayout TableFlow::frameOf(const TableAt& table, std::uint32_t row) {
@@ -325,7 +333,7 @@ void TableFlow::fill(RowLayout& layout, const Row& row, std::size_t leaf, std::u
             cell.leastWidth = old.leastWidth;
             cell.mostWidth = old.mostWidth;
         } else {
-            CellFlow flow = flowCell(*row.cells[i], leaf, notesBefore, cell.contentWidth,
+            CellFlow flow = flowCell(row.cells[i]->children, leaf, notesBefore, cell.contentWidth,
                                      from ? from->cells[i] : BreakState(), room - around, mustPlace);
             layout.lines += flow.lines;
             layout.isDone = layout.isDone && flow.isDone;

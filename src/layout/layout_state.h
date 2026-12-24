@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/commands/sections.h"
 #include "core/model/document.h"
 #include "layout/derived_data.h"
 #include "layout/fragment.h"
@@ -8,6 +9,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace de {
@@ -47,6 +50,7 @@ struct PlacedFragment {
     Emu width = 0;               // of the region: the body, or a cell without its margins
     std::uint32_t cell = noCell; // the one it is in, an index in Content::cells
     bool isRepeated = false;     // of a header row that an earlier page has too: no place for a caret
+    RegionKind region = RegionKind::Body; // of the page
 };
 bool operator==(const PlacedFragment&, const PlacedFragment&); // deep
 
@@ -61,6 +65,7 @@ struct CellBox {
     Shading shading;
     bool isClipped = false; // the row has an exact height, so what does not fit in it is not shown
     bool isRepeated = false;
+    RegionKind region = RegionKind::Body;
     bool operator==(const CellBox&) const = default;
 };
 
@@ -70,14 +75,17 @@ struct TableLine {
     bool isAcross = false; // from left to right, else from top to bottom
     Border border;
     Border corner; // of one across: the line that it meets at its right end; no style: none
+    RegionKind region = RegionKind::Body;
     bool operator==(const TableLine&) const = default;
 };
 
 // What is on a page, or in a part of one. Everything has its place here, however deep the tables are nested:
 // so painting, clicks and carets need no recursion.
 struct Content {
-    std::vector<PlacedFragment> items; // from top to bottom, and in a row cell by cell; no hidden paragraphs
-    std::vector<CellBox> cells;        // a cell comes before those of the tables in it
+    // From top to bottom, and in a row cell by cell; no hidden paragraphs. On a page, all lists have the body
+    // first, then the header and then the footer.
+    std::vector<PlacedFragment> items;
+    std::vector<CellBox> cells; // a cell comes before those of the tables in it
     std::vector<TableLine> lines;
 };
 bool operator==(const Content&, const Content&); // deep
@@ -89,9 +97,18 @@ void append(Content& to, const Content& added, Point at, std::uint32_t around = 
 struct PageLayout : Content {
     Checkpoint start, end; // the end is the start of the next page
     Emu width = 0, height = 0;
-    Region body;
+    Region body, header{RegionKind::Header}, footer{RegionKind::Footer};
 };
 bool operator==(const PageLayout&, const PageLayout&); // deep
+
+// A header or footer as it is on a page, or on several. Immutable.
+struct RunningStory {
+    Ref<Story> story;
+    Emu width = 0;
+    std::optional<std::pair<std::uint32_t, NumberFormat>> number; // of the page, if the story shows it
+    Content content; // from the left edge of the body and the top of the first line
+    Emu height = 0;
+};
 
 // The pages of one version of a document, from the first one on: all of them, or as far as a LayoutJob has
 // got. Immutable; a copy shares the pages, and any thread may read it.
@@ -104,11 +121,22 @@ struct LayoutState {
         bool operator==(const Reach&) const = default;
     };
 
+    // What a page is in its document. Apart from the page, which can stay the same when others come before
+    // it.
+    struct Role {
+        std::size_t section = 0; // an index in Leaves::sections, and the number that core/commands has for it
+        std::uint32_t number = 1;                   // as sections count pages, not the place in `pages`
+        PagePart part = PagePart::Default;          // which header and footer it has
+        Ref<RunningStory> header = {}, footer = {}; // what these are made of; null: none
+        bool operator==(const Role&) const;         // without what is on the page
+    };
+
     Document document; // the version that was laid out
     DerivedData derived;
     Ref<Leaves> leaves = emptyOf<Leaves>(); // of the document
     std::vector<Ref<PageLayout>> pages;
     std::vector<Reach> reach; // of each page
+    std::vector<Role> roles;  // the same
     // The columns of each table in Leaves::tables that is laid out or was in an earlier version: where they
     // begin, and the last one ends, from the left edge of the region and in the direction of the table.
     std::vector<Ref<std::vector<Emu>>> columns;

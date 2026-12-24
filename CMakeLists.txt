@@ -106,6 +106,7 @@ if(BUILD_TESTING)
         tests/unit/layout/geometry_table_test.cpp
         tests/unit/layout/geometry_test.cpp
         tests/unit/layout/golden_test.cpp
+        tests/unit/layout/headers_test.cpp
         tests/unit/layout/inline_content_cache_test.cpp
         tests/unit/layout/inline_content_random_test.cpp
         tests/unit/layout/inline_content_test.cpp

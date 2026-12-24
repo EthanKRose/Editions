@@ -73,6 +73,10 @@ public:
                                     std::uint32_t notesBefore, const BreakState* from, Emu room,
                                     bool mustPlace, bool isBelowRow);
 
+    // All of a story, whose leaves are those of the state, below one another as in a cell without margins,
+    // but no more than fits on the highest page.
+    PlacedRows story(const BlockList& blocks, Emu width);
+
     // How many numbered notes are in the leaves from this one up to `end`.
     std::uint32_t notesIn(std::size_t leaf, std::size_t end);
 
@@ -103,7 +107,7 @@ private:
               const BreakState* from, Emu room, bool mustPlace, const RowLayout* known);
     // How far lines reach below this height, except for those that a row of an exact height cuts off.
     static Emu overflowOf(const Content& content, Emu height);
-    CellFlow flowCell(const Cell& cell, std::size_t leaf, std::uint32_t notesBefore, Emu width,
+    CellFlow flowCell(const BlockList& blocks, std::size_t leaf, std::uint32_t notesBefore, Emu width,
                       const BreakState& from, Emu room, bool mustPlace);
     std::vector<Unit> unitsOf(const BlockList& blocks, std::size_t leaf);
 

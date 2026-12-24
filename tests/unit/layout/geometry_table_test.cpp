@@ -3,6 +3,7 @@
 #include "core/commands/tables.h"
 #include "property/start_document.h"
 #include "support/carets.h"
+#include "support/headers.h"
 #include "support/random_tables.h"
 #include "support/tables.h"
 
@@ -426,4 +427,30 @@ TEST_CASE("the cells that show as selected are those of the commands") {
     CHECK(overPages > 100);
     CHECK(nested > 100);
     CHECK(overEdge > 100);
+}
+
+TEST_CASE("clicks and keys in the body pass by the header and footer") {
+    SectionProps props = with(headed(), &SectionProps::headerDefault, StoryId{2});
+    props.footerDefault = StoryId{3};
+    props.marginHeader = props.marginFooter = 0;
+    const auto beside = [] { return fixedTable({50, 50}, row(cell(p(u"h")), cell(p(u"i")))); };
+    const LayoutState state =
+        laidOut(inSection(doc(p(u"a"), rows(20), p(u"z"), story(StoryKind::Header, beside(), p()),
+                              story(StoryKind::Footer, beside(), p())),
+                          props));
+    REQUIRE(state.pages.size() == 2);
+    const Geometry geometry(state);
+    const auto block = [&](std::size_t page, double y) {
+        return geometry.hitTest(page, {pt(12), pt(y)})->position.block;
+    };
+    const BlockId first = state.leaves->all.front().id(), last = state.leaves->all.back().id();
+    CHECK(block(0, 6) == first);
+    CHECK(block(1, 149) == last);
+    const Caret start = *geometry.hitTest(0, {pt(12), pt(6)});
+    CHECK(geometry.moveCaret(start, Move::Up, pt(12)) == start);
+    Caret at = start;
+    for (int i = 0; i < 21; ++i)
+        at = geometry.moveCaret(at, Move::Down, pt(12));
+    CHECK(at.position.block == last);
+    CHECK(geometry.selectionRects({{first, 0}, {last, 1}}).size() == 22);
 }

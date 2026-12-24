@@ -10,7 +10,8 @@
 namespace de {
 
 // A page as regions with lines and cells in them: the body, whose number is noCell, and each cell, which is a
-// region too. Repeated headers are left out. For one question; the state must outlive it.
+// region too. Repeated headers of tables are left out, and so are the header and footer of the page. For one
+// question; the state must outlive it.
 class Geometry::Regions {
 public:
     Regions(const LayoutState& state, std::size_t page);

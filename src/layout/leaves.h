@@ -40,6 +40,8 @@ struct Leaves {
 
     Leaves() = default;
     explicit Leaves(const Document& document);
+    Leaves(const Story& story,
+           const Ref<SectionProps>& section); // of a header or footer, with this one section
 
     const LeafRow* rowOf(std::size_t leaf) const; // null for one that is in no table
     // The first leaf of its row, or itself.

@@ -21,7 +21,7 @@ bool operator==(const Checkpoint& a, const Checkpoint& b) {
 
 bool operator==(const PlacedFragment& a, const PlacedFragment& b) {
     return a.origin == b.origin && a.width == b.width && a.cell == b.cell && a.isRepeated == b.isRepeated &&
-           isEqual(a.fragment, b.fragment);
+           a.region == b.region && isEqual(a.fragment, b.fragment);
 }
 
 bool operator==(const Content& a, const Content& b) {
@@ -52,11 +52,16 @@ void append(Content& to, const Content& added, Point at, std::uint32_t around) {
 
 bool operator==(const PageLayout& a, const PageLayout& b) {
     return a.start == b.start && a.end == b.end && a.width == b.width && a.height == b.height &&
-           a.body == b.body && static_cast<const Content&>(a) == static_cast<const Content&>(b);
+           a.body == b.body && a.header == b.header && a.footer == b.footer &&
+           static_cast<const Content&>(a) == static_cast<const Content&>(b);
+}
+
+bool LayoutState::Role::operator==(const Role& other) const {
+    return section == other.section && number == other.number && part == other.part;
 }
 
 bool operator==(const LayoutState& a, const LayoutState& b) {
-    return std::ranges::equal(a.pages, b.pages, isEqual<PageLayout>);
+    return a.roles == b.roles && std::ranges::equal(a.pages, b.pages, isEqual<PageLayout>);
 }
 
 } // namespace de

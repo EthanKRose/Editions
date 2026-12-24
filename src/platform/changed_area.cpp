@@ -56,6 +56,11 @@ std::optional<Rect> changedArea(const PageLayout& before, const PageLayout& afte
         constexpr Emu over = 8 * emuPerPoint; // it is a pixel thick at least, however small the page is shown
         add(line.rect.y - over, line.rect.height + 2 * over);
     });
+    // How much shows of a header that is cut off says nothing about its lines.
+    for (const auto region : {&PageLayout::header, &PageLayout::footer})
+        if (before.*region != after.*region)
+            for (const Rect& rect : {(before.*region).rect, (after.*region).rect})
+                add(rect.y, rect.height);
     if (top > bottom)
         return {};
     return Rect{0, top, after.width, bottom - top};
