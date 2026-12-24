@@ -24,8 +24,14 @@ void DocxReading::refuse(const std::string& what, std::uint64_t most) const {
 }
 
 void DocxReading::addDamaged(std::string_view part) {
-    add(LossSeverity::Lost, LossCode::DamagedPart, part);
-    isPartial = true;
+    if (damaged.emplace(part).second)
+        add(LossSeverity::Lost, LossCode::DamagedPart, part);
+}
+
+void DocxReading::addUnreadDamage() {
+    for (const auto& [key, part] : package.parts())
+        if (part.isDamaged && !damaged.contains(part.entry.name))
+            add(LossSeverity::Preserved, LossCode::DamagedPart, part.entry.name);
 }
 
 std::optional<XmlDocument> DocxReading::xmlOf(const Part& part, std::string_view uri,

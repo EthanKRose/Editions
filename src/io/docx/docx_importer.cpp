@@ -89,8 +89,9 @@ ImportResult readDocument(const std::shared_ptr<const OpcPackage>& package, cons
 
     document.stories = std::make_shared<const StoryMap>(std::move(reading.stories));
     document.anchors = std::make_shared<const AnchorTable>(std::move(reading.anchors));
+    reading.addUnreadDamage();
     result.report = std::move(reading.report);
-    result.isPartial = reading.isPartial;
+    result.isPartial = !reading.damaged.empty();
     return result;
 }
 

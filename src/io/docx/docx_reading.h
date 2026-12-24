@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -38,8 +39,8 @@ struct DocxReading {
     const CancelToken& cancel;
 
     LossReport report{};
-    std::size_t reported = 0; // how often something was added to the report
-    bool isPartial = false;
+    std::size_t reported = 0;                     // how often something was added to the report
+    std::set<std::string, std::less<>> damaged{}; // parts that would have been read; the import is partial
 
     BlockId lastBlock{}; // IDs count up from 1 in reading order
     AnchorId lastAnchor{};
@@ -70,6 +71,8 @@ struct DocxReading {
     std::optional<XmlDocument> xmlOf(const Part& part, std::string_view uri,
                                      std::initializer_list<std::string_view> roots);
     void addDamaged(std::string_view part); // that would have been read
+    // The other damaged parts, which nobody misses. At the end.
+    void addUnreadDamage();
 };
 
 // What a paragraph says about itself. The pointers are never null, except that of the section.

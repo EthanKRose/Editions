@@ -3,6 +3,7 @@
 #include "core/model/validate.h"
 #include "io/base/unicode.h"
 #include "io/docx/docx_importer.h"
+#include "io/docx/opc_package.h"
 #include "support/build.h"
 #include "support/package.h"
 #include "support/xml.h"
