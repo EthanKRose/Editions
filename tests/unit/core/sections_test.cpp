@@ -600,6 +600,31 @@ TEST_CASE("pasted sections leave the header of the text around them") {
     }
 }
 
+TEST_CASE("a new section over a break shows the header of the section behind, also if the one before does") {
+    for (const bool isPaste : {false, true}) {
+        Session s(u"{a}S {b[}S {]c}");
+        const Selection selection = s.editor->selection();
+        s.edit(0);
+        s.type(u"x");
+        s.edit(1);
+        s.type(u"y");
+        SectionProps last = wide(3);
+        last.headerDefault = headerFooterOf(s.document(), 0, StoryKind::Header, PagePart::Default);
+        Document document = s.document();
+        document.finalSection = ref(last);
+        s.start(document, selection, {});
+        CHECK(s.headers() == u"x yx x");
+        if (isPaste) {
+            const Document source = parse(u"{p}S {q}").document;
+            const Slice slice = copySlice(source, {{{1}, 0}, {{2}, 1}});
+            s.run(pasteSlice(s.editor->context(), slice).value());
+        } else {
+            s.run(sectionBreak(s.editor->context()));
+        }
+        CHECK(s.headers() == u"x x x");
+    }
+}
+
 TEST_CASE("only rejecting leaves out a header that a tracked new section has brought") {
     SECTION("deleting the break keeps it") {
         for (const std::u16string_view author : {u"", u"Ann"}) {

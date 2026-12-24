@@ -313,7 +313,8 @@ std::size_t Draft::placeNewSections(const Document& before, bool hasTextBefore, 
                 if (own && (!hasTextBefore || own == shown))
                     continue;
                 moved.at(j) = std::exchange(own, std::nullopt);
-                if (shown && (first == 0 || shown != shownIn(sections, first - 1, field)))
+                // One that went may have shown another, which keepHeaders() would give to this one.
+                if (shown && (losesSection_ || first == 0 || shown != shownIn(sections, first - 1, field)))
                     own = shown;
             } else if (i == first + 1 && !own) {
                 own = moved.at(j);
