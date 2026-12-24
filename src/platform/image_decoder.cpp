@@ -1,6 +1,7 @@
 #include "platform/image_decoder.h"
 
 #include "core/base/document_limits.h"
+#include "platform/image_parts.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <new>
 #include <string_view>
 #include <utility>
@@ -29,17 +31,6 @@ struct Format {
     bool (*isIt)(Bytes);
 };
 
-bool hasAt(Bytes bytes, std::size_t at, std::string_view text) {
-    return bytes.size() >= at + text.size() && std::memcmp(bytes.data() + at, text.data(), text.size()) == 0;
-}
-// The file must have these bytes.
-std::uint32_t numberAt(Bytes bytes, std::size_t at, std::size_t length, bool isBig) {
-    std::uint32_t result = 0;
-    for (std::size_t i = 0; i < length; ++i)
-        result = (result << 8U) | std::to_integer<std::uint32_t>(bytes[at + (isBig ? i : length - 1 - i)]);
-    return result;
-}
-
 constexpr std::size_t bmpHeader = 14, bmpWithResolution = bmpHeader + 40;
 bool isBmp(Bytes bytes) { // BM alone begins many a text
     static constexpr std::uint32_t sizes[] = {12, 40, 52, 56, 64, 108, 124};
@@ -55,27 +46,40 @@ constexpr Format formats[] = {
     {"webp", "WebP", [](Bytes bytes) { return hasAt(bytes, 0, "RIFF") && hasAt(bytes, 8, "WEBP"); }},
 };
 
-// Bytes as a file that ends for its reader when a stop is requested. QBuffer cannot do that.
+// What the decoder needs of a file, as a file that ends for its reader when a stop is requested.
 class Source : public QIODevice {
 public:
-    Source(Bytes bytes, std::stop_token stop) : bytes_(bytes), stop_(std::move(stop)) {
+    Source(Bytes file, std::stop_token stop) : parts_(neededParts(file)), stop_(std::move(stop)) {
+        starts_.reserve(parts_.size());
+        for (const Bytes& part : parts_) {
+            starts_.push_back(size_);
+            size_ += static_cast<qint64>(part.size());
+        }
         open(QIODevice::ReadOnly | QIODevice::Unbuffered);
     }
-    qint64 size() const override { return static_cast<qint64>(bytes_.size()); }
+    qint64 size() const override { return size_; }
 
 protected:
     qint64 readData(char* to, qint64 most) override {
         if (stop_.stop_requested())
             return -1;
-        const auto length = std::min(most, size() - pos());
-        if (length > 0)
-            std::memcpy(to, bytes_.data() + pos(), static_cast<std::size_t>(length));
-        return std::max<qint64>(length, 0);
+        const qint64 length = std::max<qint64>(std::min(most, size_ - pos()), 0);
+        const auto next = std::ranges::upper_bound(starts_, pos());
+        auto part = static_cast<std::size_t>(next - starts_.begin()) - (next == starts_.begin() ? 0 : 1);
+        for (qint64 done = 0; done < length; ++part) {
+            const Bytes from = parts_[part].subspan(static_cast<std::size_t>(pos() + done - starts_[part]));
+            const std::size_t count = std::min(from.size(), static_cast<std::size_t>(length - done));
+            std::memcpy(to + done, from.data(), count);
+            done += static_cast<qint64>(count);
+        }
+        return length;
     }
     qint64 writeData(const char* /*from*/, qint64 /*length*/) override { return -1; }
 
 private:
-    Bytes bytes_;
+    std::vector<Bytes> parts_;
+    std::vector<qint64> starts_; // of the parts in the file that they are together
+    qint64 size_ = 0;
     std::stop_token stop_;
 };
 
@@ -167,10 +171,7 @@ Result<ImageInfo> readImageInfo(Bytes bytes) {
     const Format* format = formatOf(bytes);
     if (!format)
         return noPicture("not a picture of a known format");
-    // To count the pictures of a GIF, Qt reads all of it, if it gets it.
-    constexpr std::size_t enough = std::size_t{1024} * 1024;
-    const bool isGif = std::string_view(format->key) == "gif";
-    Source source(isGif ? bytes.first(std::min(bytes.size(), enough)) : bytes, {});
+    Source source(bytes, {});
     QImageReader reader(&source, format->key);
     prepare(reader);
     QSize size = reader.size();
