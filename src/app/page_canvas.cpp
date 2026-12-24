@@ -68,10 +68,12 @@ PageCanvas::PageCanvas(DocumentSession& session, QWidget* parent)
     dragScroll_.setInterval(std::chrono::milliseconds{30});
     connect(&dragScroll_, &QTimer::timeout, this, &PageCanvas::scrollWhileDragging);
     viewport()->setCursor(Qt::IBeamCursor);
+    viewport()->setAcceptDrops(true);
     viewport()->setMouseTracking(true); // or a move without a button, which ends a drag, would not come
     // Comes after the layout of the new version, for which the session registered first.
-    changes_ = session_.editor().onChange([this](const Change& /*change*/) {
+    changes_ = session_.editor().onChange([this](const Change& change) {
         endDrag(); // which knows places in the old text
+        movePastes(change);
         if (!composition_)
             return;
         composition_.reset();
@@ -387,6 +389,8 @@ void PageCanvas::drawCaret(QPainter& painter) {
 }
 
 Caret PageCanvas::shownCaret() const {
+    if (dropAt_)
+        return *dropAt_;
     if (!composition_)
         return caret();
     Position place = composition_->start;
@@ -486,7 +490,7 @@ void PageCanvas::paintEvent(QPaintEvent* event) {
     }
     const Selection& selection = session_.editor().selection();
     const bool hasCaret = composition_ ? composition_->isCaretShown : selection.anchor == selection.head;
-    if (isCaretOn_ && hasFocus() && hasCaret)
+    if (dropAt_ || (isCaretOn_ && hasFocus() && hasCaret))
         drawCaret(painter);
     if (!gesture_.isActive())
         neighbours_.start(0);

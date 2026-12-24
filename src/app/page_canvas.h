@@ -6,17 +6,20 @@
 #include "core/edit/editor.h"
 #include "layout/geometry.h"
 #include "layout/layout_state.h"
+#include "platform/background_job.h"
 #include "platform/image_store.h"
 #include "platform/page_painter.h"
 
 #include <QAbstractScrollArea>
 #include <QClipboard>
 #include <QColor>
+#include <QImage>
 #include <QPixmap>
 #include <QPointF>
 #include <QRect>
 #include <QRectF>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QVariant>
 
@@ -31,6 +34,8 @@
 class QPainter;
 
 namespace de {
+
+struct ImageRoom;
 
 // Text of an input method that is not in the document yet: the pages show a copy of the document with it.
 struct Composition {
@@ -87,6 +92,9 @@ public:
     bool copy();  // false if nothing is selected, or if that did not work
     void paste(); // with the formatting, if this app has copied it
     void pastePlain(QClipboard::Mode from = QClipboard::Clipboard);
+    // The pictures in these files, one behind the other in the place of the selection, as one undo step.
+    // What is no picture is in message(), and does not keep the others out.
+    void insertImages(const QStringList& files);
     Caret caret() const { return {session_.editor().selection().head, affinity_}; }
     // Whether an input method has text that is not in the document yet.
     bool isComposing() const { return composition_.has_value(); }
@@ -112,6 +120,10 @@ protected:
     void inputMethodEvent(QInputMethodEvent* event) override;
     void focusInEvent(QFocusEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dragLeaveEvent(QDragLeaveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
     bool focusNextPrevChild(bool next) override; // no: Tab is text here
 
 private:
@@ -166,7 +178,7 @@ private:
     void showCaret(bool isScrolling);
     bool hasSelection() const; // that is not empty
     void restartBlinking();
-    Caret shownCaret() const; // that of the document or of the composed text
+    Caret shownCaret() const; // that of the document, of the composed text or of a file that is dragged
 
     // Input methods, in page_canvas_ime.cpp. A composition ends before anything else happens to the document,
     // the selection or the focus. Then its text is committed.
@@ -178,6 +190,22 @@ private:
     TextRange rangeOf(const QInputMethodEvent& event) const; // that it replaces
     void selectAround(std::int64_t start, std::int64_t length);
     void drawComposition(QPainter& painter, std::size_t page);
+
+    // New pictures, in page_canvas_images.cpp.
+    struct PendingPaste { // a screenshot that is being made a PNG
+        QImage image;
+        Selection place;
+    };
+    ImageRoom roomAt(const Position& position);
+    // Leaves the selection alone if that is elsewhere by now. Returns where the caret is behind them.
+    Selection insertAt(const Selection& place, const std::vector<Image>& images);
+    void insertFiles(const QStringList& files, const Selection& place);
+    void refuse(const QStringList& names, bool hasOthers); // says so; there may be others that were inserted
+    bool pastePicture();                                   // false if there is none on the clipboard
+    void packNextPaste();
+    void insertPaste(std::vector<std::byte> bytes);
+    void movePastes(const Change& change);
+    void showDropCaret(const std::optional<Caret>& caret);
 
     // What is selected at once: with the mouse, by one, two or three clicks.
     enum class Unit : std::uint8_t { Character, Word, Paragraph };
@@ -209,6 +237,10 @@ private:
 
     std::optional<Composition> composition_;
     bool isResetting_ = false; // what the input method sends now is not wanted
+
+    std::vector<PendingPaste> pastes_; // the first one is with the encoder
+    BackgroundJob encoder_;
+    std::optional<Caret> dropAt_; // while a file is dragged over the view
 
     PagePainter painter_;
     ImageStore images_;

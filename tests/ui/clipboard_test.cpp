@@ -299,7 +299,7 @@ private slots:
         auto* picture = new QMimeData;
         picture->setImageData(QImage(2, 2, QImage::Format_RGB32));
         clipboard().setMimeData(picture);
-        check("cut copy");
+        check("cut copy paste");
         clipboard().setText("x");
         select(window, at(1, 1), at(1, 1));
         check("paste pastePlain");

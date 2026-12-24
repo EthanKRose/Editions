@@ -172,7 +172,8 @@ void PageCanvas::cut() {
 void PageCanvas::paste() {
     const std::shared_ptr<const Slice> slice = copiedSlice();
     if (!slice) {
-        pastePlain();
+        if (!pastePicture())
+            pastePlain();
         return;
     }
     DropReport dropped;

@@ -94,7 +94,7 @@ private slots:
                 if (!each->isSeparator())
                     shown += each;
         }
-        QCOMPARE(titles, QStringList({"&File", "&Edit", "&View", "F&ormat"}));
+        QCOMPARE(titles, QStringList({"&File", "&Edit", "&View", "&Insert", "F&ormat"}));
         QList<QAction*> expected;
         for (const de::ActionRegistry::Entry& entry : window.registry().entries())
             expected += entry.action;
@@ -179,8 +179,8 @@ private slots:
         for (const de::ActionRegistry::Entry& entry : window.registry().entries())
             ids += entry.id;
         QCOMPARE(ids, QStringList({"quit", "undo", "redo", "cut", "copy", "paste", "pastePlain", "selectAll",
-                                   "zoomIn", "zoomOut", "actualSize", "bold", "italic", "underline",
-                                   "alignLeft", "alignCenter", "alignRight", "justify"}));
+                                   "zoomIn", "zoomOut", "actualSize", "insertImage", "bold", "italic",
+                                   "underline", "alignLeft", "alignCenter", "alignRight", "justify"}));
     }
 
     void aLayoutThatFailsIsReported() {

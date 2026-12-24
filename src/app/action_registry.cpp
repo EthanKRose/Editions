@@ -2,15 +2,20 @@
 
 #include "app/clipboard.h"
 #include "app/document_session.h"
+#include "app/new_images.h"
 #include "app/page_canvas.h"
 #include "core/commands/format.h"
+#include "platform/image_decoder.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QFileDialog>
 #include <QKeySequence>
 #include <QList>
 #include <QMimeData>
+#include <QStandardPaths>
+#include <QStringList>
 
 #include <utility>
 
@@ -29,7 +34,8 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
         return action;
     };
 
-    const QString file = tr("&File"), edit = tr("&Edit"), view = tr("&View"), format = tr("F&ormat");
+    const QString file = tr("&File"), edit = tr("&Edit"), view = tr("&View"), insert = tr("&Insert"),
+                  format = tr("F&ormat");
     auto quitKeys = QKeySequence::keyBindings(QKeySequence::Quit);
     if (quitKeys.isEmpty()) // Windows has no standard Quit key
         quitKeys = {QKeySequence(Qt::CTRL | Qt::Key_Q)};
@@ -77,6 +83,17 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
     add(
         "actualSize", view, tr("&Actual Size"), {QKeySequence(Qt::CTRL | Qt::Key_0)},
         [&canvas] { canvas.setZoom(1); }, [&canvas] { return canvas.zoom() != 1; });
+
+    add("insertImage", insert, tr("&Image…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I)}, [&canvas] {
+        QStringList patterns{QStringLiteral("*.jpg")};
+        for (const QString& name : readableImageFormats())
+            patterns += QStringLiteral("*.") + name.toLower();
+        const QStringList files = QFileDialog::getOpenFileNames(
+            &canvas, tr("Insert Images"), QStandardPaths::writableLocation(QStandardPaths::PicturesLocation),
+            tr("Images (%1)").arg(patterns.join(QChar(' '))));
+        if (!files.isEmpty())
+            canvas.insertImages(files);
+    });
 
     // A switch for the selected text, or at a caret for what is typed next.
     const auto addLook = [&](const char* id, const QString& text, QKeySequence::StandardKey key,
@@ -138,7 +155,7 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
 void ActionRegistry::readClipboard() {
     const QMimeData* data = QGuiApplication::clipboard()->mimeData();
     canPastePlain_ = data && data->hasText(); // asks for no content, for which macOS may ask the user
-    canPaste_ = canPastePlain_ || copiedSlice();
+    canPaste_ = canPastePlain_ || copiedSlice() || (data && hasPicture(*data));
     refresh();
 }
 
