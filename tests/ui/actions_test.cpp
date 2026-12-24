@@ -42,8 +42,9 @@ void pressKey(QKeyCombination keys) {
 
 // A desktop gives the focus back to the window behind a dialog or menu; the offscreen platform does not.
 bool goBackTo(MainWindow& window) {
-    if (!window.isActiveWindow())
-        window.activateWindow();
+    // Always: on Linux isActiveWindow() is still true when a menu has taken the focus and is gone.
+    window.activateWindow();
+    QCoreApplication::processEvents(); // else the wait can end on what was true before
     return QTest::qWaitForWindowActive(&window);
 }
 
