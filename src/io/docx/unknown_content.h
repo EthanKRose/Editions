@@ -25,6 +25,8 @@ OpaqueXml opaqueOf(const XmlElement& element, const PartReading& part);
 OpaqueXml shellOf(const XmlElement& wrapper, const XmlElement& holder, std::span<const XmlElement> children,
                   const PartReading& part);
 
+std::vector<XmlElement> childrenOf(const XmlElement& element);
+
 // An element that wraps around content that we know, in a paragraph or around blocks, rows and cells.
 struct WrapperParts {
     XmlElement holder; // what the content is directly in; none if there is no place for any
@@ -36,10 +38,10 @@ WrapperParts partsOf(const XmlElement& wrapper);
 // Whether the element says nothing about the document itself, but how it was last edited or laid out. It is
 // left out without a report.
 bool isPassing(const XmlElement& element);
+// The same, or about the XML alone: xml:space, and mc:Ignorable, which stays in the package with its root.
 bool isPassing(const XmlAttribute& attribute);
 
-// Reports the attributes of an element that has no place for them, except these of WordprocessingML and
-// xml:space.
+// Reports the attributes of an element that has no place for them, except these of WordprocessingML.
 void reportAttributes(const XmlElement& element, DocxReading& document,
                       std::initializer_list<std::string_view> known = {});
 // The same, and all children too: for an element that should have none.

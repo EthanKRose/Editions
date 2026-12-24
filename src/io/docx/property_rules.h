@@ -7,6 +7,7 @@
 #include "io/docx/prop_element.h"
 
 #include <span>
+#include <vector>
 
 namespace de {
 
@@ -21,6 +22,7 @@ std::span<const ChildRule<ParagraphProps>> paragraphNumberRules(); // w:numPr
 std::span<const ChildRule<ParagraphProps>> paragraphBorderRules(); // w:pBdr
 std::span<const ChildRule<ParagraphProps>> tabRules();             // w:tabs
 
+std::span<const ChildRule<std::vector<Emu>>> gridRules();  // w:tblGrid
 std::span<const ChildRule<TableProps>> tableRules();       // w:tblPr
 std::span<const ChildRule<TableProps>> tableBorderRules(); // w:tblBorders
 std::span<const ChildRule<TableProps>> tableMarginRules(); // w:tblCellMar
@@ -41,6 +43,11 @@ std::span<const ChildRule<NumberingLevel>> levelRules();        // w:lvl
 std::span<const ChildRule<NumberingInstance>> instanceRules();  // w:num
 std::span<const ChildRule<LevelOverride>> levelOverrideRules(); // w:lvlOverride
 
+std::span<const ChildRule<DocSettings>> documentRules(); // w:document: DocSettings::unknown is about that
+std::span<const ChildRule<SectionProps>> sectionRules(); // w:sectPr
+std::span<const ChildRule<SectionProps>> columnRules();  // w:cols
+std::span<const ChildRule<NoteNumbering>> noteRules();   // w:footnotePr
+
 // All of one element. Nothing gives the empty properties.
 Ref<ParagraphProps> readParagraphProps(const XmlElement& element, PartReading& part);
 // The same object for elements with the same XML in one part.
@@ -48,10 +55,14 @@ Ref<RunProps> readRunProps(const XmlElement& element, PartReading& part);
 Ref<TableProps> readTableProps(const XmlElement& element, PartReading& part);
 Ref<RowProps> readRowProps(const XmlElement& element, PartReading& part);
 Ref<CellProps> readCellProps(const XmlElement& element, PartReading& part);
+// With its headers and footers, which become stories.
+Ref<SectionProps> readSectionProps(const XmlElement& element, PartReading& part);
 
 // Those of a whole part, with the repairs of SPEC 8.3. Both also tell the DocxReading which styles and lists
 // there are; the lists come first.
 Numbering readNumbering(const XmlElement& root, PartReading& part);
 StyleSheet readStyles(const XmlElement& root, PartReading& part);
+// Only what we own. The rest stays in the part, so it is not reported.
+DocSettings readSettings(const XmlElement& root, PartReading& part);
 
 } // namespace de

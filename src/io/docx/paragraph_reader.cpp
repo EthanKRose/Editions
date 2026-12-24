@@ -64,24 +64,37 @@ Ref<Paragraph> StoryReader::readParagraph(const XmlElement& element, Place place
     return std::make_shared<const Paragraph>(std::move(result));
 }
 
-ParagraphLook StoryReader::readLook(const XmlElement& element, Place /*place*/) {
+ParagraphLook StoryReader::readLook(const XmlElement& element, Place place) {
     if (!element)
         return {};
+    // Where no section can end, w:sectPr is kept without a meaning.
+    const XmlElement section = place.maySectionEnd ? element.child(wordUri, "sectPr") : XmlElement();
+    if (section) {
+        ParagraphLook look = readLookOf(element, {"rPr", "sectPr"});
+        look.section = readSectionProps(section, part_);
+        return look;
+    }
     std::string xml = element.xml();
     const auto known = part_.paragraphs.find(xml);
     if (known != part_.paragraphs.end())
         return known->second;
     const std::size_t before = document_.reported;
-    ParagraphLook result;
+    ParagraphLook look = readLookOf(element, {"rPr"});
+    if (document_.reported == before)
+        part_.paragraphs.emplace(std::move(xml), look);
+    return look;
+}
+
+ParagraphLook StoryReader::readLookOf(const XmlElement& element,
+                                      std::initializer_list<std::string_view> others) {
     ParagraphProps props;
     PropElement all(element, part_, props.unknown);
-    all.children(paragraphRules(), props, {"rPr"});
+    all.children(paragraphRules(), props, others);
     all.finish();
-    result.props = std::make_shared<const ParagraphProps>(std::move(props));
-    result.mark = readRunProps(element.child(wordUri, "rPr"), part_);
-    if (document_.reported == before)
-        part_.paragraphs.emplace(std::move(xml), result);
-    return result;
+    ParagraphLook look;
+    look.props = std::make_shared<const ParagraphProps>(std::move(props));
+    look.mark = readRunProps(element.child(wordUri, "rPr"), part_);
+    return look;
 }
 
 void StoryReader::readInline(const XmlElement& element, std::size_t depth) {

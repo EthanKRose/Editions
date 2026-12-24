@@ -7,6 +7,9 @@
 #include "io/docx/xml.h"
 
 #include <cstddef>
+#include <initializer_list>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 namespace de {
@@ -36,9 +39,33 @@ private:
     Ref<Paragraph> emptyParagraph();
     void checkDepth(std::size_t depth) const; // before something is put at this depth
 
+    // table_reader.cpp
+    struct TableParts {
+        Place inCell;
+        std::vector<Ref<OpaqueXml>> shells; // around what is read now, outermost first
+        std::vector<Ref<Row>> rows;
+    };
+    struct RowParts {
+        Place inCell;
+        std::vector<Ref<OpaqueXml>> shells;
+        std::vector<Cell> cells;
+        bool isMerging = false; // the last cell goes on in the next one that says so
+    };
+    Block readTable(const XmlElement& element, Place place);
+    Ref<Table> repaired(Table table);
+    void readRows(const std::vector<XmlElement>& elements, TableParts& table, const XmlElement& owner);
+    void readRow(const XmlElement& element, TableParts& table);
+    void readCells(const std::vector<XmlElement>& elements, RowParts& row, const XmlElement& owner);
+    void readCell(const XmlElement& element, RowParts& row);
+    template <class Read, class Count>
+    void readShell(const XmlElement& element, std::vector<Ref<OpaqueXml>>& shells, const Read& read,
+                   const Count& count);
+    void readBetween(const XmlElement& element);
+
     // paragraph_reader.cpp
     Ref<Paragraph> readParagraph(const XmlElement& element, Place place);
-    ParagraphLook readLook(const XmlElement& element, Place place);
+    ParagraphLook readLook(const XmlElement& element, Place place); // of w:pPr, or none
+    ParagraphLook readLookOf(const XmlElement& element, std::initializer_list<std::string_view> others);
     void readInline(const XmlElement& element, std::size_t depth);
     void readInlineWrapper(const XmlElement& element, std::size_t depth);
     void readRun(const XmlElement& element);
@@ -54,5 +81,9 @@ private:
     InlineBuilder content_;
     std::uint32_t lastSize_ = 0; // of the paragraph read last
 };
+
+// The header or footer that the relationship leads to, read when it is first asked for. Nothing if there is
+// none or it is damaged, which is reported once.
+std::optional<StoryId> readHeader(PartReading& main, std::string_view relationship, StoryKind kind);
 
 } // namespace de

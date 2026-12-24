@@ -187,7 +187,9 @@ if(BUILD_TESTING)
         tests/unit/io/byte_stream_test.cpp
         tests/unit/io/docx_numbering_test.cpp
         tests/unit/io/docx_properties_test.cpp
+        tests/unit/io/docx_sections_test.cpp
         tests/unit/io/docx_styles_test.cpp
+        tests/unit/io/docx_tables_test.cpp
         tests/unit/io/docx_text_test.cpp
         tests/unit/io/docx_unknown_test.cpp
         tests/unit/io/file_format_test.cpp

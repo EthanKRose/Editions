@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace de {
 
@@ -84,6 +85,13 @@ void readVerticalMerge(PropElement& element, CellProps& props) {
 
 // Read by the reader of the row, which joins the cells.
 void readHorizontalMerge(PropElement& element, CellProps& /*props*/) { element.take("val"); }
+
+void readGridColumn(PropElement& element, std::vector<Emu>& grid) {
+    grid.push_back(element.takeLength("w", twip, 0, longest).value_or(0));
+}
+
+constexpr std::array rulesOfGrid{ChildRule<std::vector<Emu>>{"gridCol", &readGridColumn, true},
+                                 ChildRule<std::vector<Emu>>{"tblGridChange"}};
 
 constexpr std::array rulesOfTable{
     TableRule{"tblStyle", &readStyleName<TableProps, &TableProps::style, StyleKind::Table>},
@@ -181,6 +189,7 @@ constexpr std::array rulesOfCellMargins{CellRule{"top", cellMargin<&CellProps::m
 
 } // namespace
 
+std::span<const ChildRule<std::vector<Emu>>> gridRules() { return rulesOfGrid; }
 std::span<const TableRule> tableRules() { return rulesOfTable; }
 std::span<const TableRule> tableBorderRules() { return rulesOfTableBorders; }
 std::span<const TableRule> tableMarginRules() { return rulesOfTableMargins; }

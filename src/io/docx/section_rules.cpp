@@ -1,0 +1,164 @@
+#include "io/docx/property_readers.h"
+#include "io/docx/property_rules.h"
+#include "io/docx/story_reader.h"
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace de {
+
+namespace {
+
+using SectionRule = ChildRule<SectionProps>;
+using NoteRule = ChildRule<NoteNumbering>;
+
+constexpr Emu smallestPage = 91440;       // 0.1 inches (SPEC 8.6)
+constexpr std::uint32_t mostColumns = 45; // that Word allows
+
+template <StoryKind Kind> void readReference(PropElement& element, SectionProps& props) {
+    constexpr bool isHeader = Kind == StoryKind::Header;
+    const std::string_view type = element.peek("type").value_or("default");
+    std::optional<StoryId>* story = nullptr;
+    if (type == "default")
+        story = isHeader ? &props.headerDefault : &props.footerDefault;
+    else if (type == "first")
+        story = isHeader ? &props.headerFirst : &props.footerFirst;
+    else if (type == "even")
+        story = isHeader ? &props.headerEven : &props.footerEven;
+    if (story == nullptr) {
+        element.keep();
+        return;
+    }
+    if (story->has_value()) {
+        element.part().document.add(LossSeverity::Approximated, LossCode::Repeated,
+                                    std::string(element.element().name()) + " " + std::string(type));
+        element.handOver();
+        return;
+    }
+    *story = readHeader(element.part(), element.peek("id", relationshipUri).value_or(""), Kind);
+    if (!story->has_value()) {
+        element.keep();
+        return;
+    }
+    element.take("type");
+    element.take("id", relationshipUri);
+}
+
+void readStart(PropElement& element, SectionProps& props) {
+    props.start = element.takeName("val", sectionStartNames);
+}
+
+void readPageSize(PropElement& element, SectionProps& props) {
+    props.pageWidth = element.takeLength("w", twip, smallestPage, longest);
+    props.pageHeight = element.takeLength("h", twip, smallestPage, longest);
+    const auto orientation = element.peek("orient");
+    if (orientation == "landscape" || orientation == "portrait") {
+        props.landscape = orientation == "landscape";
+        element.take("orient");
+    }
+}
+
+void readMargins(PropElement& element, SectionProps& props) {
+    props.marginTop = element.takeLength("top", twip, -longest, longest);
+    props.marginRight = element.takeLength("right", twip, 0, longest);
+    props.marginBottom = element.takeLength("bottom", twip, -longest, longest);
+    props.marginLeft = element.takeLength("left", twip, 0, longest);
+    props.marginHeader = element.takeLength("header", twip, 0, longest);
+    props.marginFooter = element.takeLength("footer", twip, 0, longest);
+    props.gutter = element.takeLength("gutter", twip, 0, longest);
+}
+
+void readPageNumbers(PropElement& element, SectionProps& props) {
+    props.pageNumberFormat = element.takeName("fmt", numberFormatNames);
+    if (const auto start = element.takeNumber("start", 0, INT32_MAX))
+        props.pageNumberStart = static_cast<std::uint32_t>(*start);
+}
+
+void readColumn(PropElement& element, SectionProps& props) {
+    Column column;
+    column.width = element.takeLength("w", twip, 0, longest).value_or(0);
+    column.spaceAfter = element.takeLength("space", twip, 0, longest).value_or(0);
+    props.unequalColumns->push_back(column);
+}
+
+void readColumns(PropElement& element, SectionProps& props) {
+    if (const auto count = element.takeNumber("num", 1, mostColumns))
+        props.columnCount = static_cast<std::uint32_t>(*count);
+    props.columnSpacing = element.takeLength("space", twip, 0, longest);
+    props.columnSeparator = element.takeFlag("sep");
+    if (element.takeFlag("equalWidth") != false)
+        return; // widths that do not count then stay as they are
+    props.unequalColumns = std::vector<Column>{};
+    element.children(columnRules(), props);
+    if (props.unequalColumns->empty())
+        props.unequalColumns.reset();
+}
+
+void readNotes(PropElement& element, SectionProps& props) { element.children(noteRules(), props.footnotes); }
+
+constexpr std::array rulesOfSection{
+    SectionRule{"headerReference", &readReference<StoryKind::Header>, true},
+    SectionRule{"footerReference", &readReference<StoryKind::Footer>, true}, // the two in any order
+    SectionRule{"footnotePr", &readNotes},
+    SectionRule{"endnotePr"},
+    SectionRule{"type", &readStart},
+    SectionRule{"pgSz", &readPageSize},
+    SectionRule{"pgMar", &readMargins},
+    SectionRule{"paperSrc"},
+    SectionRule{"pgBorders"},
+    SectionRule{"lnNumType"},
+    SectionRule{"pgNumType", &readPageNumbers},
+    SectionRule{"cols", &readColumns},
+    SectionRule{"formProt"},
+    SectionRule{"vAlign"},
+    SectionRule{"noEndnote"},
+    SectionRule{"titlePg", &readFlag<SectionProps, &SectionProps::differentFirstPage>},
+    SectionRule{"textDirection"},
+    SectionRule{"bidi"},
+    SectionRule{"rtlGutter"},
+    SectionRule{"docGrid"},
+    SectionRule{"printerSettings"},
+    SectionRule{"sectPrChange"}};
+
+constexpr std::array oneColumn{SectionRule{"col", &readColumn, true}};
+
+constexpr std::array rulesOfNotes{
+    NoteRule{"pos"},
+    NoteRule{"numFmt", &readName<NoteNumbering, NumberFormat, &NoteNumbering::format, numberFormatNames>},
+    NoteRule{"numStart", &readCount<NoteNumbering, &NoteNumbering::start, 0, INT32_MAX>},
+    NoteRule{"numRestart", &readName<NoteNumbering, NoteRestart, &NoteNumbering::restart, noteRestartNames>},
+    NoteRule{"footnote"}}; // the separators, in w:settings only
+
+constexpr std::array rulesOfDocument{ChildRule<DocSettings>{"background"}, ChildRule<DocSettings>{"body"}};
+
+} // namespace
+
+std::span<const ChildRule<DocSettings>> documentRules() { return rulesOfDocument; }
+std::span<const SectionRule> sectionRules() { return rulesOfSection; }
+std::span<const SectionRule> columnRules() { return oneColumn; }
+std::span<const NoteRule> noteRules() { return rulesOfNotes; }
+
+Ref<SectionProps> readSectionProps(const XmlElement& element, PartReading& part) {
+    return readProps(element, part, sectionRules());
+}
+
+DocSettings readSettings(const XmlElement& root, PartReading& part) {
+    DocSettings result;
+    UnknownProps unknown; // stays in the part, which is not written anew
+    for (XmlElement child = root.firstChild(); child; child = child.next()) {
+        PropElement element(child, part, unknown);
+        if (child.is(wordUri, "defaultTabStop"))
+            result.defaultTabStop =
+                element.takeLength("val", twip, 0, longest).value_or(result.defaultTabStop);
+        else if (child.is(wordUri, "evenAndOddHeaders"))
+            result.evenAndOddHeaders = element.takeOnOff().value_or(false);
+        else if (child.is(wordUri, "trackRevisions"))
+            result.trackChanges = element.takeOnOff().value_or(false);
+        else if (child.is(wordUri, "footnotePr"))
+            element.children(noteRules(), result.footnotes);
+    }
+    return result;
+}
+
+} // namespace de

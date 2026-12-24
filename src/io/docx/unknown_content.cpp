@@ -110,6 +110,13 @@ OpaqueXml shellOf(const XmlElement& wrapper, const XmlElement& holder, std::span
     return opaqueOf(wrapper, part);
 }
 
+std::vector<XmlElement> childrenOf(const XmlElement& element) {
+    std::vector<XmlElement> result;
+    for (XmlElement child = element.firstChild(); child; child = child.next())
+        result.push_back(child);
+    return result;
+}
+
 bool isWrapper(const XmlElement& element, bool isInParagraph) {
     if (element.namespaceUri() != wordUri)
         return false;
@@ -138,7 +145,9 @@ bool isPassing(const XmlElement& element) {
 }
 
 bool isPassing(const XmlAttribute& attribute) {
-    return (attribute.namespaceUri == wordUri && attribute.localName.starts_with("rsid")) ||
+    return attribute.name == "xml:space" ||
+           (attribute.namespaceUri == compatibilityNamespace && attribute.localName == "Ignorable") ||
+           (attribute.namespaceUri == wordUri && attribute.localName.starts_with("rsid")) ||
            (attribute.namespaceUri == word2010Uri &&
             (attribute.localName == "paraId" || attribute.localName == "textId"));
 }
@@ -147,8 +156,7 @@ void reportAttributes(const XmlElement& element, DocxReading& document,
                       std::initializer_list<std::string_view> known) {
     for (const XmlAttribute& attribute : element.attributes()) {
         const bool isKnown =
-            attribute.name == "xml:space" || (attribute.namespaceUri == wordUri &&
-                                              std::ranges::find(known, attribute.localName) != known.end());
+            attribute.namespaceUri == wordUri && std::ranges::find(known, attribute.localName) != known.end();
         if (!isKnown && !isPassing(attribute))
             document.add(LossSeverity::Lost, LossCode::UnknownElement,
                          std::string(element.name()) + " " + std::string(attribute.name));

@@ -64,14 +64,28 @@ ImportResult readDocument(const std::shared_ptr<const OpcPackage>& package, cons
         document.styles = std::make_shared<const StyleSheet>(readStyles(root, inside));
     });
     reading.areStylesKnown = true;
+    DocSettings settings;
+    readPartOf(part, "settings", wordUri, "settings",
+               [&](const XmlElement& root, PartReading& inside) { settings = readSettings(root, inside); });
 
     const std::optional<XmlDocument> xml = reading.xmlOf(main, wordUri, {"document"});
     const XmlElement body = xml ? xml->root().child(wordUri, "body") : XmlElement();
     if (!body)
         throw ReadingStopped{noDocument(main)};
+    PropElement around(xml->root(), part, settings.unknown);
+    around.children(documentRules(), settings, {"body"});
+    around.finish();
+    document.settings = std::make_shared<const DocSettings>(std::move(settings));
+
     const StoryId bodyId = reading.newStory();
     reading.stories.push_back(std::make_shared<const Story>(
         Story{bodyId, StoryKind::Body, StoryReader(part, StoryKind::Body).read(body), main.entry.name}));
+
+    XmlElement last;
+    for (XmlElement child = body.firstChild(); child; child = child.next())
+        last = child;
+    if (last && last.is(wordUri, "sectPr"))
+        document.finalSection = readSectionProps(last, part);
 
     document.stories = std::make_shared<const StoryMap>(std::move(reading.stories));
     document.anchors = std::make_shared<const AnchorTable>(std::move(reading.anchors));

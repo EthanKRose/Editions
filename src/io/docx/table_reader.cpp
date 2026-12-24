@@ -1,0 +1,241 @@
+#include "core/commands/tables.h"
+#include "io/docx/property_rules.h"
+#include "io/docx/story_reader.h"
+#include "io/docx/unknown_content.h"
+#include "io/docx/word_names.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <utility>
+
+namespace de {
+
+namespace {
+
+std::uint64_t spanOf(const Cell& cell) { return std::max(cell.props->gridSpan.value_or(1), 1U); }
+
+// Whether older files hide the cell behind the one before it: w:hMerge without "restart".
+struct HorizontalMerge {
+    bool starts = false, goesOn = false;
+};
+HorizontalMerge mergeOf(const XmlElement& cell) {
+    const XmlElement props = cell.child(wordUri, "tcPr");
+    const XmlElement merge = props ? props.child(wordUri, "hMerge") : XmlElement();
+    if (!merge)
+        return {};
+    const bool starts = merge.attribute(wordUri, "val") == "restart";
+    return {starts, !starts};
+}
+
+// Whether all that is in the cell is one paragraph with nothing in it.
+bool isEmpty(const XmlElement& cell) {
+    std::size_t paragraphs = 0;
+    for (XmlElement child = cell.firstChild(); child; child = child.next()) {
+        if (child.is(wordUri, "tcPr"))
+            continue;
+        if (!child.is(wordUri, "p"))
+            return false;
+        ++paragraphs;
+        for (XmlElement inside = child.firstChild(); inside; inside = inside.next())
+            if (!inside.is(wordUri, "pPr"))
+                return false;
+    }
+    return paragraphs <= 1;
+}
+
+} // namespace
+
+Block StoryReader::readTable(const XmlElement& element, Place place) {
+    checkDepth(place.depth + 1);
+    reportAttributes(element, document_);
+    Table table;
+    table.id = document_.newBlock();
+    TableProps props = *readTableProps(element.child(wordUri, "tblPr"), part_);
+    if (const XmlElement grid = element.child(wordUri, "tblGrid")) {
+        PropElement columns(grid, part_, props.unknown, "w:tblGrid");
+        columns.children(gridRules(), table.grid);
+        columns.finish();
+    }
+    table.props = std::make_shared<const TableProps>(std::move(props));
+
+    TableParts parts{{place.depth + 1, false}, {}, {}};
+    readRows(childrenOf(element), parts, element);
+    if (parts.rows.empty())
+        return opaqueBlock(element);
+    table.rows = std::move(parts.rows);
+    return repaired(std::move(table));
+}
+
+Ref<Table> StoryReader::repaired(Table table) {
+    // Before the repair makes a column for each number in the file.
+    const std::size_t mostColumns = document_.limits.document.tableColumns;
+    std::uint64_t width = table.grid.size();
+    for (const Ref<Row>& row : table.rows) {
+        std::uint64_t used =
+            std::uint64_t{row->props->gridBefore.value_or(0)} + row->props->gridAfter.value_or(0);
+        for (const Ref<Cell>& cell : row->cells)
+            used += spanOf(*cell);
+        width = std::max(width, used);
+    }
+    if (width > mostColumns)
+        document_.refuse("columns of a table", mostColumns);
+    document_.gridColumns += static_cast<std::size_t>(width);
+    if (document_.gridColumns > document_.limits.xmlNodes) // as if each had an element of its own
+        document_.refuse("columns of all tables", document_.limits.xmlNodes);
+
+    const auto before = std::make_shared<const Table>(std::move(table));
+    Ref<Table> result = repairTable(before);
+    if (result == before)
+        return result;
+    const auto report = [&](std::string_view name) {
+        document_.add(LossSeverity::Approximated, LossCode::Repaired, name);
+    };
+    if (result->grid.size() != before->grid.size())
+        report("w:tblGrid");
+    for (std::size_t row = 0; row < result->rows.size(); ++row) {
+        for (std::size_t i = 0; i < result->rows[row]->cells.size(); ++i) {
+            const CellProps& old = *before->rows[row]->cells[i]->props;
+            const CellProps& now = *result->rows[row]->cells[i]->props;
+            if (old.verticalMerge != now.verticalMerge)
+                report("w:vMerge");
+            if (old.gridSpan != now.gridSpan)
+                report("w:gridSpan");
+        }
+    }
+    return result;
+}
+
+// All that wraps around rows or cells: read() gets what is in it, and `count` says how many of them there
+// are.
+template <class Read, class Count>
+void StoryReader::readShell(const XmlElement& element, std::vector<Ref<OpaqueXml>>& shells, const Read& read,
+                            const Count& count) {
+    checkDepth(shells.size() + 1);
+    const WrapperParts parts = partsOf(element);
+    const auto shell = std::make_shared<OpaqueXml>(); // held by what is in it before it is known itself
+    shells.push_back(shell);
+    const std::size_t before = count();
+    read(parts.children);
+    shells.pop_back();
+    if (count() == before)
+        document_.add(LossSeverity::Lost, LossCode::UnknownElement, element.name());
+    else
+        *shell = shellOf(element, parts.holder, parts.children, part_);
+}
+
+// What is neither a row nor a cell.
+void StoryReader::readBetween(const XmlElement& element) {
+    if (RangeMarkers::isMarker(element))
+        markers_.addBetween(element, part_);
+    else if (!isPassing(element))
+        document_.add(LossSeverity::Lost, LossCode::UnknownElement, element.name());
+}
+
+void StoryReader::readRows(const std::vector<XmlElement>& elements, TableParts& table,
+                           const XmlElement& owner) {
+    std::size_t props = 0;
+    std::size_t grids = 0;
+    for (const XmlElement& element : elements) {
+        document_.checkStop();
+        const bool isProps = element.is(wordUri, "tblPr");
+        const bool isGrid = element.is(wordUri, "tblGrid");
+        if (element.is(wordUri, "tr"))
+            readRow(element, table);
+        else if (isWrapper(element, false))
+            readShell(
+                element, table.shells,
+                [&](const std::vector<XmlElement>& inside) { readRows(inside, table, element); },
+                [&] { return table.rows.size(); });
+        else if (!(isProps && owner.is(wordUri, "tbl") && ++props == 1) &&
+                 !(isGrid && owner.is(wordUri, "tbl") && ++grids == 1))
+            readBetween(element);
+    }
+}
+
+void StoryReader::readRow(const XmlElement& element, TableParts& table) {
+    reportAttributes(element, document_);
+    Row row;
+    row.id = document_.newBlock();
+    row.shells = table.shells;
+    row.props = readRowProps(element.child(wordUri, "trPr"), part_);
+    if (const XmlElement exception = element.child(wordUri, "tblPrEx")) {
+        RowProps props = *row.props;
+        props.unknown.elements.push_back(opaqueOf(exception, part_));
+        row.props = std::make_shared<const RowProps>(std::move(props));
+    }
+    RowParts parts{table.inCell, {}, {}, false};
+    readCells(childrenOf(element), parts, element);
+    if (parts.cells.empty()) {
+        document_.add(LossSeverity::Approximated, LossCode::Repaired, element.name());
+        return;
+    }
+    for (Cell& cell : parts.cells)
+        row.cells.push_back(std::make_shared<const Cell>(std::move(cell)));
+    table.rows.push_back(std::make_shared<const Row>(std::move(row)));
+}
+
+void StoryReader::readCells(const std::vector<XmlElement>& elements, RowParts& row, const XmlElement& owner) {
+    std::size_t props = 0;
+    std::size_t exceptions = 0;
+    for (const XmlElement& element : elements) {
+        const bool isProps = element.is(wordUri, "trPr");
+        const bool isException = element.is(wordUri, "tblPrEx");
+        if (element.is(wordUri, "tc"))
+            readCell(element, row);
+        else if (isWrapper(element, false))
+            readShell(
+                element, row.shells,
+                [&](const std::vector<XmlElement>& inside) { readCells(inside, row, element); },
+                [&] { return row.cells.size(); });
+        else if (!(isProps && owner.is(wordUri, "tr") && ++props == 1) &&
+                 !(isException && owner.is(wordUri, "tr") && ++exceptions == 1))
+            readBetween(element);
+    }
+}
+
+void StoryReader::readCell(const XmlElement& element, RowParts& row) {
+    document_.checkStop();
+    reportAttributes(element, document_);
+    const HorizontalMerge merge = mergeOf(element);
+    const bool joins = merge.goesOn && row.isMerging;
+    row.isMerging = merge.starts || joins;
+    // A part of the cell before it. What it holds was hidden, and is put behind the text of that cell.
+    const bool isHidden = joins && isEmpty(element);
+    if (merge.goesOn && !isHidden)
+        document_.add(LossSeverity::Approximated, LossCode::Repaired, "w:hMerge");
+
+    Cell cell;
+    if (!joins)
+        cell.id = document_.newBlock();
+    cell.props = readCellProps(element.child(wordUri, "tcPr"), part_);
+    cell.shells = row.shells;
+    std::vector<Block> blocks;
+    if (!isHidden) {
+        std::vector<XmlElement> inside = childrenOf(element);
+        const auto props = std::ranges::find_if(inside, [](const auto& e) { return e.is(wordUri, "tcPr"); });
+        if (props != inside.end())
+            inside.erase(props);
+        blocks = readBlocks(inside, row.inCell, element);
+    }
+    if (!joins) {
+        cell.children = BlockList(blocks);
+        row.cells.push_back(std::move(cell));
+        return;
+    }
+
+    Cell& first = row.cells.back();
+    CellProps props = *first.props;
+    const std::uint64_t span = spanOf(first) + spanOf(cell);
+    if (span > document_.limits.document.tableColumns)
+        document_.refuse("columns of a table", document_.limits.document.tableColumns);
+    props.gridSpan = static_cast<std::uint32_t>(span);
+    const auto& width = cell.props->width;
+    if (props.width && width && props.width->kind == width->kind)
+        props.width->value += width->value;
+    first.props = std::make_shared<const CellProps>(std::move(props));
+    first.children = first.children.insert(first.children.size(), blocks);
+}
+
+} // namespace de
