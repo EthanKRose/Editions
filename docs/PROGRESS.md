@@ -1,9 +1,43 @@
 # Progress
 
-**Milestone:** M3, everyday formatting, planned in `docs/plans/M3.md`. M2 is finished and tagged `m2`.
-**Current task:** M3.10, closing M3. M3.1 to M3.9 are written and reviewed, and what the reviews found is fixed; and so are the last small findings. The test over all actions and the new benchmark rows are in
-**Last verified commit:** a244ada (end of M2; CI run 51338550660, all six jobs)
-**Next action:** the milestone review of M3 on the branch `m3-everyday-formatting`, and the merge. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
+**Milestone:** M3, everyday formatting, is finished and tagged `m3`. Next is M4, files, planned in `docs/plans/M4.md`.
+**Current task:** borders where two cells differ (known problem below), and M4.1, packages, XML and limits.
+**Last verified commit:** 89acd4b (end of M3; CI run 51652744356, all seven jobs)
+**Next action:** M4.1 on the branch `m4-files`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`.
+
+## M3: everyday formatting
+
+- [x] M3.1 to M3.4 Commands of core, layout of tables, headers and page numbers
+- [x] M3.5 Pictures, M3.6 toolbar, dialogs and styles, M3.7 find and replace
+- [x] M3.8 Tables, M3.9 headers and page setup in the window
+- [x] M3.10 Close M3
+
+**What works now:** fonts, colours, styles, lists, borders and shading, pictures, tables, headers, footers, page numbers, page setup, find and replace, each with undo. The app still cannot open or save.
+
+**How to try it:** `cmake --workflow --preset release`, then `open build/release/Editions.app`.
+
+**Check by hand:** the M3 rows of `docs/MANUAL_CHECKS.md`.
+
+| Exit criterion | How it was checked on 27f52a5 | Result |
+|---|---|---|
+| Every basic feature works by mouse and by keyboard, with undo, shown by UI tests over the action table | `actions_test`: each action in six places by its keys, by clicks in the menu bar and on its buttons, then one undo. In `ctest --preset debug` (1481 tests), `release` (1476), `asan` (1483); `tsan` (33) | Passed |
+| CI | Run 51652744356 on 89acd4b: macOS, Windows, Linux, sanitizers, threads, format and tidy | Passed |
+
+The milestone review confirmed 10 findings, 2 of them important. All are fixed.
+
+Times: `editions_bench`, release, offscreen, pixel ratio 1, 110 pages with tables, lists and pictures, on an M4 MacBook Air, in ms (7f86888; the last two rows 27f52a5):
+
+| | median | p95 | max |
+|---|---|---|---|
+| First page | 4.7 | 8.3 | 8.3 |
+| 100%: key at the beginning / middle / end | 3.3 / 3.0 / 2.6 | 4.8 / 4.2 / 4.4 | 7.8 / 4.7 / 6.1 |
+| 400%: key at the beginning / middle / end | 4.1 / 5.7 / 5.0 | 5.9 / 8.6 / 8.1 | 10.5 / 13.4 / 9.0 |
+| Key in a cell, middle | 1.8 | 2.9 | 4.8 |
+| Key in a header, end | 8.4 | 9.8 | 10.3 |
+| 400%: scroll, 400 px a frame | 0.3 | 4.2 | 12.4 |
+| Key in a paragraph of 100,000 letters (known problem) | 41.5 | 42.0 | 42.5 |
+| 100,000 paragraphs, all bold | 733 | | |
+| 100,000 paragraphs, undo of that | 678 | | |
 
 ## M2: editing on a page
 
@@ -88,13 +122,12 @@ The milestone review confirmed 11 findings, 4 of them important. All are fixed. 
 |---|---|---|
 | Builds and tests pass in CI on three systems | CI run 50976095164: macOS, Windows and Linux in debug and release, Linux with sanitizers, format and tidy | Passed |
 | Dependency rules are enforced | `ctest --preset debug -R build_rules`. Also CI run 50973973550, with a forbidden Qt include in core on purpose | Tests pass; the wrong include failed all five jobs with the right message |
-| Graphify checked against C++ | `graphify explain "MainWindow"` | Works; limits are in `docs/DECISIONS.md` |
 
 The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Done before M0
 
-- Tools, repository, settings, agents, Graphify hooks and living documents.
+- Tools, repository, settings and living documents.
 - Both experiments (`spikes/README.md`), the design review (`docs/reviews/design-review.md`), the spec and the plan. Approved on 2026-12-21.
 
 ## Known problems
@@ -107,6 +140,9 @@ The milestone review confirmed 8 minor findings. All are fixed.
 - A key in a header of a 100-page document with page numbers takes 12 to 16 ms (p95, offscreen), and 32 ms in a header of 700 letters, because each page has a header of its own. Decide in M8.
 - No date can be put into a header: the core has no date field.
 - With tracking on, cells that are pasted over cells can bring a bookmark or opaque range that reaches over several of them. When the paste is rejected, it stays around the old text (reject law, seeds 7001582 and 8103163). Anchors need an insertion mark in the model for that. Tracking cannot be turned on before M6; decide it there.
+- Formatting thousands of blocks that are two content controls deep, and deleting thousands of sections that each have their own header, takes time by the square of their number: 0.75 s for 20,000 blocks, 0.45 s to undo 5,000 sections.
+- The status bar has no words and no language yet (SPEC 10): language comes with the spell check in M6, words with it.
+- When two cells with different borders meet at one line, changing only the width in Table Properties can show the colour of the other cell. Fix first in M4.
 - Copied cells pasted over themselves make an undo step that shows nothing.
 - The font dialog has no hidden text or letter spacing, and borders have no field for their distance to the text.
 - A section that starts on an even or odd page starts on the next page; no empty page is put in.
@@ -122,7 +158,6 @@ The milestone review confirmed 8 minor findings. All are fixed.
 - Over the key budget: a paragraph of 100,000 letters (44 ms a key; SPEC 7.10 allows it), and a document all in 28 points at 400% on a Retina screen (52 ms). High zoom on sharp screens under Windows and Linux is not measured.
 - The slowest paste that is allowed, 2 million characters that change direction all the time, takes 6 s and 1 GB. A formatted paste between two windows of the app has no limit.
 - Linux CI does not run 18 results of `input_method_test`, which need Qt's private headers; macOS and Windows do.
-- The CI step for the benchmarks finds only crashes until it has stored values from three Linux runs.
 - Installing Qt for Windows in CI needs an unreleased aqtinstall commit, pinned in `.github/workflows/ci.yml`. Return to a release when one supports Qt 6.12.
 - The minimum Qt version, 6.8, is stated but not tested. CI and this Mac use 6.12.1.
 

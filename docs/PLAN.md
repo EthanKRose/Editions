@@ -1,14 +1,12 @@
 # Editions 1.0 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Build a cross-platform word processor with its own document engine, released as 1.0 on macOS, Windows and Linux.
 
 **Architecture:** An immutable, structurally shared document tree (`de_core`) changes only through reversible transactions. A Qt-free layout engine (`de_layout`) flows blocks through page regions, using a `TextShaper` interface that Qt implements. Formats, platform code and UI are separate CMake targets whose allowed dependencies are checked by the build.
 
 **Tech Stack:** C++20, CMake presets, Ninja, Qt 6 Widgets, utf8proc, pugixml, miniz, md4c, Hunspell, Catch2.
 
-**Spec:** `docs/SPEC.md`. Section numbers below refer to it. Executors read their task here and the sections it names.
+**Spec:** `docs/SPEC.md`. Section numbers below refer to it. Each task names the sections it needs.
 
 **Status:** M0 and M1 are detailed here. Each later milestone gets `docs/plans/M<n>.md` when it begins, so that it reflects the code that exists.
 
@@ -22,7 +20,7 @@
 - Every dependency is fetched at a pinned version with a SHA-256, linked `PRIVATE`, and listed in `THIRD_PARTY.md` after its current license is read. Nothing GPL-only.
 - Tests are deterministic: fixed seeds, printed on failure. No test is weakened to pass.
 - Each public class and function has a short comment on purpose and ownership.
-- Commits: author Ethan Rose, small, clear message, no co-author or tool credit.
+- Commits: author Ethan Rose, small, clear message.
 
 ## Review Focus
 
@@ -38,11 +36,11 @@ Conditions the spec implies that are most likely to bite a person, and the task 
 
 ## Milestones
 
-Each ends with: every exit criterion run and recorded in `docs/PROGRESS.md`, the `milestone-review` workflow (plus `docx-audit` for M4 to M7), CI passing on three systems, merge to `main`, and a tag.
+Each ends with: every exit criterion run and recorded in `docs/PROGRESS.md`, a review of the whole milestone (plus a check of `.docx` support for M4 to M7), CI passing on three systems, merge to `main`, and a tag.
 
 | # | Scope | Exit criteria | Depends on | Main risk, and the answer |
 |---|---|---|---|---|
-| **M0** Foundation | Targets, presets, dependency checks, empty window, test harness, format and lint rules, CI | Build and tests pass in CI on macOS, Windows and Linux. A forbidden include and a forbidden link each fail the build, shown by tests. Graphify answers a question about real C++ classes, or the decision not to use it is recorded | Permission to publish the repository | Qt versions differ between systems. CI pins one version and the code states a minimum |
+| **M0** Foundation | Targets, presets, dependency checks, empty window, test harness, format and lint rules, CI | Build and tests pass in CI on macOS, Windows and Linux. A forbidden include and a forbidden link each fail the build, shown by tests. | Permission to publish the repository | Qt versions differ between systems. CI pins one version and the code states a minimum |
 | **M1** Document core | Model, styles, numbering, steps, undo, anchors, revisions, fields, core commands (SPEC 4 to 6) | Property tests: random edit sequences, then undoing all, restore the exact original, anchors included; redoing all restores the final state. `validate` holds after every transaction. Accept and reject laws hold | M0 | The step set proves too small. The generator covers every step from task 8 on, before the UI depends on it |
 | **M2** Editing on a page | `QtTextShaper`, breaking, pagination, checkpoints, worker, canvas, caret, selection, IME, clipboard, zoom (SPEC 7.1 to 7.3, 7.8 to 7.10, 10) | A multi-page document can be typed and edited in the real app. Keystroke p95 < 16 ms. Golden layout tests pass. Incremental layout equals full layout on random edits, including an edit before the worker finishes. Shaping checks from the experiment pass on all three systems | M1 | Shaping differs on Windows or Linux. Shaper tests are the first task, HarfBuzz behind the same interface is the fallback |
 | **M3** Everyday formatting | Toolbar, dialogs, styles, lists, find and replace, inline images, simple tables, headers, footers, page numbers, page setup | Every basic feature works by mouse and by keyboard, with undo, shown by UI tests over the action table | M2 | Table layout across pages. Row splitting and its progress rule are tested with generated bad cases |
@@ -81,7 +79,7 @@ tests/unit/core/  tests/property/  tests/ui/  tests/build_rules/
 
 ### Task M0.1: Build skeleton and test harness
 
-**Owner:** release-engineer. **Spec:** 9.
+**Spec:** 9.
 
 **Files:** create `CMakeLists.txt`, `CMakePresets.json`, `cmake/{Dependencies,Warnings}.cmake`, `.clang-format`, `.clang-tidy`, `LICENSE` (MIT, Ethan Rose), `THIRD_PARTY.md`, `src/core/base/units.h`, `tests/unit/core/units_test.cpp`.
 
@@ -105,7 +103,7 @@ TEST_CASE("docx lengths convert exactly") {
 
 ### Task M0.2: Dependency rules that fail the build
 
-**Owner:** release-engineer. **Spec:** 9.
+**Spec:** 9.
 
 **Files:** create `cmake/AddLibrary.cmake`, `cmake/CheckIncludes.cmake`, `tests/build_rules/{CMakeLists.txt,run.cmake}` and three small projects under `tests/build_rules/cases/`.
 
@@ -125,7 +123,7 @@ TEST_CASE("docx lengths convert exactly") {
 
 ### Task M0.3: Empty application window
 
-**Owner:** ui-engineer. **Spec:** 10.
+**Spec:** 10.
 
 **Files:** create `src/app/{main_window.h,main_window.cpp,main.cpp}`, `tests/ui/main_window_test.cpp`.
 
@@ -137,7 +135,7 @@ TEST_CASE("docx lengths convert exactly") {
 
 ### Task M0.4: CI on three systems
 
-**Owner:** release-engineer. **Needs:** permission to create and push the repository.
+**Needs:** permission to create and push the repository.
 
 **Files:** create `.github/workflows/ci.yml`, `README.md` (what it is, status, build steps for each system).
 
@@ -149,17 +147,13 @@ TEST_CASE("docx lengths convert exactly") {
 
 ### Task M0.5: Close M0
 
-**Owner:** orchestrator.
-
-- [ ] Run `graphify update .`, then `graphify query "Which classes does the main window use?"` and `graphify explain "MainWindow"`. Record in `docs/DECISIONS.md` whether C++ classes and calls appear.
-- [ ] Replace the build section of `CLAUDE.md` with the verified commands.
-- [ ] Write and run `.claude/workflows/milestone-review.js`, fix confirmed problems, record the exit criteria, merge, tag `m0`.
+- [ ] Review the milestone, fix confirmed problems, record the exit criteria, merge, tag `m0`.
 
 ---
 
 ## M1: Document core
 
-All tasks: **owner** core-engineer unless stated. All code is in `src/core`, tests in `tests/unit/core` or `tests/property`. Type and function names come from the sketches in SPEC 4 to 6, which are binding.
+All code is in `src/core`, tests in `tests/unit/core` or `tests/property`. Type and function names come from the sketches in SPEC 4 to 6, which are binding.
 
 ### Task M1.1: Results, legal text and graphemes
 
@@ -253,7 +247,7 @@ editor.undo(); CHECK_FALSE(editor.isModified());
 
 ### Task M1.8: Text, formatting and paste commands, with the property generator
 
-**Owner:** core-engineer for commands, then test-engineer for the generator. **Spec:** 5.5, 13.
+**Spec:** 5.5, 13.
 
 **Files:** `commands/{text,format,slice}.*`, `tests/property/{generator.h,generator.cpp,undo_test.cpp}`, unit tests.
 
@@ -302,10 +296,8 @@ editor.undo(); CHECK_FALSE(editor.isModified());
 
 ### Task M1.13: Close M1
 
-**Owner:** orchestrator, with reviewer.
-
 - [x] Run each exit criterion in `release` and `asan` and record command and result in `docs/PROGRESS.md`.
-- [x] Run `milestone-review` on the M1 diff, fix confirmed problems, check CI, merge, tag `m1`, and write `docs/plans/M2.md`.
+- [x] Review the M1 diff, fix confirmed problems, check CI, merge, tag `m1`, and write `docs/plans/M2.md`.
 
 ---
 

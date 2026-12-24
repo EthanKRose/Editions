@@ -42,12 +42,11 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-21 | Relationships in opaque content are stored resolved and rewritten for the part being written | Relationship IDs are valid in one part only |
 | 2026-12-21 | Rejected review claims and their reasons are in `docs/reviews/design-review.md` | One place for them |
 | 2026-12-21 | The app is named Editions; the executable is `editions` | Ethan's choice |
-| 2026-12-21 | Plan approved by Ethan for M0 to M8. Public repository `EthanKRose/Editions` approved, planning docs and agent files included | Approval gate |
+| 2026-12-21 | Plan approved by Ethan for M0 to M8. Public repository `EthanKRose/Editions` approved, planning docs included | Approval gate |
 | 2026-12-21 | In 1.0, text pasted from browsers loses its formatting, and links in exported PDFs are not clickable | Accepted by Ethan. No HTML reader; Qt's PDF writer has no link function |
 | 2026-12-21 | Bundle US and UK English dictionaries only. Hunspell and the UK dictionary (LGPL) stay separate, replaceable files | Accepted by Ethan |
 | 2026-12-21 | macOS bundle identifier `io.github.ethankrose.editions` | Matches the GitHub account, needs no domain. It must not change after release, because macOS keys user data on it |
 | 2026-12-21 | CI installs Qt with aqtinstall at a fixed commit (release 3.3.0 cannot install Qt 6.12 for Windows), but its Python dependencies are not pinned by hash | CI has a read-only token, no secrets, and publishes nothing. Revisit in M4, before CI builds installers |
-| 2026-12-21 | Graphify is used for C++ from M1 on | Checked at the end of M0: classes, inheritance, includes and users appear with file and line. Calls on Qt objects mostly do not, so confirm callers in the source |
 | 2026-12-21 | Quit uses `QApplication::quit`, not the window's `close()` | Closing one window would leave the app running once two documents are open. In Qt 6 every window still gets a close event and can refuse |
 | 2026-12-21 | Text typed between two touching inline content controls goes into the first one; crossing controls are invalid | Both would otherwise grow over the same text, which XML cannot express |
 | 2026-12-21 | Every struct that is written back from the model has `UnknownProps`, and `Story` keeps its docx note ID or part name | The exporter needs both to return a file with unknown content intact (SPEC 8.2, 8.4) |

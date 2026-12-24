@@ -1,6 +1,6 @@
 # Manual checks
 
-Things only Ethan can check. Each entry says what to do and what should happen. Real Word checks start in M4.
+Things to check by hand on a real computer. Each entry says what to do and what should happen. Real Word checks start in M4.
 
 | Since | Do this | Expected | Result |
 |---|---|---|---|

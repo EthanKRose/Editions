@@ -1,6 +1,6 @@
 # Design review, 2026-12-21
 
-Run by `.claude/workflows/design-review.js` on the draft spec: three independent reviewers, then one that tried to disprove each finding. Nothing here was tested against real Word.
+Three independent reviews of the draft spec, then a check that tried to disprove each finding. Nothing here was tested against real Word.
 
 ## Confirmed
 
