@@ -191,9 +191,10 @@ private:
         std::size_t first = 0, last = 0;
     };
 
-    double scale() const { return zoom_ * 96 / 72; } // logical pixels for a point
-    QPointF exactCorner(std::size_t page) const;     // of pageRect(), not yet on a whole pixel
-    double snapped(double length) const;             // to whole device pixels
+    double scale() const { return zoom_ * 96 / 72; }    // logical pixels for a point
+    QPointF exactCorner(std::size_t page) const;        // of pageRect(), not yet on a whole pixel
+    double snapped(double length) const;                // to whole device pixels
+    QPointF onPage(std::size_t page, QPointF at) const; // in points from its corner, also beside it
     PageRange visiblePages() const;
     Place placeAt(QPointF at) const; // there must be a page
     QPoint scrolled() const;         // the values of the scroll bars
@@ -244,6 +245,7 @@ private:
     bool editShown(const Command& command, std::size_t page, RegionKind kind);
     void editHeader(RegionKind kind, std::size_t page, const std::optional<Point>& at);
     std::optional<EditedPart> areaUnder(QPointF at);
+    void tellCutCaret(); // in message(), if the caret is in a part of a header that the page does not show
     void drawHeaderState(QPainter& painter, std::size_t page, const PageLayout& layout);
 
     // Input methods, in page_canvas_ime.cpp. A composition ends before anything else happens to the document,
@@ -277,7 +279,8 @@ private:
     // A picture as an object, in page_canvas_objects.cpp.
     struct Resizing { // while a handle is dragged; the document waits until it is let go
         FrameHandle handle;
-        QPointF from, moved; // in the viewport
+        QPointF from;  // on the page, in points: the view can move meanwhile
+        QPointF moved; // the same
     };
     std::optional<Position> pictureAt(QPointF at) const; // on the pages that are laid out
     bool selectPictureAt(QPointF at);                    // false if there is none
@@ -307,13 +310,23 @@ private:
     };
     struct Pulling { // at the border of a column; the document waits until it is let go
         ColumnBorder border;
-        QPointF from;            // in the viewport
+        QPointF from;            // in the viewport, where the button went down
+        double start = 0;        // the same across the page, in points: the view can move meanwhile
+        bool isDragged = false;  // or else it is a click so far
         Emu moved = 0;           // in the direction of the table
         std::vector<Emu> widths; // of all columns as they are
         Emu least = 0, most = 0; // of `moved`
     };
+    struct BesideDrag { // from the row or column that the button went down beside, to that at the pointer
+        BlockId table;
+        TablePart part = TablePart::Rows;
+        std::size_t first = 0, end = 0;
+    };
     std::optional<CellBeside> cellBesidePointer(QPointF at) const;
-    bool selectBesidePointer(QPointF at); // false if there is no table
+    // False if there is no table. `isExtending`: from the row or column where the selection begins, if that
+    // is in the same table.
+    bool selectBesidePointer(QPointF at, bool isExtending = false);
+    bool dragBeside(QPointF to); // selects from beside_ to there; false if nothing is there
     std::optional<ColumnBorder> columnBorderAt(QPointF at) const;
     bool startPulling(QPointF at); // false if there is no border
     void pullTo(QPointF at);
@@ -343,12 +356,13 @@ private:
     std::optional<PageRect> picture_; // the same: one that is selected as an object
     std::optional<Resizing> resizing_;
     std::optional<Pulling> pulling_;
+    std::optional<BesideDrag> beside_;
     bool isCaretOn_ = true;
     QTimer blink_;
 
     Unit unit_ = Unit::Character;
     std::optional<std::pair<Position, Position>> dragged_; // what was selected when the button went down
-    QPointF pointer_;                                      // while dragging
+    QPointF pointer_;                                      // while dragging or pulling
     QTimer dragScroll_;                                    // while the pointer is outside
     QPointF doubleClickedAt_;
     std::optional<std::uint64_t> doubleClickTime_; // of the event, in ms
@@ -379,6 +393,7 @@ private:
     // up. Empty when the gesture ends and when the pages are arranged anew.
     std::optional<Held> held_;
     std::optional<EditedPart> edited_;
+    bool isCaretCut_ = false; // in the end of a header that has no room on the page
     Selection bodySelection_; // that was there last
     Subscription changes_;
 };

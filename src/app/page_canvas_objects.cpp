@@ -83,21 +83,22 @@ void PageCanvas::showPointer(QPointF at) {
 
 bool PageCanvas::startResizing(QPointF at) {
     const std::optional<FrameHandle> handle = handleUnder(at);
-    if (handle)
-        resizing_ = Resizing{*handle, at, {}};
+    if (handle && picture_)
+        resizing_ = Resizing{*handle, onPage(picture_->page, at), {}};
     return handle.has_value();
 }
 
 void PageCanvas::resizeTo(QPointF at) {
-    if (!resizing_)
+    if (!resizing_ || !picture_)
         return;
-    resizing_->moved = at - resizing_->from;
+    pointer_ = at;
+    resizing_->moved = onPage(picture_->page, at) - resizing_->from;
     viewport()->update();
 }
 
 QSizeF PageCanvas::newSize(const PageRect& picture, const Resizing& pull) const {
     const QSizeF size(toPoints(picture.rect.width), toPoints(picture.rect.height));
-    return resized(size, pull.handle, pull.moved / scale(), leastPoints, mostPoints);
+    return resized(size, pull.handle, pull.moved, leastPoints, mostPoints);
 }
 
 void PageCanvas::finishResizing() {

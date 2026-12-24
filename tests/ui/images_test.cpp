@@ -1094,6 +1094,18 @@ private slots:
         QVERIFY(size.width() < 75 && std::abs(size.width() / size.height() - 1.5) < 0.05);
     }
 
+    void aHandleStaysAtThePointerWhenTheViewMoves() {
+        MainWindow window(paper(p({obj(photo())}), p()), fakeTools());
+        QVERIFY(isReady(window));
+        clickAt(window, imageArea(window).center());
+        const QPointF from = inside(imageArea(window), 1, 0.5), to = from + QPointF(60, 0);
+        pull(window, from, to - from);
+        window.canvas().setZoom(1.5, imageArea(window).topLeft());
+        letGo(window, to);
+        const double away = imageArea(window).right() - to.x();
+        QVERIFY2(std::abs(away) < 3, qPrintable(QString::number(away)));
+    }
+
     void aHandleThatDoesNotMoveChangesNothing() {
         MainWindow window(paper(p({obj(photo())}), p()), fakeTools());
         QVERIFY(isReady(window));

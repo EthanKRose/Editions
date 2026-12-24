@@ -6,6 +6,7 @@
 #include "core/edit/block_path.h"
 #include "core/style/resolver.h"
 
+#include <QApplication>
 #include <QPainter>
 #include <QPalette>
 #include <QPen>
@@ -13,6 +14,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <optional>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -61,6 +64,29 @@ std::vector<Emu> shownWidths(const PageLayout& page, const Table& table, bool is
     return widths;
 }
 
+// The rows or columns that a cell is in, up to but not including the second.
+std::pair<std::size_t, std::size_t> linesOf(const CellBox& cell, PageCanvas::TablePart part) {
+    return part == PageCanvas::TablePart::Rows
+               ? std::pair<std::size_t, std::size_t>{cell.row, std::size_t{cell.row} + cell.rows}
+               : std::pair<std::size_t, std::size_t>{cell.column, std::size_t{cell.column} + cell.columns};
+}
+// The same for the cell of the table that the paragraph is in, at any depth. Nothing if it is in none.
+std::optional<std::pair<std::size_t, std::size_t>> linesOf(const Document& document, BlockId paragraph,
+                                                           const Table& table, PageCanvas::TablePart part) {
+    const std::optional<BlockPath> path = findNode(document, paragraph);
+    for (std::size_t i = 2; path && i < path->levels.size(); ++i) {
+        const auto* around = std::get_if<Ref<Table>>(&path->levels[i].node);
+        if (!around || (*around)->id != table.id)
+            continue;
+        const std::size_t row = path->levels[i - 1].index, cell = path->levels[i - 2].index;
+        if (part == PageCanvas::TablePart::Rows)
+            return std::pair{row, row + 1};
+        const Place place = placesOf(*(*around)->rows[row])[cell];
+        return std::pair{static_cast<std::size_t>(place.column), static_cast<std::size_t>(place.end())};
+    }
+    return {};
+}
+
 } // namespace
 
 // ---- Selecting ----
@@ -105,7 +131,7 @@ std::optional<PageCanvas::CellBeside> PageCanvas::cellBesidePointer(QPointF at) 
     return result;
 }
 
-bool PageCanvas::selectBesidePointer(QPointF at) {
+bool PageCanvas::selectBesidePointer(QPointF at, bool isExtending) {
     const std::optional<CellBeside> found = cellBesidePointer(at);
     if (!found)
         return false;
@@ -113,15 +139,61 @@ bool PageCanvas::selectBesidePointer(QPointF at) {
     if (!table)
         return false;
     endComposition();
-    const CellBox& cell = found->cell;
-    const bool isRow = found->part == TablePart::Rows;
-    const std::optional<Selection> all =
-        isRow
-            ? selectionOver({table, cell.row, std::min<std::size_t>(cell.row + cell.rows, table->rows.size()),
-                             0, table->grid.size()})
-            : selectionOver({table, 0, table->rows.size(), cell.column, cell.column + cell.columns});
+    BesideDrag drag{table->id, found->part, 0, 0};
+    if (isExtending) {
+        const std::optional<std::pair<std::size_t, std::size_t>> from = linesOf(
+            session_.editor().document(), session_.editor().selection().anchor.block, *table, drag.part);
+        if (!from)
+            return false;
+        std::tie(drag.first, drag.end) = *from;
+    } else {
+        std::tie(drag.first, drag.end) = linesOf(found->cell, drag.part);
+    }
+    beside_ = drag;
+    pointer_ = at;
+    if (dragBeside(at))
+        return true;
+    beside_.reset();
+    return false;
+}
+
+bool PageCanvas::dragBeside(QPointF to) {
+    const LayoutState& state = session_.layout().state();
+    const std::size_t page = placeAt(to).page;
+    if (!beside_ || page >= state.pages.size())
+        return false;
+    const auto [id, part, first, end] = *beside_;
+    const Ref<Table> table = findTable(session_.editor().document(), id);
+    if (!table)
+        return false;
+    const bool areRows = part == TablePart::Rows;
+    // The closest cell; the narrowest, if merged ones are beside it.
+    const CellBox* closest = nullptr;
+    std::pair<double, std::uint32_t> best;
+    for (const CellBox& box : state.pages[page]->cells) {
+        if (box.table != id || box.isRepeated || !isHere(page, box.region))
+            continue;
+        const QRectF area = toViewport(page, box.rect);
+        const double away = areRows ? std::max({area.top() - to.y(), to.y() - area.bottom(), 0.0})
+                                    : std::max({area.left() - to.x(), to.x() - area.right(), 0.0});
+        const std::pair<double, std::uint32_t> now{away, areRows ? box.rows : box.columns};
+        if (!closest || now < best) {
+            closest = &box;
+            best = now;
+        }
+    }
+    if (!closest)
+        return false;
+    const auto [from, behind] = linesOf(*closest, part);
+    TableArea area{table, 0, table->rows.size(), 0, table->grid.size()};
+    (areRows ? area.firstRow : area.firstColumn) = std::min(first, from);
+    std::size_t& last = areRows ? area.endRow : area.endColumn;
+    last = std::min(last, std::max(end, behind));
+    std::optional<Selection> all = selectionOver(area);
     if (!all)
         return false;
+    if (from < first) // so that the selection begins where the drag did, also for the next Shift
+        std::swap(all->anchor, all->head);
     select(all->anchor, {all->head, Affinity::Before}, false);
     return true;
 }
@@ -175,10 +247,11 @@ bool PageCanvas::startPulling(QPointF at) {
     if (!border)
         return false;
     const Table& table = *border->table;
-    Pulling pull{
-        *border, at,
-        0,       shownWidths(*session_.layout().state().pages[border->page], table, border->isRightToLeft),
-        0,       0};
+    Pulling pull;
+    pull.border = *border;
+    pull.from = at;
+    pull.start = onPage(border->page, at).x();
+    pull.widths = shownWidths(*session_.layout().state().pages[border->page], table, border->isRightToLeft);
     const std::vector<Emu> least = leastColumnWidths(session_.editor().document(), table);
     // The column before the border grows as the next one shrinks; behind the last one the table does.
     const std::size_t before = border->index - 1;
@@ -194,7 +267,11 @@ bool PageCanvas::startPulling(QPointF at) {
 void PageCanvas::pullTo(QPointF at) {
     if (!pulling_)
         return;
-    const Emu moved = fromPoints((at.x() - pulling_->from.x()) / scale());
+    pointer_ = at;
+    if (!pulling_->isDragged && (at - pulling_->from).manhattanLength() < QApplication::startDragDistance())
+        return; // a hand that shakes
+    pulling_->isDragged = true;
+    const Emu moved = fromPoints(onPage(pulling_->border.page, at).x() - pulling_->start);
     pulling_->moved =
         std::clamp(pulling_->border.isRightToLeft ? -moved : moved, pulling_->least, pulling_->most);
     viewport()->update();
@@ -205,10 +282,10 @@ void PageCanvas::finishPulling() {
     if (!pull)
         return;
     viewport()->update(); // without the line
-    if (pull->moved == 0) {
+    if (!pull->isDragged)
         press(pull->from, Unit::Character); // it was a click
+    if (pull->moved == 0)
         return;
-    }
     const Ref<Table>& table = pull->border.table; // of this version: a change ends the pull
     std::vector<Emu> widths = pull->widths;
     widths[pull->border.index - 1] += pull->moved;
@@ -235,7 +312,8 @@ void PageCanvas::finishPulling() {
 void PageCanvas::drawPulling(QPainter& painter) {
     if (!pulling_)
         return;
-    const auto& [border, from, moved, widths, least, most] = *pulling_;
+    const ColumnBorder& border = pulling_->border;
+    const Emu moved = pulling_->moved;
     const QRectF page = pageRect(border.page);
     const Rect place{border.x + (border.isRightToLeft ? -moved : moved), 0, 0, 0};
     const double x = snapped(toViewport(border.page, place).left());

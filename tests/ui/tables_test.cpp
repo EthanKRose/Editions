@@ -100,18 +100,19 @@ QRectF areaOf(MainWindow& window, std::uint32_t row, std::uint32_t column) {
     return {window.canvas().pageRect(0).topLeft() + QPointF(toPoints(rect.x), toPoints(rect.y)) * scale,
             QSizeF(toPoints(rect.width), toPoints(rect.height)) * scale};
 }
-void clickAt(MainWindow& window, QPointF place) {
-    QTest::mouseClick(window.canvas().viewport(), Qt::LeftButton, {}, place.toPoint());
+void clickAt(MainWindow& window, QPointF place, Qt::KeyboardModifiers held = {}) {
+    QTest::mouseClick(window.canvas().viewport(), Qt::LeftButton, held, place.toPoint());
+}
+void moveTo(MainWindow& window, QPointF place) { // with the button down
+    QWidget& view = *window.canvas().viewport();
+    QMouseEvent move(QEvent::MouseMove, place, view.mapToGlobal(place), Qt::NoButton, Qt::LeftButton, {});
+    QCoreApplication::sendEvent(&view, &move);
 }
 // Moves with the button down, but does not let it go.
 void pull(MainWindow& window, QPointF from, QPointF by) {
     send(window, QEvent::MouseButtonPress, from, 1000);
-    QWidget& view = *window.canvas().viewport();
-    for (const double part : {0.5, 1.0}) {
-        const QPointF place = from + by * part;
-        QMouseEvent move(QEvent::MouseMove, place, view.mapToGlobal(place), Qt::NoButton, Qt::LeftButton, {});
-        QCoreApplication::sendEvent(&view, &move);
-    }
+    for (const double part : {0.5, 1.0})
+        moveTo(window, from + by * part);
 }
 void letGo(MainWindow& window, QPointF place) { send(window, QEvent::MouseButtonRelease, place, 1100); }
 // The border behind a cell of the first row, by this many points.
@@ -312,6 +313,61 @@ private slots:
         }
     }
 
+    void aDragBesideTheTableSelectsMoreRowsOrColumns() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        const auto beside = [&window](std::uint32_t row) {
+            const QRectF cell = areaOf(window, row, 0);
+            return QPointF(cell.left() - 9, cell.center().y());
+        };
+        const auto above = [&window](std::uint32_t column) {
+            const QRectF cell = areaOf(window, 0, column);
+            return QPointF(cell.center().x(), cell.top() - 3);
+        };
+        const auto backwards = [](const Selection& all) { return Selection{all.head, all.anchor}; };
+        pull(window, beside(0), beside(1) - beside(0));
+        QCOMPARE(selection(window), allOf(window, 1, 6));
+        letGo(window, beside(1));
+        // Back over the first one, and to the other side of the table.
+        pull(window, beside(1), beside(2) - beside(1));
+        moveTo(window, beside(0) + QPointF(100, 0));
+        QCOMPARE(selection(window), backwards(allOf(window, 1, 6)));
+        moveTo(window, beside(1));
+        QCOMPARE(selection(window), allOf(window, 4, 6));
+        letGo(window, beside(1));
+        moveTo(window, beside(2)); // the button is up
+        QCOMPARE(selection(window), allOf(window, 4, 6));
+
+        pull(window, above(2), above(1) - above(2));
+        QCOMPARE(cellsSelected(window), std::size_t{6});
+        QCOMPARE(selection(window), backwards(allOf(window, 2, 9)));
+        letGo(window, above(1));
+
+        clickAt(window, beside(1));
+        clickAt(window, beside(2), Qt::ShiftModifier);
+        QCOMPARE(selection(window), allOf(window, 4, 9));
+        clickAt(window, beside(0), Qt::ShiftModifier); // from the same row
+        QCOMPARE(selection(window), backwards(allOf(window, 1, 6)));
+        put(window, 0);
+        clickAt(window, beside(0), Qt::ShiftModifier); // text to there, as ever
+        QCOMPARE(selection(window).anchor, (Position{paragraph(window, 0)->id, 0}));
+    }
+
+    void theFormatBrushPaintsARowBesideThePointer() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        put(window, 0);
+        press(window, "bold");
+        type(window, "x");
+        put(window, 0, 1);
+        window.canvas().pickFormat(false);
+        const QRectF cell = areaOf(window, 1, 0);
+        clickAt(window, {cell.left() - 9, cell.center().y()});
+        for (std::size_t i = 1; i <= 9; ++i)
+            QCOMPARE(lookAt(window, i, 0).bold.value_or(false), i >= 4 && i <= 6);
+        QVERIFY(!window.canvas().isPainting());
+    }
+
     void draggingOverCellsSelectsThem() {
         MainWindow window(withTable(), fakeTools());
         QVERIFY(isReady(window));
@@ -412,6 +468,38 @@ private slots:
         clickAt(window, from);
         QVERIFY(window.session().editor().document() == before);
         QVERIFY(touchedArea(before, selection(window)).has_value());
+    }
+
+    void aClickThatShakesAtABorderPlacesTheCaret() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        put(window, 0);
+        const Document before = window.session().editor().document();
+        const QRectF cell = areaOf(window, 0, 0);
+        const QPointF from(cell.right(), cell.center().y());
+        const QPointF by(QApplication::startDragDistance() - 1, 0);
+        pull(window, from, by);
+        letGo(window, from + by);
+        QVERIFY(window.session().editor().document() == before);
+        QVERIFY(touchedArea(before, selection(window)).has_value());
+        // But once it is dragged, each pixel counts.
+        pull(window, from, by * 3);
+        moveTo(window, from + QPointF(3, 0));
+        letGo(window, from + QPointF(3, 0));
+        QVERIFY(std::abs(widthsIn(window)[0] - 32.5) <= 1);
+    }
+
+    void zoomingWhileABorderIsDraggedKeepsItAtThePointer() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        const QRectF cell = areaOf(window, 0, 0);
+        const QPointF from(cell.right(), cell.center().y()), to = from + QPointF(12, 0);
+        pull(window, from, to - from);
+        window.canvas().setZoom(2, from);
+        // The pointer has not moved: that is half as far on the page.
+        letGo(window, to);
+        QVERIFY2(std::abs(areaOf(window, 0, 0).right() - to.x()) <= 2,
+                 qPrintable(QString::number(areaOf(window, 0, 0).right() - to.x())));
     }
 
     void thePointerTellsWhatCanBeDone() {

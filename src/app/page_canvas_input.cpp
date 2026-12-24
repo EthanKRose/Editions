@@ -334,7 +334,7 @@ void PageCanvas::focusOutEvent(QFocusEvent* event) {
 
 std::optional<Caret> PageCanvas::caretAt(QPointF at, bool isDragging) {
     if (edited_ && isDragging) {
-        const QPointF point = (at - pageRect(edited_->page).topLeft()) / scale();
+        const QPointF point = onPage(edited_->page, at);
         return Geometry(session_.layout().state())
             .hitTest(edited_->page, {fromPoints(point.x()), fromPoints(point.y())}, edited_->area.kind);
     }
@@ -381,6 +381,10 @@ bool PageCanvas::press(QPointF at, Unit unit) {
 
 void PageCanvas::drag(QPointF to) {
     endComposition();
+    if (beside_) {
+        dragBeside(to);
+        return;
+    }
     const std::optional<Caret> caret = caretAt(to, true);
     if (!caret || !dragged_)
         return;
@@ -413,6 +417,8 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
     doubleClickTime_.reset();
     const bool isSelecting = event->modifiers().testFlag(Qt::ShiftModifier);
     if (startResizing(event->position()) || (!isSelecting && startPulling(event->position())))
+        return;
+    if (isSelecting && selectBesidePointer(event->position(), true))
         return;
     if (isSelecting) {
         endComposition();
@@ -459,11 +465,11 @@ void PageCanvas::mouseMoveEvent(QMouseEvent* event) {
         pullTo(event->position());
     else if (event->buttons() == Qt::NoButton)
         showPointer(event->position());
-    if (!dragged_)
+    if (!dragged_ && !beside_)
         return;
     pointer_ = event->position();
     drag(pointer_);
-    if (!dragged_ || viewport()->rect().toRectF().contains(pointer_))
+    if ((!dragged_ && !beside_) || viewport()->rect().toRectF().contains(pointer_))
         dragScroll_.stop();
     else if (!dragScroll_.isActive())
         dragScroll_.start();
@@ -474,7 +480,7 @@ void PageCanvas::mouseReleaseEvent(QMouseEvent* event) {
         return;
     finishResizing();
     finishPulling();
-    const bool hasSelected = dragged_ && hasSelection();
+    const bool hasSelected = (dragged_ || beside_) && hasSelection();
     endDrag();
     if (isPainting() && hasSelected)
         paintFormat();
@@ -482,6 +488,7 @@ void PageCanvas::mouseReleaseEvent(QMouseEvent* event) {
 
 void PageCanvas::endDrag() {
     dragged_.reset();
+    beside_.reset();
     dragScroll_.stop();
     const bool wasPulling = std::exchange(pulling_, {}).has_value();
     if (std::exchange(resizing_, {}) || wasPulling)

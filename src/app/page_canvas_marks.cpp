@@ -168,6 +168,7 @@ void PageCanvas::showCaret(bool isScrolling) {
         session_.layout().ensureLaidOut(shownCaret().position);
     followSelection();
     measure();
+    tellCutCaret();
     restartBlinking();
     updateMicroFocus();
     if (isScrolling && caretRect_)

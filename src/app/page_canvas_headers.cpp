@@ -3,6 +3,8 @@
 #include "app/page_canvas.h"
 #include "app/selection_ends.h"
 #include "core/edit/block_path.h"
+#include "layout/empty_page.h"
+#include "layout/running_stories.h"
 
 #include <QColor>
 #include <QFont>
@@ -12,6 +14,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -40,6 +43,25 @@ Position startOf(const Leaves& leaves) {
     const auto first =
         std::ranges::find_if(leaves.all, [](const Leaf& leaf) { return leaf.paragraph != nullptr; });
     return first == leaves.all.end() ? Position{} : Position{first->id(), 0};
+}
+
+// Whether a header or footer shows at all on the page: that it has, or a new one.
+bool hasRoom(const LayoutState& state, std::size_t page, RegionKind kind) {
+    if (page >= state.roles.size())
+        return false;
+    LayoutState::Role role = state.roles[page];
+    Ref<RunningStory>& wanted = kind == RegionKind::Footer ? role.footer : role.header;
+    if (!wanted) {
+        RunningStory line;
+        line.story = emptyOf<Story>();
+        line.height = fromPoints(1);
+        wanted = std::make_shared<const RunningStory>(std::move(line));
+    }
+    const Ref<SectionProps>& section = state.leaves->sections[role.section];
+    PageLayout empty = emptyPage(*section);
+    empty.start.section = section;
+    RunningStories::makeRoom(empty, role);
+    return regionOf(empty, kind).rect.height > 0;
 }
 
 } // namespace
@@ -184,17 +206,13 @@ void PageCanvas::editHeader(RegionKind kind) {
 void PageCanvas::editHeader(RegionKind kind, std::size_t page, const std::optional<Point>& at) {
     endComposition();
     session_.layout().ensurePage(page);
-    const auto before = session_.editor().document().stories;
-    if (!editShown({}, page, kind))
-        return;
-    if (!caretRect_ || caretRect_->page != page) {
-        leaveHeader();
-        if (session_.editor().document().stories != before)
-            undo();
+    if (!hasRoom(session_.layout().state(), page, kind)) { // asked first, as a refusal changes nothing
         Q_EMIT message(kind == RegionKind::Header ? tr("This page has no room for a header.")
                                                   : tr("This page has no room for a footer."));
         return;
     }
+    if (!editShown({}, page, kind))
+        return;
     if (const auto caret = at ? Geometry(session_.layout().state()).hitTest(page, *at, kind) : std::nullopt)
         select(caret->position, *caret, false);
 }
@@ -204,6 +222,23 @@ std::optional<EditedPart> PageCanvas::areaUnder(QPointF at) {
     const Place place = placeAt(at); // there may be fewer pages now
     const std::optional<PageArea> area = Geometry(session_.layout().state()).areaAt(place.page, place.point);
     return area ? std::optional(EditedPart{place.page, *area}) : std::nullopt;
+}
+
+// Typing goes on where the page has no room, and nothing would tell why it does not show.
+void PageCanvas::tellCutCaret() {
+    const std::vector<Ref<PageLayout>>& pages = session_.layout().state().pages;
+    bool isCut = false;
+    if (edited_ && edited_->page < pages.size()) {
+        const Region& region = regionOf(*pages[edited_->page], edited_->area.kind);
+        isCut = region.isCut && (!caretRect_ || caretRect_->rect.y >= region.rect.y + region.rect.height);
+    }
+    if (isCut)
+        Q_EMIT message(edited_->area.kind == RegionKind::Header
+                           ? tr("The page has no room for all of this header. The end of it is not shown.")
+                           : tr("The page has no room for all of this footer. The end of it is not shown."));
+    else if (isCaretCut_)
+        Q_EMIT message({});
+    isCaretCut_ = isCut;
 }
 
 // ---- How it looks ----

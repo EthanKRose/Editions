@@ -128,6 +128,10 @@ QRectF PageCanvas::pageRect(std::size_t page) const {
             places_[page].size()};
 }
 
+QPointF PageCanvas::onPage(std::size_t page, QPointF at) const {
+    return (at - pageRect(page).topLeft()) / scale();
+}
+
 QRectF PageCanvas::toViewport(std::size_t page, const Rect& rect) const {
     const QPointF corner(toPoints(rect.x), toPoints(rect.y));
     return {pageRect(page).topLeft() + corner * scale(),
@@ -146,7 +150,7 @@ PageCanvas::Place PageCanvas::placeAt(QPointF at) const {
     const double y = at.y() + verticalScrollBar()->value();
     const auto next = std::ranges::upper_bound(places_, y + gap / 2, {}, &QRectF::top);
     const auto page = static_cast<std::size_t>(std::max<std::ptrdiff_t>(next - places_.begin() - 1, 0));
-    const QPointF point = (at - pageRect(page).topLeft()) / scale();
+    const QPointF point = onPage(page, at);
     return {page, {fromPoints(point.x()), fromPoints(point.y())}};
 }
 
@@ -163,6 +167,11 @@ std::size_t PageCanvas::currentPage() const {
 
 void PageCanvas::viewMoved() {
     measure();
+    // The pointer is over another place now.
+    if (resizing_ && !resizing_->moved.isNull())
+        resizeTo(pointer_);
+    if (pulling_ && pulling_->isDragged)
+        pullTo(pointer_);
     session_.layout().setVisibleEnd(std::max<std::size_t>(visiblePages().last, 1));
     updateMicroFocus(); // the caret may have moved
     Q_EMIT viewChanged();
