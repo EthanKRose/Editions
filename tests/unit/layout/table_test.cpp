@@ -310,6 +310,27 @@ TEST_CASE("rows that are not split, and rows that never fit") {
     CHECK(linesOn(state) == Pages{"a 0,0  c 50,0  c 50,10", "b 0,0  z 0,10"});
 }
 
+TEST_CASE("space and margins higher than a page give way to the text") {
+    Paragraph low = p(u"a");
+    low.props = ref(only(&ParagraphProps::spaceBefore, pt(700)));
+    CHECK(linesOn(on(fixedTable({20}, row(cell(low, p(u"b")))), p(u"z"))) ==
+          Pages{"a 0,40", "b 0,0  z 0,10"});
+    const Cell pushed = with(only(&CellProps::marginTop, pt(700)), cell(p(u"a"), p(u"b")));
+    CHECK(linesOn(on(fixedTable({20}, row(pushed)))) == Pages{"a 0,40", "b 0,40"});
+    const Cell nested =
+        with(only(&CellProps::marginBottom, pt(700)), cell(fixedTable({20}, row(pushed)), p(u"c")));
+    CHECK(linesOn(on(fixedTable({20}, row(nested)))) == Pages{"a 0,0", "b 0,0", "c 0,0"});
+}
+
+TEST_CASE("rows of a nested table that only go on with a merged cell fill pages like others") {
+    Table inner = fixedTable({20}, row(with(merged(VerticalMerge::Start), lettered(u'a'))));
+    for (int i = 0; i < 12; ++i)
+        inner.rows.push_back(ref(row(with(merged(VerticalMerge::Continue), cell(p())))));
+    const LayoutState state = on(fixedTable({20}, row(cell(inner, p(u"b")))), p(u"z"));
+    CHECK(linesOn(state) == Pages{"a 0,0", "", "b 0,30  z 0,40"});
+    CHECK(state.pages.at(1)->cells.size() == 6); // the one around, and five
+}
+
 TEST_CASE("header rows repeat on each page of the table") {
     const Row header = with(headerRow(), row(lettered(u'h')));
     LayoutState state = on(p(u"x"),

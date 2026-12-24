@@ -23,7 +23,7 @@ struct TableFlow::Unit {
 struct TableFlow::CellFlow {
     Content content;
     Emu height = 0;
-    std::uint32_t lines = 0;
+    std::uint32_t lines = 0; // a finished row of a nested table is at least one
     bool isDone = true;
     BreakState next;
 };
@@ -143,7 +143,7 @@ TableFlow::CellFlow TableFlow::flowCell(const Cell& cell, std::size_t leaf, std:
                 break;
             }
             append(result.content, rows->content, {0, top});
-            result.lines += rows->lines;
+            result.lines += std::max(rows->lines, rows->rows > 0 ? 1U : 0U);
             stack.push_back({nullptr, 0, 0, top, false});
             placed.emplace_back();
             y = top + rows->height;
@@ -167,9 +167,12 @@ TableFlow::CellFlow TableFlow::flowCell(const Cell& cell, std::size_t leaf, std:
         inside = {};
         if (above)
             part.y += gapBetween(*above, *flow.props, !stack.empty() && stack.back().isJoined);
-        else if (part.first == 0)
-            part.y += (isInBox ? 0 : roomOf(flow.props->borderTop.value_or(Border()))) +
-                      (isStart ? spaceBetween(nullptr, *flow.props) : 0);
+        else if (part.first == 0) {
+            const Emu line = isInBox ? 0 : roomOf(flow.props->borderTop.value_or(Border()));
+            const Emu space = isStart ? spaceBetween(nullptr, *flow.props) : 0;
+            part.y += line;
+            part.y += isForced ? std::clamp<Emu>(room - part.y - lines.front()->height, 0, space) : space;
+        }
         y = part.y;
         const Emu border = isOpen ? 0 : roomOf(flow.props->borderBottom.value_or(Border()));
         for (std::size_t line = part.first; line < lines.size(); ++line) {
@@ -263,13 +266,28 @@ RowLayout TableFlow::frameOf(const TableAt& table, std::uint32_t row) {
     return result;
 }
 
+namespace {
+
+// How far lines reach below this height, except for those that a row of an exact height cuts off.
+Emu overflowOf(const Content& content, Emu height) {
+    Emu result = 0;
+    for (const PlacedFragment& item : content.items)
+        if (item.cell == noCell || !content.cells[item.cell].isClipped) {
+            const PlacedLine& last = item.fragment->lines.back();
+            result = std::max(result, item.origin.y + last.y + last.line->height - height);
+        }
+    return result;
+}
+
+} // namespace
+
 void TableFlow::fill(RowLayout& layout, const Row& row, std::size_t leaf, std::uint32_t notesBefore,
                      const BreakState* from, Emu room, bool mustPlace) {
     layout.height = layout.roomAbove;
     for (std::size_t i = 0; i < row.cells.size(); ++i) {
         RowCell& cell = layout.cells[i];
         const std::size_t end = leaf + leavesIn(row.cells[i]->children);
-        const Emu around = layout.roomAbove + cell.marginTop + cell.marginBottom;
+        Emu around = layout.roomAbove + cell.marginTop + cell.marginBottom;
         if (cell.isMergedUp) { // as high as an empty line, since the row may have nothing else
             cell.content = emptyOf<Content>();
             if (end > leaf)
@@ -285,6 +303,14 @@ void TableFlow::fill(RowLayout& layout, const Row& row, std::size_t leaf, std::u
             layout.isDone = layout.isDone && flow.isDone;
             cell.contentHeight = flow.height;
             cell.next = std::move(flow.next);
+            if (mustPlace) { // margins higher than the page give way to the first line, the lower one first
+                const Emu missing = overflowOf(flow.content, room - around);
+                const Emu lower = std::min(missing, cell.marginBottom);
+                const Emu upper = std::min(missing - lower, cell.marginTop);
+                cell.marginBottom -= lower;
+                cell.marginTop -= upper;
+                around -= lower + upper;
+            }
             cell.content = std::make_shared<const Content>(std::move(flow.content));
         }
         layout.height = std::max(layout.height, around + cell.contentHeight);

@@ -111,7 +111,21 @@ struct Shown {
     std::size_t page = 0, leaf = 0, index = 0, count = 0; // of the lines of the leaf
     const Line* line = nullptr;
     Emu top = 0;
+    bool isClipped = false; // by a row of an exact height
+    Emu least = 0;          // the height it needs with only the borders above it and those of its cells
 };
+
+// At most this much of what is above a line on a page is borders: its own, and one for each cell around it.
+Emu bordersAbove(const PageLayout& page, const PlacedFragment& item) {
+    Emu thickest = 0;
+    for (const TableLine& line : page.lines)
+        if (line.isAcross)
+            thickest = std::max(thickest, line.rect.height);
+    Emu result = item.fragment->box ? roomOf(item.fragment->box->top) : 0;
+    for (std::uint32_t cell = item.cell; cell != noCell; cell = page.cells[cell].around)
+        result += 2 * thickest; // above it, and below it
+    return result;
+}
 
 // In the order of the text. On a page they are in that order too, but a row goes on on the next one cell by
 // cell.
@@ -132,8 +146,10 @@ std::vector<Shown> linesOf(const LayoutState& state, const std::vector<ExpectedL
             REQUIRE((item.cell != noCell) == leaves[leaf].isInTable);
             last = leaf;
             for (const PlacedLine& line : item.fragment->lines)
-                found[leaf].push_back(
-                    {page, leaf, found[leaf].size(), 0, line.line.get(), item.origin.y + line.y});
+                found[leaf].push_back({page, leaf, found[leaf].size(), 0, line.line.get(),
+                                       item.origin.y + line.y,
+                                       item.cell != noCell && state.pages[page]->cells[item.cell].isClipped,
+                                       line.line->height + bordersAbove(*state.pages[page], item)});
         }
     }
     std::vector<Shown> result;
@@ -330,12 +346,13 @@ TEST_CASE("the pages of random documents have all text in order and keep to the 
         joined.all += here.all;
         joined.overHidden += here.overHidden;
         for (std::size_t i = 0; i < lines.size(); ++i) {
-            if (leaves[lines[i].leaf].isInTable)
-                continue;
             const Rect& page = state.pages[lines[i].page]->body.rect;
             const bool isAlone = (i == 0 || lines[i - 1].page != lines[i].page) &&
                                  (i + 1 == lines.size() || lines[i + 1].page != lines[i].page);
-            REQUIRE((isAlone || lines[i].top + lines[i].line->height <= page.y + page.height));
+            const bool isExcused = leaves[lines[i].leaf].isInTable
+                                       ? lines[i].isClipped || lines[i].least > page.height
+                                       : isAlone;
+            REQUIRE((isExcused || lines[i].top + lines[i].line->height <= page.y + page.height));
         }
         for (std::size_t i = 0; i < state.pages.size(); ++i) {
             const PageLayout& page = *state.pages[i];
