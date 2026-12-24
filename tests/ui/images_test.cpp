@@ -15,6 +15,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QGuiApplication>
+#include <QInputMethodEvent>
 #include <QLineEdit>
 #include <QLocale>
 #include <QMimeData>
@@ -103,6 +104,11 @@ bool isEnabled(MainWindow& window, const char* id) {
 void select(MainWindow& window, Position from, Position to) {
     QVERIFY(window.session().editor().setSelection({from, to}).ok());
     window.canvas().run([](const EditContext&) { return Transaction(); }); // tells the menus
+}
+
+void compose(MainWindow& window, const QString& text) {
+    QInputMethodEvent event(text, {});
+    QCoreApplication::sendEvent(&window.canvas(), &event);
 }
 
 // Files in a directory that goes with them.
@@ -492,6 +498,33 @@ private slots:
         QTRY_COMPARE(countOf(window), std::size_t{2});
         QCOMPARE(textOf(window), QString::fromUtf16(u"a\uFFFC\uFFFCx|cd"));
         QCOMPARE(selection(window), (Selection{at(2, 1), at(2, 1)})); // the user has gone on
+    }
+
+    void whatIsComposedMeanwhileStays() {
+        MainWindow window(paper(p(u"one two three")), fakeTools());
+        QVERIFY(isReady(window));
+        QGuiApplication::clipboard()->setImage(quarters(1500, 1000));
+        select(window, at(1, 4), at(1, 4));
+        press(window, "paste");
+        compose(window, "XYZ");
+        QTRY_COMPARE(countOf(window), std::size_t{1});
+        QCOMPARE(textOf(window), QString::fromUtf16(u"one \uFFFCXYZtwo three"));
+        QVERIFY(!window.canvas().isComposing());
+        type(window, "!"); // behind what was composed
+        QCOMPARE(textOf(window), QString::fromUtf16(u"one \uFFFCXYZ!two three"));
+    }
+
+    void whatIsComposedOverTheSelectionStays() {
+        MainWindow window(paper(p(u"one two three")), fakeTools());
+        QVERIFY(isReady(window));
+        QGuiApplication::clipboard()->setImage(quarters(1500, 1000));
+        select(window, at(1, 4), at(1, 7));
+        press(window, "paste");
+        compose(window, "XYZ");
+        QTRY_COMPARE(countOf(window), std::size_t{1});
+        QCOMPARE(textOf(window), QString::fromUtf16(u"one \uFFFCXYZ three"));
+        type(window, "!");
+        QCOMPARE(textOf(window), QString::fromUtf16(u"one \uFFFCXYZ! three"));
     }
 
     void twoPicturesKeepTheirOrder() {

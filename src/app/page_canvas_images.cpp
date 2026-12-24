@@ -169,6 +169,7 @@ void PageCanvas::packNextPaste() {
 }
 
 void PageCanvas::insertPaste(std::vector<std::byte> bytes) {
+    endComposition(); // first, as it changes the document and so the place
     const Selection place = pastes_.front().place;
     pastes_.erase(pastes_.begin());
     const Result<Image> made =
