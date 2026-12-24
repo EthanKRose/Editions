@@ -8,6 +8,7 @@
 #include "support/tables.h"
 
 #include <catch2/catch_message.hpp>
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -284,8 +285,9 @@ TEST_CASE("the next and the previous cell") {
     CHECK(state.cellBeside(state.at(u'x'), true) == "none");
 }
 
-TEST_CASE("clicks, keys and selections in random tables") {
-    for (std::uint32_t seed = 1; seed <= 60; ++seed) {
+TEMPLATE_TEST_CASE_SIG("clicks, keys and selections in random tables", "", ((std::uint32_t part), part), 0, 1,
+                       2) {
+    for (std::uint32_t seed = part * 20 + 1; seed <= (part + 1) * 20; ++seed) {
         INFO("seed " << seed);
         std::mt19937 random(seed);
         const LayoutState state = laidOut(withTableLooks(withLayout(property::startDocument(seed), random),

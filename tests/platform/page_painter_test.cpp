@@ -788,27 +788,31 @@ double timeToPaint(const PageLayout& page) {
     return shortest;
 }
 
-TEST_CASE("paint: a page full of waves takes no longer than a few frames") {
-    // As one line, the waves of each of these pages took over 600 ms, now about 10. The bound is for slow
-    // machines.
-    constexpr double most = 200;
-    ParagraphProps props;
-    props.borderTop = props.borderBottom = props.borderStart = props.borderEnd =
-        Border{BorderStyle::Wave, 4, pt(1), {}};
-    std::vector<Block> boxes, lines;
-    const RunProps small = only(&RunProps::size, pt(11));
-    RunProps waved = small;
-    waved.underline = Underline{UnderlineStyle::Wave, {}};
-    for (int i = 0; i < 30; ++i) {
-        props.indentStart = pt(i % 2); // so that no two share a box
-        boxes.push_back(block(with(props, p({r(u"Text", small)}))));
-        lines.push_back(block(p({r(std::u16string(78, u'x'), waved)})));
-    }
+TEST_CASE("paint: a page full of waves takes not much longer than one full of dashes") {
+    // Against the same page on the same machine, however slow that is. Waves take 2 and 6 times as long as
+    // dashes; as one line for each stretch, they took 60 and 300 times as long.
+    constexpr double most = 25;
     const auto pageOf = [](const std::vector<Block>& all) {
         return laidOut(withBody(doc(p()), Numberer(1).list(BlockList(all))), 450, 1200).pages.at(0);
     };
-    CHECK(timeToPaint(*pageOf(boxes)) < most);
-    CHECK(timeToPaint(*pageOf(lines)) < most);
+    const auto boxes = [&pageOf](BorderStyle style) {
+        ParagraphProps props;
+        props.borderTop = props.borderBottom = props.borderStart = props.borderEnd =
+            Border{style, 4, pt(1), {}};
+        std::vector<Block> all;
+        for (int i = 0; i < 30; ++i) {
+            props.indentStart = pt(i % 2); // so that no two share a box
+            all.push_back(block(with(props, p({r(u"Text", only(&RunProps::size, pt(11)))}))));
+        }
+        return timeToPaint(*pageOf(all));
+    };
+    const auto lines = [&pageOf](UnderlineStyle style) {
+        RunProps props = only(&RunProps::size, pt(11));
+        props.underline = Underline{style, {}};
+        return timeToPaint(*pageOf(std::vector<Block>(30, block(p({r(std::u16string(78, u'x'), props)})))));
+    };
+    CHECK(boxes(BorderStyle::Wave) < most * boxes(BorderStyle::Dashed));
+    CHECK(lines(UnderlineStyle::Wave) < most * lines(UnderlineStyle::Dashed));
 }
 
 TEST_CASE("paint: only the lines in an area") {

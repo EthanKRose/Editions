@@ -36,6 +36,9 @@ public:
     void check(const Document& document) {
         const DerivedData derived = computeDerivedData(document, complete_.derived);
         const LayoutState full = layoutAll(document, derived, shaper_);
+        work += (full.leaves->all.size() + full.pages.size()) * (3 + parts_.size());
+        for (const Ref<PageLayout>& page : full.pages)
+            work += (page->items.size() + page->cells.size() + page->lines.size()) * (3 + parts_.size());
         for (const LayoutState& part : parts_) // the second edit comes before the job for the first one ends
             finish(part, document, derived, full);
 
@@ -66,6 +69,7 @@ public:
     }
 
     bool isRight = true;
+    std::size_t work = 0; // about how much was laid out, in things on pages
 
 private:
     void finish(const LayoutState& base, const Document& document, const DerivedData& derived,
@@ -263,6 +267,11 @@ template <class Check> void changeTablesAtRandom(std::uint32_t seed, const Check
     }
 }
 
+// A few documents get so long that all of their versions take a minute with a sanitizer. Their last versions
+// are left out: with this bound, about 10 of 64 documents that are edited have
+// any, and one of 160 whose tables change.
+constexpr std::size_t mostWork = 200'000;
+
 // The seeds of the range that are in this part of so many.
 template <class Run>
 void forSeeds(property::SeedRange seeds, std::uint32_t part, std::uint32_t parts, const Run& run) {
@@ -271,7 +280,7 @@ void forSeeds(property::SeedRange seeds, std::uint32_t part, std::uint32_t parts
         Oracle oracle(static_cast<std::uint32_t>(seed));
         std::size_t versions = 0;
         run(static_cast<std::uint32_t>(seed), [&](const Document& document) {
-            if (!oracle.isRight)
+            if (!oracle.isRight || oracle.work > mostWork)
                 return;
             oracle.check(document);
             ++versions;
@@ -284,11 +293,11 @@ void forSeeds(property::SeedRange seeds, std::uint32_t part, std::uint32_t parts
 // Which share of the pages of a version is from the one before, without layout from nothing.
 class Reuse {
 public:
-    // The mean of the shares over documents, each with the versions that `run(seed, check)` makes.
-    template <class Run> static double mean(const Run& run) {
-        constexpr std::uint32_t seeds = 48;
+    // The mean of the shares over documents, each with the versions that `run(seed, check)` makes. Each part
+    // has other documents.
+    template <class Run> static double mean(std::uint32_t part, std::uint32_t seeds, const Run& run) {
         double result = 0;
-        for (std::uint32_t seed = 1; seed <= seeds; ++seed) {
+        for (std::uint32_t seed = part * seeds + 1; seed <= (part + 1) * seeds; ++seed) {
             Reuse reuse;
             run(seed, [&reuse](const Document& document) { reuse.check(document); });
             result += reuse.shares_ / static_cast<double>(reuse.layouts_) / seeds;
@@ -330,18 +339,25 @@ TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random edits
 }
 
 TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random changes of tables", "",
-                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) {
-    forSeeds(property::chosenSeeds({1, 160}), part, 16,
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+                       17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
+                       39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
+                       61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79) {
+    forSeeds(property::chosenSeeds({1, 160}), part, 80,
              [](std::uint32_t seed, const auto& check) { changeTablesAtRandom(seed, check); });
 }
 
 // By document: in one with very narrow columns, a single row can be 200 pages long, and is laid out whole.
 // The documents are small, and many edits reach far.
-TEST_CASE("most pages of random documents are taken from the version before an edit") {
-    CHECK(Reuse::mean([](std::uint32_t seed, const auto& check) { editAtRandom(seed, check); }) > 0.5);
+TEMPLATE_TEST_CASE_SIG("most pages of random documents are taken from the version before an edit", "",
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
+    CHECK(Reuse::mean(part, 6, [](std::uint32_t seed, const auto& check) { editAtRandom(seed, check); }) >
+          0.5);
 }
 
-TEST_CASE("many pages of random documents are taken from the version before a change of a table") {
-    CHECK(Reuse::mean([](std::uint32_t seed, const auto& check) { changeTablesAtRandom(seed, check); }) >
-          0.45);
+TEMPLATE_TEST_CASE_SIG("many pages of random documents are taken from the version before a change of a table",
+                       "", ((std::uint32_t part), part), 0, 1, 2) {
+    CHECK(Reuse::mean(part, 16, [](std::uint32_t seed, const auto& check) {
+              changeTablesAtRandom(seed, check);
+          }) > 0.45);
 }

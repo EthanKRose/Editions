@@ -8,6 +8,7 @@
 #include "support/random_tables.h"
 
 #include <catch2/catch_message.hpp>
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -328,10 +329,11 @@ Joined checkBoxes(const LayoutState& state) {
 
 } // namespace
 
-TEST_CASE("the pages of random documents have all text in order and keep to the rules") {
+TEMPLATE_TEST_CASE_SIG("the pages of random documents have all text in order and keep to the rules", "",
+                       ((std::uint32_t part), part), 0, 1) {
     std::size_t pages = 0, unbroken = 0, hidden = 0, inTables = 0, split = 0, repeated = 0;
     Joined joined;
-    for (std::uint32_t seed = 1; seed <= 300; ++seed) {
+    for (std::uint32_t seed = part * 150 + 1; seed <= (part + 1) * 150; ++seed) {
         INFO("seed " << seed);
         std::mt19937 random(seed);
         const Document document = withTableLooks(withLayout(property::startDocument(seed), random), random,
@@ -376,12 +378,12 @@ TEST_CASE("the pages of random documents have all text in order and keep to the 
         unbroken += leaves.size();
         hidden += Leaves(document).all.size() - leaves.size();
     }
-    CHECK(pages > 3000);
-    CHECK(unbroken > 1000);
-    CHECK(hidden > 200);
-    CHECK(inTables > 1000);
-    CHECK(split > 100);
-    CHECK(repeated > 100);
-    CHECK(joined.all > 200);
-    CHECK(joined.overHidden > 60);
+    CHECK(pages > 1500);
+    CHECK(unbroken > 500);
+    CHECK(hidden > 100);
+    CHECK(inTables > 500);
+    CHECK(split > 50);
+    CHECK(repeated > 50);
+    CHECK(joined.all > 100);
+    CHECK(joined.overHidden > 30);
 }
