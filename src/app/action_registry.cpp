@@ -2,9 +2,12 @@
 
 #include "app/clipboard.h"
 #include "app/document_session.h"
+#include "app/image_dialog.h"
 #include "app/new_images.h"
+#include "app/one_step.h"
 #include "app/page_canvas.h"
 #include "core/commands/format.h"
+#include "core/commands/images.h"
 #include "platform/image_decoder.h"
 
 #include <QAction>
@@ -13,6 +16,7 @@
 #include <QFileDialog>
 #include <QKeySequence>
 #include <QList>
+#include <QLocale>
 #include <QMimeData>
 #include <QStandardPaths>
 #include <QStringList>
@@ -148,6 +152,36 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
     addOther("alignCenter", tr("Align &Center"), Qt::Key_E, Alignment::Center);
     addSide("alignRight", tr("Align &Right"), Qt::Key_R, PageSide::Right);
     addOther("justify", tr("&Justify"), Qt::Key_J, Alignment::Justify);
+
+    const auto selected = [&canvas, &session] {
+        const Editor& editor = session.editor();
+        return canvas.isComposing() ? std::nullopt : selectedImage(editor.document(), editor.selection());
+    };
+    QAction* image = add(
+        "image", format, tr("I&mage…"), {QKeySequence(Qt::ALT | Qt::Key_Return)},
+        [&canvas, selected] {
+            const std::optional<SelectedImage> old = selected();
+            if (!old)
+                return;
+            ImageDialog dialog(old->image->width, old->image->height,
+                               QString::fromStdU16String(old->image->altText), QLocale::system(), &canvas);
+            if (dialog.exec() != QDialog::Accepted)
+                return;
+            canvas.run(
+                [&dialog](const EditContext& context) {
+                    return inOneStep(context, {[&](const EditContext& now) {
+                                                   return resizeImage(now, dialog.imageWidth(),
+                                                                      dialog.imageHeight());
+                                               },
+                                               [&](const EditContext& now) {
+                                                   return setImageText(now, dialog.text().toStdU16String());
+                                               }});
+                },
+                canvas.caret().affinity);
+        },
+        [selected] { return selected().has_value(); });
+    // Not inside the event of the mouse, which the dialog would hold up.
+    connect(&canvas, &PageCanvas::pictureActivated, image, &QAction::trigger, Qt::QueuedConnection);
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &ActionRegistry::readClipboard);
     readClipboard();
 }

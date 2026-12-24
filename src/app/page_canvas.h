@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/document_session.h"
+#include "app/image_frame.h"
 #include "core/base/result.h"
 #include "core/commands/text.h"
 #include "core/edit/editor.h"
@@ -18,6 +19,7 @@
 #include <QPointF>
 #include <QRect>
 #include <QRectF>
+#include <QSizeF>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -105,6 +107,8 @@ Q_SIGNALS:
     void viewChanged();
     // For the user: why nothing happened. Empty when the next command has worked.
     void message(const QString& text);
+    // A double click on a picture, which is selected.
+    void pictureActivated();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -207,6 +211,22 @@ private:
     void movePastes(const Change& change);
     void showDropCaret(const std::optional<Caret>& caret);
 
+    // A picture as an object, in page_canvas_objects.cpp.
+    struct Resizing { // while a handle is dragged; the document waits until it is let go
+        FrameHandle handle;
+        QPointF from, moved; // in the viewport
+    };
+    std::optional<Position> pictureAt(QPointF at) const; // on the pages that are laid out
+    bool selectPictureAt(QPointF at);                    // false if there is none
+    std::optional<PageRect> findSelectedPicture() const;
+    std::optional<FrameHandle> handleUnder(QPointF at) const;
+    void showPointer(QPointF at);
+    bool startResizing(QPointF at); // false if there is no handle
+    void resizeTo(QPointF at);
+    QSizeF newSize(const PageRect& picture, const Resizing& pull) const; // in points
+    void finishResizing();
+    void drawPictureFrame(QPainter& painter);
+
     // What is selected at once: with the mouse, by one, two or three clicks.
     enum class Unit : std::uint8_t { Character, Word, Paragraph };
     void select(Position anchor, Caret head, bool isScrolling = true);
@@ -224,7 +244,9 @@ private:
     Affinity affinity_ = Affinity::After;
     std::optional<Emu> wantedX_; // while up and down follow one another
     std::optional<PageRect> caretRect_;
-    std::vector<PageRect> selected_; // on the visible pages
+    std::vector<PageRect> selected_;  // on the visible pages
+    std::optional<PageRect> picture_; // the same: one that is selected as an object
+    std::optional<Resizing> resizing_;
     bool isCaretOn_ = true;
     QTimer blink_;
 

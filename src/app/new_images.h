@@ -23,7 +23,7 @@ struct ImageRoom {
 // there is no room for that. Fails if it is none that can be shown.
 Result<Image> newImage(std::vector<std::byte> bytes, const ImageRoom& room);
 
-// insertImage() for several, one behind the other, as one transaction. There must be one at least.
+// insertImage() for several, one behind the other, as one transaction.
 Result<Transaction> insertAll(const EditContext& context, const std::vector<Image>& images);
 
 // Whether there is a picture and no text with it. Looks at the names of the formats only, for which macOS

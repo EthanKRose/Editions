@@ -25,6 +25,7 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <utility>
 
 namespace de {
 
@@ -288,6 +289,10 @@ void PageCanvas::movePage(bool isDown, bool isSelecting) {
 // ---- Keys ----
 
 void PageCanvas::keyPressEvent(QKeyEvent* event) {
+    if (resizing_ && event->key() == Qt::Key_Escape) {
+        endDrag();
+        return;
+    }
     for (const auto& [move, select, to] : moveKeys)
         if (event->matches(move) || event->matches(select)) {
             this->move(to, event->matches(select));
@@ -402,6 +407,8 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
             static_cast<std::uint64_t>(hints.mouseDoubleClickInterval()) &&
         (event->position() - doubleClickedAt_).manhattanLength() <= hints.mouseDoubleClickDistance();
     doubleClickTime_.reset();
+    if (startResizing(event->position()))
+        return;
     if (event->modifiers().testFlag(Qt::ShiftModifier)) {
         endComposition();
         const Position anchor = session_.editor().selection().anchor;
@@ -409,7 +416,7 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
         dragged_ = {anchor, anchor};
         pointer_ = event->position();
         drag(pointer_);
-    } else {
+    } else if (!selectPictureAt(event->position())) {
         press(event->position(), isThird ? Unit::Paragraph : Unit::Character);
     }
 }
@@ -417,6 +424,10 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
 void PageCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton) {
         event->ignore();
+        return;
+    }
+    if (handleUnder(event->position()) || selectPictureAt(event->position())) {
+        Q_EMIT pictureActivated();
         return;
     }
     doubleClickTime_ = event->timestamp();
@@ -427,6 +438,10 @@ void PageCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
 void PageCanvas::mouseMoveEvent(QMouseEvent* event) {
     if (!event->buttons().testFlag(Qt::LeftButton)) // the release went elsewhere
         endDrag();
+    if (resizing_)
+        resizeTo(event->position());
+    else if (event->buttons() == Qt::NoButton)
+        showPointer(event->position());
     if (!dragged_)
         return;
     pointer_ = event->position();
@@ -440,12 +455,15 @@ void PageCanvas::mouseMoveEvent(QMouseEvent* event) {
 void PageCanvas::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton)
         return;
+    finishResizing();
     endDrag();
 }
 
 void PageCanvas::endDrag() {
     dragged_.reset();
     dragScroll_.stop();
+    if (std::exchange(resizing_, {}))
+        viewport()->update();
 }
 
 // The farther the pointer is outside, the faster.

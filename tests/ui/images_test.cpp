@@ -1,9 +1,13 @@
+#include "app/image_dialog.h"
+#include "core/commands/text.h"
 #include "platform/placed_images.h"
 #include "support/pictures.h"
 #include "ui/editing.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
+#include <QDoubleSpinBox>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
@@ -12,8 +16,11 @@
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPaintEvent>
+#include <QPlainTextEdit>
 #include <QRegion>
 #include <QStatusBar>
 #include <QTemporaryDir>
@@ -140,6 +147,68 @@ void drop(MainWindow& window, const QMimeData& data, QPointF place) {
 }
 
 bool isAbout(Emu a, double points) { return std::abs(toPoints(a) - points) < 0.1; }
+
+bool isPicture(const Selection& selection, Position place) {
+    return selection == Selection{place, {place.block, place.offset + 1}};
+}
+void clickAt(MainWindow& window, QPointF place, Qt::KeyboardModifiers modifiers = {}) {
+    QTest::mouseClick(window.canvas().viewport(), Qt::LeftButton, modifiers, place.toPoint());
+}
+// Presses the button there and moves the pointer by so much, but does not let go.
+void pull(MainWindow& window, QPointF from, QPointF by, Qt::KeyboardModifiers modifiers = {}) {
+    QWidget* view = window.canvas().viewport();
+    const auto send = [&](QEvent::Type type, QPointF place, Qt::MouseButton button) {
+        QMouseEvent event(type, place, view->mapToGlobal(place), button, Qt::LeftButton, modifiers);
+        QCoreApplication::sendEvent(view, &event);
+    };
+    send(QEvent::MouseButtonPress, from, Qt::LeftButton);
+    send(QEvent::MouseMove, from + by / 2, Qt::NoButton);
+    send(QEvent::MouseMove, from + by, Qt::NoButton);
+}
+void letGo(MainWindow& window, QPointF place) {
+    QWidget* view = window.canvas().viewport();
+    QMouseEvent event(QEvent::MouseButtonRelease, place, view->mapToGlobal(place), Qt::LeftButton, {}, {});
+    QCoreApplication::sendEvent(view, &event);
+}
+// Pulls at a point of the frame, given by its parts of the width and the height. Returns the new size in
+// logical pixels.
+QSizeF resize(MainWindow& window, double right, double down, QPointF by,
+              Qt::KeyboardModifiers modifiers = {}) {
+    const QPointF from = inside(imageArea(window), right, down);
+    pull(window, from, by, modifiers);
+    letGo(window, from + by);
+    return imageArea(window).size();
+}
+bool isAbout(QSizeF a, double width, double height) {
+    return std::abs(a.width() - width) < 1.6 && std::abs(a.height() - height) < 1.6;
+}
+// Whether something is painted that is none of the colors of quarters().
+bool isMarked(const QImage& view, QPointF place) {
+    const QColor color = colorAt(view, place);
+    return color != QColor(Qt::red) && color != QColor(Qt::green) && color != QColor(Qt::blue) &&
+           color != QColor(Qt::yellow) && color != QColor(Qt::white);
+}
+
+// Does something with the dialog that the action opens.
+template <class Dialog, class Act> bool inDialog(MainWindow& window, const Act& act) {
+    bool wasThere = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<Dialog*>(QApplication::activeModalWidget());
+        wasThere = dialog != nullptr;
+        if (dialog)
+            act(*dialog);
+    });
+    press(window, "image");
+    // A desktop gives the focus back to the window behind a dialog; the offscreen platform does not.
+    window.activateWindow();
+    return QTest::qWaitForWindowActive(&window) && wasThere;
+}
+template <class Widget> Widget& field(QWidget& dialog, const char* name) {
+    for (Widget* each : dialog.findChildren<Widget*>())
+        if (each->accessibleName() == QLatin1String(name))
+            return *each;
+    qFatal("no field %s", name);
+}
 
 class PaintWatcher : public QObject {
 public:
@@ -534,6 +603,310 @@ private slots:
         QCOMPARE(selection(window), (Selection{at(1, 0), at(1, 2)}));
         QVERIFY(status(window).startsWith("Not inserted: a.txt."));
         QVERIFY(!showsCaret(window));
+    }
+
+    // ---- Selecting ----
+
+    void aClickSelectsThePicture() {
+        MainWindow window(paper(p({r(u"ab"), obj(photo()), r(u"cd")}), p(u"end")), fakeTools());
+        QVERIFY(isReady(window));
+        QTRY_VERIFY(showsImage(window));
+        QVERIFY(!isEnabled(window, "copy"));
+        clickAt(window, imageArea(window).center());
+        QVERIFY(isPicture(selection(window), at(1, 2)));
+        QVERIFY(isEnabled(window, "copy") && isEnabled(window, "image"));
+        const QImage view = shown(window);
+        QVERIFY(showsQuarters(view, imageArea(window))); // in its own colors, unlike selected text
+        const auto isMarkedAt = [&](double right, double down) {
+            return isMarked(view, inside(imageArea(window), right, down) + QPointF(0, 4)) ||
+                   isMarked(view, inside(imageArea(window), right, down) + QPointF(4, 0));
+        };
+        for (const auto& [right, down] : {std::pair(0.0, 0.0),
+                                          {0.5, 0.0},
+                                          {1.0, 0.0},
+                                          {1.0, 0.5},
+                                          {1.0, 1.0},
+                                          {0.5, 1.0},
+                                          {0.0, 1.0},
+                                          {0.0, 0.5}})
+            QVERIFY(isMarkedAt(right, down));
+        clickAt(window, inside(imageArea(window), 0.9, 1.0) + QPointF(60, -3)); // in the text behind it
+        QCOMPARE(selection(window).anchor, selection(window).head);
+        QVERIFY(!isEnabled(window, "image"));
+        QVERIFY(!isMarked(shown(window), inside(imageArea(window), 0.0, 0.0) + QPointF(2, 2)));
+    }
+
+    void theKeyboardSelectsThePicture() {
+        MainWindow window(paper(p({r(u"ab"), obj(photo()), r(u"cd")})), fakeTools());
+        QVERIFY(isReady(window));
+        click(window, at(1, 1));
+        press(window, Qt::Key_Right);
+        press(window, Qt::Key_Right, Qt::ShiftModifier);
+        QVERIFY(isPicture(selection(window), at(1, 2)));
+        QVERIFY(isEnabled(window, "image"));
+        QTRY_VERIFY(showsImage(window));
+        QVERIFY(isMarked(shown(window), imageArea(window).topLeft() + QPointF(4, 0)));
+        press(window, Qt::Key_Right, Qt::ShiftModifier);
+        QVERIFY(!isEnabled(window, "image")); // text again
+        QTRY_VERIFY(!showsImage(window));     // which has the color of a selection
+    }
+
+    void shiftAndAClickOnAPictureSelectText() {
+        MainWindow window(paper(p({r(u"ab"), obj(photo()), r(u"cd")})), fakeTools());
+        QVERIFY(isReady(window));
+        click(window, at(1, 0));
+        clickAt(window, inside(imageArea(window), 0.9, 0.5), Qt::ShiftModifier);
+        QCOMPARE(selection(window), (Selection{at(1, 0), at(1, 3)}));
+    }
+
+    void aPictureInAHeaderIsNotHitByAClick() { // until headers can be edited
+        SectionProps headed = section(400, 300);
+        headed.marginTop = pt(50);
+        headed.marginHeader = pt(5);
+        headed.headerDefault = StoryId{2};
+        Document document = doc(p(u"ab"), story(StoryKind::Header, p({obj(photo())})));
+        document.finalSection = ref(headed);
+        MainWindow window(document, fakeTools());
+        QVERIFY(isReady(window));
+        clickAt(window, imageArea(window).center());
+        QCOMPARE(head(window).block, BlockId{1});
+        const Position place{{2}, 0};
+        select(window, place, {{2}, 1}); // as it will be then
+        QVERIFY(isEnabled(window, "image"));
+        QVERIFY(resize(window, 1, 1, {30, 20}).width() > 100);
+    }
+
+    void aSelectedPictureIsCutAndPasted() {
+        MainWindow window(paper(p({r(u"ab"), obj(photo()), r(u"cd")})), fakeTools());
+        QVERIFY(isReady(window));
+        clickAt(window, imageArea(window).center());
+        press(window, "cut");
+        QCOMPARE(textOf(window), QString("abcd"));
+        press(window, "paste");
+        press(window, "paste");
+        QCOMPARE(countOf(window), std::size_t{2});
+        clickAt(window, imageArea(window).center());
+        press(window, Qt::Key_Backspace);
+        QCOMPARE(countOf(window), std::size_t{1});
+    }
+
+    // ---- Resizing ----
+
+    void theHandlesResize() {
+        MainWindow window(paper(p({obj(photo())}), p()), fakeTools());
+        QVERIFY(isReady(window));
+        clickAt(window, imageArea(window).center());
+        QVERIFY(isAbout(imageArea(window).size(), 80, 53.3));
+        QVERIFY(isAbout(resize(window, 1, 0.5, {40, 17}), 120, 53.3));
+        QVERIFY(isPicture(selection(window), at(1, 0))); // still
+        press(window, "undo");                           // each drag is one step
+        QVERIFY(isAbout(imageArea(window).size(), 80, 53.3));
+        QVERIFY(isAbout(resize(window, 0, 0.5, {-40, 5}), 120, 53.3));
+        press(window, "undo");
+        QVERIFY(isAbout(resize(window, 0.5, 1, {9, 20}), 80, 73.3));
+        press(window, "undo");
+        QVERIFY(isAbout(resize(window, 0.5, 0, {9, -20}), 80, 73.3));
+        press(window, "undo");
+        QVERIFY(!window.session().editor().undoLabel());
+        // The corners keep the proportion, however the pointer moves.
+        QVERIFY(isAbout(resize(window, 1, 1, {80, 53.3}), 160, 106.7));
+        press(window, "undo");
+        QVERIFY(isAbout(resize(window, 0, 0, {-80, -53.3}, Qt::ShiftModifier), 160, 106.7));
+        press(window, "undo");
+        QSizeF size = resize(window, 1, 0, {40, 0});
+        QVERIFY(size.width() > 85 && std::abs(size.width() / size.height() - 1.5) < 0.05);
+        press(window, "undo");
+        size = resize(window, 0, 1, {40, 0});
+        QVERIFY(size.width() < 75 && std::abs(size.width() / size.height() - 1.5) < 0.05);
+    }
+
+    void aHandleThatDoesNotMoveChangesNothing() {
+        MainWindow window(paper(p({obj(photo())}), p()), fakeTools());
+        QVERIFY(isReady(window));
+        clickAt(window, imageArea(window).center());
+        resize(window, 1, 1, {});
+        QVERIFY(!window.session().editor().undoLabel());
+    }
+
+    void anOutlineShowsTheNewSize() {
+        MainWindow window(paper(p({obj(photo())}), p()), fakeTools());
+        QVERIFY(isReady(window));
+        QTRY_VERIFY(showsImage(window));
+        clickAt(window, imageArea(window).center());
+        const QRectF before = imageArea(window);
+        pull(window, inside(before, 1, 0.5), {60, 0});
+        QCOMPARE(imageArea(window), before); // the document waits
+        const auto isOutlined = [&] {        // somewhere near, as a line can be dashed and between two pixels
+            const QImage view = shown(window);
+            for (int x = -2; x <= 2; ++x)
+                for (int y = -6; y <= 6; ++y)
+                    if (isMarked(view, QPointF(before.right() + 60 + x, before.center().y() + y)))
+                        return true;
+            return false;
+        };
+        QVERIFY(isOutlined());
+        press(window, Qt::Key_Escape);
+        QVERIFY(!isOutlined());
+        letGo(window, before.center());
+        QCOMPARE(imageArea(window), before);
+        QVERIFY(!window.session().editor().undoLabel());
+        QVERIFY(isPicture(selection(window), at(1, 0)));
+        // A change from elsewhere ends it as well.
+        pull(window, inside(before, 1, 0.5), {60, 0});
+        QVERIFY(window.session()
+                    .editor()
+                    .run(insertText(window.session().editor().context(), u"x", TextRange{at(2, 0), at(2, 0)}))
+                    .ok());
+        letGo(window, inside(before, 1, 0.5) + QPointF(60, 0));
+        QCOMPARE(imageArea(window), before);
+    }
+
+    void theSizeHasLimits() {
+        MainWindow window(paper(p({obj(photo())}), p()), fakeTools());
+        QVERIFY(isReady(window));
+        clickAt(window, imageArea(window).center());
+        QSizeF size = resize(window, 1, 1, {-500, -500});
+        QVERIFY(size.width() >= 5 && size.width() < 12);
+        QVERIFY(std::abs(size.width() / size.height() - 1.5) < 0.05);
+        size = resize(window, 1, 0.5, {-500, 0});
+        QVERIFY(size.width() >= 5);
+        press(window, "undo");
+        press(window, "undo");
+        resize(window, 1, 1, {900'000, 900'000});
+        QVERIFY(toPoints(imageAt(window, 0).width) <= 1584.01);
+        QVERIFY(std::abs(toPoints(imageAt(window, 0).width) / toPoints(imageAt(window, 0).height) - 1.5) <
+                0.01);
+    }
+
+    void theHandlesCanBeHitAtEveryZoom() {
+        Image dot = imageOf(quarters(1, 1)); // 1 by 1 point
+        MainWindow window(paper(p(), p(), p({r(u"abcdefghij"), obj(dot)}), p()), fakeTools());
+        QVERIFY(isReady(window));
+        for (const double zoom : {0.25, 1.0, 4.0}) {
+            window.canvas().setZoom(zoom);
+            select(window, at(3, 10), at(3, 11));
+            const QPointF middle = imageArea(window).center();
+            const double away = std::max(imageArea(window).width() / 2, 18.0);
+            pull(window, middle + QPointF(away, 0), {40, 0});
+            letGo(window, middle + QPointF(away + 40, 0));
+            QVERIFY2(imageArea(window).width() > 35, qPrintable(QString::number(zoom)));
+            press(window, "undo");
+        }
+    }
+
+    // The side that is pulled moves; where the line puts the picture then is its own affair.
+    void aPictureInARightToLeftLine() {
+        ParagraphProps arabic;
+        arabic.rightToLeft = true;
+        MainWindow window(paper(with(arabic, p({obj(photo())})), p()), fakeTools());
+        QVERIFY(isReady(window));
+        clickAt(window, imageArea(window).center());
+        const double right = imageArea(window).right();
+        QVERIFY(isAbout(resize(window, 0, 0.5, {-40, 0}), 120, 53.3));
+        QVERIFY(std::abs(imageArea(window).right() - right) < 1.5);
+        QVERIFY(isAbout(resize(window, 1, 0.5, {40, 0}), 160, 53.3));
+        QVERIFY(std::abs(imageArea(window).right() - right) < 1.5);
+    }
+
+    void thePointerSaysWhatItCanDo() {
+        MainWindow window(paper(p({obj(photo()), r(u"abc")}), p()), fakeTools());
+        QVERIFY(isReady(window));
+        const auto shapeAt = [&](QPointF place) {
+            QTest::mouseMove(window.canvas().viewport(), place.toPoint());
+            QMouseEvent event(QEvent::MouseMove, place, window.canvas().viewport()->mapToGlobal(place),
+                              Qt::NoButton, {}, {});
+            QCoreApplication::sendEvent(window.canvas().viewport(), &event);
+            return window.canvas().viewport()->cursor().shape();
+        };
+        const QRectF area = imageArea(window);
+        QCOMPARE(shapeAt(area.center()), Qt::ArrowCursor);
+        QCOMPARE(shapeAt(area.topRight() + QPointF(20, 5)), Qt::IBeamCursor);
+        clickAt(window, area.center());
+        QCOMPARE(shapeAt(area.topLeft()), Qt::SizeFDiagCursor);
+        QCOMPARE(shapeAt(area.topRight()), Qt::SizeBDiagCursor);
+        QCOMPARE(shapeAt(inside(area, 1, 0.5)), Qt::SizeHorCursor);
+        QCOMPARE(shapeAt(inside(area, 0.5, 0)), Qt::SizeVerCursor);
+    }
+
+    // ---- The dialog ----
+
+    void theDialogChangesSizeAndTextInOneStep() {
+        MainWindow window(paper(p({obj(photo())}), p()), fakeTools());
+        QVERIFY(isReady(window));
+        QVERIFY(!isEnabled(window, "image"));
+        clickAt(window, imageArea(window).center());
+        const Emu width = imageAt(window, 0).width, height = imageAt(window, 0).height;
+        QVERIFY(inDialog<ImageDialog>(window, [&](ImageDialog& dialog) {
+            QCOMPARE(dialog.imageWidth(), width);
+            auto& field = ::field<QDoubleSpinBox>(dialog, "Width");
+            field.setValue(field.value() * 2);
+            ::field<QPlainTextEdit>(dialog, "Alternative text").setPlainText("A flag");
+            dialog.accept();
+        }));
+        QVERIFY(std::abs(toPoints(imageAt(window, 0).width) - 120) < 0.5);
+        QVERIFY(std::abs(toPoints(imageAt(window, 0).height) - 80) < 0.5);
+        QCOMPARE(imageAt(window, 0).altText, std::u16string(u"A flag"));
+        press(window, "undo");
+        QCOMPARE(imageAt(window, 0).width, width);
+        QCOMPARE(imageAt(window, 0).height, height);
+        QVERIFY(imageAt(window, 0).altText.empty());
+        QVERIFY(!window.session().editor().undoLabel());
+
+        QVERIFY(inDialog<ImageDialog>(window, [](ImageDialog& dialog) { dialog.accept(); }));
+        QVERIFY(!window.session().editor().undoLabel()); // nothing was changed, not even by rounding
+        QVERIFY(inDialog<ImageDialog>(window, [](ImageDialog& dialog) {
+            ::field<QDoubleSpinBox>(dialog, "Width").setValue(9);
+            dialog.reject();
+        }));
+        QVERIFY(!window.session().editor().undoLabel());
+    }
+
+    void aDoubleClickOpensTheDialog() {
+        MainWindow window(paper(p({r(u"ab"), obj(photo())}), p()), fakeTools());
+        QVERIFY(isReady(window));
+        bool wasThere = false;
+        const QPointF place = imageArea(window).center();
+        send(window, QEvent::MouseButtonPress, place, 1000);
+        send(window, QEvent::MouseButtonRelease, place, 1010);
+        send(window, QEvent::MouseButtonDblClick, place, 1020);
+        QTimer watch;
+        connect(&watch, &QTimer::timeout, &window, [&] {
+            if (auto* dialog = qobject_cast<ImageDialog*>(QApplication::activeModalWidget())) {
+                wasThere = true;
+                dialog->reject();
+            }
+        });
+        watch.start(5);
+        QTRY_VERIFY(wasThere);
+        QVERIFY(isPicture(selection(window), at(1, 2)));
+    }
+
+    void theDialogKnowsProportionsAndUnits() {
+        const Emu width = pt(144), height = pt(72);
+        ImageDialog dialog(width, height, "old", QLocale(QLocale::English, QLocale::UnitedStates));
+        auto& across = field<QDoubleSpinBox>(dialog, "Width");
+        auto& down = field<QDoubleSpinBox>(dialog, "Height");
+        auto& lock = field<QCheckBox>(dialog, "Keep proportions");
+        QCOMPARE(across.value(), 2.0);
+        QCOMPARE(across.suffix(), QString(" in"));
+        QVERIFY(lock.isChecked());
+        down.setValue(3);
+        QCOMPARE(across.value(), 6.0);
+        QCOMPARE(dialog.imageWidth(), pt(432));
+        across.setValue(1000);
+        QCOMPARE(dialog.imageWidth(), 2 * dialog.imageHeight()); // also at the limit
+        QVERIFY(toPoints(dialog.imageWidth()) <= 1584.01);
+        lock.setChecked(false);
+        across.setValue(1);
+        QCOMPARE(dialog.imageHeight(), pt(792));
+        lock.setChecked(true); // those of now
+        across.setValue(2);
+        QCOMPARE(dialog.imageHeight(), pt(1584));
+        QCOMPARE(dialog.text(), QString("old"));
+
+        ImageDialog metric(width, height, {}, QLocale(QLocale::German, QLocale::Germany));
+        QCOMPARE(field<QDoubleSpinBox>(metric, "Width").suffix(), QString(" cm"));
+        QCOMPARE(field<QDoubleSpinBox>(metric, "Width").text(), QString("5,08 cm"));
     }
 };
 

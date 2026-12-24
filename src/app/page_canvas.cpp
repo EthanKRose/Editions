@@ -401,8 +401,13 @@ Caret PageCanvas::shownCaret() const {
 void PageCanvas::measure() {
     const Geometry geometry(session_.layout().state());
     const auto [first, last] = visiblePages();
+    if (const std::optional<PageRect> picture = findSelectedPicture(); picture != picture_) {
+        picture_ = picture;
+        resizing_.reset();
+        viewport()->update();
+    }
     std::vector<PageRect> selected;
-    if (!composition_) // which takes the place of the selection
+    if (!composition_ && !picture_) // which takes the place of the selection
         selected = geometry.selectionRects(session_.editor().selection(), first, last);
     if (selected != selected_) {
         selected_ = std::move(selected);
@@ -490,6 +495,7 @@ void PageCanvas::paintEvent(QPaintEvent* event) {
     }
     const Selection& selection = session_.editor().selection();
     const bool hasCaret = composition_ ? composition_->isCaretShown : selection.anchor == selection.head;
+    drawPictureFrame(painter);
     if (dropAt_ || (isCaretOn_ && hasFocus() && hasCaret))
         drawCaret(painter);
     if (!gesture_.isActive())

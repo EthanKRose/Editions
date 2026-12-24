@@ -178,9 +178,10 @@ private slots:
         QStringList ids;
         for (const de::ActionRegistry::Entry& entry : window.registry().entries())
             ids += entry.id;
-        QCOMPARE(ids, QStringList({"quit", "undo", "redo", "cut", "copy", "paste", "pastePlain", "selectAll",
-                                   "zoomIn", "zoomOut", "actualSize", "insertImage", "bold", "italic",
-                                   "underline", "alignLeft", "alignCenter", "alignRight", "justify"}));
+        QCOMPARE(ids, QStringList({"quit",       "undo",        "redo",       "cut",     "copy",
+                                   "paste",      "pastePlain",  "selectAll",  "zoomIn",  "zoomOut",
+                                   "actualSize", "insertImage", "bold",       "italic",  "underline",
+                                   "alignLeft",  "alignCenter", "alignRight", "justify", "image"}));
     }
 
     void aLayoutThatFailsIsReported() {

@@ -1,5 +1,6 @@
 #include "app/new_images.h"
 
+#include "app/one_step.h"
 #include "core/commands/images.h"
 #include "platform/image_decoder.h"
 
@@ -45,27 +46,11 @@ Result<Image> newImage(std::vector<std::byte> bytes, const ImageRoom& room) {
 }
 
 Result<Transaction> insertAll(const EditContext& context, const std::vector<Image>& images) {
-    Result<Transaction> all = insertImage(context, images.front());
-    Document document = context.document;
-    Transaction last = all.ok() ? all.value() : Transaction();
-    for (std::size_t i = 1; i < images.size() && all.ok(); ++i) {
-        Result<Document> next = applyToCopy(document, last);
-        if (!next.ok())
-            return next.error();
-        document = std::move(next).value();
-        const Selection behind = last.selectionAfter.value_or(context.selection);
-        Result<Transaction> made =
-            insertImage({document, behind, context.tracking, context.author, context.clock, context.ids,
-                         context.typingProps, context.wallClock},
-                        images[i]);
-        if (!made.ok())
-            return made.error();
-        last = std::move(made).value();
-        Transaction& result = all.value();
-        result.steps.insert(result.steps.end(), last.steps.begin(), last.steps.end());
-        result.selectionAfter = last.selectionAfter;
-    }
-    return all;
+    std::vector<Command> commands;
+    commands.reserve(images.size());
+    for (const Image& image : images)
+        commands.emplace_back([&image](const EditContext& now) { return insertImage(now, image); });
+    return inOneStep(context, commands);
 }
 
 // X11 names the format that a program offers. Then the general one means that Qt decodes that itself, with
