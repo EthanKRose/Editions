@@ -23,7 +23,9 @@ jobs:
       matrix:
         include:
           - {name: macos, os: macos-26, arch: clang_64, cxx: clang++, preset: debug, release: true}
-          - {name: windows, os: windows-2025, arch: win64_msvc2022_64, cxx: cl, preset: debug, release: true}
+          - {name: windows, os: windows-2025, arch: win64_msvc2022_64, cxx: cl, preset: debug}
+          # A job of its own, as both together take longer than the limit.
+          - {name: windows-release, os: windows-2025, arch: win64_msvc2022_64, cxx: cl, release: true}
           - {name: linux, os: ubuntu-24.04, arch: linux_gcc_64, cxx: g++, preset: debug, release: true}
           - {name: linux-sanitizers, os: ubuntu-24.04, arch: linux_gcc_64, cxx: clang++, preset: asan}
           - {name: linux-threads, os: ubuntu-24.04, arch: linux_gcc_64, cxx: clang++, preset: tsan}

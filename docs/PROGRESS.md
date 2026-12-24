@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, planned in `docs/plans/M3.md`. M2 is finished and tagged `m2`.
-**Current task:** M3.6 and M3.7, toolbar, dialogs, lists, find and replace. M3.1 to M3.5 are written; the 8 findings of the review of M3.5 are fixed, and a second review checks the fixes
+**Current task:** a small round of fixes for pictures (two findings of the second review, two failures on Linux), then M3.8 and M3.9, table, header and page setup controls. M3.1 to M3.7 are written; the review of M3.6 and M3.7 is running
 **Last verified commit:** a244ada (end of M2; CI run 51338550660, all six jobs)
-**Next action:** M3.6 with M3.7, then M3.8 with M3.9, on the branch `m3-everyday-formatting`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
+**Next action:** M3.8 with M3.9, then M3.10, on the branch `m3-everyday-formatting`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
 
 ## M2: editing on a page
 
@@ -103,6 +103,9 @@ The milestone review confirmed 8 minor findings. All are fixed.
 - At 400% zoom on a sharp screen a key takes 12 to 18 ms (p95, offscreen), over 16 in some runs: the page is wider than the window, so most keys scroll sideways and all of the window is painted again. Keeping the picture in tiles would solve it. Decide in M8.
 - WebP pictures show only where Qt has its `qtimageformats` plugin; the Homebrew Qt here has not. To decide with the installers (M8).
 - Colour profiles of pictures are not converted: photos in Display P3 look slightly duller.
+- A search cannot be stopped half way, so closing a window can wait for one: 31 ms on 100 pages. Replace All of 29,000 matches takes 0.16 s.
+- The font dialog has no hidden text or letter spacing, and borders have no field for their distance to the text.
+- The thread check (`tsan`) does not run the threads of the search and of the toolbar.
 - A picture in a header cannot be selected by a click until headers can be edited (M3.9).
 - A section that starts on an even or odd page starts on the next page; no empty page is put in.
 - A page number in a repeated header row of a table is that of the first page of the table.
@@ -114,8 +117,6 @@ The milestone review confirmed 8 minor findings. All are fixed.
 - With tracking on: Enter, formatting of the new paragraph mark, another author, Enter again, and reject all leaves the new formatting on the mark (property seed 117011196). Tracking cannot be turned on before M6; fix it there.
 - With tracking on, text that an input method puts beside a selection, which it replaces as well, can be in another paragraph or look different once accepted than without tracking. Cause: `insertComposed` joins two edits, and the second does not see what the paragraphs will be. Tracking cannot be turned on before M6; fix it there. Until then the accept law leaves out the generator command "input method beside a selection" (seeds 20261612 and 20261415). The command "input method" can meet it too, rarely (seeds 106005154, 107017438, 112015381 and 122416165).
 - Beyond about 500 pages, an edit that moves all lines shapes again, on the worker, what does not fit in the line store: 0.5 s on 902 pages.
-- Undo that gives back a selection out of sight does not scroll there. To do in M3.6.
-- After a command over a long selection, seen far down in the document, the highlight is missing until the worker is done: 0.25 s on 82 pages, 1.3 s on 443. To do in M3.6.
 - Over the key budget: a paragraph of 100,000 letters (44 ms a key; SPEC 7.10 allows it), and a document all in 28 points at 400% on a Retina screen (52 ms). High zoom on sharp screens under Windows and Linux is not measured.
 - The slowest paste that is allowed, 2 million characters that change direction all the time, takes 6 s and 1 GB. A formatted paste between two windows of the app has no limit.
 - Linux CI does not run 18 results of `input_method_test`, which need Qt's private headers; macOS and Windows do.

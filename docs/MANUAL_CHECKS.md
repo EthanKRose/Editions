@@ -20,3 +20,7 @@ Things only Ethan can check. Each entry says what to do and what should happen. 
 | M3 | Cmd+Ctrl+Shift+4, take a part of the screen, Cmd+V in Editions | The picture is there within a second, and typing goes on meanwhile | |
 | M3 | Drag two photos from Finder onto the page. Then Cmd+Z | A caret shows where they will go; both go in; one undo removes both | |
 | M3 | Click a photo, drag a corner, then a side. Drag again and press Esc | The corner keeps the proportion, the side does not; Esc leaves the size as it was | |
+| M3 | System Settings, Appearance, Dark. Look at the toolbar, and at Format, Paragraph | All icons and the boxes to check are easy to see | |
+| M3 | Set a word in bold and red, press the paint brush in the toolbar, drag over another word | The other word looks the same; the next drag only selects | |
+| M3 | Cmd+F, type a word in Japanese or Chinese with its input method, press Return | The word appears once in the box; Return goes to the first match | |
+| M3 | Turn on VoiceOver (Cmd+F5) and go through the toolbar, the font dialog and the find bar | Each control says its name and state | |

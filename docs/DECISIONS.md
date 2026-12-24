@@ -102,5 +102,8 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-23 | The app sets `QT_NO_GUI_THREADPOOL` | Qt splits large pictures over threads of its own, which our thread check cannot follow and which take cores from typing; decoding took no longer without. The variable is not documented: check it at each Qt update |
 | 2026-12-23 | If a program offers text and a picture, paste takes the text; copied files go before both | A spreadsheet offers both, and its text is what is wanted; Finder offers the names of files as text |
 | 2026-12-24 | At most 100 scans of a JPEG are read | Programs write about ten; a small file with 10,000 took 6 s |
+| 2026-12-24 | Typing in the find bar moves no selection; Enter goes to the next match. Replace without a selected match goes to the next one | Nothing is changed that the user has not seen |
+| 2026-12-24 | Replace All also changes matches in footnotes, which are not shown before M5; the bar says how many are not shown | A partial replacement would be found out too late |
+| 2026-12-24 | The icons are drawn by our own code | No license to keep track of, sharp at each scale, and right in light and dark mode |
 | 2026-12-23 | Shift does nothing while a picture is resized | What Word does could not be checked |
 | 2026-12-23 | Two times stay over the 16 ms for now: some keys in a fitted table of 1,600 rows, and keys at 400% zoom | They are rare and exceed it by a few ms; a real cure is a larger change to painting or threads. M8 decides, with measurements in a real window |
