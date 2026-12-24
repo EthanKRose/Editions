@@ -78,7 +78,7 @@ Result<OpcPackage> OpcPackage::readParts(ByteSource& source, const Limits& limit
         return entries.error();
 
     OpcPackage package;
-    if (const auto done = package.addEntries(std::move(entries).value()); !done)
+    if (const auto done = package.addEntries(std::move(entries).value(), cancel); !done)
         return done.error();
     if (const auto done = package.readTypes(limits, cancel); !done)
         return done.error();
@@ -89,10 +89,13 @@ Result<OpcPackage> OpcPackage::readParts(ByteSource& source, const Limits& limit
     return package;
 }
 
-Result<void> OpcPackage::addEntries(std::vector<ZipEntry> entries) {
+Result<void> OpcPackage::addEntries(std::vector<ZipEntry> entries, const CancelToken& cancel) {
     bool hasTypes = false;
     for (ZipEntry& entry : entries) {
-        const bool isFolder = entry.name.ends_with('/') && entry.packedSize == 0;
+        std::uint64_t unpacked = 0;
+        const bool isFolder = entry.name.ends_with('/') && checkEntry(entry, 0, unpacked, cancel).ok();
+        if (cancel.stop_requested())
+            return cancelledError();
         auto key = partKey(std::string_view(entry.name).substr(0, entry.name.size() - (isFolder ? 1 : 0)));
         if (!key)
             return refused("the file has a part with a name that is not allowed", entry.name);

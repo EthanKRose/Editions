@@ -75,7 +75,7 @@ public:
 
 private:
     static Result<OpcPackage> readParts(ByteSource& source, const Limits& limits, const CancelToken& cancel);
-    Result<void> addEntries(std::vector<ZipEntry> entries);
+    Result<void> addEntries(std::vector<ZipEntry> entries, const CancelToken& cancel);
     Result<void> readTypes(const Limits& limits, const CancelToken& cancel);
     Result<void> checkParts(const Limits& limits, const CancelToken& cancel);
     Result<void> readAllRelationships(const Limits& limits, const CancelToken& cancel);

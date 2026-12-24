@@ -205,7 +205,21 @@ TEST_CASE("harmful names of parts are refused") {
 TEST_CASE("folders in the archive are no parts, but their names count") {
     Entries entries = smallPackage();
     entries.push_back({"word/", ""});
-    CHECK(open(entries).value().parts().size() == 5);
+    {
+        const auto package = open(entries);
+        REQUIRE(package.ok());
+        CHECK(package.value().parts().size() == 5);
+    }
+    // Java deflates also nothing, which takes two bytes.
+    entries.back() = {"word/", std::string("\x03\0", 2), 8, 0, 0, 0};
+    CHECK(problemOf(entries).empty());
+    {
+        const auto package = open(entries);
+        REQUIRE(package.ok());
+        CHECK(package.value().parts().size() == 5);
+    }
+    entries.back() = {"word/", "\x4B\x04", 8, 0, 0, 0}; // damaged, so nobody knows what it holds
+    CHECK(mentions(problemOf(entries), "name"));
     entries.back() = {"../word/", ""};
     CHECK(mentions(problemOf(entries), "name"));
     entries.back() = {"word/", "hidden"};
