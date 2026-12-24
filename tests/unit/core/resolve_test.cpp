@@ -473,6 +473,19 @@ TEST_CASE("an anchor does not move into an inserted table that may go again") {
     CHECK(editor.document().anchors->anchors()[0].start == Position{{7}, 0});
 }
 
+TEST_CASE("the deleted end of the cell before does not take an anchor out of its cell or into a table") {
+    // T1 row2 cell3 {-a-}4 cell5 {-b-}6 T7 row8 cell9 {y}10 {z}11 {}12
+    AnchorPayload payload;
+    payload.xml = emptyOf<OpaqueXml>();
+    Document document = parse(u"T({-a-}-|{-b-}- T(+{+y+}+) {z}) {}").document;
+    const Anchor range{{9}, AnchorKind::OpaqueRange, {{6}, 0}, {{6}, 1}};
+    document.anchors = ref(AnchorTable({AnchorRecord{range, ref(std::move(payload))}}));
+    Editor editor(document);
+    REQUIRE(editor.run(resolveRevisions(editor.context(), deletions(), Resolution::Accept)).ok());
+    CHECK(print(editor.document(), {}) == "T({} | T(+{+y+}+) {z}) {}");
+    CHECK(editor.document().anchors->anchors()[0].start == Position{{11}, 0});
+}
+
 TEST_CASE("an anchor that ends in an inserted table stays around what is left of its range") {
     const auto at = [](std::uint64_t block, std::uint32_t offset) { return Position{{block}, offset}; };
     using Ends = std::pair<Position, Position>;

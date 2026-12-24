@@ -82,9 +82,26 @@ std::uint32_t lengthOf(const Paragraph& paragraph) {
     return static_cast<std::uint32_t>(paragraph.text.size());
 }
 
-// SPEC 5.2, read off the flat lists: from the removed paragraph step by step back to one that is still there,
-// or else forward to one. If there is none, the start of the story; without a story nowhere.
-Position expectedFallback(const Flat& before, const Flat& after, BlockId removed) {
+// The cells and containers around each paragraph, the innermost first.
+using Containers = std::map<BlockId, std::vector<BlockId>>;
+Containers containersIn(const Document& document) {
+    Containers result;
+    for (const Ref<Story>& story : document.stories->all())
+        eachNode(story->blocks, [&]([[maybe_unused]] const auto& node) {
+            if constexpr (requires { node->children; })
+                eachNode(node->children, [&]([[maybe_unused]] const auto& inner) {
+                    if constexpr (std::is_same_v<decltype(inner), const Ref<Paragraph>&>)
+                        result[inner->id].insert(result[inner->id].begin(), node->id);
+                });
+        });
+    return result;
+}
+
+// Read off the flat lists: from the removed paragraph step by step back to one that is still there, or else
+// forward to one, first only among those in the same cell or container, then in the one around that, and last
+// in the story. If there is none, the start of the story; without a story nowhere.
+Position expectedFallback(const Flat& before, const Flat& after, const Containers& containers,
+                          BlockId removed) {
     for (const auto& [story, old] : before) {
         const std::size_t index = indexIn(old, removed);
         if (index == old.size())
@@ -93,12 +110,25 @@ Position expectedFallback(const Flat& before, const Flat& after, BlockId removed
         if (found == after.end())
             return {};
         const std::vector<Ref<Paragraph>>& now = found->second;
-        for (std::size_t i = index; i-- > 0;)
-            if (const std::size_t there = indexIn(now, old[i]->id); there < now.size())
-                return {now[there]->id, lengthOf(*now[there])};
-        for (std::size_t i = index + 1; i < old.size(); ++i)
-            if (indexIn(now, old[i]->id) < now.size())
-                return {old[i]->id, 0};
+        std::vector<BlockId> around;
+        if (const auto own = containers.find(removed); own != containers.end())
+            around = own->second;
+        around.emplace_back(); // the story
+        for (const BlockId container : around) {
+            const auto isLeft = [&](std::size_t i) {
+                const auto its = containers.find(old[i]->id);
+                const bool isInside = container == BlockId{} ||
+                                      (its != containers.end() &&
+                                       std::ranges::find(its->second, container) != its->second.end());
+                return isInside && indexIn(now, old[i]->id) < now.size();
+            };
+            for (std::size_t i = index; i-- > 0;)
+                if (isLeft(i))
+                    return {old[i]->id, lengthOf(*now[indexIn(now, old[i]->id)])};
+            for (std::size_t i = index + 1; i < old.size(); ++i)
+                if (isLeft(i))
+                    return {old[i]->id, 0};
+        }
         return {now.front()->id, 0};
     }
     return {};
@@ -108,11 +138,12 @@ Position expectedFallback(const Flat& before, const Flat& after, BlockId removed
 // children it was in. Then it is at the fallback: the named one if there is one.
 void checkDeleted(const Shadow& before, const Places& after, const Mapping& mapping, const Ids& gone,
                   const Ids& came, const Flat& flatBefore, const Flat& flatAfter,
-                  std::optional<Position> named) {
+                  const Containers& containers, std::optional<Position> named) {
     for (const auto& [block, units] : before) {
         if (gone.contains(block) && !came.contains(block)) {
             INFO("removed block " << block.value);
-            const Mapped expected{named ? *named : expectedFallback(flatBefore, flatAfter, block), true};
+            const Mapped expected{named ? *named : expectedFallback(flatBefore, flatAfter, containers, block),
+                                  true};
             for (const std::size_t offset : {std::size_t{0}, units.size()}) {
                 const Position position{block, static_cast<std::uint32_t>(offset)};
                 REQUIRE(mapping.map(position, Gravity::Before) == expected);
@@ -347,9 +378,9 @@ TEST_CASE("random steps do what a plain model does, map every unit and undo exac
             }
             checkOrder(flatAfter, flatBefore, mapping.inverted(), random);
             checkDeleted(oldShadow, after, mapping, steps.replaced, steps.added, flatBefore, flatAfter,
-                         steps.fallback);
+                         containersIn(oldDocument), steps.fallback);
             checkDeleted(steps.shadow, before, mapping.inverted(), steps.added, steps.replaced, flatAfter,
-                         flatBefore, {});
+                         flatBefore, containersIn(document), {});
 
             whole.append(mapping);
             history.push_back(applied.value());

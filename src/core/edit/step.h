@@ -119,7 +119,8 @@ struct ReplaceChildren {
     Children newChildren = {};
     // Where positions in all removed blocks go: a place in the same story after the step. Empty: for each
     // removed paragraph the end of the nearest one before it, in the old order, that is still there, or else
-    // the start of the nearest one after it. So positions keep their order if the remaining paragraphs do.
+    // the start of the nearest one after it. Those in the same cell, Wrapper or FieldBlock come first, then
+    // those in the one around that, and so on. So positions keep their order if the remaining paragraphs do.
     // If none remains, the start of the story's first paragraph; if there is none, Position{}.
     std::optional<Position> fallback = {};
 };

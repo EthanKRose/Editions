@@ -159,27 +159,22 @@ TEST_CASE("attributes must be those of the node's kind, and none may be missing"
 TEST_CASE("blocks are inserted, replaced and removed in every kind of parent, and undo is exact") {
     struct Parent {
         ParentId id = {};
-        std::uint64_t first = 0;             // the paragraph it starts with
-        std::optional<Position> before = {}; // the end of the one before that in the story
+        std::uint64_t first = 0; // the paragraph it starts with
     };
-    const std::vector<Parent> parents{{StoryId{1}, 1, {}},
-                                      {StoryId{2}, 18, {}},
-                                      {BlockId{6}, 7, Position{{5}, 1}},
-                                      {BlockId{11}, 12, Position{{10}, 3}},
-                                      {BlockId{14}, 15, Position{{13}, 4}}};
-    for (const auto& [parent, first, before] : parents) {
+    const std::vector<Parent> parents{
+        {StoryId{1}, 1}, {StoryId{2}, 18}, {BlockId{6}, 7}, {BlockId{11}, 12}, {BlockId{14}, 15}};
+    for (const auto& [parent, first] : parents) {
         Document d = sample();
         const Document original = d;
         const Applied inserted = apply(d, insert(parent, 0, list(withId(30, p(u"x")), withId(31, p(u"y")))));
         CHECK(paragraph(d, 30).text == u"x");
         checkMap(inserted, {{first}, 1}, {{first}, 1});
-        checkBack(inserted, {{31}, 1}, before.value_or(Position{{first}, 0}), true);
+        checkBack(inserted, {{31}, 1}, {{first}, 0}, true); // not out of the parent
 
         apply(d, ReplaceChildren{parent, 1, 1, list(withId(32, p(u"z"))), {}});
         CHECK_FALSE(paragraphsOf(d).contains({31}));
         const Applied removed = apply(d, remove(parent, 0));
-        const Position fallback = before.value_or(Position{{32}, 0});
-        checkMap(removed, {{30}, 1}, fallback, fallback, true);
+        checkMap(removed, {{30}, 1}, {{32}, 0}, {{32}, 0}, true);
         apply(d, remove(parent, 0));
         CHECK(d == original);
     }
@@ -253,7 +248,8 @@ TEST_CASE("rows and cells are inserted, removed and replaced") {
     CHECK(get<Table>(body(d), 1).rows.empty());
 }
 
-TEST_CASE("the fallback is the nearest paragraph in the story, before the removed children if there is one") {
+TEST_CASE(
+    "the fallback is the nearest paragraph in the container, before the removed children if there is one") {
     // 1 opaque, 2 table(3 row(4 cell(5, 6))), 7 opaque, 8 text, 9 wrapper(10, 11), 12; story 2: 13
     const Document d = doc(opaque(), table(row(cell(p(u"aa"), p(u"b")))), opaque(), p(u"text"),
                            wrapper(p(u"cc"), p(u"d")), p(u"end"), story(StoryKind::Header, p(u"header")));
@@ -263,16 +259,78 @@ TEST_CASE("the fallback is the nearest paragraph in the story, before the remove
         CHECK(mapped.deleted);
         return mapped.pos;
     };
-    CHECK(goesTo(remove(bodyId, 3), {8}) == Position{{6}, 1});      // over an opaque block, into a cell
-    CHECK(goesTo(remove(bodyId, 1), {6}) == Position{{8}, 0});      // nothing before: over the opaque one
-    CHECK(goesTo(remove(bodyId, 0, 4), {8}) == Position{{10}, 0});  // into a container
-    CHECK(goesTo(remove(BlockId{9}, 0), {10}) == Position{{8}, 4}); // out of one
-    CHECK(goesTo(remove(BlockId{4}, 0), {5}) == Position{{6}, 0});  // nothing before in the whole story
-    CHECK(goesTo(remove(BlockId{2}, 0), {6}) == Position{{8}, 0});  // out of a table
-    CHECK(goesTo(remove(bodyId, 5), {12}) == Position{{11}, 1});    // the last one inside
+    CHECK(goesTo(remove(bodyId, 3), {8}) == Position{{6}, 1});       // over an opaque block, into a cell
+    CHECK(goesTo(remove(bodyId, 1), {6}) == Position{{8}, 0});       // nothing before: over the opaque one
+    CHECK(goesTo(remove(bodyId, 0, 4), {8}) == Position{{10}, 0});   // into a container
+    CHECK(goesTo(remove(BlockId{9}, 0), {10}) == Position{{11}, 0}); // not out of one with others in it
+    CHECK(goesTo(remove(BlockId{4}, 0), {5}) == Position{{6}, 0});   // nothing before in the whole story
+    CHECK(goesTo(remove(BlockId{2}, 0), {6}) == Position{{8}, 0});   // out of a table
+    CHECK(goesTo(remove(bodyId, 5), {12}) == Position{{11}, 1});     // the last one inside
     const Block fresh = withId(30, wrapper(*withId(31, p(u"new"))));
     CHECK(goesTo(ReplaceChildren{bodyId, 1, 1, list(fresh), {}}, {5}) == Position{{8}, 0}); // not a new one
     CHECK(goesTo(ReplaceChildren{bodyId, 5, 1, list(fresh), {}}, {12}) == Position{{11}, 1});
+}
+
+TEST_CASE("positions of removed paragraphs stay in their cell or container while a paragraph is left there") {
+    // 1 "a", 2 table(3 row(4 cell(5 table(6 row(7 cell(8 "b"))), 9 "c"), 10 cell(11 "d", 12 "e"))),
+    // 13 wrapper(14 table(15 row(16 cell(17 "f"))), 18 "g"), 19
+    const Document d =
+        doc(p(u"a"), table(row(cell(table(row(cell(p(u"b")))), p(u"c")), cell(p(u"d"), p(u"e")))),
+            wrapper(table(row(cell(p(u"f")))), p(u"g")), p());
+    const Table& outer = get<Table>(body(d), 1);
+    const auto with = [&outer](std::vector<Block> first, std::vector<Block> second) {
+        Table result = outer;
+        Row line = *outer.rows.at(0);
+        for (std::size_t i = 0; i < 2; ++i) {
+            Cell changed = *line.cells.at(i);
+            changed.children = BlockList(i == 0 ? first : second);
+            line.cells.at(i) = ref(std::move(changed));
+        }
+        result.rows.at(0) = ref(std::move(line));
+        return Block(ref(std::move(result)));
+    };
+    const BlockList& one = outer.rows.at(0)->cells.at(0)->children;
+    const BlockList& other = outer.rows.at(0)->cells.at(1)->children;
+    {
+        // What is before the cells, or in the one before, is nearer in the old order.
+        Document copy = d;
+        const Applied done =
+            apply(copy, ReplaceChildren{bodyId, 1, 1, list(with({one.at(1)}, {other.at(1)}))});
+        checkMap(done, {{8}, 1}, {{9}, 0}, {{9}, 0}, true);
+        checkMap(done, {{11}, 1}, {{12}, 0}, {{12}, 0}, true);
+        checkMap(done, {{12}, 1}, {{12}, 1});
+    }
+    {
+        // Only one cell is changed: what is around it is not in the step.
+        Document copy = d;
+        const Applied done = apply(copy, remove(BlockId{10}, 0));
+        checkMap(done, {{11}, 1}, {{12}, 0}, {{12}, 0}, true);
+    }
+    {
+        // A cell where none of its paragraphs is left counts as the place of its table.
+        Document copy = d;
+        const Applied done = apply(
+            copy, ReplaceChildren{bodyId, 1, 1, list(with({withId(30, p())}, {other.at(0), other.at(1)}))});
+        checkMap(done, {{9}, 1}, {{1}, 1}, {{1}, 1}, true);
+    }
+    {
+        Document copy = d;
+        const Applied done = apply(copy, remove(BlockId{13}, 0));
+        checkMap(done, {{17}, 1}, {{18}, 0}, {{18}, 0}, true);
+    }
+    {
+        // Backwards, new ones stay in theirs too.
+        Document copy = d;
+        const Applied done =
+            apply(copy, ReplaceChildren{bodyId, 1, 1,
+                                        list(with({one.at(0), one.at(1)},
+                                                  {withId(30, p(u"new")), other.at(0), other.at(1)}))});
+        checkBack(done, {{30}, 1}, {{11}, 0}, true);
+    }
+    // A named fallback is taken as it is.
+    Document copy = d;
+    const Applied named = apply(copy, ReplaceChildren{BlockId{13}, 0, 1, {}, Position{{1}, 1}});
+    checkMap(named, {{17}, 1}, {{1}, 1}, {{1}, 1}, true);
 }
 
 TEST_CASE("each removed paragraph falls back to its own nearest surviving one, so ranges keep their order") {
@@ -376,7 +434,7 @@ TEST_CASE("blocks that are rebuilt in place keep their positions, as far as thei
     checkMap(done, {{4}, 11}, {{4}, 6});
     checkIdentity(done, {5}, 5);
     checkMap(done, {{6}, 2}, {{5}, 14}, {{5}, 14}, true); // 5 was before it, with a shorter text
-    checkBack(done, {{30}, 1}, {{1}, 1}, true);
+    checkBack(done, {{30}, 1}, {{5}, 0}, true);           // inside: 5 is the next one there
     checkBack(done, {{4}, 6}, {{4}, 6}, false);
     checkBack(done, {{5}, 5}, {{5}, 5}, false);
     checkBack(done, {{5}, 9}, {{5}, 5}, true);

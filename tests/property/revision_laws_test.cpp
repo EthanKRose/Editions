@@ -595,6 +595,48 @@ EditCommand leavingHeaders(const EditCommand& edit) {
     return result;
 }
 
+// --- Anchors
+
+// Which old anchor has fewer ends than before in a cell, content control or contents list that is still
+// there. Which end it is does not count: ends that a step reverses are swapped (SPEC 6.1).
+std::string strayed(const Document& before, const Document& after) {
+    const auto around = [](const Document& document, const Anchor& anchor) {
+        std::multiset<BlockId> result; // each once for each end in it
+        for (const Position end : {anchor.start, anchor.end}) {
+            const std::optional<BlockPath> path = findNode(document, end.block);
+            for (std::size_t i = 0; path && i < path->levels.size(); ++i)
+                std::visit(
+                    [&result](const auto& node) {
+                        if constexpr (holdsBlocks<std::remove_cvref_t<decltype(*node)>>)
+                            result.insert(node->id);
+                    },
+                    path->levels[i].node);
+        }
+        return result;
+    };
+    for (const Anchor& old : before.anchors->anchors()) {
+        const std::optional<AnchorRecord> now = after.anchors->find(old.id);
+        if (!now || now->anchor == old)
+            continue;
+        const std::multiset<BlockId> was = around(before, old), is = around(after, now->anchor);
+        for (const BlockId id : was)
+            if (is.count(id) < was.count(id) && findNode(after, id))
+                return "anchor " + std::to_string(old.id.value) + " left block " + std::to_string(id.value);
+    }
+    return {};
+}
+
+EditCommand keepingAnchors(const EditCommand& edit) {
+    EditCommand result = edit;
+    result.act = [act = edit.act](Session& session, const Choices& choices) {
+        const Document before = session.editor.document();
+        act(session, choices);
+        if (const std::string wrong = strayed(before, session.editor.document()); !wrong.empty())
+            session.fail(wrong);
+    };
+    return result;
+}
+
 // --- Resolving in parts
 
 // Calls visit(author, kind, node) for every tracked change; the section at the end has no node.
@@ -989,6 +1031,30 @@ TEMPLATE_TEST_CASE_SIG("resolving in parts ends without revisions and takes only
         return result;
     });
     for (const char* command : {"insert marked blocks", "resolve some", "resolve in parts", "resolve all"})
+        CHECK(effects.contains(command));
+}
+
+TEMPLATE_TEST_CASE_SIG("an anchor stays in its cell or container while that is there", "",
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
+    const auto effects = runSequences(part, true, false, 40, [](const Document& /*start*/) {
+        Commands result = editsWithout({"undo", "redo"}); // these put back what was
+        result.push_back({"insert marked blocks", 25, [](Session& session, const Choices& choices) {
+                              MarkedBlocks(session, choices).insert();
+                          }});
+        result.push_back({"resolve all", 10, [](Session& session, const Choices& choices) {
+                              resolve(session, {},
+                                      choices.pick(0, 2) == 0 ? Resolution::Accept : Resolution::Reject);
+                          }});
+        for (EditCommand& command : result) {
+            if (command.name == "select cells")
+                command.weight = 40;
+            else if (command.name == "delete" || command.name.starts_with("paste"))
+                command.weight = 15;
+            command = keepingAnchors(command);
+        }
+        return result;
+    });
+    for (const char* command : {"insert marked blocks", "select cells", "delete", "paste", "resolve all"})
         CHECK(effects.contains(command));
 }
 

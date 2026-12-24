@@ -1,21 +1,26 @@
+#include "core/commands/cell_selection.h"
 #include "core/commands/draft.h"
 #include "core/commands/format.h"
 #include "core/commands/resolve_revisions.h"
 #include "core/commands/slice.h"
 #include "core/commands/tables.h"
 #include "core/commands/text.h"
+#include "core/edit/block_path.h"
 #include "support/commands.h"
 #include "support/slices.h"
 #include "support/tracked_commands.h"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 // A selection over several cells of a table means whole cells, those that
 // layout shows as selected (SPEC 5.5).
@@ -61,6 +66,28 @@ Document withMerge(const Document& document, std::size_t column) {
         table.rows.at(i) = ref(row);
     }
     return withBody(document, body(document).replace(0, ref(table)));
+}
+
+bool isIn(const Document& document, BlockId paragraph, BlockId cell) {
+    const std::optional<BlockPath> path = findNode(document, paragraph);
+    return path && std::ranges::any_of(path->levels, [cell](const BlockPath::Level& level) {
+               const auto* held = std::get_if<Ref<Cell>>(&level.node);
+               return held && (*held)->id == cell;
+           });
+}
+BlockId selectedCellAround(const Document& document, const SelectedCells& selected, BlockId paragraph) {
+    for (const Ref<Cell>& cell : selected.cells)
+        if (isIn(document, paragraph, cell->id))
+            return cell->id;
+    return {};
+}
+// Whether nothing but an empty paragraph is in the cell.
+bool isEmptied(const Document& document, BlockId cell) {
+    const std::optional<BlockPath> path = findNode(document, cell);
+    const auto* held = path ? std::get_if<Ref<Cell>>(&path->levels.front().node) : nullptr;
+    const BlockList children = held ? (*held)->children : BlockList();
+    const auto* only = children.size() == 1 ? std::get_if<Ref<Paragraph>>(&children.at(0)) : nullptr;
+    return only && (*only)->text.empty();
 }
 
 } // namespace
@@ -125,6 +152,57 @@ TEST_CASE("tracked: the text of selected cells is marked as deleted") {
     // A whole paragraph brings its look into what is empty without tracking.
     checkTracked(u"T({[a} {b}|{c]}) {}", paste(u"H{[x]}"), u"T({-a-}- H{-b-+x^+}p|{-c-}) {}");
     checkTracked(u"T({a[} {b}|T({x}) {y]}|{k}) {}", backspace, u"T({^-a-}- {-b-}|T(-{-x-}-) {-y-}|{k}) {}");
+}
+
+TEST_CASE("an anchor in cells that are emptied or filled stays in its cell") {
+    const std::initializer_list<std::u16string_view> starts{
+        u"{x} T({a}|T({b[}) {c}|T({]d} / {e}) {f}) {}", // tables before the paragraph that is left
+        u"{x} T({[a}|{b} {c}|T({d}) T({e}|{f}) {g} {]h}) {}", u"{x} T({[a} / T({b} / {c}) {d} / {]e}) {}",
+        u"{x} T({[a}|T(T({b}) {c}) {d}|{]e}) {}"};
+    const Command cells = paste(u"T({[1} / {2} / {]3}) {}");
+    for (const std::u16string_view text : starts) {
+        const Marked start = parse(text);
+        const SelectedCells selected =
+            selectedCells(start.document, start.selection).value_or(SelectedCells{});
+        REQUIRE(selected.cells.size() > 1);
+        for (const Command& command : {Command(forward), type(u"new"), paste(u"{[p} {q]}"), cells}) {
+            for (const BlockId id : paragraphsOf(selected)) {
+                for (const AnchorKind kind : {AnchorKind::Bookmark, AnchorKind::OpaqueRange}) {
+                    INFO("in paragraph " << id.value << " of " << print(start.document, start.selection));
+                    AnchorPayload payload;
+                    payload.name = kind == AnchorKind::Bookmark ? u"mark" : u"";
+                    payload.xml = emptyOf<OpaqueXml>();
+                    const Document document = withAnchor(start.document, kind, 7, {id, 0}, {id, 0}, payload);
+                    const BlockId cell = selectedCellAround(document, selected, id);
+                    std::optional<Position> plain;
+                    for (const bool isTracking : {false, true}) {
+                        Editor editor(document);
+                        editor.setTracking(isTracking);
+                        editor.setAuthor(u"Ann");
+                        REQUIRE(editor.setSelection(start.selection).ok());
+                        const Transaction made = command(editor.context());
+                        REQUIRE(editor.run(made).ok());
+                        REQUIRE(editor.run(resolveRevisions(editor.context(), {}, Resolution::Accept)).ok());
+                        const Document after = editor.document();
+                        const Anchor anchor = after.anchors->find({7}).value_or(AnchorRecord{}).anchor;
+                        CHECK(isIn(after, anchor.start.block, cell));
+                        CHECK(isIn(after, anchor.end.block, cell));
+                        // Behind deleted text new text comes after an anchor (SPEC 6.5), so only the place in
+                        // emptied cells is the same.
+                        if (isTracking && isEmptied(after, cell))
+                            CHECK(plain == anchor.start);
+                        plain = anchor.start;
+                        while (editor.undo()) {
+                        }
+                        CHECK(editor.document() == document);
+                        while (editor.redo()) {
+                        }
+                        CHECK(editor.document() == after);
+                    }
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE("text of an input method in the place of cells takes away these cells only") {

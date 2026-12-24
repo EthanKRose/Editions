@@ -2,6 +2,7 @@
 
 #include "core/commands/revisions.h"
 #include "core/edit/block_path.h"
+#include "core/edit/nearest_left.h"
 #include "core/model/walk.h"
 
 #include <algorithm>
@@ -385,15 +386,17 @@ BlockList ChangeResolver::list(const BlockList& blocks, bool mustStart) {
 
 // --- Documents
 
-// Places in paragraphs that are gone go to the end of the nearest paragraph before them that is left, or else
-// to the start of the nearest one after them, as with a ReplaceChildren. A paragraph that went because it was
-// empty only does so if the end before it goes as well: then one deletion reaches over both, and what was in
-// it is where that began. Else what was in it is before the next block, where ListBuilder put it.
+// Places in paragraphs that are gone go where NearestLeft says, as with a ReplaceChildren. A paragraph that
+// went because it was empty only does so if the end before it, in the same cell or container, goes as well:
+// then one deletion reaches over both, and what was in it is where that began. Else what was in it is before
+// the next block, where ListBuilder put it.
 void ChangeResolver::placeGone(const BlockList& blocks) {
-    std::optional<Position> before; // the end of the last paragraph, or what stands for it
+    NearestLeft nearest;
+    std::vector<std::pair<BlockId, std::size_t>> places;
     bool isEndGoing = false;
-    std::vector<BlockId> waiting, gone;
-    walk(blocks, [&](BlockId id, const Paragraph* paragraph) {
+    std::vector<BlockId> gone;
+    walk(blocks, [&](BlockId id, const Paragraph* paragraph, std::size_t depth) {
+        nearest.at(depth);
         if (!paragraph)
             return;
         const bool isLost = lost_.contains(id);
@@ -402,21 +405,19 @@ void ChangeResolver::placeGone(const BlockList& blocks) {
         else
             for (const BlockId each : std::exchange(gone, {}))
                 next_.emplace(each, id);
-        if (isLost && !before) {
-            waiting.push_back(id);
-        } else if (before && (isLost || (isEndGoing && removed_.contains(id)))) {
-            instead_.emplace(id, *before);
-        } else {
-            for (const BlockId each : std::exchange(waiting, {}))
-                instead_.emplace(each, Position{id, 0});
-            before = Position{id, static_cast<std::uint32_t>(paragraph->text.size())};
-        }
+        if (isLost || (isEndGoing && nearest.hasBefore() && removed_.contains(id)))
+            places.emplace_back(id, nearest.gone());
+        else
+            nearest.left({id, 0}, {id, static_cast<std::uint32_t>(paragraph->text.size())});
         const ChangeScope::Taken end = scope_.takenAtEnd(*paragraph);
         isEndGoing = scope_.isReject() ? end.inserted : end.deleted;
     });
-    if (!blocks.empty())
-        for (const BlockId each : waiting) // the empty paragraph that is all there is now
-            instead_.emplace(each, Position{blockId(blocks.back()), 0});
+    if (places.empty())
+        return;
+    // Otherwise the empty paragraph that is all there is now.
+    const std::vector<Position> found = nearest.take({blockId(blocks.back()), 0});
+    for (const auto& [id, place] : places)
+        instead_.emplace(id, found[place]);
 }
 
 Position ChangeResolver::placeOf(Position old) const {

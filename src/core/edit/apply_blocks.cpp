@@ -1,5 +1,6 @@
 #include "core/edit/block_path.h"
 #include "core/edit/mapping.h"
+#include "core/edit/nearest_left.h"
 #include "core/edit/step.h"
 #include "core/model/walk.h"
 #include "core/text/legal_text.h"
@@ -107,6 +108,7 @@ struct Trace {
     BlockId id;
     bool isParagraph = false;
     std::uint32_t length = 0; // of a paragraph's text
+    std::size_t depth = 0;    // how many cells and containers among the changed nodes it is in
 };
 using Traces = std::vector<Trace>;
 
@@ -125,27 +127,27 @@ std::uint32_t lengthOf(const Paragraph& paragraph) {
 
 // Adds nodes that are in the document; for walk().
 auto traceInto(Traces& traces) {
-    return [&traces](BlockId id, const Paragraph* paragraph) {
-        traces.push_back({id, paragraph != nullptr, paragraph ? lengthOf(*paragraph) : 0});
+    return [&traces](BlockId id, const Paragraph* paragraph, std::size_t depth) {
+        traces.push_back({id, paragraph != nullptr, paragraph ? lengthOf(*paragraph) : 0, depth});
     };
 }
 
 // Adds a new node and all in it, or says what is wrong with it. Recurses with the nesting of blocks, which
 // importers and commands cap (SPEC 5.5, 8.6).
-template <class Node> Result<void> checkNew(const Ref<Node>& node, Traces& traces);
+template <class Node> Result<void> checkNew(const Ref<Node>& node, Traces& traces, std::size_t depth);
 
-Result<void> checkNew(const Block& block, Traces& traces) {
-    return std::visit([&traces](const auto& node) { return checkNew(node, traces); }, block);
+Result<void> checkNew(const Block& block, Traces& traces, std::size_t depth) {
+    return std::visit([&](const auto& node) { return checkNew(node, traces, depth); }, block);
 }
 
-template <class Nodes> Result<void> checkAllNew(const Nodes& nodes, Traces& traces) {
+template <class Nodes> Result<void> checkAllNew(const Nodes& nodes, Traces& traces, std::size_t depth = 0) {
     for (const auto& node : nodes)
-        if (const auto checked = checkNew(node, traces); !checked)
+        if (const auto checked = checkNew(node, traces, depth); !checked)
             return checked;
     return {};
 }
 
-template <class Node> Result<void> checkNew(const Ref<Node>& node, Traces& traces) {
+template <class Node> Result<void> checkNew(const Ref<Node>& node, Traces& traces, std::size_t depth) {
     if (!node)
         return invalid(BlockId{}, "a new node is missing");
     if (node->id == BlockId{})
@@ -162,17 +164,17 @@ template <class Node> Result<void> checkNew(const Ref<Node>& node, Traces& trace
             return checked;
         if (!fitsParagraph(node->text.size(), 0) || legalContent(node->text) != node->text)
             return invalid(node->id, "a new paragraph's text is too long or not legal");
-        traces.push_back({node->id, true, lengthOf(*node)});
+        traces.push_back({node->id, true, lengthOf(*node), depth});
         return {};
     } else {
-        traces.push_back({node->id});
+        traces.push_back({node->id, false, 0, depth});
         if constexpr (holdsBlocks<Node>)
             if (node->children.empty())
                 return invalid(node->id, "a new cell or container is empty");
         if constexpr (isLeaf<Node>)
             return {};
         else
-            return checkAllNew(childrenOf(*node), traces);
+            return checkAllNew(childrenOf(*node), traces, depth + (holdsBlocks<Node> ? 1 : 0));
     }
 }
 
@@ -214,42 +216,29 @@ struct Change {
     }
 };
 
-// The nearest paragraphs around the changed nodes, which are the same before and after the step.
+// Where positions go that find no place among the changed nodes, the same before and after the step.
 struct Surroundings {
-    std::optional<Position> before, after;
+    std::optional<Position> before; // the end of the nearest paragraph before, in the same list of blocks
+    std::optional<Position> after;  // if there is none, and none of the changed ones is left either
 };
 
-// The nodes on one side that the other side does not have. Positions in them go to the end of the nearest
-// paragraph before them, in the order of their own side, that both sides have, or else to the start of the
-// nearest one after them (SPEC 5.2). If there is none, the start of the other side is all that is left.
+// The nodes on one side that the other side does not have, and where positions in them go: as NearestLeft
+// says, in the order of their own side, to paragraphs that both sides have. If there is none, the start of
+// the other side is all that is left.
 Mapping::OneSided oneSided(const Change& side, const Change& other, const Surroundings& around) {
     Mapping::OneSided result;
-    const auto isShared = [&other](const Trace& node) { return node.isParagraph && other.find(node); };
-    std::optional<Position> fallback = around.before;
-    if (!fallback) {
-        const auto shared = std::ranges::find_if(side.inOrder, isShared);
-        const auto first = std::ranges::find_if(other.inOrder, &Trace::isParagraph);
-        if (shared != side.inOrder.end())
-            fallback = Position{shared->id, 0};
-        else if (around.after)
-            fallback = around.after;
-        else if (first != other.inOrder.end())
-            fallback = Position{first->id, 0};
-    }
-    result.fallbacks.push_back(fallback.value_or(Position{}));
-    bool isUsed = false; // whether a node has the last fallback
+    NearestLeft nearest(around.before);
     for (const Trace& node : side.inOrder) {
+        nearest.at(node.depth);
         const Trace* partner = other.find(node);
-        if (!partner) {
-            result.blocks.push_back({node.id, static_cast<std::uint32_t>(result.fallbacks.size() - 1)});
-            isUsed = true;
-        } else if (partner->isParagraph) {
-            if (isUsed)
-                result.fallbacks.emplace_back();
-            result.fallbacks.back() = {partner->id, partner->length};
-            isUsed = false;
-        }
+        if (!partner)
+            result.blocks.push_back({node.id, static_cast<std::uint32_t>(nearest.gone())});
+        else if (partner->isParagraph)
+            nearest.left({partner->id, 0}, {partner->id, partner->length});
     }
+    const auto first = std::ranges::find_if(other.inOrder, &Trace::isParagraph);
+    const Position start = first != other.inOrder.end() ? Position{first->id, 0} : Position{};
+    result.fallbacks = nearest.take(around.after.value_or(start));
     std::ranges::sort(result.blocks, {}, &Mapping::OneSided::Entry::block);
     return result;
 }
@@ -312,16 +301,28 @@ template <class Use> auto withChildren(const BlockPath& parent, const Use& use) 
         parent.levels.front().node);
 }
 
-// The nearest paragraph in the story that ends before the child at `index`, or that starts from it on.
-const Paragraph* nearest(Side side, BlockPath parent, std::size_t index) {
-    while (true) {
-        const Paragraph* found = withChildren(parent, [&](const auto& children) {
-            return side == Side::Last ? outermost(side, children, 0, index)
-                                      : outermost(side, children, index, children.size());
+// Around the children from `index` up to `end`.
+Surroundings surroundingsOf(BlockPath parent, std::size_t index, std::size_t end) {
+    const Paragraph *before = nullptr, *after = nullptr;
+    for (bool isSameList = true;;) {
+        withChildren(parent, [&](const auto& children) {
+            before = before ? before : outermost(Side::Last, children, 0, index);
+            after = after ? after : outermost(Side::First, children, end, children.size());
         });
-        if (found || parent.levels.empty())
-            return found;
-        index = parent.levels.front().index + (side == Side::First ? 1 : 0);
+        const bool isStory = parent.levels.empty();
+        if (isStory ||
+            std::visit([](const auto& node) { return holdsBlocks<std::remove_cvref_t<decltype(*node)>>; },
+                       parent.levels.front().node)) {
+            const auto last = before ? std::optional(Position{before->id, lengthOf(*before)}) : std::nullopt;
+            const auto next = after ? std::optional(Position{after->id, 0}) : std::nullopt;
+            if (isSameList && (last || next))
+                return {last, next};
+            if (last || next || isStory)
+                return {{}, last ? last : next};
+            isSameList = false;
+        }
+        index = parent.levels.front().index;
+        end = index + 1;
         parent = parent.parent();
     }
 }
@@ -476,11 +477,7 @@ Result<Applied> apply(Document& working, const ReplaceChildren& step) {
     if (step.fallback && !exists(changed, parent->story->id, *step.fallback))
         return invalid(step.fallback->block, "the fallback is not a place in the story after the step");
 
-    const Paragraph* previous = nearest(Side::Last, *parent, step.index);
-    const Paragraph* next = nearest(Side::First, *parent, step.index + step.count);
-    const Surroundings around{previous ? std::optional(Position{previous->id, lengthOf(*previous)})
-                                       : std::nullopt,
-                              next ? std::optional(Position{next->id, 0}) : std::nullopt};
+    const Surroundings around = surroundingsOf(*parent, step.index, step.index + step.count);
     Applied applied{step, ReplaceChildren{step.parent, step.index, added, old, {}},
                     mappingOf(before, after, around, step.fallback)};
     working = std::move(changed);

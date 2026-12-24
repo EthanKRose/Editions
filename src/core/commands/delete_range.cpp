@@ -133,7 +133,8 @@ private:
 
     // The empty paragraph that stays for fully selected neighbours, or null if none needs to. It has the ID
     // of the first paragraph among them, so positions in those after it meet in it. Those in tables before it
-    // go to the paragraph before them, as when a tracked deletion of these is accepted. `previous` and `next`
+    // go to the paragraph before them, or to it if none in this cell or container is, as when a tracked
+    // deletion of these is accepted. `previous` and `next`
     // are the blocks around them that are not fully selected.
     Ref<Paragraph> restOf(const std::vector<Block>& between, const Block* previous, const Block* next) {
         std::vector<const Paragraph*> all, direct;
