@@ -66,7 +66,7 @@ public:
 
     // As high as the lines, from top to bottom. A selected end of a paragraph or line shows as a small
     // rectangle behind the text. None for a caret.
-    // If the ends are in different cells of a table, whole cells: those of touchedArea() in core.
+    // If the ends are in different cells of a table, whole cells: those of selectedCells() in core.
     // Only those on the pages from `first` up to but not including `last`.
     std::vector<PageRect> selectionRects(const Selection& selection, std::size_t first = 0,
                                          std::size_t last = std::numeric_limits<std::size_t>::max()) const;
@@ -96,7 +96,7 @@ private:
     std::optional<LineAt> lineOf(std::size_t leaf, const Caret& caret) const; // which is in this leaf
     // The first page that can have something of the leaf.
     std::size_t firstPageOf(std::size_t leaf) const;
-    std::vector<PageRect> cellRects(const TableArea& area, std::size_t outermost, std::size_t first,
+    std::vector<PageRect> cellRects(const SelectedCells& selected, std::size_t outermost, std::size_t first,
                                     std::size_t last) const;
     // Whether pages leave out this leaf, a paragraph.
     bool isHidden(std::size_t leaf) const;

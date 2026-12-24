@@ -145,10 +145,9 @@ std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::
         std::swap(first, last);
     }
     const LeafRow *firstRow = state_.leaves->rowOf(*first), *lastRow = state_.leaves->rowOf(*last);
-    if (firstRow && lastRow && firstRow->table == lastRow->table && *first != *last)
-        if (const std::optional<TableArea> area = touchedArea(state_.document, selection);
-            area && !area->isOneCell)
-            return cellRects(*area, firstRow->table, firstPage, lastPage);
+    if (firstRow && lastRow && firstRow->table == lastRow->table)
+        if (const std::optional<SelectedCells> cells = selectedCells(state_.document, selection))
+            return cellRects(*cells, firstRow->table, firstPage, lastPage);
     if (isHidden(*first)) {
         first = shownFrom(*first, true);
         if (!first || *first > *last)

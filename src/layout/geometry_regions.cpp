@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <tuple>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 
@@ -112,17 +114,45 @@ std::optional<Caret> Geometry::hitTest(std::size_t page, Point point) const {
     return LineView(state_, *closest).hit(point.x);
 }
 
-std::vector<PageRect> Geometry::cellRects(const TableArea& area, std::size_t outermost, std::size_t first,
-                                          std::size_t last) const {
+std::vector<PageRect> Geometry::cellRects(const SelectedCells& selected, std::size_t outermost,
+                                          std::size_t first, std::size_t last) const {
+    std::unordered_set<const Cell*> cells;
+    for (const Ref<Cell>& cell : selected.cells)
+        cells.insert(cell.get());
+    const std::vector<Ref<Row>>& rows = selected.area.table->rows;
+    // Over several pages, each row has a box of its own for a merged cell. By the first column, the merge
+    // that was looked up last, since the way up to its start can be long.
+    struct Merge {
+        std::size_t start = 0, end = 0;
+        bool isSelected = false;
+    };
+    std::unordered_map<std::uint32_t, Merge> merges;
+    const auto isSelected = [&](const CellBox& box) {
+        Merge& merge = merges[box.column];
+        if (box.row < merge.start || box.row >= merge.end) {
+            // How many cells are before it; all of them if a file is so wrong that there is none.
+            const auto cellAt = [&](std::size_t row) {
+                const std::vector<Place> places = placesOf(*rows[row]);
+                const auto place = std::ranges::find(places, box.column, &Place::column);
+                return static_cast<std::size_t>(place - places.begin());
+            };
+            merge = {box.row, std::size_t{box.row} + 1, false};
+            if (const std::size_t cell = cellAt(box.row); cell < rows[box.row]->cells.size())
+                std::tie(merge.start, merge.end) = mergedRows(rows, box.row, cell);
+            const std::vector<Ref<Cell>>& start = rows[merge.start]->cells;
+            if (const std::size_t cell = cellAt(merge.start); cell < start.size())
+                merge.isSelected = cells.contains(start[cell].get());
+        }
+        return merge.isSelected;
+    };
+
     std::vector<PageRect> result;
     const LeafTable& table = state_.leaves->tables[outermost];
     for (std::size_t page = std::max(firstPageOf(table.first), first);
          page < std::min(state_.pages.size(), last); ++page) {
-        for (const CellBox& cell : state_.pages[page]->cells)
-            if (cell.table == area.table->id && !cell.isRepeated && cell.row < area.endRow &&
-                cell.row + cell.rows > area.firstRow && cell.column < area.endColumn &&
-                cell.column + cell.columns > area.firstColumn)
-                result.push_back({page, cell.rect});
+        for (const CellBox& box : state_.pages[page]->cells)
+            if (box.table == selected.area.table->id && !box.isRepeated && isSelected(box))
+                result.push_back({page, box.rect});
         if (state_.reach[page].end >= table.end)
             break;
     }

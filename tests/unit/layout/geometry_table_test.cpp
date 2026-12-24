@@ -1,5 +1,6 @@
 #include "layout/geometry.h"
 
+#include "core/commands/tables.h"
 #include "property/start_document.h"
 #include "support/carets.h"
 #include "support/random_tables.h"
@@ -223,6 +224,29 @@ TEST_CASE("cells selected over pages, without repeated headers") {
     CHECK(second[0].page == 1);
 }
 
+TEST_CASE("a merged cell is selected as a whole, also where the page ends in it") {
+    const auto start = [](Cell cell) { return with(merged(VerticalMerge::Start), std::move(cell)); };
+    const auto rest = [] { return with(merged(VerticalMerge::Continue), cell(p())); };
+    // The rows are not on one page, so each has a box of its own for the merged cell.
+    const Named state(fixedTable({40, 30}, row(start(text(u"a")), text(u"b\nb\nb")),
+                                 row(rest(), text(u"c\nc")), row(rest(), text(u"d"))),
+                      p(u"z"));
+    REQUIRE(state.state.pages.size() == 2);
+    // The two cells beside it reach into it, so it is selected, and all of it shows that.
+    CHECK(state.selected(state.at(u'c'), state.at(u'd')) == Rects{"0: 40,30 30x20", "1: 40,0 30x10"});
+    CHECK(state.selected(state.at(u'a'), state.at(u'd')) == Rects{"0: 0,0 40x30", "0: 40,0 30x30",
+                                                                  "0: 0,30 40x20", "0: 40,30 30x20",
+                                                                  "1: 0,0 40x10", "1: 40,0 30x10"});
+    // A wide cell in between reaches into the first column.
+    const Named wide(fixedTable({40, 30}, row(start(text(u"a")), text(u"b\nb\nb")),
+                                row(rest(), text(u"c\nc")), row(rest(), text(u"d")),
+                                row(text(u"e"), text(u"f"))),
+                     p(u"z"));
+    CHECK(wide.selected(wide.at(u'c'), wide.at(u'e')) ==
+          Rects{"0: 0,0 40x30", "0: 0,30 40x20", "0: 40,30 30x20", "1: 0,0 40x10", "1: 40,0 30x10",
+                "1: 0,10 40x10", "1: 40,10 30x10"});
+}
+
 TEST_CASE("the next and the previous cell") {
     const Table inner = fixedTable({20, 20}, row(text(u"i"), text(u"j")));
     const Named state(p(u"x"),
@@ -313,4 +337,76 @@ TEST_CASE("clicks, keys and selections in random tables") {
                 CHECK(steps < 10'000);
             }
     }
+}
+
+// What shows as selected is what a command changes, which takes the cells from selectedCells().
+TEST_CASE("the cells that show as selected are those of the commands") {
+    std::size_t inCells = 0, asText = 0, nested = 0, overPages = 0, overEdge = 0;
+    for (std::uint32_t seed = 1; seed <= 150; ++seed) {
+        INFO("seed " << seed);
+        std::mt19937 random(seed);
+        Document document = withTableLooks(withLayout(property::startDocument(seed), random), random,
+                                           seed % 3, seed % 4 != 0);
+        for (int i = 0; i < 8; ++i)
+            document = withChangedTable(document, random);
+        const LayoutState state = laidOut(document);
+        const std::vector<Leaf>& leaves = state.leaves->all;
+        for (int i = 0; i < 40; ++i) {
+            // Ends that are close to one another are often in one table.
+            const std::size_t first = random() % leaves.size();
+            const std::size_t last = random() % 2 == 0 ? random() % leaves.size()
+                                                       : std::min(first + random() % 12, leaves.size() - 1);
+            if (first == last || !leaves[first].paragraph || !leaves[last].paragraph)
+                continue;
+            INFO("from " << leaves[first].id().value << " to " << leaves[last].id().value);
+            Selection selection{{leaves[first].id(), 0}, {leaves[last].id(), 0}};
+            if (random() % 2 == 0)
+                std::swap(selection.anchor, selection.head);
+            const std::vector<PageRect> rects = Geometry(state).selectionRects(selection);
+            const std::optional<SelectedCells> cells = selectedCells(document, selection);
+            const auto isShown = [&](std::size_t page, const Rect& rect) {
+                return std::ranges::find(rects, PageRect{page, rect}) != rects.end();
+            };
+            Paragraphs selected;
+            if (cells)
+                for (const Ref<Cell>& cell : cells->cells)
+                    selected.merge(paragraphsOf(withBody(document, cell->children)));
+            for (std::size_t page = 0; page < state.pages.size(); ++page)
+                for (const PlacedFragment& item : state.pages[page]->items) {
+                    const auto leaf = std::ranges::find(leaves, item.fragment->block, &Leaf::id);
+                    if (item.isRepeated || !leaf->paragraph)
+                        continue;
+                    const std::vector<PlacedLine>& lines = item.fragment->lines;
+                    if (!cells) { // the text from one end to the other; an end of a line may have no room
+                        const auto index = static_cast<std::size_t>(leaf - leaves.begin());
+                        const Emu top = item.origin.y + lines.front().y, end = item.origin.y + lines.back().y;
+                        if (index > std::min(first, last) && index < std::max(first, last) &&
+                            lines.back().line->end > lines.front().line->begin)
+                            REQUIRE(std::ranges::any_of(rects, [&](const PageRect& each) {
+                                return each.page == page && each.rect.y >= top && each.rect.y <= end;
+                            }));
+                        continue;
+                    }
+                    // Cells of one table do not lie over one another, unless nothing of them shows.
+                    const std::vector<CellBox>& boxes = state.pages[page]->cells;
+                    std::uint32_t box = item.cell;
+                    while (box != noCell && boxes[box].table != cells->area.table->id)
+                        box = boxes[box].around;
+                    const bool isInside = box != noCell && isShown(page, boxes[box].rect);
+                    if (isInside != selected.contains(leaf->id()))
+                        REQUIRE((isInside && (boxes[box].rect.width == 0 || boxes[box].rect.height == 0)));
+                }
+            inCells += cells ? 1U : 0U;
+            asText += cells ? 0U : 1U;
+            const LeafRow *firstRow = state.leaves->rowOf(first), *lastRow = state.leaves->rowOf(last);
+            nested += cells && *state.leaves->tables[firstRow->table].table != cells->area.table ? 1U : 0U;
+            overEdge += !firstRow != !lastRow ? 1U : 0U;
+            overPages += cells && !rects.empty() && rects.front().page != rects.back().page ? 1U : 0U;
+        }
+    }
+    CHECK(inCells > 500);
+    CHECK(asText > 500);
+    CHECK(overPages > 100);
+    CHECK(nested > 100);
+    CHECK(overEdge > 100);
 }
