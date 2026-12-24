@@ -17,6 +17,7 @@
 #include <QGuiApplication>
 #include <QInputMethodEvent>
 #include <QLineEdit>
+#include <QList>
 #include <QLocale>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -221,10 +222,11 @@ template <class Dialog, class Act> bool inDialog(MainWindow& window, const Act& 
     return QTest::qWaitForWindowActive(&window) && wasThere;
 }
 template <class Widget> Widget& field(QWidget& dialog, const char* name) {
-    for (Widget* each : dialog.findChildren<Widget*>())
-        if (each->accessibleName() == QLatin1String(name))
-            return *each;
-    qFatal("no field %s", name);
+    const QList<Widget*> all = dialog.findChildren<Widget*>();
+    const auto found = std::ranges::find(all, QLatin1String(name), &Widget::accessibleName);
+    if (found == all.end())
+        qFatal("no field %s", name);
+    return **found;
 }
 
 // Names a PNG but gives no bytes, and beside it something that Qt would decode.
