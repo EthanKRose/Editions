@@ -281,6 +281,7 @@ private:
         FrameHandle handle;
         QPointF from;  // on the page, in points: the view can move meanwhile
         QPointF moved; // the same
+        PageRect picture;
     };
     std::optional<Position> pictureAt(QPointF at) const; // on the pages that are laid out
     bool selectPictureAt(QPointF at);                    // false if there is none

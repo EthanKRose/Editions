@@ -118,9 +118,11 @@ void PageCanvas::measure() {
     const auto [first, last] = visiblePages();
     if (const std::optional<PageRect> picture = findSelectedPicture(); picture != picture_) {
         picture_ = picture;
-        resizing_.reset();
         viewport()->update();
     }
+    // A pull goes on when the picture is only out of sight.
+    if (resizing_ && picture_ && picture_ != resizing_->picture)
+        resizing_.reset();
     std::vector<PageRect> selected;
     if (!composition_ && !picture_) // which takes the place of the selection
         selected = selectedRects(first, last);

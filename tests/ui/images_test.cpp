@@ -25,6 +25,7 @@
 #include <QPaintEvent>
 #include <QPlainTextEdit>
 #include <QRegion>
+#include <QScrollBar>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTest>
@@ -1104,6 +1105,33 @@ private slots:
         letGo(window, to);
         const double away = imageArea(window).right() - to.x();
         QVERIFY2(std::abs(away) < 3, qPrintable(QString::number(away)));
+    }
+
+    void aPullAtAHandleOutlivesAPageOutOfSight() {
+        std::vector<Block> all(60, block(p(u"after")));
+        all[0] = all[1] = block(p({obj(photo())}));
+        MainWindow window(withBody(pages(p()), Numberer(1).list(BlockList(all))), fakeTools());
+        window.resize(500, 260);
+        QVERIFY(isReady(window));
+        QScrollBar& bar = *window.canvas().verticalScrollBar();
+        clickAt(window, imageArea(window).center());
+        const double before = imageArea(window).height();
+        const QPointF from = inside(imageArea(window), 0.5, 1), to = from + QPointF(0, 15);
+        pull(window, from, to - from);
+        bar.setValue(bar.maximum());
+        QVERIFY(imageArea(window).bottom() < 0);
+        bar.setValue(0);
+        letGo(window, to);
+        QVERIFY(std::abs(imageArea(window).height() - before - 15) < 1.6);
+        // But it does not go over to another picture.
+        const QPointF again = inside(imageArea(window), 0.5, 1);
+        pull(window, again, {0, 15});
+        select(window, at(2, 0), at(2, 1));
+        window.canvas().setZoom(1.1); // so that the canvas looks at the selection again
+        window.canvas().setZoom(1);
+        const Document now = window.session().editor().document();
+        letGo(window, again + QPointF(0, 15));
+        QVERIFY(window.session().editor().document() == now);
     }
 
     void aHandleThatDoesNotMoveChangesNothing() {
