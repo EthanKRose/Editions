@@ -1,3 +1,4 @@
+#include "platform/image_painter.h"
 #include "platform/image_source.h"
 #include "platform/page_painter.h"
 #include "platform/placed_images.h"
@@ -44,6 +45,19 @@ public:
     }
     std::vector<QSize> asked;
     bool isWhole = false;
+};
+// Has a picture of just the size that it is asked for, in which no two neighbours among the rows or the
+// columns are alike.
+class Lines : public ImageSource {
+public:
+    Answer find(const Image& /*image*/, QSize pixels) override {
+        shown = QImage(pixels, QImage::Format_RGB32);
+        for (int y = 0; y < shown.height(); ++y)
+            for (int x = 0; x < shown.width(); ++x)
+                shown.setPixel(x, y, qRgb(x % 200, y % 200, 100));
+        return {shown, false};
+    }
+    QImage shown;
 };
 // Never has any.
 class NotYet : public ImageSource {
@@ -196,6 +210,50 @@ TEST_CASE("paint: pixels are not mixed, wherever the picture begins", "[pictures
     const QPoint corner(qRound(toPoints(place.x) * zoom), qRound(toPoints(place.y) * zoom));
     CHECK(shown.copy(QRect(corner, dots.size())) == dots);
     CHECK(shown.pixelColor(corner - QPoint(1, 0)) == QColor(Qt::white));
+}
+
+TEST_CASE("paint: each row and column of a picture shows once, wherever it begins", "[pictures]") {
+    for (const double screen : {1.0, 1.25, 1.5, 1.75, 2.0})
+        for (int step = 0; step < 24; ++step) {
+            const double scale = screen * 96 / 72;
+            CAPTURE(screen, step);
+            SectionProps odd = section(300, 200);
+            odd.marginLeft = pt(10 + step / 11.0);
+            odd.marginTop = pt(10 + step / 13.0);
+            const auto placeOf = [scale](const LayoutState& state) {
+                const Rect rect = onlyOne(state).rect;
+                return pixelsOf({toPoints(rect.x) * scale, toPoints(rect.y) * scale,
+                                 toPoints(rect.width) * scale, toPoints(rect.height) * scale});
+            };
+
+            // As many pixels as it has on the page.
+            QImage dots(41, 37, QImage::Format_RGB32);
+            for (int y = 0; y < dots.height(); ++y)
+                for (int x = 0; x < dots.width(); ++x)
+                    dots.setPixel(x, y, (x + y) % 2 == 0 ? 0xFF000000 : 0xFFFFFFFF);
+            Image fitting = imageOf(dots);
+            fitting.width = pt(dots.width() / scale);
+            fitting.height = pt(dots.height() / scale);
+            const LayoutState fits = pagesOf(doc(p({obj(fitting)})), odd);
+            AtOnce decoder;
+            CHECK(painted(*fits.pages.at(0), &decoder, {}, scale).copy(placeOf(fits)) == dots);
+
+            // More pixels than that, so that it is made smaller, and any size on the page.
+            Image large = fitting;
+            large.width = pt(30 + step / 7.0);
+            large.height = pt(25 + step / 9.0);
+            Lines lines;
+            const LayoutState whole = pagesOf(doc(p({obj(large)})), odd);
+            const QImage all = painted(*whole.pages.at(0), &lines, {}, scale);
+            CHECK(lines.shown.size() == placeOf(whole).size());
+            CHECK(all.copy(placeOf(whole)) == lines.shown);
+
+            large.crop = {20'000, 10'000, 30'000, 15'000};
+            const LayoutState cropped = pagesOf(doc(p({obj(large)})), odd);
+            const QImage some = painted(*cropped.pages.at(0), &lines, {}, scale).copy(placeOf(cropped));
+            const QRgb first = some.pixel(0, 0);
+            CHECK(some == lines.shown.copy({QPoint(qRed(first), qGreen(first)), some.size()}));
+        }
 }
 
 TEST_CASE("paint: a picture and its grey box take the same whole pixels", "[pictures]") {

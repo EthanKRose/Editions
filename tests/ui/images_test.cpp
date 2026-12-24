@@ -322,6 +322,22 @@ private slots:
         QVERIFY(showsImage(window));
     }
 
+    // The place of a picture can have a pixel more when it moves. The one that is there stands in for it.
+    void aPictureThatMovesIsNeverGrey() {
+        Image odd = photo();
+        odd.width = pt(60.3);
+        odd.height = pt(40.3);
+        MainWindow window(paper(p({r(u" "), obj(odd)})), fakeTools());
+        QVERIFY(isReady(window));
+        QTRY_VERIFY(showsImage(window));
+        QCOMPARE(greyPixels(window), 0);
+        for (int i = 0; i < 8; ++i) {
+            type(window, " "); // letters have grey pixels too
+            QVERIFY(showsImage(window));
+            QCOMPARE(greyPixels(window), 0);
+        }
+    }
+
     void picturesInCellsAndHeadersAreShown() {
         SectionProps headed = section(400, 300);
         headed.marginTop = pt(50);

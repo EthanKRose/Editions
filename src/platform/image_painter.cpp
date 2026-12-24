@@ -62,25 +62,32 @@ void drawGreyBox(QPainter& painter, const QRectF& place, double pixel) {
 
 void drawImage(QPainter& painter, const QRectF& box, const Image& image, ImageSource* source, double pixel) {
     constexpr double whole = 100'000;
-    static constexpr double mostPixels = 1'000'000; // of a side: more than any picture has
+    static constexpr int mostPixels = 1'000'000; // of a side: more than any picture has
     const Crop& crop = image.crop;
     const double across = 1 - crop.left / whole - crop.right / whole;
     const double down = 1 - crop.top / whole - crop.bottom / whole;
     if (box.isEmpty())
         return;
+    const QTransform toDevice = painter.deviceTransform();
     // All of the picture, also what is cropped away.
     QRectF full;
+    QRect fullPixels; // on the device, if it is upright
     ImageSource::Answer found{{}, true};
-    QSize pixels;
     const bool isShown = across > 0 && down > 0;
     if (isShown) {
         full.setSize(QSizeF(box.width() / across, box.height() / down));
         full.moveTopLeft(box.topLeft() -
                          QPointF(full.width() * crop.left / whole, full.height() * crop.top / whole));
         const auto count = [pixel](double length) {
-            return std::max(qRound(std::min(length / pixel, mostPixels)), 1);
+            return std::max(qRound(std::min<double>(length / pixel, mostPixels)), 1);
         };
-        pixels = {count(full.width()), count(full.height())};
+        QSize pixels(count(full.width()), count(full.height()));
+        // Exactly those of its place, of which there can be one more or less, as it depends on where it
+        // begins.
+        if (isUpright(toDevice)) {
+            fullPixels = pixelsOf(toDevice.mapRect(full));
+            pixels = fullPixels.size().boundedTo({mostPixels, mostPixels});
+        }
         found = source ? source->find(image, pixels) : ImageSource::Answer();
     }
     if (found.image.isNull()) {
@@ -95,16 +102,15 @@ void drawImage(QPainter& painter, const QRectF& box, const Image& image, ImageSo
     const double x = found.image.width() / full.width(), y = found.image.height() / full.height();
     QRectF part((visible.left() - full.left()) * x, (visible.top() - full.top()) * y, visible.width() * x,
                 visible.height() * y);
-    const QTransform toDevice = painter.deviceTransform();
     if (isUpright(toDevice)) {
-        // Pixel by pixel if there are as many. The place can have one more or less, as it depends on where it
-        // begins; then one of the picture shows twice or not at all, and the others stay sharp.
-        const bool isSharp = found.image.size() == pixels;
+        const QRect place = pixelsOf(toDevice.mapRect(visible));
+        // Pixel by pixel if there are as many. Not all of a place of less than a pixel may be in the picture.
+        const bool isSharp = found.image.size() == fullPixels.size() && fullPixels.contains(place);
         if (isSharp)
-            part = pixelsOf(part) & found.image.rect();
+            part = place.translated(-fullPixels.topLeft()).toRectF();
         painter.setRenderHint(QPainter::SmoothPixmapTransform, !isSharp);
         painter.setWorldTransform(toDevice.inverted() * painter.worldTransform());
-        painter.drawImage(pixelsOf(toDevice.mapRect(visible)).toRectF(), found.image, part);
+        painter.drawImage(place.toRectF(), found.image, part);
     } else {
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
         painter.drawImage(visible, found.image, part);
