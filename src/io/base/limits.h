@@ -20,7 +20,7 @@ struct Limits {
     std::size_t textFile = 64 * megabyte;                    // Markdown too
     std::uint64_t unpacked = std::uint64_t{1024} * megabyte; // all parts of a package together
     std::size_t xmlPart = 128 * megabyte;
-    std::size_t mediaPart = 256 * megabyte; // every part that is not XML
+    std::size_t mediaPart = mostImageBytes; // every part that is not XML
     std::size_t zipEntries = 10'000;
     std::size_t xmlDepth = 256;
     // Elements, texts, CDATA, comments and processing instructions of one part, each of which takes memory.

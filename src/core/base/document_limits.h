@@ -5,6 +5,9 @@
 
 namespace de {
 
+// Of one picture, which is one media part of a document.
+inline constexpr std::size_t mostImageBytes = std::size_t{256} * 1024 * 1024;
+
 // How far commands and importers let a document grow (SPEC 5.5, 8.6). Whoever nests blocks, adds columns or
 // inserts an image checks it at that moment and refuses. A plain value.
 struct DocumentLimits {

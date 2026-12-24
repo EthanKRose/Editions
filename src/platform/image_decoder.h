@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/base/document_limits.h"
 #include "core/base/result.h"
 
 #include <QImage>
@@ -24,9 +25,6 @@ namespace de {
 // others to typing, and it takes no longer. Qt reads it once, so set it before the first picture. Qt does not
 // document it; it is in QtGui's qtGuiThreadPool() of 6.8 and 6.12. It counts for drawing as well.
 inline constexpr const char* noImageThreads = "QT_NO_GUI_THREADPOOL";
-
-// Of one picture, which is one media part of a document.
-inline constexpr std::size_t mostImageBytes = std::size_t{256} * 1024 * 1024;
 
 // What the header says. The picture is as it is shown, so a photo that was taken upright is higher than wide.
 struct ImageInfo {
