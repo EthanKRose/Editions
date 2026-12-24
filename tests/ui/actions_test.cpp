@@ -49,6 +49,12 @@ bool goBackTo(MainWindow& window) {
 
 using Act = std::function<void()>; // a key or a click
 
+// Whether a click there reaches the control. QTest::mouseClick() gives it the click in any case.
+bool isReachable(const QWidget& control, QPoint place) {
+    const QWidget& window = *control.window();
+    return control.isVisible() && window.childAt(control.mapTo(&window, place)) == &control;
+}
+
 void clickOn(QMenu& menu, QAction* action) {
     // Until the platform has shown it, a menu does not know where it is, or thinks that it is where it was.
     QVERIFY(QTest::qWaitForWindowExposed(&menu) && QTest::qWaitFor([&menu] {
@@ -77,7 +83,7 @@ void clickEntry(MainWindow& window, QAction* action) {
         all, [action](const QAction* each) { return each->menu()->actions().contains(action); });
     QVERIFY(top != all.end());
     const QRect place = bar.actionGeometry(*top);
-    QVERIFY(!place.isEmpty() && bar.rect().contains(place));
+    QVERIFY(!place.isEmpty() && bar.rect().contains(place) && isReachable(bar, place.center()));
     QTest::mouseMove(&bar, place.center()); // a menu takes no click where the pointer was when it opened
     QTest::mouseClick(&bar, Qt::LeftButton, {}, place.center());
     QMenu& menu = *(*top)->menu();
@@ -128,7 +134,8 @@ void clickButtonOf(QDialog& dialog, QDialogButtonBox::ButtonRole role) {
     const QList<QAbstractButton*> all = box->buttons();
     const auto button =
         std::ranges::find(all, role, [box](QAbstractButton* each) { return box->buttonRole(each); });
-    QVERIFY(button != all.end() && (*button)->isVisible() && (*button)->isEnabled());
+    QVERIFY(button != all.end() && isReachable(**button, (*button)->rect().center()) &&
+            (*button)->isEnabled());
     QTest::mouseClick(*button, Qt::LeftButton);
 }
 
@@ -234,7 +241,7 @@ private slots:
             const QToolBar& bar =
                 from == "toolbar" ? static_cast<QToolBar&>(window.toolbar()) : window.headerBar();
             QWidget* button = bar.widgetForAction(action);
-            QVERIFY(button->isVisible());
+            QVERIFY(isReachable(*button, button->rect().center()));
             QTest::mouseClick(button, Qt::LeftButton);
         };
         runCases(click, true);
