@@ -149,6 +149,10 @@ TEST_CASE("which border shows where two cells meet") {
     CHECK(between(bare(), end(wide), start(dashed)) == dashed);
     CHECK(between(bare(), end(thick(1, BorderStyle::Double)), start(dashed)).style == BorderStyle::Double);
     CHECK(between(bare(), end(thin), start(wide)) == wide);
+    // Two lines of the third style weigh as much as one of the sixth. The first of them in the list wins.
+    const Border two = thick(1, BorderStyle::Double, 0xFFFFFF), dotDash = thick(3, BorderStyle::DotDash);
+    CHECK(between(bare(), end(dotDash), start(two)) == two);
+    CHECK(between(bare(), end(two), start(dotDash)) == two);
     CHECK(between(bare(), end(green), start(red)) == red);
     CHECK(between(bare(), end(red), start(thin)) == thin); // automatic is black
 }

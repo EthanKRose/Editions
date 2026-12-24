@@ -50,8 +50,9 @@ auto strengthOf(const Border& border) {
     const std::uint32_t rgb = border.color.automatic ? 0 : border.color.rgb;
     const int red = static_cast<int>(rgb >> 16U & 0xFFU), green = static_cast<int>(rgb >> 8U & 0xFFU),
               blue = static_cast<int>(rgb & 0xFFU);
-    return std::tuple(numberOf(border.style) * lineCount(border), lineWidth(border),
-                      -(red + blue + 2 * green), -(blue + 2 * green), -green);
+    const int number = numberOf(border.style);
+    return std::tuple(number * lineCount(border), -number, lineWidth(border), -(red + blue + 2 * green),
+                      -(blue + 2 * green), -green);
 }
 
 Border shown(const EdgeSide& first, const EdgeSide& second) {
