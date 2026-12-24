@@ -104,6 +104,37 @@ inline void redress(ParagraphProps& props, std::mt19937& random) {
     }
 }
 
+// Aligns or indents a paragraph in another way, or not at all: on that depends whether its lines may stay
+// when the column gets wider.
+inline void realign(ParagraphProps& props, std::mt19937& random) {
+    const auto points = [&random](std::uint32_t count, double least) {
+        return pt(static_cast<double>(random() % count) + least);
+    };
+    static constexpr Alignment kinds[] = {Alignment::Center, Alignment::End, Alignment::Justify};
+    props.alignment = {};
+    props.rightToLeft = {};
+    props.indentStart = props.indentEnd = props.indentFirstLine = {};
+    switch (random() % 6) {
+    case 0:
+        props.alignment = kinds[random() % 3];
+        break;
+    case 1:
+        props.rightToLeft = true;
+        break;
+    case 2:
+        props.indentStart = points(12, -4);
+        break;
+    case 3:
+        props.indentEnd = points(9, 0);
+        break;
+    case 4:
+        props.indentFirstLine = points(20, -8);
+        break;
+    default:
+        break;
+    }
+}
+
 // Gives paragraphs properties that matter for pages, more text, breaks and pictures, and all sections small
 // pages of several sizes.
 inline Document withLayout(Document document, std::mt19937& random) {

@@ -134,8 +134,8 @@ private:
 // section, the rows of a table, or of what paragraphs show.
 Document varied(Document document, std::mt19937& random) {
     const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
-    const std::size_t kind = pick(11);
-    if (kind > 9)
+    const std::size_t kind = pick(12);
+    if (kind > 10)
         return withChangedTable(document, random);
     if (kind > 4) {
         // One paragraph, or all but a few.
@@ -156,7 +156,10 @@ Document varied(Document document, std::mt19937& random) {
                         return;
                     }
                     ParagraphProps props = *each.props;
-                    redress(props, random);
+                    if (kind == 10)
+                        realign(props, random);
+                    else
+                        redress(props, random);
                     each.props = ref(props);
                 });
         return withBody(document, list);
@@ -233,6 +236,16 @@ template <class Check> void changeTablesAtRandom(std::uint32_t seed, const Check
         withTableLooks(withLayout(property::startDocument(seed), random), random, seed % 3, true);
     if (seed % 2 == 0)
         document.finalSection = ref(section(100, 60));
+    BlockList list = body(document);
+    for (const auto& [id, paragraph] : paragraphsOf(document))
+        list = withParagraph(list, id, [&](Paragraph& each) {
+            ParagraphProps props = *each.props;
+            realign(props, random);
+            each.props = ref(props);
+            if (random() % 8 == 0)
+                each = hidden(each);
+        });
+    document = withBody(document, list);
     check(document);
     for (std::size_t change = 0; change < 25; ++change) {
         const Document next =

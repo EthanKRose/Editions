@@ -100,6 +100,10 @@ TEST_CASE("which other widths give the same lines") {
     }
     const ParagraphLayout tabbed = lines(p(u"a\tb"), 90).layout;
     CHECK(tabbed.mostWidth < tabbed.leastWidth);
+    // A word ends before the space in front of a break, although no line may end between them.
+    const ParagraphLayout wide = lines(p(u"aaa b\u3000\ncc"), 22).layout; // aaa|b|cc
+    CHECK(startsOf(wide) == Starts{0, 4, 7, 9});
+    CHECK(wide.mostWidth == pt(25) - 1);
 
     std::size_t others = 0;
     for (std::uint32_t seed = 1; seed <= 2000; ++seed) {
@@ -107,7 +111,7 @@ TEST_CASE("which other widths give the same lines") {
         std::mt19937 random(seed);
         std::u16string text;
         for (std::size_t size = static_cast<std::size_t>(random() % 40); size > 0; --size)
-            text += u"abcd  \n\u00AD\u05D0"[static_cast<std::size_t>(random() % 9)];
+            text += u"abcd  \n\u00AD\u05D0\u3000"[static_cast<std::size_t>(random() % 10)];
         const double width = static_cast<double>(random() % 120);
         const ParagraphLayout layout = lines(p(text), width).layout;
         for (const Emu other : {layout.leastWidth, layout.mostWidth,

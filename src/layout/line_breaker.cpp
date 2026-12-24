@@ -407,8 +407,9 @@ private:
     Emu wordEnd(Ruler ruler, std::size_t atom) const {
         constexpr std::size_t most = 32;
         Emu result = ruler.visibleEnd();
-        for (std::size_t i = atom + 1;
-             i < std::min(atom + most, atoms_.size()) && atoms_[i - 1].breakAfter == LineBreak::None; ++i) {
+        for (std::size_t i = atom + 1; i < std::min(atom + most, atoms_.size()) &&
+                                       atoms_[i - 1].breakAfter == LineBreak::None && !atoms_[i].endsLine();
+             ++i) {
             add(ruler, atoms_[i]);
             result = std::max(result, ruler.visibleEnd());
         }

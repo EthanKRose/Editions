@@ -73,6 +73,20 @@ TEST_CASE("a justified line with real fonts ends where the region ends") {
     CHECK(first.width == pt(160) + space.layout.lines[0]->parts.at(0).width);
 }
 
+TEST_CASE("lines stay in all widths that they are said to stay in, also before a break behind a space") {
+    const auto shaper = makeQtTextShaper();
+    for (const char16_t* text :
+         {u"aaa ( \nccc", u"das ist \u201Egut\u201C \nccc", u"dit \u00AB \u2028ccc", u"aaa bbb \nccc"}) {
+        const Document document = inNoto(p(text));
+        for (int half = 16; half < 120; ++half) {
+            const ParagraphLayout made = broken(document, *shaper, pt(half * 0.5)).layout;
+            INFO("half points: " << half);
+            REQUIRE(startsOf(broken(document, *shaper, made.leastWidth).layout) == startsOf(made));
+            REQUIRE(startsOf(broken(document, *shaper, made.mostWidth).layout) == startsOf(made));
+        }
+    }
+}
+
 TEST_CASE("a line that a soft hyphen makes too long ends one word earlier") {
     const auto shaper = makeQtTextShaper();
     const Paragraph paragraph = p(u"some ex\u00ADtra");
