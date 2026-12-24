@@ -6,6 +6,7 @@
 
 #include <QByteArray>
 #include <QDir>
+#include <QFileInfo>
 #include <QMimeData>
 #include <QStringList>
 #include <QUrl>
@@ -30,20 +31,50 @@ QStringList pictureFormats(const QMimeData& data) {
 
 } // namespace
 
-Result<Image> newImage(std::vector<std::byte> bytes, const ImageRoom& room) {
+NewImages readImages(const QStringList& files, const std::stop_token& stop) {
+    // So that very many photos at once cannot take all the memory. As much as a document may have.
+    std::size_t left = std::size_t{1024} * 1024 * 1024;
+    NewImages result;
+    for (const QString& path : files) {
+        if (stop.stop_requested())
+            break;
+        const QString name = QFileInfo(path).fileName().simplified();
+        Result<std::vector<std::byte>> bytes = readImageFile(path, stop);
+        const std::size_t size = bytes.ok() ? bytes.value().size() : 0;
+        if (!bytes.ok() || size > left) {
+            result.refused += name;
+            continue;
+        }
+        NewImages one = imageFrom(std::move(bytes).value(), name);
+        result.refused += one.refused;
+        if (!one.images.empty()) {
+            result.images.push_back(std::move(one.images.front()));
+            left -= size;
+        }
+    }
+    return result;
+}
+
+NewImages imageFrom(std::vector<std::byte> bytes, const QString& name) {
     const Result<ImageInfo> info = readImageInfo(bytes);
     if (!info.ok())
-        return info.error();
-    const double width = info.value().width * 72.0 / info.value().dpiX;
-    const double height = info.value().height * 72.0 / info.value().dpiY;
-    const double fit = std::min({1.0, toPoints(room.width) / width, toPoints(room.height) / height});
-    Image result;
-    result.blob = Blob(std::move(bytes));
-    result.pixelWidth = info.value().width;
-    result.pixelHeight = info.value().height;
-    result.width = std::max<Emu>(fromPoints(width * fit), 1);
-    result.height = std::max<Emu>(fromPoints(height * fit), 1);
-    return result;
+        return {{}, {name}};
+    Image image;
+    image.blob = Blob(std::move(bytes));
+    image.pixelWidth = info.value().width;
+    image.pixelHeight = info.value().height;
+    image.width = std::max<Emu>(fromPoints(info.value().width * 72.0 / info.value().dpiX), 1);
+    image.height = std::max<Emu>(fromPoints(info.value().height * 72.0 / info.value().dpiY), 1);
+    return {{std::move(image)}, {}};
+}
+
+void fitInto(Image& image, const ImageRoom& room) {
+    const double width = toPoints(image.width), height = toPoints(image.height);
+    const double fit = std::min(toPoints(room.width) / width, toPoints(room.height) / height);
+    if (fit >= 1)
+        return;
+    image.width = std::max<Emu>(fromPoints(width * fit), 1);
+    image.height = std::max<Emu>(fromPoints(height * fit), 1);
 }
 
 Result<Transaction> insertAll(const EditContext& context, const std::vector<Image>& images) {

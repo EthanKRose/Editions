@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <stop_token>
 #include <vector>
 
 class QMimeData;
@@ -20,9 +21,18 @@ struct ImageRoom {
     Emu width = 0, height = 0;
 };
 
-// A picture from the bytes of a file, in the size that its pixels and its resolution give, or smaller if
-// there is no room for that. Fails if it is none that can be shown.
-Result<Image> newImage(std::vector<std::byte> bytes, const ImageRoom& room);
+// New pictures in the size that their pixels and their resolution give, and the names of those that are none
+// or cannot be shown.
+struct NewImages {
+    std::vector<Image> images;
+    QStringList refused;
+};
+// Both can take seconds and are for a worker. What they give after a stop is requested is of no use.
+NewImages readImages(const QStringList& files, const std::stop_token& stop);
+NewImages imageFrom(std::vector<std::byte> bytes, const QString& name);
+
+// Makes it smaller if there is no room for it.
+void fitInto(Image& image, const ImageRoom& room);
 
 // insertImage() for several, one behind the other, as one transaction.
 Result<Transaction> insertAll(const EditContext& context, const std::vector<Image>& images);

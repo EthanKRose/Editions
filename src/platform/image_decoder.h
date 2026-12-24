@@ -44,7 +44,8 @@ QImage decodeImage(std::span<const std::byte> bytes, QSize atMost, const std::st
 std::vector<std::byte> toPng(const QImage& image, const std::stop_token& stop = {});
 
 // All of a regular file; nothing else is opened. Whether it is a picture is for readImageInfo().
-Result<std::vector<std::byte>> readImageFile(const QString& path);
+// Fails soon after a stop is requested.
+Result<std::vector<std::byte>> readImageFile(const QString& path, const std::stop_token& stop = {});
 
 // Their names for the user, which in lower case are the ends of file names.
 QStringList readableImageFormats();

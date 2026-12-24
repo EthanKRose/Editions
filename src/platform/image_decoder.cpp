@@ -229,7 +229,7 @@ std::vector<std::byte> toPng(const QImage& image, const std::stop_token& stop) {
     return std::move(target.bytes);
 }
 
-Result<std::vector<std::byte>> readImageFile(const QString& path) {
+Result<std::vector<std::byte>> readImageFile(const QString& path, const std::stop_token& stop) {
     const QFileInfo info(path);
     if (!info.isFile()) // or a link to one: opening a pipe would wait
         return noPicture("not a file");
@@ -240,9 +240,16 @@ Result<std::vector<std::byte>> readImageFile(const QString& path) {
         return noPicture("the file cannot be read");
     try {
         std::vector<std::byte> result(static_cast<std::size_t>(info.size()));
-        const qint64 length = file.read(reinterpret_cast<char*>(result.data()), info.size());
-        if (length != info.size())
-            return noPicture("the file cannot be read");
+        constexpr qint64 step = 4'194'304;
+        for (qint64 done = 0; done < info.size();) {
+            const qint64 length = stop.stop_requested()
+                                      ? -1
+                                      : file.read(reinterpret_cast<char*>(result.data()) + done,
+                                                  std::min(step, info.size() - done));
+            if (length <= 0)
+                return noPicture("the file cannot be read");
+            done += length;
+        }
         return result;
     } catch (const std::bad_alloc&) {
         return Error{ErrorCode::OutOfMemory, "out of memory", "read a picture"};

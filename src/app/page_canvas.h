@@ -14,7 +14,6 @@
 #include <QAbstractScrollArea>
 #include <QClipboard>
 #include <QColor>
-#include <QImage>
 #include <QPixmap>
 #include <QPointF>
 #include <QRect>
@@ -30,6 +29,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <stop_token>
 #include <utility>
 #include <vector>
 
@@ -38,6 +38,7 @@ class QPainter;
 namespace de {
 
 struct ImageRoom;
+struct NewImages;
 
 // Text of an input method that is not in the document yet: the pages show a copy of the document with it.
 struct Composition {
@@ -97,6 +98,7 @@ public:
     // The pictures in these files, one behind the other in the place of the selection, as one undo step.
     // What is no picture is in message(), and does not keep the others out.
     void insertImages(const QStringList& files);
+    bool isInserting() const { return !arrivals_.empty(); } // pictures that are still being read or packed
     Caret caret() const { return {session_.editor().selection().head, affinity_}; }
     // Whether an input method has text that is not in the document yet.
     bool isComposing() const { return composition_.has_value(); }
@@ -196,19 +198,21 @@ private:
     void drawComposition(QPainter& painter, std::size_t page);
 
     // New pictures, in page_canvas_images.cpp.
-    struct PendingPaste { // a screenshot that is being made a PNG
-        QImage image;
-        Selection place;
+    using LoadImages = std::function<NewImages(const std::stop_token&)>; // on the thread
+    struct Arrival { // pictures that are being read or packed
+        LoadImages load;
+        Selection place;     // that they take
+        Selection selection; // what the user had then: if that is so still, the caret goes along
     };
     ImageRoom roomAt(const Position& position);
-    // Leaves the selection alone if that is elsewhere by now. Returns where the caret is behind them.
-    Selection insertAt(const Selection& place, const std::vector<Image>& images);
-    void insertFiles(const QStringList& files, const Selection& place);
+    // Returns the place behind them. The caret goes there too, or stays.
+    Selection insertAt(const Selection& place, const std::vector<Image>& images, bool withCaret);
+    void expect(LoadImages load, const Selection& place);
+    void loadNext();
+    void insertArrival(NewImages loaded);
+    void moveArrivals(const Change& change);
     void refuse(const QStringList& names, bool hasOthers); // says so; there may be others that were inserted
     bool pastePicture();                                   // false if there is none on the clipboard
-    void packNextPaste();
-    void insertPaste(std::vector<std::byte> bytes);
-    void movePastes(const Change& change);
     void showDropCaret(const std::optional<Caret>& caret);
 
     // A picture as an object, in page_canvas_objects.cpp.
@@ -260,8 +264,8 @@ private:
     std::optional<Composition> composition_;
     bool isResetting_ = false; // what the input method sends now is not wanted
 
-    std::vector<PendingPaste> pastes_; // the first one is with the encoder
-    BackgroundJob encoder_;
+    std::vector<Arrival> arrivals_; // the first one is with the loader
+    BackgroundJob loader_;
     std::optional<Caret> dropAt_; // while a file is dragged over the view
 
     PagePainter painter_;

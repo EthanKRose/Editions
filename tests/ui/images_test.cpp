@@ -111,6 +111,15 @@ void compose(MainWindow& window, const QString& text) {
     QCoreApplication::sendEvent(&window.canvas(), &event);
 }
 
+// Pictures are read and packed in the background.
+bool isInserted(MainWindow& window) {
+    return QTest::qWaitFor([&window] { return !window.canvas().isInserting(); }, 60'000);
+}
+void insert(MainWindow& window, const QStringList& files) {
+    window.canvas().insertImages(files);
+    QVERIFY(isInserted(window));
+}
+
 // Files in a directory that goes with them.
 class Files {
 public:
@@ -380,7 +389,7 @@ private slots:
         MainWindow window(paper(p(u"one two")), fakeTools());
         QVERIFY(isReady(window));
         select(window, at(1, 3), at(1, 7));
-        window.canvas().insertImages({files.add("a.png", picture)});
+        insert(window, {files.add("a.png", picture)});
         QCOMPARE(textOf(window), QString::fromUtf16(u"one\uFFFC"));
         QCOMPARE(selection(window), (Selection{at(1, 4), at(1, 4)}));
         const Image& image = imageAt(window, 0);
@@ -407,7 +416,7 @@ private slots:
         const auto insertAt = [&](std::size_t index, const QImage& picture) {
             const Position place{paragraph(window, index)->id, 0};
             select(window, place, place);
-            window.canvas().insertImages({files.add("a.png", picture)});
+            insert(window, {files.add("a.png", picture)});
             return std::pair(toPoints(imageAt(window, index).width), toPoints(imageAt(window, index).height));
         };
         const auto isSize = [](std::pair<double, double> size, double width, double height) {
@@ -440,7 +449,7 @@ private slots:
         MainWindow window(paper(p(u"xy")), fakeTools());
         QVERIFY(isReady(window));
         select(window, at(1, 1), at(1, 1));
-        window.canvas().insertImages(paths);
+        insert(window, paths);
         QCOMPARE(textOf(window), QString::fromUtf16(u"x\uFFFC\uFFFCy"));
         QCOMPARE(imageAt(window, 0, 0).pixelWidth, 40U);
         QCOMPARE(imageAt(window, 0, 1).pixelWidth, 20U);
@@ -452,14 +461,76 @@ private slots:
         QCOMPARE(textOf(window), QString("xy"));
 
         select(window, at(1, 0), at(1, 2));
-        window.canvas().insertImages({paths[1]});
+        insert(window, {paths[1]});
         QCOMPARE(textOf(window), QString("xy")); // and not the text without anything in its place
         QCOMPARE(selection(window), (Selection{at(1, 0), at(1, 2)}));
         QVERIFY(status(window).endsWith("The document is as it was."));
-        window.canvas().insertImages(QStringList(20, paths[1]));
+        insert(window, QStringList(20, paths[1]));
         QVERIFY(status(window).contains("and 17 more"));
-        window.canvas().insertImages(QStringList(4, files.add("50%2.txt", bytesOf("text"))));
+        insert(window, QStringList(4, files.add("50%2.txt", bytesOf("text"))));
         QVERIFY(status(window).contains("50%2.txt, 50%2.txt, 50%2.txt and 1 more"));
+    }
+
+    void theWindowWorksWhileFilesAreRead() {
+        Files files;
+        const QStringList paths{files.add("a.png", quarters(40, 20)), files.add("b.png", quarters(20, 40))};
+        MainWindow window(paper(p(u"one two three")), fakeTools());
+        QVERIFY(isReady(window));
+        const auto isThere = [&] {
+            return countOf(window) == 2 && imageAt(window, 0, 0).pixelWidth == 40 &&
+                   imageAt(window, 0, 1).pixelWidth == 20;
+        };
+        select(window, at(1, 4), at(1, 7));
+        window.canvas().insertImages(paths);
+        QCOMPARE(textOf(window), QString("one two three")); // nothing waits for the disk
+        type(window, "x");
+        compose(window, "YZ");
+        QVERIFY(isInserted(window));
+        QCOMPARE(textOf(window), QString::fromUtf16(u"one \uFFFC\uFFFCxYZ three"));
+        QVERIFY(isThere());
+        type(window, "!"); // where the user was
+        QCOMPARE(textOf(window), QString::fromUtf16(u"one \uFFFC\uFFFCxYZ! three"));
+        press(window, "undo");
+        press(window, "undo"); // both pictures are one step
+        QCOMPARE(countOf(window), std::size_t{0});
+        QCOMPARE(textOf(window), QString("one xYZ three"));
+
+        // Undone meanwhile. The place is still there.
+        select(window, at(1, 5), at(1, 5));
+        type(window, "?");
+        window.canvas().insertImages(paths);
+        press(window, "undo");
+        QVERIFY(isInserted(window));
+        QCOMPARE(textOf(window), QString::fromUtf16(u"one x\uFFFC\uFFFCYZ three"));
+        QVERIFY(isThere());
+    }
+
+    void aScreenshotAndFilesKeepTheirOrder() {
+        Files files;
+        MainWindow window(paper(p(u"ab")), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 1), at(1, 1));
+        QGuiApplication::clipboard()->setImage(quarters(1500, 1000));
+        press(window, "paste");
+        window.canvas().insertImages({files.add("a.png", quarters(40, 20))});
+        QGuiApplication::clipboard()->setImage(quarters(30, 30));
+        press(window, "paste");
+        QVERIFY(isInserted(window));
+        QCOMPARE(textOf(window), QString::fromUtf16(u"a\uFFFC\uFFFC\uFFFCb"));
+        QCOMPARE(imageAt(window, 0, 0).pixelWidth, 1500U);
+        QCOMPARE(imageAt(window, 0, 1).pixelWidth, 40U);
+        QCOMPARE(imageAt(window, 0, 2).pixelWidth, 30U);
+        QCOMPARE(selection(window), (Selection{at(1, 4), at(1, 4)}));
+    }
+
+    void aWindowClosesWhileFilesAreRead() {
+        Files files;
+        const QString path = files.add("a.png", quarters(1500, 1000));
+        for (int i = 0; i < 3; ++i) {
+            MainWindow window(paper(p()), fakeTools());
+            QVERIFY(isReady(window));
+            window.canvas().insertImages(QStringList(20, path));
+        }
     }
 
     void theFileDialogInserts() {
@@ -480,6 +551,7 @@ private slots:
         });
         press(window, "insertImage");
         QVERIFY(wasThere);
+        QVERIFY(isInserted(window));
         QCOMPARE(countOf(window), std::size_t{1});
     }
 
@@ -600,6 +672,7 @@ private slots:
         QGuiApplication::clipboard()->setMimeData(data);
         QVERIFY(isEnabled(window, "paste"));
         press(window, "paste");
+        QVERIFY(isInserted(window));
         QCOMPARE(countOf(window), std::size_t{1});
         QVERIFY(std::ranges::equal(imageAt(window, 0).blob.bytes(), jpeg));
 
@@ -612,6 +685,7 @@ private slots:
         damaged->setData("image/png", "no picture");
         QGuiApplication::clipboard()->setMimeData(damaged);
         press(window, "paste");
+        QVERIFY(isInserted(window));
         QCOMPARE(countOf(window), std::size_t{1});
         QVERIFY(status(window).startsWith("Not inserted: the picture on the clipboard."));
     }
@@ -622,6 +696,7 @@ private slots:
         int asked = 0;
         QGuiApplication::clipboard()->setMimeData(new PromisedPng(&asked));
         press(window, "paste");
+        QVERIFY(isInserted(window));
         QTRY_VERIFY(status(window).startsWith("Not inserted: the picture on the clipboard."));
         QCOMPARE(asked, 0);
         QCOMPARE(countOf(window), std::size_t{0});
@@ -633,6 +708,7 @@ private slots:
         QVERIFY(isReady(window));
         QGuiApplication::clipboard()->setMimeData(filesAsMime({files.add("a.png", quarters(20, 20))}));
         press(window, "paste");
+        QVERIFY(isInserted(window));
         QCOMPARE(countOf(window), std::size_t{1});
         // Finder adds the name as text.
         QMimeData* named = filesAsMime({files.add("b.png", quarters(20, 20))});
@@ -640,6 +716,7 @@ private slots:
         QGuiApplication::clipboard()->setMimeData(named);
         QVERIFY(isEnabled(window, "paste"));
         press(window, "paste");
+        QVERIFY(isInserted(window));
         QTRY_COMPARE(countOf(window), std::size_t{2});
         QVERIFY(!textOf(window).contains("b.png"));
         press(window, "pastePlain");
@@ -651,6 +728,7 @@ private slots:
         web->setUrls({QUrl("https://example.com/a.png")});
         QGuiApplication::clipboard()->setMimeData(web);
         press(window, "paste");
+        QVERIFY(isInserted(window));
         QCOMPARE(countOf(window), std::size_t{1});
         QVERIFY(textOf(window).contains("https://example.com/a.png"));
     }
@@ -679,11 +757,19 @@ private slots:
 
         QVERIFY(dragTo(window, *data, place));
         drop(window, *data, place);
+        QVERIFY(isInserted(window));
         QCOMPARE(textOf(window), QString::fromUtf16(u"one|t\uFFFC\uFFFCwo"));
         QCOMPARE(imageAt(window, 1, 0).pixelWidth, 40U);
         QCOMPARE(selection(window), (Selection{at(2, 3), at(2, 3)}));
         press(window, "undo");
         QCOMPARE(textOf(window), QString("one|two"));
+
+        QVERIFY(dragTo(window, *data, place));
+        drop(window, *data, place);
+        click(window, at(1, 1)); // the user goes on elsewhere
+        QVERIFY(isInserted(window));
+        QCOMPARE(textOf(window), QString::fromUtf16(u"one|t\uFFFC\uFFFCwo"));
+        QCOMPARE(selection(window), (Selection{at(1, 1), at(1, 1)}));
     }
 
     void onlyLocalFilesAreWelcome() {
@@ -711,6 +797,7 @@ private slots:
         const QPoint place = pointAt(window, at(1, 2));
         QVERIFY(dragTo(window, *data, place));
         drop(window, *data, place);
+        QVERIFY(isInserted(window));
         QCOMPARE(selection(window), (Selection{at(1, 0), at(1, 2)}));
         QVERIFY(status(window).startsWith("Not inserted: a.txt."));
         QVERIFY(!showsCaret(window));

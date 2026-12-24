@@ -12,13 +12,14 @@
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
-#include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QMimeData>
 
 #include <algorithm>
 #include <memory>
-#include <span>
+#include <optional>
+#include <stop_token>
 #include <utility>
 
 namespace de {
@@ -46,9 +47,7 @@ ImageRoom PageCanvas::roomAt(const Position& position) {
     return {body.rect.width, body.rect.height};
 }
 
-Selection PageCanvas::insertAt(const Selection& place, const std::vector<Image>& images) {
-    Editor& editor = session_.editor();
-    const bool isHere = place == editor.selection();
+Selection PageCanvas::insertAt(const Selection& place, const std::vector<Image>& images, bool withCaret) {
     Selection behind = place;
     run(
         [&](const EditContext& now) -> Result<Transaction> {
@@ -57,45 +56,89 @@ Selection PageCanvas::insertAt(const Selection& place, const std::vector<Image>&
                                                  images);
             if (made.ok()) {
                 behind = made.value().selectionAfter.value_or(place);
-                if (!isHere) // the user has gone on: that stays where it is
+                if (!withCaret)
                     made.value().selectionAfter.reset();
             }
             return made;
         },
-        isHere ? Affinity::After : caret().affinity);
+        withCaret ? Affinity::After : caret().affinity);
     return behind;
 }
 
 void PageCanvas::insertImages(const QStringList& files) {
     endComposition();
-    insertFiles(files, session_.editor().selection());
+    expect([files](const std::stop_token& stop) { return readImages(files, stop); },
+           session_.editor().selection());
 }
 
-void PageCanvas::insertFiles(const QStringList& files, const Selection& place) {
-    // So that very many photos at once cannot take all the memory. As much as a document may have.
-    std::size_t left = std::size_t{1024} * 1024 * 1024;
-    const ImageRoom room = roomAt(endsOf(*session_.layout().state().leaves, place).first);
-    std::vector<Image> images;
-    QStringList refused;
-    for (const QString& path : files) {
-        Result<std::vector<std::byte>> bytes = readImageFile(path);
-        const std::size_t size = bytes.ok() ? bytes.value().size() : 0;
-        const Result<Image> made =
-            bytes.ok() && size <= left ? newImage(std::move(bytes).value(), room) : Result<Image>(Error{});
-        if (made.ok()) {
-            images.push_back(made.value());
-            left -= size;
-        } else {
-            refused += QFileInfo(path).fileName().simplified();
+// ---- What takes time ----
+
+void PageCanvas::expect(LoadImages load, const Selection& place) {
+    arrivals_.push_back({std::move(load), place, session_.editor().selection()});
+    loadNext();
+    Q_EMIT message(tr("Pictures are being inserted."));
+}
+
+// Reading a disk, or making a PNG of a large screenshot, takes longer than a person should wait for a key.
+void PageCanvas::loadNext() {
+    if (loader_.isRunning() || arrivals_.empty())
+        return;
+    const auto loaded = std::make_shared<NewImages>();
+    loader_.start([loaded, load = std::move(arrivals_.front().load)](
+                      const std::stop_token& stop) { *loaded = load(stop); },
+                  [this, loaded] {
+                      insertArrival(std::move(*loaded));
+                      loadNext();
+                  });
+}
+
+void PageCanvas::insertArrival(NewImages loaded) {
+    endComposition(); // first, as it changes the document and so the place
+    const Arrival arrival = std::move(arrivals_.front());
+    arrivals_.erase(arrivals_.begin());
+    if (!loaded.images.empty()) {
+        const ImageRoom room = roomAt(endsOf(*session_.layout().state().leaves, arrival.place).first);
+        for (Image& image : loaded.images)
+            fitInto(image, room);
+        // Those that were asked for right after it, and so in the same place, go behind it.
+        const auto sameAs = [&](Selection Arrival::* what) {
+            std::vector<bool> result;
+            result.reserve(arrivals_.size());
+            for (const Arrival& each : arrivals_)
+                result.push_back(each.*what == arrival.*what);
+            return result;
+        };
+        const std::vector<bool> samePlace = sameAs(&Arrival::place), sameUser = sameAs(&Arrival::selection);
+        const bool withCaret = arrival.selection == session_.editor().selection();
+        const Selection behind = insertAt(arrival.place, loaded.images, withCaret);
+        for (std::size_t i = 0; i < arrivals_.size(); ++i) {
+            if (samePlace[i])
+                arrivals_[i].place = behind;
+            if (sameUser[i] && withCaret)
+                arrivals_[i].selection = behind;
         }
+    } else if (loaded.refused.isEmpty()) {
+        Q_EMIT message(tr("Nothing was inserted: out of memory."));
     }
-    if (!images.empty()) {
-        if (place != session_.editor().selection())
-            select(place.anchor, {place.head, Affinity::After}, false);
-        insertAt(place, images);
+    if (!loaded.refused.isEmpty())
+        refuse(loaded.refused, !loaded.images.empty());
+}
+
+// Text that has come to the place meanwhile stays, behind the pictures.
+void PageCanvas::moveArrivals(const Change& change) {
+    if (arrivals_.empty())
+        return;
+    const Leaves leaves(change.after);
+    const auto move = [&](Selection& place) {
+        const Selection moved{change.mapping.map(place.anchor, Gravity::Before).pos,
+                              change.mapping.map(place.head, Gravity::Before).pos};
+        const Position start = endsOf(leaves, moved).first;
+        place = start.block != BlockId{} ? Selection{start, start} : session_.editor().selection();
+    };
+    for (Arrival& each : arrivals_) {
+        move(each.place);
+        move(each.selection);
     }
-    if (!refused.isEmpty())
-        refuse(refused, !images.empty());
 }
 
 void PageCanvas::refuse(const QStringList& names, bool hasOthers) {
@@ -130,77 +173,26 @@ bool PageCanvas::pastePicture() {
     }
     if (offered->hasFormat(QStringLiteral("text/plain")))
         return false;
+    if (!hasPicture(*offered))
+        return false;
     endComposition();
     const Selection place = session_.editor().selection();
-    if (hasPicture(*offered)) {
-        const QString name = tr("the picture on the clipboard");
-        if (std::optional<std::vector<std::byte>> bytes = copiedBytes(*offered)) {
-            const Result<Image> made =
-                newImage(*std::move(bytes), roomAt(endsOf(*session_.layout().state().leaves, place).first));
-            if (made.ok())
-                insertAt(place, {made.value()});
-            else
-                refuse({name}, false);
-            return true;
-        }
-        const auto image = offered->imageData().value<QImage>();
-        if (image.isNull() ||
-            static_cast<std::uint64_t>(image.width()) * static_cast<std::uint64_t>(image.height()) >
-                DocumentLimits().imagePixels) {
-            refuse({name}, false);
-            return true;
-        }
-        pastes_.push_back({image, place});
-        packNextPaste();
-        Q_EMIT message(tr("The picture is being pasted."));
+    const QString name = tr("the picture on the clipboard");
+    if (std::optional<std::vector<std::byte>> bytes = copiedBytes(*offered)) {
+        expect([bytes = *std::move(bytes),
+                name](const std::stop_token&) mutable { return imageFrom(std::move(bytes), name); },
+               place);
         return true;
     }
-    return false;
-}
-
-// Making a PNG of a large screenshot takes longer than a person should wait for the next key.
-void PageCanvas::packNextPaste() {
-    if (encoder_.isRunning() || pastes_.empty())
-        return;
-    const auto bytes = std::make_shared<std::vector<std::byte>>();
-    encoder_.start(
-        [bytes, image = pastes_.front().image](const std::stop_token& stop) { *bytes = toPng(image, stop); },
-        [this, bytes] {
-            insertPaste(std::move(*bytes));
-            packNextPaste();
-        });
-}
-
-void PageCanvas::insertPaste(std::vector<std::byte> bytes) {
-    endComposition(); // first, as it changes the document and so the place
-    const Selection place = pastes_.front().place;
-    pastes_.erase(pastes_.begin());
-    const Result<Image> made =
-        newImage(std::move(bytes), roomAt(endsOf(*session_.layout().state().leaves, place).first));
-    if (!made.ok()) {
-        refuse({tr("the picture on the clipboard")}, false);
-        return;
+    const auto image = offered->imageData().value<QImage>();
+    if (image.isNull() ||
+        static_cast<std::uint64_t>(image.width()) * static_cast<std::uint64_t>(image.height()) >
+            DocumentLimits().imagePixels) {
+        refuse({name}, false);
+        return true;
     }
-    // One that was pasted right after it, and so in the same place, goes behind it.
-    std::vector<bool> follow;
-    follow.reserve(pastes_.size());
-    for (const PendingPaste& each : pastes_)
-        follow.push_back(each.place == place);
-    const Selection behind = insertAt(place, {made.value()});
-    for (std::size_t i = 0; i < pastes_.size(); ++i)
-        if (follow[i])
-            pastes_[i].place = behind;
-}
-
-// Text that has come to the place meanwhile stays, behind the picture.
-void PageCanvas::movePastes(const Change& change) {
-    for (PendingPaste& each : pastes_) {
-        const Selection moved{change.mapping.map(each.place.anchor, Gravity::Before).pos,
-                              change.mapping.map(each.place.head, Gravity::Before).pos};
-        const Position start = endsOf(Leaves(change.after), moved).first;
-        const bool isThere = start.block != BlockId{};
-        each.place = isThere ? Selection{start, start} : session_.editor().selection();
-    }
+    expect([image, name](const std::stop_token& stop) { return imageFrom(toPng(image, stop), name); }, place);
+    return true;
 }
 
 // ---- Dragging files ----
@@ -230,7 +222,8 @@ void PageCanvas::dropEvent(QDropEvent* event) {
         return;
     event->setDropAction(Qt::CopyAction);
     event->accept();
-    insertFiles(files, {place->position, place->position});
+    expect([files](const std::stop_token& stop) { return readImages(files, stop); },
+           {place->position, place->position});
 }
 
 void PageCanvas::showDropCaret(const std::optional<Caret>& caret) {

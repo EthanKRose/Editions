@@ -73,7 +73,7 @@ PageCanvas::PageCanvas(DocumentSession& session, QWidget* parent)
     // Comes after the layout of the new version, for which the session registered first.
     changes_ = session_.editor().onChange([this](const Change& change) {
         endDrag(); // which knows places in the old text
-        movePastes(change);
+        moveArrivals(change);
         if (!composition_)
             return;
         composition_.reset();
