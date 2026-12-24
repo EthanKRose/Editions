@@ -207,8 +207,7 @@ private:
         while (!tables_.isMergedUp(*table.table, row) &&
                tables_.isMergedUp(*table.table, static_cast<std::uint32_t>(last)))
             ++last;
-        if (last < count)
-            see(rows[index - row + last].first);
+        see(rows[index - row + std::min(last, count - 1)].first);
 
         const bool isBelowRow = !isEmpty && row > 0;
         if (isEmpty)

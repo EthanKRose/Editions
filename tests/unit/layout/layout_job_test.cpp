@@ -507,6 +507,24 @@ TEST_CASE("a header that repeats also depends on the row behind it") {
     CHECK(look.to(withBody(other, body(other).replace(0, ref(shaded)))) == 1);
 }
 
+TEST_CASE("merged rows at the end of a table move up together when the last one gets lower") {
+    const auto merged = [](VerticalMerge merge) {
+        return with(only(&CellProps::verticalMerge, merge), cell(p()));
+    };
+    Cell start = merged(VerticalMerge::Start);
+    start.children = blocks(rows(4));
+    const Document document = pages(p(u"x"), fixedTable({40, 40}, row(start, cell(p(u"b"))),
+                                                        row(merged(VerticalMerge::Continue), cell(p(u"b"))),
+                                                        row(merged(VerticalMerge::Continue), cell(p(u"b"))),
+                                                        row(merged(VerticalMerge::Continue), cell(rows(3)))));
+    Editing editing(document);
+    REQUIRE(editing.state.pages.size() == 2); // the first row is alone on the first one
+    const auto last =
+        std::get<Ref<Paragraph>>(get<Table>(body(document), 1).rows[3]->cells[1]->children.at(0));
+    editing.to(withText(document, last->id.value, u"b"));
+    CHECK(editing.state.pages.size() == 1);
+}
+
 TEST_CASE("the place of a paragraph in a table counts") {
     Table two = table(row(cell(rows(12))), row(cell(rows(1)))); // the first page sees only the first row
     TableProps props = only(&TableProps::style, "T");
