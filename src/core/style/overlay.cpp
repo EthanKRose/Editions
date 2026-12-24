@@ -79,24 +79,24 @@ template <class Into, class From> void drop(Into base, From other) {
 void mergeTabs(std::optional<std::vector<TabStop>>& base, const std::optional<std::vector<TabStop>>& top) {
     if (!top)
         return;
-    std::map<Emu, TabStop> byPosition;
-    if (base)
-        for (const TabStop& stop : *base)
-            byPosition[stop.position] = stop;
-    for (const TabStop& stop : *top) {
-        if (stop.kind == TabKind::Clear)
-            byPosition.erase(stop.position);
-        else
-            byPosition[stop.position] = stop;
-    }
-    std::vector<TabStop> merged;
-    merged.reserve(byPosition.size());
-    for (const auto& [position, stop] : byPosition)
-        merged.push_back(stop);
+    std::vector<TabStop> merged = withTabStops(base.value_or(std::vector<TabStop>{}), *top);
+    std::erase_if(merged, [](const TabStop& stop) { return stop.kind == TabKind::Clear; });
     base = std::move(merged);
 }
 
 } // namespace
+
+std::vector<TabStop> withTabStops(const std::vector<TabStop>& stops, const std::vector<TabStop>& others) {
+    std::map<Emu, TabStop> byPosition;
+    for (const std::vector<TabStop>* each : {&stops, &others})
+        for (const TabStop& stop : *each)
+            byPosition[stop.position] = stop;
+    std::vector<TabStop> result;
+    result.reserve(byPosition.size());
+    for (const auto& [position, stop] : byPosition)
+        result.push_back(stop);
+    return result;
+}
 
 void overlay(RunProps& base, const RunProps& top) { take(runMembers(base), runMembers(top)); }
 

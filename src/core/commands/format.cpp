@@ -7,7 +7,9 @@
 #include "core/style/overlay.h"
 #include "core/style/resolver.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -95,6 +97,30 @@ Transaction applyParagraphProps(const EditContext& context, const ParagraphProps
                             [&patch](const Paragraph& paragraph, const TablePlace& /*place*/) {
                                 return patch.applied(*paragraph.props);
                             });
+}
+
+Transaction changeTabStops(const EditContext& context, const std::vector<TabStop>& changes) {
+    StyleResolver resolver;
+    return changeParagraphs(
+        context, UndoLabel::ParagraphFormat, [&](const Paragraph& paragraph, const TablePlace& place) {
+            ParagraphProps result = *paragraph.props;
+            const std::vector<TabStop> own =
+                withTabStops(result.tabs.value_or(std::vector<TabStop>{}), changes);
+            result.tabs.reset();
+            const std::optional<std::vector<TabStop>> inherited =
+                resolver.paragraph(context.document, std::make_shared<const ParagraphProps>(result), place)
+                    ->tabs;
+            const auto isUseless = [&inherited](const TabStop& stop) {
+                return stop.kind == TabKind::Clear &&
+                       (!inherited ||
+                        std::ranges::find(*inherited, stop.position, &TabStop::position) == inherited->end());
+            };
+            std::vector<TabStop> kept;
+            std::ranges::remove_copy_if(own, std::back_inserter(kept), isUseless);
+            if (!kept.empty())
+                result.tabs = std::move(kept);
+            return result;
+        });
 }
 
 Transaction alignTo(const EditContext& context, PageSide side) {

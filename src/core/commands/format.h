@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace de {
 
@@ -25,6 +26,10 @@ Transaction applyRunProps(const EditContext& context, const RunPropsPatch& patch
 // Changes every paragraph that the selection touches, except a last one of which it only reaches the start.
 // The empty last paragraph of a story counts as touched.
 Transaction applyParagraphProps(const EditContext& context, const ParagraphPropsPatch& patch);
+
+// Puts these tab stops among those of the same paragraphs, in the place of any at the same positions. One of
+// the kind Clear takes the stop there away, also one of the style.
+Transaction changeTabStops(const EditContext& context, const std::vector<TabStop>& changes);
 
 // Aligns those paragraphs to a side of the page. Alignment::Start and End count from the direction of the
 // paragraph, so in a selection of both directions some get the one and some the other.

@@ -2,6 +2,8 @@
 
 #include "core/model/properties.h"
 
+#include <vector>
+
 namespace de {
 
 // Puts every value that `top` has over `base`. `unknown` is left alone: effective properties carry none.
@@ -10,6 +12,9 @@ void overlay(ParagraphProps& base, const ParagraphProps& top); // tab stops merg
 void overlay(TableProps& base, const TableProps& top);
 void overlay(RowProps& base, const RowProps& top);
 void overlay(CellProps& base, const CellProps& top);
+
+// These tab stops with others put among them, by position and in its order. Those that clear one stay.
+std::vector<TabStop> withTabStops(const std::vector<TabStop>& stops, const std::vector<TabStop>& others);
 
 // Empties every value of `base` in which `other` differs. `unknown` is left alone.
 void keepCommon(RunProps& base, const RunProps& other);

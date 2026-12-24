@@ -337,6 +337,16 @@ void formatParagraphs(Session& session, const Choices& choices) {
     session.run(applyParagraphProps(session.editor.context(), patch));
 }
 
+void changeTabs(Session& session, const Choices& choices) {
+    std::vector<TabStop> changes;
+    for (const std::size_t argument : {0U, 1U}) {
+        const std::size_t chosen = choices.pick(argument, 12); // at four places, and a third of them cleared
+        changes.push_back({fromPoints(static_cast<double>(50 * (1 + chosen % 4))),
+                           chosen < 4 ? TabKind::Clear : TabKind::End, TabLeader::None});
+    }
+    session.run(changeTabStops(session.editor.context(), changes));
+}
+
 void style(Session& session, const Choices& choices) {
     const std::vector<Ref<Style>>& styles = session.editor.document().styles->styles;
     const std::size_t chosen = choices.pick(0, styles.size() + 1);
@@ -748,6 +758,7 @@ const std::vector<EditCommand>& editCommands() {
             {"start a multilevel list", 3, startMultilevelList},
             {"indent", 4, moveIndent},
             {"give a format", 4, giveFormat},
+            {"tab stops", 3, changeTabs},
             {"copy", 5, copy},
             {"paste", 6, pasteHere},
             {"copy from another document", 5, copyElsewhere},

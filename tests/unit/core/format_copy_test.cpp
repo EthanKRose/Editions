@@ -89,6 +89,39 @@ TEST_CASE("the format of selected cells is that of the first one, whatever corne
     CHECK(format.paragraph.alignment == Alignment::Center);
 }
 
+TEST_CASE("changed tab stops leave the others of each paragraph as they are") {
+    const auto stop = [](int points, TabKind kind = TabKind::Start) {
+        return TabStop{fromPoints(points), kind, TabLeader::None};
+    };
+    Document document = styled();
+    StyleSheet sheet = *document.styles;
+    for (Ref<Style>& each : sheet.styles)
+        if (each->id == "Heading1") {
+            Style style = *each;
+            style.paragraph = ref(only(&ParagraphProps::tabs, std::vector{stop(100), stop(200)}));
+            each = ref(std::move(style));
+        }
+    document.styles = ref(std::move(sheet));
+    Editor editor(document);
+    select(editor, {{2}, 0}, {{2}, 0});
+    REQUIRE(editor.run(changeTabStops(editor.context(), {stop(50)})).ok());
+    select(editor, {{1}, 0}, {{2}, 3});
+    REQUIRE(editor.run(changeTabStops(editor.context(), {stop(300, TabKind::End), stop(100, TabKind::Clear)}))
+                .ok());
+    using Stops = std::vector<TabStop>;
+    CHECK(at(editor, 0).props->tabs == Stops{stop(100, TabKind::Clear), stop(300, TabKind::End)});
+    CHECK(at(editor, 1).props->tabs == Stops{stop(50), stop(300, TabKind::End)}); // nothing to clear there
+    CHECK(StyleResolver().paragraph(editor.document(), at(editor, 0).props)->tabs ==
+          Stops{stop(200), stop(300, TabKind::End)});
+    select(editor, {{2}, 0}, {{2}, 0});
+    REQUIRE(
+        editor.run(changeTabStops(editor.context(), {stop(50, TabKind::Clear), stop(300, TabKind::Clear)}))
+            .ok());
+    CHECK(!at(editor, 1).props->tabs);
+    REQUIRE((editor.undo() && editor.undo() && editor.undo()));
+    CHECK(editor.document() == document);
+}
+
 TEST_CASE("whole paragraphs get the formatting of the paragraph too") {
     Editor editor(styled());
     select(editor, {{1}, 0}, {{1}, 7});
