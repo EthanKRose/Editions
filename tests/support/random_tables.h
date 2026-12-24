@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/commands/tables.h"
 #include "support/boxes.h"
 #include "support/build.h"
 #include "support/layout.h"
@@ -43,7 +44,9 @@ template <class Change> BlockList withTables(BlockList list, const Change& chang
                     row = ref(std::move(changed));
             }
             change(copy);
-            list = list.replace(i, ref(std::move(copy)));
+            const Table& old = **table;
+            if (copy.props != old.props || copy.grid != old.grid || copy.rows != old.rows)
+                list = list.replace(i, ref(std::move(copy)));
         } else if (const auto* wrapper = std::get_if<Ref<Wrapper>>(&child)) {
             Wrapper copy = **wrapper;
             copy.children = withTables(copy.children, change);
@@ -63,7 +66,8 @@ inline void redressTable(Table& table, std::mt19937& random) {
         if (pick(3) == 0)
             return std::nullopt;
         constexpr BorderStyle styles[] = {BorderStyle::None, BorderStyle::Single, BorderStyle::Double};
-        return Border{styles[pick(3)], static_cast<std::uint32_t>(8 * (1 + pick(3))), 0, {}};
+        const auto width = static_cast<std::uint32_t>(8 * (1 + pick(3)));
+        return Border{styles[pick(3)], width, 0, {false, pick(2) == 0 ? 0U : 0xFF0000U}};
     };
     const std::size_t kind = pick(6);
     if (kind == 0) {
@@ -136,6 +140,73 @@ inline void redressTable(Table& table, std::mt19937& random) {
                 break;
             }
     }
+}
+
+// Another change of a table: of its looks, of a row, the grid or what is merged, or of the order of its rows.
+inline void changeTable(Table& table, std::mt19937& random) {
+    const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
+    const std::size_t kind = pick(6), index = pick(table.rows.size());
+    Row row = *table.rows[index];
+    if (kind == 0) {
+        redressTable(table, random);
+        return;
+    }
+    if (kind == 1) {
+        if (!table.grid.empty())
+            table.grid[pick(table.grid.size())] = pt(static_cast<double>(pick(50)));
+        return;
+    }
+    if (kind == 2) {
+        if (pick(2) == 0)
+            std::swap(table.rows[index], table.rows[pick(table.rows.size())]);
+        else if (table.rows.size() > 1)
+            table.rows.erase(table.rows.begin() + static_cast<std::ptrdiff_t>(index));
+        return;
+    }
+    if (kind == 3 && !row.cells.empty()) {
+        Ref<Cell>& cell = row.cells[pick(row.cells.size())];
+        Cell changed = *cell;
+        CellProps props = *changed.props;
+        if (props.verticalMerge)
+            props.verticalMerge.reset();
+        else
+            props.verticalMerge = VerticalMerge::Continue; // repairTable() finds where it starts
+        changed.props = ref(props);
+        cell = ref(changed);
+    } else {
+        RowProps props = *row.props;
+        if (kind == 4) {
+            props.repeatAsHeader = !props.repeatAsHeader.value_or(false);
+        } else {
+            props.height = pt(static_cast<double>(pick(60)));
+            props.heightRule = static_cast<HeightRule>(pick(3));
+            props.cantSplit = pick(2) == 0;
+        }
+        row.props = ref(props);
+    }
+    table.rows[index] = ref(row);
+}
+
+// The document with a change to one of its tables, which stays one that commands could make.
+inline Document withChangedTable(const Document& document, std::mt19937& random) {
+    std::vector<BlockId> tables;
+    withTables(body(document), [&tables](const Table& table) { tables.push_back(table.id); });
+    if (random() % 2 == 0) { // those in cells are many
+        tables.clear();
+        for (std::size_t i = 0; i < body(document).size(); ++i) {
+            const Block child = body(document).at(i);
+            if (const auto* table = std::get_if<Ref<Table>>(&child))
+                tables.push_back((*table)->id);
+        }
+    }
+    if (tables.empty())
+        return document;
+    const BlockId chosen = tables[random() % tables.size()];
+    const BlockList list = withTables(body(document), [&](Table& table) {
+        if (table.id == chosen && !table.rows.empty())
+            changeTable(table, random);
+    });
+    return withBody(document, withTables(list, [](Table& table) { table = *repairTable(ref(table)); }));
 }
 
 // A table that goes over several pages, with text of different heights, often with a header and often with a

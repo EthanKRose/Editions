@@ -15,7 +15,6 @@
 #include <cstdint>
 #include <iostream>
 #include <map>
-#include <optional>
 #include <random>
 #include <variant>
 #include <vector>
@@ -39,14 +38,18 @@ public:
         for (const LayoutState& part : parts_) // the second edit comes before the job for the first one ends
             finish(part, document, derived, full);
 
-        // Every 16th time, the job is given up after each step, else after a random one.
+        // Every 16th time, the job is given up behind each page, or each nth one of a long document, else
+        // after a random step.
+        constexpr std::size_t most = 32;
         const bool isThorough = random_() % 16 == 0;
+        const std::size_t nth = full.pages.size() / most + 1, first = random_() % nth;
         const std::size_t stop = random_() % (full.leaves->all.size() + 1);
         std::vector<LayoutState> parts;
         LayoutJob job(complete_, document, derived, cache_);
         for (std::size_t steps = 0;; ++steps) {
             const std::size_t count = job.state().pages.size();
-            if (steps == stop || (isThorough && (parts.empty() || parts.back().pages.size() != count))) {
+            if (steps == stop || (isThorough && count % nth == first &&
+                                  (parts.empty() || parts.back().pages.size() != count))) {
                 isRight = isRight && count <= full.pages.size() &&
                           std::equal(job.state().pages.begin(), job.state().pages.end(), full.pages.begin(),
                                      isEqual<PageLayout>);
@@ -57,18 +60,11 @@ public:
         }
         isRight =
             isRight && job.state().isComplete() && job.state() == full && job.state().reach == full.reach;
-        const auto same = std::ranges::count_if(job.state().pages, [this](const Ref<PageLayout>& page) {
-            return std::ranges::find(complete_.pages, page) != complete_.pages.end();
-        });
-        reused += static_cast<double>(same) / static_cast<double>(full.pages.size());
-        ++layouts;
         complete_ = job.state();
         parts_ = std::move(parts);
     }
 
     bool isRight = true;
-    std::size_t layouts = 0;
-    double reused = 0; // the shares of their pages
 
 private:
     void finish(const LayoutState& base, const Document& document, const DerivedData& derived,
@@ -140,7 +136,7 @@ Document varied(Document document, std::mt19937& random) {
     const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
     const std::size_t kind = pick(11);
     if (kind > 9)
-        return withTableLooks(document, random, 1);
+        return withChangedTable(document, random);
     if (kind > 4) {
         // One paragraph, or all but a few.
         const Paragraphs all = paragraphsOf(document); // those of other stories change nothing
@@ -209,48 +205,113 @@ Document varied(Document document, std::mt19937& random) {
     return document;
 }
 
+// Shows `check` a random document after each of its random edits, some with a change of another kind.
+template <class Check> void editAtRandom(std::uint32_t seed, const Check& check) {
+    std::mt19937 random(seed);
+    const Document start =
+        withTableLooks(withLayout(property::startDocument(seed), random), random, 3, seed % 4 == 0);
+    property::RandomEdits edits(seed);
+    Editor editor(start, edits.clock(), edits.wallClock());
+    TableStyler tables;
+    check(tables.styled(start));
+    const Subscription observer = editor.onChange([&](const Change& change) {
+        check(tables.styled(change.after));
+        if (random() % 4 == 0) // and with the next change back again
+            check(varied(tables.styled(change.after), random));
+    });
+    if (const auto failure = edits.run(editor, 60)) {
+        std::cerr << failure->report;
+        FAIL("the edits themselves failed, see above");
+    }
+}
+
+// The same for changes of tables. Commands change the text of cells much more often than the looks of rows,
+// and so miss what depends on these.
+template <class Check> void changeTablesAtRandom(std::uint32_t seed, const Check& check) {
+    std::mt19937 random(seed);
+    Document document =
+        withTableLooks(withLayout(property::startDocument(seed), random), random, seed % 3, true);
+    if (seed % 2 == 0)
+        document.finalSection = ref(section(100, 60));
+    check(document);
+    for (std::size_t change = 0; change < 25; ++change) {
+        const Document next =
+            random() % 4 == 0 ? varied(document, random) : withChangedTable(document, random);
+        check(next);
+        if (random() % 6 != 0) // else back again
+            document = next;
+    }
+}
+
+// Every 16th seed of the range, from this part on.
+template <class Run> void forSeeds(property::SeedRange seeds, std::uint32_t part, const Run& run) {
+    for (std::uint64_t seed = std::uint64_t{seeds.first} + part; seed <= seeds.second; seed += 16) {
+        INFO("seed " << seed);
+        Oracle oracle(static_cast<std::uint32_t>(seed));
+        std::size_t versions = 0;
+        run(static_cast<std::uint32_t>(seed), [&](const Document& document) {
+            if (!oracle.isRight)
+                return;
+            oracle.check(document);
+            ++versions;
+        });
+        INFO("the last of " << versions << " versions");
+        REQUIRE(oracle.isRight);
+    }
+}
+
+// Which share of the pages of a version is from the one before, without layout from nothing.
+class Reuse {
+public:
+    void check(const Document& document) {
+        LayoutJob job(state_, document, computeDerivedData(document, state_.derived), cache_);
+        while (job.step()) {
+        }
+        const auto same = std::ranges::count_if(job.state().pages, [this](const Ref<PageLayout>& page) {
+            return std::ranges::find(state_.pages, page) != state_.pages.end();
+        });
+        shares += static_cast<double>(same) / static_cast<double>(job.state().pages.size());
+        ++layouts;
+        state_ = job.state();
+    }
+
+    std::size_t layouts = 0;
+    double shares = 0;
+
+private:
+    FakeShaper shaper_;
+    FlowCache cache_{shaper_};
+    LayoutState state_;
+};
+
 } // namespace
 
-// DE_PROPERTY_SEEDS works here as in tests/property/undo_test.cpp.
+// Many parts, so that none takes long with a sanitizer. DE_PROPERTY_SEEDS works here as in
+// tests/property/undo_test.cpp.
 TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random edits", "",
-                       ((std::uint32_t part), part), 0, 1, 2, 3) {
-    constexpr std::uint32_t parts = 4;
-    const property::SeedRange seeds = property::chosenSeeds({1, 48});
-    std::size_t layouts = 0;
-    double reused = 0;
-    for (std::uint64_t next = std::uint64_t{seeds.first} + part; next <= seeds.second; next += parts) {
-        const auto seed = static_cast<std::uint32_t>(next);
-        INFO("seed " << seed);
-        std::mt19937 random(seed);
-        const Document start =
-            withTableLooks(withLayout(property::startDocument(seed), random), random, 3, seed % 4 == 0);
-        property::RandomEdits edits(seed);
-        Editor editor(start, edits.clock(), edits.wallClock());
-        Oracle oracle(seed);
-        TableStyler tables;
-        oracle.check(tables.styled(start));
-        std::size_t changes = 0;
-        std::optional<std::size_t> wrong;
-        const Subscription observer = editor.onChange([&](const Change& change) {
-            ++changes;
-            if (oracle.isRight)
-                oracle.check(tables.styled(change.after));
-            if (oracle.isRight && random() % 4 == 0) // and with the next change back again
-                oracle.check(varied(tables.styled(change.after), random));
-            if (!oracle.isRight && !wrong)
-                wrong = changes;
-        });
-        if (const auto failure = edits.run(editor, 60)) {
-            std::cerr << failure->report;
-            FAIL("the edits themselves failed, see above");
-        }
-        INFO("wrong after change " << wrong.value_or(0));
-        REQUIRE_FALSE(wrong);
-        layouts += oracle.layouts;
-        reused += oracle.reused;
-    }
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) {
+    forSeeds(property::chosenSeeds({1, 64}), part,
+             [](std::uint32_t seed, const auto& check) { editAtRandom(seed, check); });
+}
+
+TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random changes of tables", "",
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) {
+    forSeeds(property::chosenSeeds({1, 160}), part,
+             [](std::uint32_t seed, const auto& check) { changeTablesAtRandom(seed, check); });
+}
+
+TEST_CASE("most pages of random documents are taken from the version before") {
     // By document: in one with very narrow columns, a single row can be 200 pages long, and is laid out
-    // whole.
-    INFO(layouts << " layouts, " << reused << " reused");
-    CHECK(reused * 2 > static_cast<double>(layouts)); // the documents are small, and many edits reach far
+    // whole. The documents are small, and many edits reach far.
+    double edits = 0, tables = 0;
+    for (std::uint32_t seed = 1; seed <= 48; ++seed) {
+        Reuse edited, changed;
+        editAtRandom(seed, [&edited](const Document& document) { edited.check(document); });
+        changeTablesAtRandom(seed, [&changed](const Document& document) { changed.check(document); });
+        edits += edited.shares / static_cast<double>(edited.layouts) / 48;
+        tables += changed.shares / static_cast<double>(changed.layouts) / 48;
+    }
+    INFO("reused " << edits << " after edits, " << tables << " after changes of tables");
+    CHECK(edits > 0.5);
+    CHECK(tables > 0.45);
 }
