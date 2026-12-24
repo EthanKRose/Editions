@@ -16,7 +16,11 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <span>
+#include <stdexcept>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -66,6 +70,20 @@ inline LayoutTools fakeTools() {
     tools.workerDelay = std::chrono::milliseconds{0};
     return tools;
 }
+
+// With it no paragraph can be laid out.
+class BrokenShaper final : public TextShaper {
+public:
+    Ref<ShapedText> shape(std::u16string_view /*text*/, std::span<const StyledSpan> /*spans*/,
+                          Direction /*base*/) override {
+        throw std::runtime_error("no shape");
+    }
+    std::span<const Cluster> clusters(const ShapedText& /*text*/) const override { return {}; }
+    LineGlyphs line(const ShapedText& /*text*/, std::uint32_t /*begin*/, std::uint32_t /*end*/) override {
+        return {};
+    }
+    FontMetrics metrics(const FontRequest& /*font*/) override { return {}; }
+};
 
 // Pages of five lines, each a paragraph of one word.
 inline Document manyPages(std::size_t count) {

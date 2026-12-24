@@ -25,9 +25,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <span>
-#include <stdexcept>
-#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -319,23 +316,13 @@ private slots:
     }
 
     void aLayoutThatFailsIsReported() {
-        class Broken final : public de::TextShaper {
-        public:
-            de::Ref<de::ShapedText> shape(std::u16string_view, std::span<const de::StyledSpan>,
-                                          de::Direction) override {
-                throw std::runtime_error("no shape");
-            }
-            std::span<const de::Cluster> clusters(const de::ShapedText&) const override { return {}; }
-            de::LineGlyphs line(const de::ShapedText&, std::uint32_t, std::uint32_t) override { return {}; }
-            de::FontMetrics metrics(const de::FontRequest&) override { return {}; }
-        };
         de::LayoutTools tools = de::test::fakeTools();
         std::chrono::steady_clock::time_point now;
         tools.clock = [&now] { return now += std::chrono::milliseconds{3}; }; // leaves work for the worker
         tools.makeShaper = [main = std::this_thread::get_id()]() -> std::unique_ptr<de::TextShaper> {
             if (std::this_thread::get_id() == main)
                 return std::make_unique<de::test::FakeShaper>();
-            return std::make_unique<Broken>();
+            return std::make_unique<de::test::BrokenShaper>();
         };
         de::Document document = de::test::manyPages(30);
         std::vector<de::Block> blocks;

@@ -19,8 +19,8 @@ class TableDialog : public FieldDialog {
     Q_OBJECT
 
 public:
-    // Only with the selection in a table, which is `area`.
-    TableDialog(const EditContext& context, const TableArea& area, QWidget* parent);
+    // Only with the selection in a table, which is `area`. Its columns are shown as wide as `columns` says.
+    TableDialog(const EditContext& context, const TableArea& area, std::vector<Emu> columns, QWidget* parent);
 
     // What the user has changed, as one undo step.
     Result<Transaction> change(const EditContext& context) const;

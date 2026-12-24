@@ -43,10 +43,11 @@ QFormLayout* formIn(QWidget* page) {
 
 } // namespace
 
-TableDialog::TableDialog(const EditContext& context, const TableArea& area, QWidget* parent)
+TableDialog::TableDialog(const EditContext& context, const TableArea& area, std::vector<Emu> columns,
+                         QWidget* parent)
     : FieldDialog(tr("Table Properties"), parent), area_(area),
       look_(tableLookOf(context).value_or(TableAreaLook())),
-      isRightToLeft_(look_.table.rightToLeft.value_or(false)), columns_(ColumnWidths(area.table->grid).all()),
+      isRightToLeft_(look_.table.rightToLeft.value_or(false)), columns_(std::move(columns)),
       least_(leastColumnWidths(context.document, *area.table)) {
     auto* parts = new QTabWidget;
     parts->setAccessibleName(tr("Parts"));

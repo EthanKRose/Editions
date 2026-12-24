@@ -125,6 +125,9 @@ public:
     // What the selection touches of a table: its whole rows or columns, or all of the table.
     enum class TablePart : std::uint8_t { Rows, Columns, Table };
     void selectInTable(TablePart part);
+    // How wide the columns are that this table has on the page with the caret, or else on any. Those of its
+    // grid if it is not laid out.
+    std::vector<Emu> columnWidths(const Table& table);
     // The header or footer with the caret, and the page on which the user edits it.
     const std::optional<EditedPart>& edited() const { return edited_; }
     QString editedName() const; // for the user, such as "Header, section 1"; empty for the body

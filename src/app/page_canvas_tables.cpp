@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <numeric>
 #include <optional>
 #include <tuple>
@@ -255,6 +256,22 @@ std::optional<PageCanvas::ColumnBorder> PageCanvas::columnBorderAt(QPointF at) c
         return {};
     return ColumnBorder{place.page, table, index, isRightToLeft,
                         isLeft ? cell->rect.x : cell->rect.x + cell->rect.width};
+}
+
+std::vector<Emu> PageCanvas::columnWidths(const Table& table) {
+    session_.layout().ensureLaidOut(session_.editor().selection().head);
+    const Document& document = session_.editor().document();
+    const std::vector<Ref<PageLayout>>& pages = session_.layout().state().pages;
+    const auto has = [&table](const Ref<PageLayout>& page) {
+        return std::ranges::find(page->cells, table.id, &CellBox::table) != page->cells.end();
+    };
+    auto page = std::ranges::find_if(pages, has);
+    if (caretRect_ && caretRect_->page < pages.size() && has(pages[caretRect_->page]))
+        page = pages.begin() + static_cast<std::ptrdiff_t>(caretRect_->page);
+    if (page == pages.end())
+        return ColumnWidths(table.grid).all();
+    return shownWidths(**page, table,
+                       StyleResolver().table(document, table.props).rightToLeft.value_or(false));
 }
 
 bool PageCanvas::startPulling(QPointF at) {

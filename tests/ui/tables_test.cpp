@@ -1,3 +1,4 @@
+#include "app/number_text.h"
 #include "app/table_dialog.h"
 #include "app/table_size.h"
 #include "ui/controls.h"
@@ -8,7 +9,9 @@
 #include <QSpinBox>
 #include <QToolButton>
 
+#include <cmath>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -699,6 +702,80 @@ private slots:
             dialog.reject();
         }));
         QCOMPARE(widthsIn(window), (std::vector<double>{15, 9, 15}));
+    }
+
+    // Columns that fit their content are not as wide as the grid says.
+    void theDialogKeepsTheColumnsAsTheyAreShown_data() {
+        QTest::addColumn<bool>("isRightToLeft");
+        QTest::newRow("from left to right") << false;
+        QTest::newRow("from right to left") << true;
+    }
+    void theDialogKeepsTheColumnsAsTheyAreShown() {
+        QFETCH(const bool, isRightToLeft);
+        TableProps props = isRightToLeft ? rightToLeft() : ruled();
+        props.fixedLayout = false;
+        MainWindow window(withTable(props), fakeTools());
+        QVERIFY(isReady(window));
+        put(window, 1);
+        type(window, "aaaaaaa");
+        const auto shown = [&window] {
+            std::vector<double> result;
+            for (const std::uint32_t column : {0U, 1U, 2U})
+                result.push_back(toPoints(boxOf(window, 0, column).rect.width));
+            return result;
+        };
+        const std::vector<double> before = shown();
+        QVERIFY(before[0] > 35 && before[1] < 25 && before[2] < 25);
+        const double unit = usualUnit().emu;
+        const QString wanted = numberText(static_cast<double>(pt(20)) / unit);
+        put(window, 3);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [&](TableDialog& dialog) {
+            QCOMPARE(field<NumberField>(dialog, "Column width").text(),
+                     numberText(static_cast<double>(fromPoints(before[2])) / unit));
+            fill(dialog, "Column width", wanted);
+            dialog.accept();
+        }));
+        const std::vector<double> after = shown();
+        QVERIFY(std::abs(after[0] - before[0]) < 0.01 && std::abs(after[1] - before[1]) < 0.01);
+        QVERIFY(std::abs(after[2] - 20) < 0.4);
+    }
+
+    void theDialogKnowsTheColumnsOnEachPage() {
+        Document document = longTable();
+        std::vector<Block> all(body(document).begin(), body(document).end());
+        Table made = *std::get<Ref<Table>>(all[7]);
+        TableProps props = ruled();
+        props.fixedLayout = false;
+        made.props = ref(props);
+        all[7] = ref(std::move(made));
+        MainWindow window(withBody(document, BlockList(all)), fakeTools());
+        QVERIFY(isReady(window));
+        const auto [page, box] = placeOfRow(window, 11);
+        QVERIFY(page > placeOfRow(window, 0).first);
+        const QString shown = numberText(static_cast<double>(box->rect.width) / usualUnit().emu);
+        QVERIFY(shown != numberText(static_cast<double>(pt(30)) / usualUnit().emu));
+        put(window, 7 + 3 * 11 + 1);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [&](TableDialog& dialog) {
+            QCOMPARE(field<NumberField>(dialog, "Column width").text(), shown);
+            dialog.reject();
+        }));
+    }
+
+    void withoutALayoutTheDialogShowsTheGrid() {
+        TableProps props = ruled();
+        props.fixedLayout = false;
+        LayoutTools broken = fakeTools();
+        broken.makeShaper = [] { return std::make_unique<BrokenShaper>(); };
+        MainWindow window(withTable(props), broken);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        put(window, 1);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [](TableDialog& dialog) {
+            QCOMPARE(field<NumberField>(dialog, "Column width").text(),
+                     numberText(static_cast<double>(pt(30)) / usualUnit().emu));
+            dialog.reject();
+        }));
     }
 
     void onlyTheFirstRowsCanBeTheHeader() {

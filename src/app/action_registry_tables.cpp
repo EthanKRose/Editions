@@ -63,7 +63,7 @@ void ActionRegistry::askForTable() {
     const std::optional<TableArea> area = touchedArea(context.document, context.selection);
     if (!area)
         return;
-    TableDialog dialog(context, *area, &canvas_);
+    TableDialog dialog(context, *area, canvas_.columnWidths(*area->table), &canvas_);
     if (dialog.exec() == QDialog::Accepted)
         canvas_.run([&dialog](const EditContext& now) { return dialog.change(now); },
                     canvas_.caret().affinity);
