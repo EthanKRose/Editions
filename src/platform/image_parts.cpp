@@ -69,16 +69,20 @@ std::size_t endOfScan(Bytes bytes, std::size_t at) {
 
 // Tables, frames and scans, and the notes that say what the colors mean and how the camera was held.
 Parts partsOfJpeg(Bytes bytes) {
+    // Each scan goes over all pixels again, also one without data. Programs make about ten; the picture is
+    // all but done after so many.
+    constexpr int mostScans = 100;
     Collector result(bytes);
     result.add(0, 2);
     bool isHeld = false;
+    int scans = 0;
     for (std::size_t at = 2; at + 4 <= bytes.size() && !result.isTorn();) {
         const auto marker = std::to_integer<unsigned>(bytes[at + 1]);
         if (bytes[at] != std::byte{0xFF} || marker == 0xFF || marker < 0xC0) { // filling, or damage
             ++at;
             continue;
         }
-        if (marker == 0xD9) // the end; what follows can be other pictures
+        if (marker == 0xD9 || (marker == 0xDA && ++scans > mostScans)) // what follows can be other pictures
             break;
         if (marker >= 0xD0 && marker <= 0xD8) { // has no content
             at += 2;

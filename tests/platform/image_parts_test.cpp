@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // What of a file is handed to the decoders of Qt. The sizes are measured, not the memory.
@@ -117,6 +118,44 @@ TEST_CASE("image parts: a JPEG without comments, profiles and what is behind its
         CHECK(neededOf(loaded).size() <= plain.size() + 60'010); // the first note says how it was held
         CHECK(decodeImage(loaded, anySize) == decodeImage(plain, anySize));
     }
+}
+
+TEST_CASE("image parts: a JPEG with very many scans ends after a hundred") {
+    const auto bytesWith = [](int scans) { // 64 by 64 grey pixels, all in the first one
+        Bytes result = bytesOf({0xFF, 0xD8});
+        Bytes divisors(65, std::byte{1});
+        divisors[0] = std::byte{0};
+        append(result, segment(0xDB, divisors));
+        append(result, segment(0xC2, bytesOf({8, 0, 64, 0, 64, 1, 1, 0x11, 0})));
+        for (const auto& [table, code] : {std::pair(0x00, 0), std::pair(0x10, 0xE0)}) {
+            Bytes codes(18);
+            codes[0] = static_cast<std::byte>(table);
+            codes[1] = std::byte{1};
+            codes[17] = static_cast<std::byte>(code);
+            append(result, segment(0xC4, codes));
+        }
+        append(result, segment(0xDA, bytesOf({1, 1, 0, 0, 0, 0})));
+        result.resize(result.size() + 16);
+        for (int i = 1; i < scans; ++i) {
+            append(result, segment(0xDA, bytesOf({1, 1, 0, 1, 63, 0})));
+            result.resize(result.size() + 4);
+        }
+        append(result, bytesOf({0xFF, 0xD9}));
+        return result;
+    };
+    const auto scansOf = [](const Bytes& bytes) {
+        std::size_t result = 0;
+        for (std::size_t i = 1; i < bytes.size(); ++i)
+            result += bytes[i - 1] == std::byte{0xFF} && bytes[i] == std::byte{0xDA} ? 1U : 0U;
+        return result;
+    };
+    CHECK(scansOf(neededOf(bytesWith(100))) == 100);
+    const Bytes many = bytesWith(1000);
+    CHECK(scansOf(many) == 1000);
+    CHECK(scansOf(neededOf(many)) == 100);
+    REQUIRE(readImageInfo(many).ok());
+    CHECK(decodeImage(many, anySize).size() == QSize(64, 64)); // shown as far as it goes
+    CHECK(decodeImage(many, anySize) == decodeImage(bytesWith(10), anySize));
 }
 
 TEST_CASE("image parts: of a GIF only the first picture") {
