@@ -459,10 +459,13 @@ private slots:
         const qint64 whole = timer.nsecsElapsed();
         MainWindow window(document, fakeTools());
         window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window)); // not for the layout, which takes longer
         open(window);
         timer.start();
         for (const char* each : {"b", "c", "d"}) // each one ends the one before
             field<QLineEdit>(window.findBar(), "Find").setText(each);
+        QVERIFY(window.findBar().findChild<BackgroundJob*>()->isRunning());
         window.findBar().dismiss();
         QTRY_VERIFY(!window.findBar().findChild<BackgroundJob*>()->isRunning());
         QVERIFY2(timer.nsecsElapsed() < whole / 2, qPrintable(QString::number(whole)));
