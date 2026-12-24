@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <iostream>
 #include <map>
+#include <limits>
 #include <random>
 #include <variant>
 #include <vector>
@@ -286,10 +287,14 @@ template <class Check> void changeTablesAtRandom(std::uint32_t seed, const Check
     }
 }
 
-// A few documents get so long that all of their versions take a minute with a sanitizer. Their last versions
-// are left out: with this bound, those of 12 of the 64 documents that are edited, and of one of the 160 whose
-// tables change.
+// A few documents get so long that all of their versions take a minute with a sanitizer. Only there, their last
+// versions are left out: with this bound, those of 12 of the 64 documents that are edited, and of one of the
+// 160 whose tables change. Every other build checks all versions.
+#ifdef DE_BOUNDS_RANDOM_LAYOUT
 constexpr std::size_t mostWork = 250'000;
+#else
+constexpr std::size_t mostWork = std::numeric_limits<std::size_t>::max();
+#endif
 
 // The seeds of the range that are in this part of so many.
 template <class Run>

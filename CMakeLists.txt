@@ -128,6 +128,9 @@ if(BUILD_TESTING)
     target_link_libraries(de_layout_tests PRIVATE de_layout Catch2::Catch2)
     target_compile_definitions(de_layout_tests PRIVATE DE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
     de_set_warnings(de_layout_tests)
+    if(DE_SANITIZE)
+        target_compile_definitions(de_layout_tests PRIVATE DE_BOUNDS_RANDOM_LAYOUT)
+    endif()
     # 300: with a sanitizer, the random documents of one test take about two minutes.
     catch_discover_tests(de_layout_tests TEST_PREFIX "layout: " PROPERTIES TIMEOUT 300)
 
