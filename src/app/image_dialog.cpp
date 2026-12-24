@@ -1,5 +1,6 @@
 #include "app/image_dialog.h"
 
+#include "app/number_text.h"
 #include "layout/region.h"
 
 #include <QCheckBox>
@@ -7,12 +8,44 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QPlainTextEdit>
+#include <QRegularExpression>
 #include <QSignalBlocker>
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace de {
+
+namespace {
+
+// Reads and writes numbers as the other dialogs do. The one of Qt makes 10 of "10,5" where the comma
+// separates thousands, and of "10.5" where the point does.
+class LengthBox : public QDoubleSpinBox {
+public:
+    QValidator::State validate(QString& text, int& /*place*/) const override {
+        static const QRegularExpression begun(QStringLiteral("^[0-9]*([.,][0-9]{0,2})?$"));
+        const QString plain = withoutSuffix(text);
+        const std::optional<double> number = numberFrom(plain, locale());
+        if (!begun.match(QString(plain).replace(locale().decimalPoint(), QLatin1String("."))).hasMatch() ||
+            number > maximum())
+            return QValidator::Invalid;
+        return number >= minimum() ? QValidator::Acceptable : QValidator::Intermediate;
+    }
+    double valueFromText(const QString& text) const override {
+        return numberFrom(withoutSuffix(text), locale()).value_or(value());
+    }
+    QString textFromValue(double value) const override { return numberText(value, locale()); }
+
+private:
+    QString withoutSuffix(QString text) const {
+        if (text.endsWith(suffix()))
+            text.chop(suffix().size());
+        return text.trimmed();
+    }
+};
+
+} // namespace
 
 ImageDialog::ImageDialog(Emu width, Emu height, const QString& text, const QLocale& locale, QWidget* parent)
     : QDialog(parent), width_(width), height_(height) {
@@ -22,7 +55,7 @@ ImageDialog::ImageDialog(Emu width, Emu height, const QString& text, const QLoca
     setWindowTitle(tr("Image"));
     auto* form = new QFormLayout(this);
     const auto addLength = [&](const QString& label, const QString& name, Emu length, bool isWidth) {
-        auto* field = new QDoubleSpinBox;
+        auto* field = new LengthBox;
         field->setDecimals(2);
         field->setSingleStep(0.1);
         field->setSuffix(isMetric ? tr(" cm") : tr(" in"));

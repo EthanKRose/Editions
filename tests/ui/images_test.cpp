@@ -1354,6 +1354,49 @@ private slots:
         QCOMPARE(field<QDoubleSpinBox>(metric, "Width").suffix(), QString(" cm"));
         QCOMPARE(field<QDoubleSpinBox>(metric, "Width").text(), QString("5,08 cm"));
     }
+
+    // Both signs are decimal ones wherever the user lives, as in the other dialogs.
+    void theDialogReadsAnyDecimalSign() {
+        for (const QLocale& locale :
+             {QLocale(QLocale::English, QLocale::UnitedStates), QLocale(QLocale::German, QLocale::Germany),
+              QLocale(QLocale::Persian, QLocale::Iran)})
+            for (const QString& typed :
+                 {QString("10,5"), QString("10.5"), "10" + locale.decimalPoint() + "5"}) {
+                ImageDialog dialog(pt(144), pt(72), {}, locale);
+                dialog.show();
+                auto& across = field<QDoubleSpinBox>(dialog, "Width");
+                across.selectAll();
+                for (const QChar each : typed) // keyClicks() knows only ASCII
+                    QTest::sendKeyEvent(QTest::Click, &across, Qt::Key_unknown, each, {});
+                QCOMPARE(across.value(), 10.5);
+                QCOMPARE(across.cleanText(), typed); // as long as it is typed
+                across.stepUp();                     // which reads what was written, and writes
+                across.stepDown();
+                QCOMPARE(across.cleanText(), "10" + locale.decimalPoint() + "5");
+                const Emu width = dialog.imageWidth();
+                QTest::keyClick(&dialog, Qt::Key_Return);
+                QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
+                QCOMPARE(dialog.imageWidth(), width);
+                QCOMPARE(static_cast<double>(width), 10.5 * (across.suffix() == " in" ? 914'400 : 360'000));
+            }
+    }
+
+    void theDialogTakesNoOtherSigns() {
+        ImageDialog dialog(pt(144), pt(72), {}, QLocale(QLocale::English, QLocale::UnitedStates));
+        dialog.show();
+        auto& across = field<QDoubleSpinBox>(dialog, "Width");
+        for (const auto& [typed, stays] :
+             {std::pair("1x2", "12"), std::pair("1,000", "1,00"), std::pair("1.2.3", "1.23"),
+              std::pair("-3", "3"), std::pair("99", "9")}) {
+            across.selectAll();
+            QTest::keyClicks(&across, typed);
+            QCOMPARE(across.cleanText(), QString(stays));
+        }
+        across.selectAll();
+        QTest::keyClicks(&across, "0"); // is no width: that before comes back
+        QTest::keyClick(&across, Qt::Key_Tab);
+        QCOMPARE(across.value(), 9.0);
+    }
 };
 
 int main(int argc, char** argv) {

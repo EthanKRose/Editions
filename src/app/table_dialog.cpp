@@ -1,6 +1,7 @@
 #include "app/table_dialog.h"
 
 #include "app/borders_page.h"
+#include "app/number_text.h"
 #include "app/one_step.h"
 #include "core/commands/table_grid.h"
 #include "layout/region.h"
@@ -94,7 +95,7 @@ QWidget* TableDialog::makeRows() {
     const auto enable = [this] {
         height_->setEnabled(rule_->value() && rule_->value() != HeightRule::Auto);
         if (height_->isEnabled() && !height_->number())
-            height_->setText(height_->locale().toString(1));
+            height_->setText(numberText(1));
     };
     auto* line = new QHBoxLayout;
     line->addWidget(rule_, 1);

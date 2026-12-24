@@ -13,6 +13,7 @@
 #include <QInputMethodEvent>
 #include <QLabel>
 #include <QListWidget>
+#include <QLocale>
 #include <QPushButton>
 #include <QTabWidget>
 
@@ -67,6 +68,22 @@ private slots:
         QCOMPARE(numberText(-0.001), QString("0"));
         QCOMPARE(numberText(100), QString("100"));
         QCOMPARE(numberText(1234567), QString("1234567"));
+    }
+
+    // Some languages have a decimal sign that is neither a comma nor a point.
+    void numbersThatAreWrittenCanBeRead() {
+        for (const QLocale::Language language :
+             {QLocale::English, QLocale::German, QLocale::Persian, QLocale::Arabic}) {
+            const QLocale locale(language);
+            for (const double value : {29.7, -2.54, 0.25, 12.0})
+                QCOMPARE(numberFrom(numberText(value, locale), locale), std::optional(value));
+            QCOMPARE(numberFrom("1.5", locale), std::optional(1.5));
+            QVERIFY(!numberFrom("1,000", locale));
+        }
+        const QLocale persian(QLocale::Persian);
+        QCOMPARE(persian.decimalPoint(), QString(QChar(0x066B))); // or this test shows nothing
+        QCOMPARE(numberFrom(QString::fromUtf16(u"1\u066B250"), persian), std::optional(1.25));
+        QVERIFY(!numberFrom(QString::fromUtf16(u"1\u066B5\u066B5"), persian));
     }
 
     // ---- Font ----
