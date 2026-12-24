@@ -790,8 +790,12 @@ double timeToPaint(const PageLayout& page) {
 
 TEST_CASE("paint: a page full of waves takes no longer than a few frames") {
     // As one line, the waves of each of these pages took over 600 ms, now about 10. The bound is for slow
-    // machines.
+    // machines; a debug build paints them in about 220, so it gets more, still under the 600 of the old way.
+#ifdef NDEBUG
     constexpr double most = 200;
+#else
+    constexpr double most = 500;
+#endif
     ParagraphProps props;
     props.borderTop = props.borderBottom = props.borderStart = props.borderEnd =
         Border{BorderStyle::Wave, 4, pt(1), {}};
