@@ -21,6 +21,16 @@ bool reaches(const LayoutState& state, std::size_t leaf) {
     return state.isComplete() || (!state.reach.empty() && state.reach.back().end > leaf);
 }
 
+// The first leaf that is another paragraph than before, or 0 if all are the same.
+std::size_t firstEdited(const LayoutState& before, const LayoutState& after) {
+    const std::vector<Leaf>&old = before.leaves->all, &now = after.leaves->all;
+    const auto isSame = [](const Leaf& a, const Leaf& b) {
+        return a.paragraph && b.paragraph ? *a.paragraph == *b.paragraph : a.opaque == b.opaque;
+    };
+    const auto first = std::ranges::mismatch(old, now, isSame).in2;
+    return first == now.end() ? 0 : static_cast<std::size_t>(first - now.begin());
+}
+
 struct Start {
     std::unique_ptr<LayoutJob> job;
     std::size_t changed = 0; // the first leaf that differs from the newest state
@@ -72,6 +82,8 @@ void LayoutController::layOut(const Document& document, bool isAnother) try {
     ++generation_; // whatever the worker does is out of date
     const auto start = tools_.clock();
     auto [job, changed] = startJob(complete_, state_, document, nextDerivedData(document, state_), cache_);
+    // New columns change a table from its first row on, but the caret is where the text is new.
+    changed = std::max(changed, firstEdited(state_, job->state()));
     // Nothing changed on the pages that there are: then nothing has to be reached either. If the end was
     // deleted, `changed` is behind the last leaf.
     const bool hasGoal =

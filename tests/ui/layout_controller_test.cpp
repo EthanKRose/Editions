@@ -301,6 +301,28 @@ TEST_CASE("layout: a change beyond the budget is laid out up to its page") {
     large.finish();
 }
 
+TEST_CASE("layout: a key that changes the columns of a table shows its own row at once") {
+    // All rows change, but the caret is in the one that is typed in.
+    Table table;
+    for (int i = 0; i < 100; ++i)
+        table.rows.push_back(ref(row(cell(p(u"a")), cell(p(u"b")))));
+    table.grid.assign(2, pt(50));
+    const Document document = pages(table, p());
+    const BlockId typed =
+        std::get<Ref<Paragraph>>(get<Table>(body(document), 0).rows[80]->cells[0]->children.at(0))->id;
+    Session session(document, true);
+    session.finish();
+    const auto widthOf = [&session] { return session.state().pages[0]->cells[0].rect.width; };
+    const Emu before = widthOf();
+    session.millisecondsPerLook = 100;
+    const std::size_t signaled = session.signaled.size();
+    session.change(withText(document, typed.value, u"aaaaaa"));
+    CHECK(widthOf() != before);
+    CHECK(session.state().pages.size() == 17); // five rows on each
+    CHECK(session.signaled.size() == signaled + 1);
+    session.finish();
+}
+
 TEST_CASE("layout: what the worker has laid out costs no shaping at once") {
     const Document document = longText(40);
     Session session(document, true);
