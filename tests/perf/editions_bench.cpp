@@ -5,10 +5,12 @@
 #include "platform/shaping_locale.h"
 #include "support/build.h"
 #include "support/page_numbers.h"
+#include "support/pictures.h"
 
 #include <QApplication>
 #include <QEventLoop>
 #include <QFontDatabase>
+#include <QImage>
 #include <QKeyEvent>
 #include <QScrollBar>
 #include <QString>
@@ -55,10 +57,15 @@ double since(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
+[[noreturn]] void fail(const char* reason) {
+    std::printf("FAILED: %s\n", reason);
+    std::exit(1);
+}
+
 // ---- The document ----
 
-// About 100 pages of A4 with headings, lists, tables, images and text in several looks, and a header with the
-// number of the page and of all pages.
+// About 100 pages of A4 with headings, lists, tables, 29 different photos and text in several looks, and a
+// header with the number of the page and of all pages.
 class HundredPages {
 public:
     explicit HundredPages(std::uint32_t seed) : random_(seed) {}
@@ -80,7 +87,7 @@ public:
             if (chapter % 3 == 0)
                 list.push_back(block(ruledTable(8, chapter % 2 == 0)));
             if (chapter % 3 == 1) {
-                Image image;
+                Image image = photo(static_cast<std::uint32_t>(chapter));
                 image.width = fromPoints(300);
                 image.height = fromPoints(140);
                 list.push_back(block(p({obj(std::move(image))})));
@@ -159,6 +166,30 @@ private:
             result += all[pick(std::size(all))];
             result += u' ';
         }
+        return result;
+    }
+
+    // A JPEG of 12 megapixels as from a phone, with noise so that it does not decode faster than one. Shown
+    // in another proportion, which costs nothing.
+    static Image photo(std::uint32_t number) {
+        constexpr int width = 4000, height = 3000;
+        QImage picture(width / 4, height / 4, QImage::Format_RGB32);
+        std::mt19937 random(number);
+        for (int y = 0; y < picture.height(); ++y)
+            for (int x = 0; x < picture.width(); ++x) {
+                const auto noise = static_cast<int>(random() % 48);
+                picture.setPixel(x, y,
+                                 qRgb(x * 200 / width * 4 + noise, y * 200 / height * 4 + noise,
+                                      static_cast<int>(number * 2) + noise));
+            }
+        const Bytes bytes =
+            bytesOf(picture.scaled(width, height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation), "jpeg");
+        if (bytes.empty())
+            fail("Qt cannot write a JPEG");
+        Image result;
+        result.blob = Blob(bytes);
+        result.pixelWidth = width;
+        result.pixelHeight = height;
         return result;
     }
 
@@ -252,11 +283,6 @@ public:
 private:
     std::vector<Measured> rows_;
 };
-
-[[noreturn]] void fail(const char* reason) {
-    std::printf("FAILED: %s\n", reason);
-    std::exit(1);
-}
 
 void letPass(int milliseconds) {
     QEventLoop loop;
