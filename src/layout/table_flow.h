@@ -17,6 +17,11 @@ struct TableAt {
     const Table* table = nullptr;
     TableProps props;              // resolved
     Ref<std::vector<Emu>> columns; // see tableColumns()
+    // A header that repeats: its last row, and the row right below it, which has the line between them.
+    struct Header {
+        std::uint32_t last = 0, below = 0;
+    };
+    std::optional<Header> header = {};
 };
 
 // Rows of a table, or a part of one, that are placed below one another.

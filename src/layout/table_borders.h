@@ -24,6 +24,7 @@ struct RowPair {
     const RowLook* aboveLook = nullptr;
     const Row* below = nullptr;
     const RowLook* belowLook = nullptr;
+    bool isApart = false; // these are not neighbours in the table: no cell goes on from one into the other
 };
 
 // Whether a cell shows as a part of the one above it. Only if there is one in the same columns.

@@ -310,6 +310,25 @@ TEST_CASE("rows that are not split, and rows that never fit") {
     CHECK(linesOn(state) == Pages{"a 0,0  c 50,0  c 50,10", "b 0,0  z 0,10"});
 }
 
+TEST_CASE("the line below a header that repeats is that of the row there") {
+    const auto topped = [](double width, char16_t letter) {
+        return row(with(only(&CellProps::borderTop, thick(width)), lettered(letter)));
+    };
+    const Row header = with(headerRow(), row(lettered(u'h')));
+    LayoutState state = on(fixedTable({20}, header, topped(4, u'a'), row(lettered(u'b')), row(lettered(u'c')),
+                                      topped(2, u'd'), row(lettered(u'e'))));
+    CHECK(linesOn(state) == Pages{"h 0,0  a 0,14  b 0,24  c 0,34", "h* 0,0  d 0,12  e 0,22"});
+    CHECK(shown::borders(*state.pages.at(1)) == "0,10 20x2");
+    state = on(fixedTable({20}, header, topped(4, u'a'), row(lettered(u'b')), row(lettered(u'c')),
+                          row(lettered(u'd'))));
+    CHECK(linesOn(state).at(1) == "h* 0,0  d 0,10");
+    CHECK(shown::borders(*state.pages.at(1)).empty());
+    // Also where a merged cell goes on below the header.
+    state = on(tableOf(ruled(2), {20}, header, row(with(merged(VerticalMerge::Start), lettered(u'a', 4))),
+                       row(with(merged(VerticalMerge::Continue), cell(p())))));
+    CHECK(shown::borders(*state.pages.at(1)).starts_with("-1,0 22x2  -1,12 22x2  "));
+}
+
 TEST_CASE("space and margins higher than a page give way to the text") {
     Paragraph low = p(u"a");
     low.props = ref(only(&ParagraphProps::spaceBefore, pt(700)));
@@ -395,6 +414,10 @@ TEST_CASE("borders and the ends of pages") {
     CHECK(linesOn(more) == Pages{"x 0,0  a 0,12  b 0,24  c 0,36", "d 0,2  . 0,14"});
     CHECK(shown::borders(*more.pages.at(0)).starts_with("-1,10 22x2  -1,22 22x2  -1,34 22x2  -1,46 22x2  "));
     CHECK(shown::borders(*more.pages.at(1)).starts_with("-1,0 22x2  -1,12 22x2  ")); // closed on both pages
+    // Four rows of 50 in all would fill the page, but not with the line below them.
+    CHECK(linesOn(on(tableOf(ruled(2), {20}, with(rowHeight(14), row(lettered(u'a'))), row(lettered(u'b')),
+                             row(lettered(u'c')), row(lettered(u'd'))),
+                     p())) == Pages{"a 0,2  b 0,16  c 0,28", "d 0,2  . 0,14"});
 }
 
 TEST_CASE("a table in a cell goes over pages with the row around it") {

@@ -57,6 +57,7 @@ struct RowEntry {
     Ref<RowNeeds> needs;
     // And the layout.
     Ref<Row> above, below;
+    bool isBelowHeader = false; // `above` is one that repeats
     Ref<std::vector<Emu>> columns;
     std::uint32_t notesBefore = 0;
     bool hasNotes = false;

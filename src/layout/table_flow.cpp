@@ -218,10 +218,16 @@ RowLayout TableFlow::frameOf(const TableAt& table, std::uint32_t row) {
     const RowPair up = pairOf(*table.table, row, held), down = pairOf(*table.table, row + 1, lower);
     const Row& node = *up.below;
     const RowLook& look = *up.belowLook;
+    RowPair touching = up; // the row that is right above it on the page
+    Ref<RowLook> header;
+    if (table.header && table.header->below == row) {
+        header = lookOf(*table.table, table.header->last);
+        touching = {table.table->rows[table.header->last].get(), header.get(), up.below, up.belowLook, true};
+    }
     const std::vector<Emu>& columns = *table.columns;
 
     RowLayout result;
-    result.top = linesAcross(table.props, up, columns);
+    result.top = linesAcross(table.props, touching, columns);
     result.bottom = linesAcross(table.props, down, columns);
     result.down = linesDown(table.props, node, look, columns, 0);
     for (const TableLine& line : result.top)
@@ -323,17 +329,19 @@ Ref<RowLayout> TableFlow::rowOf(const TableAt& table, std::uint32_t row, std::si
                                 std::uint32_t notesBefore) {
     const std::vector<Ref<Row>>& rows = table.table->rows;
     const Ref<RowEntry> known = textOf(*table.table, row, leaf);
-    const Ref<Row> above = row > 0 ? rows[row - 1] : nullptr;
+    const bool isBelowHeader = table.header && table.header->below == row;
+    const Ref<Row> above = isBelowHeader ? rows[table.header->last] : row > 0 ? rows[row - 1] : nullptr;
     const Ref<Row> below = row + 1 < rows.size() ? rows[row + 1] : nullptr;
     const bool isSame = known->layout && *known->columns == *table.columns &&
                         (!known->hasNotes || known->notesBefore == notesBefore);
-    if (isSame && known->above == above && known->below == below)
+    if (isSame && known->above == above && known->below == below && known->isBelowHeader == isBelowHeader)
         return known->layout;
 
     RowLayout layout = frameOf(table, row);
     RowEntry entry = *known;
     entry.above = above;
     entry.below = below;
+    entry.isBelowHeader = isBelowHeader;
     // Neighbours count only by what they do to the borders and to merged cells.
     const auto isAlike = [](const RowCell& a, const RowCell& b) {
         return a.isMergedUp == b.isMergedUp && a.isMergedDown == b.isMergedDown;

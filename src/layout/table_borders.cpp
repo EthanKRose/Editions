@@ -115,7 +115,7 @@ Emu at(const std::vector<Emu>& columns, std::uint64_t column) {
 } // namespace
 
 bool isMergedUp(const RowPair& rows, std::size_t cellBelow) {
-    return rows.above && continues(*rows.below->cells[cellBelow]) &&
+    return rows.above && !rows.isApart && continues(*rows.below->cells[cellBelow]) &&
            std::ranges::binary_search(rows.aboveLook->places, rows.belowLook->places[cellBelow]);
 }
 

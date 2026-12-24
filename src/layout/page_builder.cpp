@@ -196,7 +196,9 @@ private:
             return;
         }
         hasText_ = true;
-        const TableAt& table = tableAt(next.table);
+        TableAt table = tableAt(next.table);
+        if (isEmpty && header_)
+            table.header = {static_cast<std::uint32_t>(header_->rows - 1), row};
         const std::uint32_t notes = countedOf(at_.leaf).notesBefore;
         const std::size_t count = table.table->rows.size();
         if (row == 0 && !at_.inside)
@@ -218,11 +220,12 @@ private:
             lastBreak_ = at_;
         const auto place = [&](bool mustPlace) {
             return tables_.place(table, row, at_.leaf, notes, at_.inside.get(), page_.body.rect.height - y_,
-                                 mustPlace, isBelowRow || (isEmpty && header_));
+                                 mustPlace, isBelowRow);
         };
         std::optional<PlacedRows> placed = place(isEmpty && !header_);
         if (isEmpty && header_ && (!placed || placed->next)) { // the row needs the room of the header
             header_.reset();
+            table.header.reset();
             y_ = 0;
             placed = place(true);
         }
@@ -267,6 +270,9 @@ private:
             result.rows += placed->rows;
             notes += tables_.notesIn(header.first, state_.leaves->rows[firstRow + result.rows - 1].end);
         }
+        std::erase_if(result.content.lines, [&result](const TableLine& line) { // the row below has them
+            return line.isAcross && line.rect.y == result.height;
+        });
         for (PlacedFragment& item : result.content.items)
             item.isRepeated = true;
         for (CellBox& cell : result.content.cells)
