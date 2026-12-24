@@ -3,6 +3,7 @@
 #include "core/commands/cell_selection.h"
 #include "core/commands/draft.h"
 #include "core/commands/revisions.h"
+#include "core/commands/tables.h"
 #include "core/edit/block_path.h"
 #include "core/edit/mapping.h"
 #include "core/edit/step.h"
@@ -282,8 +283,12 @@ Transaction insertComposed(const EditContext& context, std::u16string_view text,
         return insertText(context, text, replace);
     const std::optional<Range> before = ordered(range->from, selected->from);
     const std::optional<Range> behind = ordered(selected->to, range->to);
-    if (!before || !behind || (before->from == range->from && behind->from == selected->to))
+    if (!before || !behind || (before->from == range->from && behind->from == selected->to)) {
+        // Cells are not what is between the ends of the text.
+        if (selectedCells(context.document, context.selection))
+            replace.reset();
         return insertText(context, text, replace);
+    }
 
     Transaction result = insertText(context, u"");
     Document document = context.document;

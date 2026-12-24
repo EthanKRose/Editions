@@ -1,5 +1,6 @@
 #include "core/commands/slice_line.h"
 
+#include "core/commands/table_grid.h"
 #include "core/edit/block_path.h"
 #include "core/edit/step.h"
 
@@ -22,7 +23,9 @@ namespace {
 // The blocks of a body as the content of one paragraph.
 class Line {
 public:
-    Line(const BlockList& blocks, DropReport& dropped) : dropped_(dropped) { add(blocks); }
+    Line(const BlockList& blocks, DropReport& dropped, Hidden hidden) : dropped_(dropped), hidden_(hidden) {
+        add(blocks);
+    }
 
     // The end of the last block, if that was selected.
     void end() { separate(); }
@@ -70,7 +73,10 @@ private:
             count(row->shells);
             for (const Ref<Cell>& cell : row->cells) {
                 count(cell->shells);
-                add(cell->children);
+                if (hidden_ == Hidden::Kept || !continues(*cell))
+                    add(cell->children);
+                else
+                    separate(); // the cell keeps its place in the row
                 next_ = u'\t';
             }
             next_ = u'\n';
@@ -104,6 +110,7 @@ private:
     }
 
     DropReport& dropped_;
+    Hidden hidden_;
     Paragraph result_;
     std::unordered_map<BlockId, std::size_t> starts_;
     std::unordered_set<Ref<OpaqueXml>> lastShells_;
@@ -113,9 +120,10 @@ private:
 
 } // namespace
 
-std::optional<Document> asOneLine(const Document& content, bool isEndSelected, DropReport& dropped) {
+std::optional<Document> asOneLine(const Document& content, bool isEndSelected, DropReport& dropped,
+                                  Hidden hidden) {
     const Ref<Story> body = content.stories->body();
-    Line line(body->blocks, dropped);
+    Line line(body->blocks, dropped, hidden);
     if (isEndSelected)
         line.end();
     return std::move(line).in(content, body->id);

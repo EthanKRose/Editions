@@ -82,7 +82,7 @@ std::u16string plainText(const Slice& slice) {
     if (slice.isEmpty())
         return result;
     DropReport dropped;
-    const std::optional<Document> line = asOneLine(slice.content, !slice.openEnd, dropped);
+    const std::optional<Document> line = asOneLine(slice.content, !slice.openEnd, dropped, Hidden::LeftOut);
     if (!line) // longer than any paragraph: over 4 billion units
         return result;
     const Paragraph& all = *std::get<Ref<Paragraph>>(line->stories->body()->blocks.front());

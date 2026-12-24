@@ -1,3 +1,4 @@
+#include "core/commands/draft.h"
 #include "core/commands/format.h"
 #include "core/commands/resolve_revisions.h"
 #include "core/commands/slice.h"
@@ -8,6 +9,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
+#include <cstdint>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -153,6 +156,45 @@ TEST_CASE("tracked: the text of selected cells is marked as deleted") {
     checkTracked(u"T({a[} {b}|T({x}) {y]}|{k}) {}", backspace, u"T({^-a-}- {-b-}|T(-{-x-}-) {-y-}|{k}) {}");
 }
 
+TEST_CASE("text of an input method in the place of cells takes away these cells only") {
+    const auto compose = [](bool isWider) {
+        return [isWider](const EditContext& context) {
+            auto [from, to] = context.selection;
+            if (from.block.value > to.block.value)
+                std::swap(from, to);
+            if (isWider) {
+                from.offset = 0;
+                to.offset =
+                    static_cast<std::uint32_t>(findParagraph(context.document, to.block)->text.size());
+            }
+            return insertComposed(context, u"n", TextRange{from, to});
+        };
+    };
+    for (const bool isWider : {false, true})
+        for (const std::u16string_view start : corners) {
+            check(start, compose(isWider), u"{x} T({a}|{n^}|{} / {d}|{}|{} / {g}|{h}|{i}) {y}");
+            checkTracked(start, compose(isWider),
+                         u"{x} T({a}|{-bb-+n+^}|{-cc-} / {d}|{-ee-}|{-ff-} / {g}|{h}|{i}) {y}");
+        }
+}
+
+TEST_CASE("typing over cells and on is one undo step") {
+    for (const bool isTracking : {false, true}) {
+        const Marked start = parse(corners[0]);
+        Editor editor(start.document, [] { return std::chrono::steady_clock::time_point(); });
+        REQUIRE(editor.setSelection(start.selection).ok());
+        editor.setTracking(isTracking);
+        for (const char16_t* key : {u"n", u"e", u"w"})
+            REQUIRE(editor.run(insertText(editor.context(), key)).ok());
+        const std::string typed = print(editor.document(), editor.selection());
+        REQUIRE(editor.undo());
+        CHECK(print(editor.document(), editor.selection()) == print(start));
+        CHECK_FALSE(editor.undo());
+        REQUIRE(editor.redo());
+        CHECK(print(editor.document(), editor.selection()) == typed);
+    }
+}
+
 TEST_CASE("formatting a selection over cells is for these cells") {
     for (const std::u16string_view start : corners) {
         const auto lookAfter = [&](const Command& command) {
@@ -244,6 +286,13 @@ TEST_CASE("a merged cell counts as a whole, and what it hides stays") {
     const Marked start = parse(above);
     const Slice slice = copySlice(withMerge(start.document, 1), start.selection);
     CHECK(print(slice.content, {}) == print(parse(u"T({d}|{b}|{e})").document, {}));
+}
+
+TEST_CASE("the plain text of copied cells leaves out what a merge hides") {
+    const Marked start = parse(u"T({a[a}|{b}|{c} / {hidden} {too}|{d}|{e]}) {}");
+    const Slice slice = copySlice(withMerge(start.document, 0), start.selection);
+    CHECK(plainText(slice) == u"aa\tb\tc\n\td\te\n");
+    CHECK(print(slice.content, {}) == print(parse(u"T({aa}|{b}|{c} / {hidden} {too}|{d}|{e})").document, {}));
 }
 
 } // namespace de::test::cell_selection

@@ -48,7 +48,6 @@ std::optional<std::invoke_result_t<Command, const EditContext&>> inPlaceOfCells(
             return;
         const Transaction first = cleared->finish(transaction.label);
         transaction.steps.insert(transaction.steps.begin(), first.steps.begin(), first.steps.end());
-        transaction.coalesce = CoalesceKey::None;
     };
     if constexpr (std::is_same_v<decltype(result), Transaction>) {
         addTo(result);
