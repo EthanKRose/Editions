@@ -52,6 +52,30 @@ TableProps rightToLeft() {
     return props;
 }
 
+// Twelve rows on several pages, which repeat the first one, with a page of text before and behind. The first
+// column can be merged over the rows 4 to 7.
+Document longTable(bool isMerged = false) {
+    Table made;
+    for (std::size_t i = 0; i < 12; ++i) {
+        Row each = row(cell(p(u"a")), cell(p(u"b")), cell(p(u"c")));
+        if (i == 0)
+            each.props = ref(only(&RowProps::repeatAsHeader, true));
+        if (isMerged && i >= 4 && i <= 7) {
+            Cell first = *each.cells[0];
+            first.props =
+                ref(only(&CellProps::verticalMerge, i == 4 ? VerticalMerge::Start : VerticalMerge::Continue));
+            each.cells[0] = ref(std::move(first));
+        }
+        made.rows.push_back(ref(std::move(each)));
+    }
+    made.props = ref(ruled());
+    made.grid.assign(3, pt(30));
+    std::vector<Block> all(7, block(p(u"before")));
+    all.push_back(ref(std::move(made)));
+    all.insert(all.end(), 12, block(p(u"after")));
+    return withBody(pages(p()), Numberer(1).list(BlockList(all)));
+}
+
 const Table& tableIn(MainWindow& window) {
     const auto& all = body(window.session().editor().document());
     const auto found =
@@ -113,6 +137,33 @@ void pull(MainWindow& window, QPointF from, QPointF by) {
     send(window, QEvent::MouseButtonPress, from, 1000);
     for (const double part : {0.5, 1.0})
         moveTo(window, from + by * part);
+}
+// The place of a row of longTable(), on the first page that shows it.
+std::pair<std::size_t, const CellBox*> placeOfRow(MainWindow& window, std::uint32_t row) {
+    const auto& all = window.session().layout().state().pages;
+    for (std::size_t page = 0; page < all.size(); ++page)
+        for (const CellBox& box : all[page]->cells)
+            if (box.row == row && box.column == 1 && !box.isRepeated)
+                return {page, &box};
+    qFatal("no such row");
+    return {};
+}
+std::size_t pageOfRow(MainWindow& window, std::uint32_t row) { return placeOfRow(window, row).first; }
+QRectF areaOfRow(MainWindow& window, std::uint32_t row) { // its three cells
+    const auto [page, box] = placeOfRow(window, row);
+    const double scale = window.canvas().zoom() * 96 / 72;
+    return {window.canvas().pageRect(page).topLeft() +
+                QPointF(toPoints(box->rect.x) - 30, toPoints(box->rect.y)) * scale,
+            QSizeF(90, toPoints(box->rect.height)) * scale};
+}
+QPointF besideRow(MainWindow& window, std::uint32_t row) {
+    const QRectF area = areaOfRow(window, row);
+    return {area.left() - 9, area.center().y()};
+}
+std::pair<std::size_t, std::size_t> rowsSelected(MainWindow& window) {
+    const auto cells = selectedCells(window.session().editor().document(), selection(window));
+    return cells ? std::pair{cells->area.firstRow, cells->area.endRow}
+                 : std::pair<std::size_t, std::size_t>{};
 }
 void letGo(MainWindow& window, QPointF place) { send(window, QEvent::MouseButtonRelease, place, 1100); }
 // The border behind a cell of the first row, by this many points.
@@ -351,6 +402,55 @@ private slots:
         put(window, 0);
         clickAt(window, beside(0), Qt::ShiftModifier); // text to there, as ever
         QCOMPARE(selection(window).anchor, (Position{paragraph(window, 0)->id, 0}));
+    }
+
+    void aDragBesideATableGoesOverPages() {
+        MainWindow window(longTable(), fakeTools());
+        window.resize(900, 1500);
+        QVERIFY(isReady(window));
+        const QPointF second = besideRow(window, 1);
+        const auto dragTo = [&](std::uint32_t row, QPointF to) {
+            const QPointF from = besideRow(window, row);
+            pull(window, from, to - from);
+            letGo(window, to);
+            return rowsSelected(window);
+        };
+        using Rows = std::pair<std::size_t, std::size_t>;
+        QCOMPARE(dragTo(1, besideRow(window, 6)), (Rows{1, 7}));
+        // In one move to a page without the table.
+        const std::size_t last = pageOfRow(window, 11);
+        QVERIFY(last > pageOfRow(window, 1));
+        send(window, QEvent::MouseButtonPress, second, 1000);
+        moveTo(window, window.canvas().pageRect(last + 1).center());
+        QCOMPARE(rowsSelected(window), (Rows{1, 12}));
+        moveTo(window, window.canvas().pageRect(0).center());
+        QCOMPARE(rowsSelected(window), (Rows{0, 2}));
+        letGo(window, window.canvas().pageRect(0).center());
+        // The repeated row at the top of a page is not the first one of the table.
+        const std::size_t page = pageOfRow(window, 1) + 1;
+        std::uint32_t top = 1;
+        while (pageOfRow(window, top) < page)
+            ++top;
+        const QPointF onRepeated(second.x(), besideRow(window, top).y() - 10.0 * 96 / 72);
+        QCOMPARE(dragTo(1, onRepeated), (Rows{1, std::size_t{top} + 1}));
+        // Above columns, only the way across counts.
+        const QRectF head = areaOfRow(window, 0);
+        const QPointF above(head.left() + 5, head.top() - 3);
+        send(window, QEvent::MouseButtonPress, above, 1000);
+        moveTo(window, {above.x() + 40, window.canvas().pageRect(last + 1).center().y()});
+        const auto cells = selectedCells(window.session().editor().document(), selection(window));
+        QVERIFY(cells && cells->area.firstColumn == 0 && cells->area.endColumn == 2);
+    }
+
+    void shiftBesideATableGoesOnFromAMergedCell() {
+        MainWindow window(longTable(true), fakeTools());
+        window.resize(900, 1500);
+        QVERIFY(isReady(window));
+        using Rows = std::pair<std::size_t, std::size_t>;
+        clickAt(window, besideRow(window, 4));
+        QCOMPARE(rowsSelected(window), (Rows{4, 8}));
+        clickAt(window, besideRow(window, 2), Qt::ShiftModifier);
+        QCOMPARE(rowsSelected(window), (Rows{2, 8}));
     }
 
     void theFormatBrushPaintsARowBesideThePointer() {

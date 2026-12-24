@@ -80,7 +80,7 @@ std::optional<std::pair<std::size_t, std::size_t>> linesOf(const Document& docum
             continue;
         const std::size_t row = path->levels[i - 1].index, cell = path->levels[i - 2].index;
         if (part == PageCanvas::TablePart::Rows)
-            return std::pair{row, row + 1};
+            return mergedRows((*around)->rows, row, cell);
         const Place place = placesOf(*(*around)->rows[row])[cell];
         return std::pair{static_cast<std::size_t>(place.column), static_cast<std::size_t>(place.end())};
     }
@@ -159,19 +159,34 @@ bool PageCanvas::selectBesidePointer(QPointF at, bool isExtending) {
 
 bool PageCanvas::dragBeside(QPointF to) {
     const LayoutState& state = session_.layout().state();
-    const std::size_t page = placeAt(to).page;
-    if (!beside_ || page >= state.pages.size())
+    if (!beside_)
         return false;
     const auto [id, part, first, end] = *beside_;
     const Ref<Table> table = findTable(session_.editor().document(), id);
     if (!table)
         return false;
     const bool areRows = part == TablePart::Rows;
+    // On the closest page that has the table: from one behind it, its last rows are the closest.
+    const auto isOne = [this, &table](std::size_t page, const CellBox& box) {
+        return box.table == table->id && !box.isRepeated && isHere(page, box.region);
+    };
+    const std::size_t wanted = placeAt(to).page;
+    std::optional<std::size_t> found;
+    for (std::size_t away = 0; !found && away < state.pages.size() + wanted; ++away)
+        for (const std::size_t each :
+             {wanted - away, wanted + away}) // one before the first is behind the last
+            if (each < state.pages.size() &&
+                std::ranges::any_of(
+                    state.pages[each]->cells, [&](const CellBox& box) { return isOne(each, box); }))
+                found = each;
+    if (!found)
+        return false;
+    const std::size_t page = *found;
     // The closest cell; the narrowest, if merged ones are beside it.
     const CellBox* closest = nullptr;
     std::pair<double, std::uint32_t> best;
     for (const CellBox& box : state.pages[page]->cells) {
-        if (box.table != id || box.isRepeated || !isHere(page, box.region))
+        if (!isOne(page, box))
             continue;
         const QRectF area = toViewport(page, box.rect);
         const double away = areRows ? std::max({area.top() - to.y(), to.y() - area.bottom(), 0.0})
