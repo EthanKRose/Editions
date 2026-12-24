@@ -1,7 +1,7 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, planned in `docs/plans/M3.md`. M2 is finished and tagged `m2`.
-**Current task:** M3.5, images. M3.1 to M3.4 are written; the review of M3.4 is running
+**Current task:** M3.6 and M3.7, toolbar, dialogs, lists, find and replace. M3.1 to M3.5 are written; the review of M3.5 is running
 **Last verified commit:** a244ada (end of M2; CI run 51338550660, all six jobs)
 **Next action:** go on with `docs/plans/M3.md` on the branch `m3-everyday-formatting`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
 
@@ -99,7 +99,11 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Known problems
 
-- In a table of 1,600 rows with fitted columns a key in the middle or at the end took 17 to 19 ms (p95, offscreen) at the end of M3.4, 14.9 before; whether that comes from headers is being checked.
+- In a table of 1,600 rows with fitted columns the slowest keys take 16 to 20 ms (p95, offscreen), since M3.3; the 14.9 noted then does not come back. Being worked on.
+- At 400% zoom on a sharp screen a key is close to the budget: p95 12 to 18 ms in ten runs offscreen, over 16 in two. Pictures are not the cause.
+- WebP pictures show only where Qt has its `qtimageformats` plugin; the Homebrew Qt here has not. To decide with the installers (M8).
+- Colour profiles of pictures are not converted: photos in Display P3 look slightly duller.
+- A picture in a header cannot be selected by a click until headers can be edited (M3.9).
 - A section that starts on an even or odd page starts on the next page; no empty page is put in.
 - A page number in a repeated header row of a table is that of the first page of the table.
 - In the sanitizer build, the random test of incremental layout leaves out the last versions of its longest documents (13 of 224); all other builds check them.

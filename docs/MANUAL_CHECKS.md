@@ -17,3 +17,6 @@ Things only Ethan can check. Each entry says what to do and what should happen. 
 | M2 | Select text with a bold word, Cmd+C. Paste into TextEdit. Then Cmd+V in Editions, and Cmd+Shift+V | TextEdit gets the plain text, line by line. Cmd+V keeps the bold, Cmd+Shift+V does not | |
 | M2 | Copy in Editions, then copy a paragraph with a heading in a browser, go back and press Cmd+V | The text from the browser, without formatting, not what was copied before | |
 | M2 | Copy in Editions, quit it, open it again, press Cmd+V | The plain text | |
+| M3 | Cmd+Ctrl+Shift+4, take a part of the screen, Cmd+V in Editions | The picture is there within a second, and typing goes on meanwhile | |
+| M3 | Drag two photos from Finder onto the page. Then Cmd+Z | A caret shows where they will go; both go in; one undo removes both | |
+| M3 | Click a photo, drag a corner, then a side. Drag again and press Esc | The corner keeps the proportion, the side does not; Esc leaves the size as it was | |
