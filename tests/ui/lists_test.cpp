@@ -72,6 +72,27 @@ private slots:
         QCOMPARE(levelOf(window, 1), 3U);
     }
 
+    // Wherever it starts: or else it would take the place of what is selected.
+    void tabMovesItemsAlsoFromTheMiddleOfTheFirst() {
+        MainWindow window(items());
+        QVERIFY(isReady(window));
+        select(window, at(1, 0), at(3, 2));
+        press(window, "bulletList");
+        for (const Selection& each : {Selection{at(1, 1), at(3, 2)}, Selection{at(3, 2), at(1, 1)}}) {
+            select(window, each.anchor, each.head);
+            press(window, Qt::Key_Tab);
+            for (const std::size_t index : {0U, 1U, 2U})
+                QCOMPARE(levelOf(window, index), 2U);
+            press(window, Qt::Key_Backtab, Qt::ShiftModifier);
+            for (const std::size_t index : {0U, 1U, 2U})
+                QCOMPARE(levelOf(window, index), 1U);
+        }
+        QCOMPARE(textOf(window), QString("one|two|three|text"));
+        select(window, at(1, 1), at(1, 3)); // within one item it is text
+        press(window, Qt::Key_Tab);
+        QCOMPARE(textOf(window), QString("o\t|two|three|text"));
+    }
+
     void elsewhereTabIsText() {
         MainWindow window(items());
         QVERIFY(isReady(window));

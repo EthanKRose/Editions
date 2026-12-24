@@ -4,6 +4,7 @@
 #include "core/model/document.h"
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -22,7 +23,8 @@ struct FoundText {
     std::vector<TextMatch> all; // in the order of findAll()
     std::unordered_map<BlockId, Place> places;
 
-    FoundText(const Document& document, const TextQuery& query);
+    // As long as `goesOn` holds, which is asked at each paragraph. After that it is of no use.
+    FoundText(const Document& document, const TextQuery& query, const std::function<bool()>& goesOn = {});
 
     std::span<const TextMatch> in(const Place& place) const {
         return std::span(all).subspan(place.first, place.count);

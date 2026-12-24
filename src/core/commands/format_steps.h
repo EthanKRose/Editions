@@ -49,14 +49,15 @@ private:
 };
 
 struct Selected {
-    const Paragraph* paragraph; // held by the document, as the table is
-    const Ref<Table>* table;    // the outermost one around it, or null
-    TablePlace place;           // in the innermost one
-    std::uint32_t begin;        // the selected text
-    std::uint32_t end;
-    bool hasEnd;    // whether the end of the paragraph is selected
-    bool hasMark;   // whether that end is formatted
-    bool isTouched; // whether the paragraph itself is formatted: not if the selection only reaches its start
+    const Paragraph* paragraph = nullptr; // held by the document, as the table is
+    const Ref<Table>* table = nullptr;    // the outermost one around it, or null
+    TablePlace place;                     // in the innermost one
+    std::uint32_t begin = 0;              // the selected text
+    std::uint32_t end = 0;
+    bool hasEnd = false;  // whether the end of the paragraph is selected
+    bool hasMark = false; // whether that end is formatted
+    bool isTouched =
+        false; // whether the paragraph itself is formatted: not if the selection only reaches its start
 };
 
 // As paragraphsIn(), with the tables, or the paragraphs in the selected cells. Recurses with the nesting of

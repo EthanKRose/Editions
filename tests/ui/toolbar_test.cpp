@@ -193,6 +193,27 @@ private slots:
         QVERIFY(!window.session().editor().undoLabel());
     }
 
+    // The look of a long selection comes later, so the box can still show that of the text before.
+    void aFontIsAppliedOverALookThatIsOutOfDate() {
+        std::vector<Block> list;
+        for (std::uint64_t i = 1; i <= 2000; ++i) {
+            Paragraph each = p(u"line");
+            each.id = {i};
+            if (i > 1)
+                each.runs.front().props = ref(only(&RunProps::fontAscii, std::u16string(u"Times")));
+            list.push_back(block(std::move(each)));
+        }
+        MainWindow window(withBody(defaultDocument(PageSize::A4), BlockList(list)), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 0), at(1, 0));
+        QCOMPARE(boxOf(window, "font").currentText(), QString("Arial"));
+        select(window, at(1, 0), at(2000, 4));
+        QLineEdit& line = *boxOf(window, "font").lineEdit();
+        line.setText("Arial");
+        QTest::keyClick(&line, Qt::Key_Return); // before the event loop can bring the new look
+        QCOMPARE(lookAt(window, 1999, 0).fontAscii, std::u16string(u"Arial"));
+    }
+
     void aSizeIsApplied_data() {
         QTest::addColumn<QString>("typed");
         QTest::addColumn<double>("points"); // 0: refused

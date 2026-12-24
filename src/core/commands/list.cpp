@@ -1,6 +1,7 @@
 #include "core/commands/list.h"
 
 #include "core/commands/draft.h"
+#include "core/commands/format_steps.h"
 #include "core/style/list_level.h"
 #include "core/style/numbering.h"
 #include "core/style/resolver.h"
@@ -212,6 +213,19 @@ bool startsListItem(const Document& document, const Selection& selection) {
             return false;
     StyleResolver resolver;
     return placeOf(resolver, document, paragraph->props).list != NumId{};
+}
+
+bool touchesListItems(const Document& document, const Selection& selection) {
+    const std::optional<Range> range = rangeBetween(document, selection.anchor, selection.head);
+    if (!range || selection.anchor.block == selection.head.block)
+        return false;
+    StyleResolver resolver;
+    int items = 0;
+    const SelectedParagraphs selected(document, selection, *range);
+    return std::ranges::any_of(selected.all(), [&](const Selected& each) {
+        items += each.isTouched && placeOf(resolver, document, each.paragraph->props).list != NumId{} ? 1 : 0;
+        return items > 1;
+    });
 }
 
 std::optional<ListKind> ListKinds::of(const ParagraphProps& props) {

@@ -180,7 +180,7 @@ void FormatToolbar::applyFont() {
     const int known = font_->findText(font_->currentText().trimmed(), Qt::MatchFixedString);
     const QString typed = known >= 0 ? font_->itemText(known) : font_->currentText().trimmed();
     const std::u16string name = legalText(typed.toStdU16String());
-    if (!name.empty() && name != actions_.look().text.fontAscii)
+    if (!name.empty())
         canvas_.run([&name](const EditContext& context) { return applyRunProps(context, fontPatch(name)); },
                     canvas_.caret().affinity);
     leave();

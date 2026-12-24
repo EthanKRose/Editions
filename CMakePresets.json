@@ -77,6 +77,8 @@
       "targets": [
         "layout_controller_test",
         "image_store_test",
+        "find_bar_test",
+        "toolbar_test",
         "de_layout_tests",
         "data_race"
       ],
@@ -134,7 +136,7 @@
       },
       "filter": {
         "include": {
-          "name": "^ui: layout: |^layout: two threads |^platform: store of |^sanitizer"
+          "name": "^ui: layout: |^ui_find_bar$|^ui_toolbar$|^layout: two threads |^platform: store of |^sanitizer"
         }
       },
       "execution": {

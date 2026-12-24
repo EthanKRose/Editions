@@ -1,9 +1,12 @@
 #include "app/find_bar.h"
+#include "app/found_text.h"
 #include "core/commands/find.h"
 #include "core/commands/text.h"
+#include "platform/background_job.h"
 #include "support/fields.h"
 #include "ui/controls.h"
 
+#include <QElapsedTimer>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QLabel>
@@ -406,7 +409,64 @@ private slots:
         QVERIFY(!window.session().editor().isModified());
     }
 
+    void enterPressesTheButtonWithTheFocus() {
+        MainWindow window(text({u"cat dog cat"}), fakeTools());
+        QVERIFY(isReady(window));
+        open(window);
+        fill(window.findBar(), "Find", "cat");
+        QTRY_COMPARE(status(window), QString("2 matches"));
+        const auto enter = [&](const char* name) {
+            for (QPushButton* each : window.findBar().findChildren<QPushButton*>())
+                if (each->text() == QLatin1String(name)) {
+                    each->setFocus();
+                    QTest::keyClick(each, Qt::Key_Return);
+                }
+        };
+        enter("Next");
+        QCOMPARE(selection(window), (Selection{at(1, 0), at(1, 3)}));
+        enter("Previous");
+        QCOMPARE(selection(window), (Selection{at(1, 8), at(1, 11)}));
+        enter("Close");
+        QVERIFY(window.findBar().isHidden());
+    }
+
     // ---- Time ----
+
+    void enterCountsOnlyForWhatWasTypedThen() {
+        MainWindow window(manyPages(400), fakeTools());
+        QVERIFY(isReady(window));
+        open(window);
+        auto& find = field<QLineEdit>(window.findBar(), "Find");
+        QTest::keyClick(&find, 'l');
+        QTest::keyClick(&find, Qt::Key_Return); // before the result is there
+        QTest::keyClick(&find, 'i');
+        QTRY_COMPARE(status(window), QString("2000 matches"));
+        QCOMPARE(selection(window), (Selection{at(1, 0), at(1, 0)}));
+    }
+
+    // Compared with a whole search on the same machine.
+    void whatIsNotWantedAnyMoreIsNotSearchedToTheEnd() {
+        std::vector<Block> list;
+        for (std::uint64_t i = 1; i <= 10'000; ++i) {
+            Paragraph each = p(std::u16string(1000, u'a'));
+            each.id = {i};
+            list.push_back(block(std::move(each)));
+        }
+        const Document document = withBody(pages(p()), BlockList(list));
+        QElapsedTimer timer;
+        timer.start();
+        const FoundText all(document, {u"b"});
+        const qint64 whole = timer.nsecsElapsed();
+        MainWindow window(document, fakeTools());
+        window.show();
+        open(window);
+        timer.start();
+        for (const char* each : {"b", "c", "d"}) // each one ends the one before
+            field<QLineEdit>(window.findBar(), "Find").setText(each);
+        window.findBar().dismiss();
+        QTRY_VERIFY(!window.findBar().findChild<BackgroundJob*>()->isRunning());
+        QVERIFY2(timer.nsecsElapsed() < whole / 2, qPrintable(QString::number(whole)));
+    }
 
     void typingDoesNotWaitForTheSearch() {
         MainWindow window(manyPages(400), fakeTools());

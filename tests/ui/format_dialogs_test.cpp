@@ -4,6 +4,7 @@
 #include "app/number_text.h"
 #include "app/paragraph_dialog.h"
 #include "app/styles_dialog.h"
+#include "core/commands/styles.h"
 #include "ui/controls.h"
 
 #include <QAccessible>
@@ -47,11 +48,18 @@ class FormatDialogsTest : public WindowTest {
 
 private slots:
     void numbersAreReadAsTyped() {
-        for (const auto& [text, value] : std::vector<std::pair<const char*, double>>{
-                 {"1", 1}, {"1.5", 1.5}, {"1,5", 1.5}, {" -2 ", -2}, {".5", 0.5}, {"-,5", -0.5}, {"3.", 3}})
+        for (const auto& [text, value] : std::vector<std::pair<const char*, double>>{{"1", 1},
+                                                                                     {"1.5", 1.5},
+                                                                                     {"1,5", 1.5},
+                                                                                     {" -2 ", -2},
+                                                                                     {".5", 0.5},
+                                                                                     {"-,5", -0.5},
+                                                                                     {"3.", 3},
+                                                                                     {"1,25", 1.25},
+                                                                                     {"1.125", 1.125}})
             QCOMPARE(numberFrom(text), std::optional(value));
-        for (const char* bad : {"", "-", ".", "1,000.5", "1 000", "1e5", "0x10", "+1", "--1", "abc", "1cm",
-                                "99999999999", "\u0661"})
+        for (const char* bad : {"", "-", ".", "1,000.5", "1 000", "1,000", "12,345", "1e5", "0x10", "+1",
+                                "--1", "abc", "1cm", "99999999999", "\u0661"})
             QVERIFY2(!numberFrom(QString::fromUtf8(bad)), bad);
         const QChar sign = QLocale::system().decimalPoint().front();
         QCOMPARE(numberText(12), QString("12"));
@@ -449,6 +457,29 @@ private slots:
         QCOMPARE(window.session().editor().document().styles->find(second)->basedOn, StyleId("Normal"));
         press(window, "undo");
         QCOMPARE(paragraph(window, 1)->props->style, first);
+    }
+
+    void whatIsTypedNextDoesNotNameADeletedStyle() {
+        MainWindow window(styledText({{"", u"one"}}));
+        QVERIFY(isReady(window));
+        Style mine;
+        mine.kind = StyleKind::Character;
+        mine.name = u"Mine";
+        window.canvas().run([&](const EditContext& context) { return createStyle(context, mine); });
+        const StyleId id = window.session().editor().document().styles->styles.back()->id;
+        select(window, at(1, 1), at(1, 1));
+        window.canvas().run([&](const EditContext& context) { return applyStyle(context, id); });
+        QCOMPARE(window.session().editor().context().typingProps->style, id);
+        QVERIFY(inDialog<StylesDialog>(window, "styles", [&](StylesDialog& dialog) {
+            auto& list = *dialog.findChild<QListWidget*>();
+            list.setCurrentItem(list.findItems("Mine", Qt::MatchExactly).front());
+            click(dialog, "Delete");
+            dialog.accept();
+        }));
+        type(window, "x");
+        QCOMPARE(textOf(window), QString("oxne"));
+        for (const Run& run : paragraph(window, 0)->runs)
+            QVERIFY(!run.props->style);
     }
 
     void badNamesAreRefused() {

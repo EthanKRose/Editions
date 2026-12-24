@@ -208,9 +208,11 @@ TextMatch matchIn(const Paragraph& paragraph, const SeenText& seen, const SeenMa
         {paragraph.id, seen.offsets[match.from]}, {paragraph.id, seen.offsets[match.to - 1] + 1}, !isFixed};
 }
 
-void eachMatch(const Document& document, const TextQuery& query, const VisitMatches& visit) {
+bool eachMatch(const Document& document, const TextQuery& query, const VisitMatches& visit,
+               const std::function<bool()>& goesOn) {
     if (query.text.empty() || query.text.find(objectCharacter) != std::u16string::npos)
-        return;
+        return true;
+    bool isStopped = false;
     const Finder finder(query);
     HiddenRuns hidden(document);
     const FieldValues values = computeFieldValues(document);
@@ -219,11 +221,16 @@ void eachMatch(const Document& document, const TextQuery& query, const VisitMatc
         walkPlaced(
             story->blocks, {},
             [&](const Paragraph& paragraph, const TablePlace& place) {
+                isStopped = isStopped || (goesOn && !goesOn());
+                if (isStopped)
+                    return;
                 const SeenText seen = seenText(paragraph, place, hidden, values, results);
                 if (const std::vector<SeenMatch> matches = finder.matches(paragraph, seen); !matches.empty())
                     visit(*story, paragraph, seen, matches);
             },
-            [&results](const auto& node) {
+            [&results, &isStopped](const auto& node) {
+                if (isStopped)
+                    return false;
                 using Node = std::decay_t<decltype(node)>;
                 if constexpr (std::is_same_v<Node, FieldBlock>) {
                     results.addList(node);
@@ -235,18 +242,28 @@ void eachMatch(const Document& document, const TextQuery& query, const VisitMatc
                 }
                 return true;
             });
+        if (isStopped)
+            return false;
     }
+    return true;
 }
 
 std::vector<TextMatch> findAll(const Document& document, const TextQuery& query) {
+    return findAll(document, query, {}).value_or(std::vector<TextMatch>{});
+}
+
+std::optional<std::vector<TextMatch>> findAll(const Document& document, const TextQuery& query,
+                                              const std::function<bool()>& goesOn) {
     std::vector<TextMatch> result;
-    eachMatch(document, query,
-              [&result](const Story& /*story*/, const Paragraph& paragraph, const SeenText& seen,
-                        const std::vector<SeenMatch>& matches) {
-                  for (const SeenMatch& match : matches)
-                      result.push_back(matchIn(paragraph, seen, match));
-              });
-    return result;
+    const bool isDone = eachMatch(
+        document, query,
+        [&result](const Story& /*story*/, const Paragraph& paragraph, const SeenText& seen,
+                  const std::vector<SeenMatch>& matches) {
+            for (const SeenMatch& match : matches)
+                result.push_back(matchIn(paragraph, seen, match));
+        },
+        goesOn);
+    return isDone ? std::optional(std::move(result)) : std::nullopt;
 }
 
 std::optional<TextMatch> findText(const Document& document, const TextQuery& query, Position from,

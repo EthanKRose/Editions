@@ -6,7 +6,8 @@
 
 namespace de {
 
-FoundText::FoundText(const Document& document, const TextQuery& query) : all(findAll(document, query)) {
+FoundText::FoundText(const Document& document, const TextQuery& query, const std::function<bool()>& goesOn)
+    : all(findAll(document, query, goesOn).value_or(std::vector<TextMatch>{})) {
     for (std::size_t i = 0; i < all.size(); ++i) {
         Place& place = places.try_emplace(all[i].from.block, Place{{}, i, 0}).first->second;
         ++place.count;

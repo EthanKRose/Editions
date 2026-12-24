@@ -6,7 +6,8 @@
 namespace de {
 
 std::optional<double> numberFrom(const QString& text) {
-    static const QRegularExpression form(QStringLiteral("^-?([0-9]{1,9}([.,][0-9]*)?|[.,][0-9]+)$"));
+    static const QRegularExpression form(
+        QStringLiteral("^(?!.*,[0-9]{3}$)-?([0-9]{1,9}([.,][0-9]*)?|[.,][0-9]+)$"));
     QString plain = text.trimmed();
     if (!form.match(plain).hasMatch())
         return {};

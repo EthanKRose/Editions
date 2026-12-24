@@ -116,8 +116,21 @@ CopiedFormat copyFormat(const EditContext& context) {
     return result;
 }
 
-Transaction pasteFormat(const EditContext& context, const CopiedFormat& format) {
+Transaction pasteFormat(const EditContext& context, const CopiedFormat& copied) {
     StyleResolver resolver;
+    CopiedFormat format = copied;
+    const auto isGone = [&](const std::optional<StyleId>& style) {
+        return style && !context.document.styles->find(*style);
+    };
+    if (isGone(format.text.style))
+        format.text.style.reset();
+    if (isGone(format.paragraph.style))
+        format.paragraph.style.reset();
+    if (const std::optional<NumId>& list = format.paragraph.numbering;
+        list && *list != NumId{} && !context.document.numbering->findInstance(*list)) {
+        format.paragraph.numbering.reset();
+        format.paragraph.numberingLevel.reset();
+    }
     return giveFormat(context, {[&](const ParagraphProps& old) {
                                     ParagraphProps now = format.paragraph;
                                     now.unknown = old.unknown;

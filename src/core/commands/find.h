@@ -6,6 +6,7 @@
 #include "core/model/document.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,6 +41,10 @@ struct TextMatch {
 // All matches that do not overlap, taken from the start of each paragraph. findText() and the replacements
 // mean the same ones.
 std::vector<TextMatch> findAll(const Document& document, const TextQuery& query);
+
+// The same, but asks at each paragraph whether to go on, and gives nothing if not.
+std::optional<std::vector<TextMatch>> findAll(const Document& document, const TextQuery& query,
+                                              const std::function<bool()>& goesOn);
 
 enum class FindDirection : std::uint8_t { Forward, Backward };
 // The first match that begins at the place or behind it, or backwards the last one that ends at it or before.

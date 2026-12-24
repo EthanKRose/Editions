@@ -2,6 +2,7 @@
 
 #include "core/commands/format.h"
 #include "core/commands/list.h"
+#include "core/commands/styles.h"
 #include "core/commands/text.h"
 #include "core/derived/list_labels.h"
 #include "core/style/default_document.h"
@@ -78,6 +79,55 @@ TEST_CASE("text gets the look of the text that was copied, with no more of its o
     REQUIRE(editor.undo());
     REQUIRE(editor.undo());
     CHECK(editor.document() == styled());
+}
+
+TEST_CASE("a copied format outlives its style and its list") {
+    Editor editor(styled());
+    Style mine;
+    mine.kind = StyleKind::Paragraph;
+    mine.name = u"Mine";
+    mine.run = ref(only(&RunProps::bold, true));
+    REQUIRE(editor.run(createStyle(editor.context(), mine).value()).ok());
+    const StyleId id = editor.document().styles->styles.back()->id;
+    select(editor, {{2}, 0}, {{2}, 11});
+    REQUIRE(editor.run(applyStyle(editor.context(), id).value()).ok());
+    REQUIRE(editor
+                .run(applyParagraphProps(
+                    editor.context(), ParagraphPropsPatch().set(&ParagraphProps::alignment, Alignment::End)))
+                .ok());
+    const CopiedFormat styledFormat = copyFormat(editor.context());
+    REQUIRE(editor.run(deleteStyle(editor.context(), id).value()).ok());
+    select(editor, {{1}, 0}, {{1}, 7});
+    REQUIRE(editor.run(pasteFormat(editor.context(), styledFormat)).ok());
+    CHECK_FALSE(at(editor, 0).props->style.has_value());
+    CHECK(at(editor, 0).props->alignment == Alignment::End);
+    CHECK(lookOf(editor, 0, 0).bold == true); // the look that was copied stays
+
+    REQUIRE(editor.run(startList(editor.context(), ListKind::Numbered)).ok());
+    const CopiedFormat listed = copyFormat(editor.context());
+    REQUIRE(editor.undo());
+    select(editor, {{2}, 0}, {{2}, 11});
+    REQUIRE(editor.run(pasteFormat(editor.context(), listed)).ok()); // it was refused
+    CHECK_FALSE(at(editor, 1).props->numbering.has_value());
+    CHECK_FALSE(at(editor, 1).props->numberingLevel.has_value());
+}
+
+TEST_CASE("a copied format outlives a character style") {
+    Editor editor(styled());
+    Style mine;
+    mine.kind = StyleKind::Character;
+    mine.name = u"Mine";
+    mine.run = ref(only(&RunProps::bold, true));
+    REQUIRE(editor.run(createStyle(editor.context(), mine).value()).ok());
+    const StyleId id = editor.document().styles->styles.back()->id;
+    select(editor, {{2}, 0}, {{2}, 5});
+    REQUIRE(editor.run(applyStyle(editor.context(), id).value()).ok());
+    const CopiedFormat format = copyFormat(editor.context());
+    REQUIRE(editor.run(deleteStyle(editor.context(), id).value()).ok());
+    select(editor, {{1}, 0}, {{1}, 7});
+    REQUIRE(editor.run(pasteFormat(editor.context(), format)).ok());
+    CHECK_FALSE(at(editor, 0).runs[0].props->style.has_value());
+    CHECK(lookOf(editor, 0, 0).bold == true);
 }
 
 TEST_CASE("the format of selected cells is that of the first one, whatever corner the selection starts at") {
@@ -226,6 +276,18 @@ TEST_CASE("a selection can start where the text of a list item does") {
     CHECK_FALSE(starts(u"n1{a^}"));
     CHECK_FALSE(starts(u"{^a}"));
     CHECK_FALSE(starts(u"n0{^a}"));
+}
+
+TEST_CASE("a selection can touch several list items") {
+    const auto touches = [](std::u16string_view text) {
+        const Marked marked = parse(text);
+        return touchesListItems(marked.document, marked.selection);
+    };
+    CHECK(touches(u"n1{a[b} n1{c]d}"));
+    CHECK(touches(u"n1{a]b} {x} n1{c[d}"));
+    CHECK_FALSE(touches(u"n1{a[b]c} n1{d}"));
+    CHECK_FALSE(touches(u"n1{a[b} {c]d}"));
+    CHECK_FALSE(touches(u"n1{a^b}"));
 }
 
 TEST_CASE("a multilevel list shows the numbers of all levels") {

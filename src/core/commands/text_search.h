@@ -29,7 +29,9 @@ TextMatch matchIn(const Paragraph& paragraph, const SeenText& seen, const SeenMa
 
 using VisitMatches =
     std::function<void(const Story&, const Paragraph&, const SeenText&, const std::vector<SeenMatch>&)>;
-// Calls it for each paragraph with matches, in the order of find.h.
-void eachMatch(const Document& document, const TextQuery& query, const VisitMatches& visit);
+// Calls it for each paragraph with matches, in the order of find.h. Asks at each paragraph whether to go on,
+// if there is something to ask, and is false if not.
+bool eachMatch(const Document& document, const TextQuery& query, const VisitMatches& visit,
+               const std::function<bool()>& goesOn = {});
 
 } // namespace de

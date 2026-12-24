@@ -38,6 +38,9 @@ Transaction changeIndent(const EditContext& context, int by);
 // Whether the selection starts where the text of a list item does. Field markers before it do not count.
 bool startsListItem(const Document& document, const Selection& selection);
 
+// Whether formatting the selection would change more than one list item.
+bool touchesListItems(const Document& document, const Selection& selection);
+
 // Of which kind the lists of a document are. Refers to it. One thread at a time.
 class ListKinds {
 public:

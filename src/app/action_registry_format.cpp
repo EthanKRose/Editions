@@ -170,7 +170,7 @@ void ActionRegistry::addParagraphs() {
             },
             [kind](const TextLook& look) { return look.list == kind; });
     };
-    addList("bulletList", tr("B&ulleted List"), Qt::Key_L, ListKind::Bulleted).startsGroup = true;
+    addList("bulletList", tr("Bulleted List"), Qt::Key_L, ListKind::Bulleted).startsGroup = true;
     addList("numberedList", tr("&Numbered List"), Qt::Key_O, ListKind::Numbered);
     addList("multilevelList", tr("Multile&vel List"), Qt::Key_J, ListKind::Multilevel);
     const auto addIndent = [&](const char* id, const QString& text, const QKeySequence& keys, int by) {

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <stop_token>
 
 class QCheckBox;
 class QLabel;
@@ -73,6 +74,7 @@ private:
     std::shared_ptr<const FoundText> found_; // null: nothing to find, or not known yet
     bool isCurrent_ = false;                 // it is of this query and this version of the document
     std::uint64_t searches_ = 0;             // that were asked for
+    std::stop_source wanted_;                // ends the one that runs when another is asked for
     std::optional<FindDirection> pending_;   // to go when the result is there
     // The match that go() came to but that no page shows, and what is selected instead.
     struct Unseen {

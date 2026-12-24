@@ -63,9 +63,9 @@ private:
     void enableLines(); // the fields for borders, if there is one
     using Side = std::optional<Border> ParagraphProps::*;
     struct Line {
-        Side side;
+        Side side = nullptr;
         std::optional<Border> now;
-        CheckField* check;
+        CheckField* check = nullptr;
     };
     std::vector<Line> lines_;
     ValueBox<BorderStyle>* style_;

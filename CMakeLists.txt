@@ -230,9 +230,11 @@ if(BUILD_TESTING)
         list(APPEND ui_tests ui_${name})
         list(APPEND ui_autogen ${name}_test_autogen)
     endforeach()
-    if(TARGET Qt6::GuiPrivate)  # to stand in for an input method
-        target_link_libraries(input_method_test PRIVATE Qt6::GuiPrivate)
-        target_compile_definitions(input_method_test PRIVATE DE_HAS_GUI_PRIVATE)
+    if(TARGET Qt6::GuiPrivate)  # to stand in for an input method, and for other desktops
+        foreach(name IN ITEMS input_method main_window)
+            target_link_libraries(${name}_test PRIVATE Qt6::GuiPrivate)
+            target_compile_definitions(${name}_test PRIVATE DE_HAS_GUI_PRIVATE)
+        endforeach()
     endif()
     # Without the second variable, Windows sends Qt's test output to the debugger and CTest shows nothing.
     set(ui_test_environment QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1)

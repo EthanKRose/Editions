@@ -64,6 +64,16 @@ RunProps hidden() { return only(&RunProps::hidden, true); }
 
 // --- Matches
 
+TEST_CASE("a search can be stopped at each paragraph") {
+    const Document document = doc(p(u"a"), p(u"ba"), p(u"c"));
+    int asked = 0;
+    CHECK(findAll(document, {u"a"}, [&] { return ++asked > 0; }) == findAll(document, {u"a"}));
+    CHECK(asked == 3);
+    asked = 0;
+    CHECK_FALSE(findAll(document, {u"a"}, [&] { return ++asked < 2; }).has_value());
+    CHECK(asked == 2);
+}
+
 TEST_CASE("find goes across formatting but not across paragraphs") {
     CHECK(found(u"{a c*a*$t$ _cat_} T({cat}|{ca}) {t}", {u"cat"}) == "0:2-5 0:6-9 1:0-3");
     CHECK(found(u"{abc}", {u""}).empty());

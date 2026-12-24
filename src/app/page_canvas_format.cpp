@@ -38,13 +38,14 @@ void PageCanvas::paintFormat() {
 
 // ---- The Tab key ----
 
-// At the start of a list item it changes the level, in a table it goes to the next cell, and elsewhere it is
-// text.
+// At the start of a list item and over several it changes the level, in a table it goes to the next cell, and
+// elsewhere it is text.
 void PageCanvas::typeTab(bool isBack) {
     endComposition();
     const Document& document = session_.editor().document();
     const Selection selection = session_.editor().selection();
-    if (!selectedCells(document, selection) && startsListItem(document, selection)) {
+    if (!selectedCells(document, selection) &&
+        (startsListItem(document, selection) || touchesListItems(document, selection))) {
         run([isBack](const EditContext& now) { return changeListLevel(now, isBack ? -1 : 1); }, affinity_);
     } else if (touchedArea(document, selection)) {
         session_.layout().ensureLaidOut(selection.head);

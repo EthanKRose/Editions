@@ -6,13 +6,20 @@
 #include <QAccessible>
 #include <QAction>
 #include <QApplication>
+#include <QKeySequence>
 #include <QLabel>
+#include <QMap>
 #include <QMenu>
 #include <QMenuBar>
+#include <QScopeGuard>
 #include <QScrollBar>
 #include <QStatusBar>
 #include <QTest>
 #include <QTimer>
+#ifdef DE_HAS_GUI_PRIVATE
+#include <private/qguiapplication_p.h>
+#include <qpa/qplatformtheme.h>
+#endif
 
 #include <chrono>
 #include <cstddef>
@@ -49,6 +56,20 @@ QAction* action(const de::MainWindow& window, const char* id) {
     return nullptr;
 }
 QAction* quitAction(const de::MainWindow& window) { return action(window, "quit"); }
+
+#ifdef DE_HAS_GUI_PRIVATE
+// A desktop with other standard keys.
+class Desktop : public QPlatformTheme {
+public:
+    explicit Desktop(KeyboardSchemes scheme) : scheme_(scheme) {}
+    QVariant themeHint(ThemeHint hint) const override {
+        return hint == KeyboardScheme ? QVariant(static_cast<int>(scheme_)) : QPlatformTheme::themeHint(hint);
+    }
+
+private:
+    KeyboardSchemes scheme_;
+};
+#endif
 
 QStringList statusOf(const de::MainWindow& window) {
     QStringList result;
@@ -121,6 +142,62 @@ private slots:
             for (int i = 0; i < menu->childCount(); ++i)
                 if (menu->child(i)->role() != QAccessible::Separator)
                     QVERIFY(!menu->child(i)->text(QAccessible::Name).isEmpty());
+        }
+    }
+
+    // Qt gives other standard keys on other desktops, so all of them are tried on each system.
+    void noTwoActionsShareAKeyOnAnyDesktop() {
+#ifdef DE_HAS_GUI_PRIVATE
+        for (const QPlatformTheme::KeyboardSchemes scheme :
+             {QPlatformTheme::WindowsKeyboardScheme, QPlatformTheme::MacKeyboardScheme,
+              QPlatformTheme::X11KeyboardScheme, QPlatformTheme::KdeKeyboardScheme,
+              QPlatformTheme::GnomeKeyboardScheme, QPlatformTheme::CdeKeyboardScheme}) {
+            Desktop desktop(scheme);
+            const auto restore =
+                qScopeGuard([before = std::exchange(QGuiApplicationPrivate::platform_theme, &desktop)] {
+                    QGuiApplicationPrivate::platform_theme = before;
+                });
+            const de::MainWindow window;
+            QMap<QString, QString> known;
+            for (const de::ActionRegistry::Entry& entry : window.registry().entries())
+                for (const QKeySequence& keys : entry.action->shortcuts()) {
+                    const QString other = known.value(keys.toString());
+                    QVERIFY2(other.isEmpty(), qPrintable(QString("%1: %2 and %3, scheme %4")
+                                                             .arg(keys.toString(), other, entry.id)
+                                                             .arg(static_cast<int>(scheme))));
+                    known.insert(keys.toString(), entry.id);
+                }
+            // Nor one that the text needs. Of those with several keys, one is enough.
+            for (const QKeySequence::StandardKey key :
+                 {QKeySequence::MoveToNextWord, QKeySequence::MoveToPreviousWord,
+                  QKeySequence::SelectNextWord, QKeySequence::SelectPreviousWord,
+                  QKeySequence::MoveToStartOfLine, QKeySequence::MoveToEndOfLine,
+                  QKeySequence::MoveToStartOfDocument, QKeySequence::MoveToEndOfDocument,
+                  QKeySequence::DeleteStartOfWord, QKeySequence::DeleteEndOfWord,
+                  QKeySequence::InsertParagraphSeparator, QKeySequence::InsertLineSeparator})
+                if (const QList<QKeySequence> keys = QKeySequence::keyBindings(key); !keys.isEmpty())
+                    QVERIFY2(!known.contains(keys.front().toString()),
+                             qPrintable(keys.front().toString() + known.value(keys.front().toString())));
+        }
+#endif
+    }
+
+    void noTwoEntriesOfAMenuShareAMnemonic() {
+        de::MainWindow window;
+        QList<QMenu*> menus = window.canvas().findChildren<QMenu*>();
+        for (const QAction* each : window.menuBar()->actions())
+            menus += each->menu();
+        for (const QMenu* menu : std::as_const(menus)) {
+            QMap<QString, QString> known;
+            for (const QAction* each : menu->actions()) {
+                // QKeySequence::mnemonic() gives none on macOS.
+                const qsizetype sign = each->text().indexOf(QChar('&'));
+                if (sign < 0)
+                    continue;
+                const QString key = each->text().mid(sign + 1, 1).toUpper();
+                QVERIFY2(!known.contains(key), qPrintable(known.value(key) + " and " + each->text()));
+                known.insert(key, each->text());
+            }
         }
     }
 

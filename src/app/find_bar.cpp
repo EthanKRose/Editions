@@ -39,7 +39,7 @@ FindBar::FindBar(DocumentSession& session, PageCanvas& canvas, QWidget* parent)
       replacing_(new QWidget), matchCase_(new QCheckBox(tr("Match case"))),
       wholeWords_(new QCheckBox(tr("Whole words"))), previous_(new QPushButton(tr("Previous"))),
       next_(new QPushButton(tr("Next"))), replace_(new QPushButton(tr("Replace"))),
-      replaceAll_(new QPushButton(tr("Replace All"))), status_(new QLabel), note_(new QLabel) {
+      replaceAll_(new QPushButton(tr("Replace All"))), status_(new QLabel), note_(new QLabel), job_(this) {
     setAccessibleName(tr("Find and replace"));
     find_->setAccessibleName(tr("Find"));
     with_->setAccessibleName(tr("Replace with"));
@@ -137,6 +137,8 @@ void FindBar::keyPressEvent(QKeyEvent* event) {
         go(event->modifiers().testFlag(Qt::ShiftModifier) ? FindDirection::Backward : FindDirection::Forward);
     else if (isEnter && with_->hasFocus())
         replaceOne();
+    else if (auto* button = qobject_cast<QPushButton*>(focusWidget()); isEnter && button)
+        button->click();
     else
         QWidget::keyPressEvent(event);
 }
@@ -145,6 +147,8 @@ void FindBar::keyPressEvent(QKeyEvent* event) {
 
 void FindBar::search() {
     ++searches_;
+    wanted_.request_stop();
+    wanted_ = {};
     isCurrent_ = false;
     unseen_.reset();
     pending_.reset();
@@ -171,9 +175,10 @@ void FindBar::startSearch() {
     };
     const auto task = std::make_shared<Task>(Task{session_.editor().document(), query()});
     job_.start(
-        [task](const std::stop_token& /*stop*/) {
-            // shortcut: cannot be stopped, give findAll() a way to stop if closing a window waits for it.
-            task->found = std::make_shared<const FoundText>(task->document, task->query);
+        [task, wanted = wanted_.get_token()](const std::stop_token& stop) {
+            task->found = std::make_shared<const FoundText>(task->document, task->query, [&] {
+                return !stop.stop_requested() && !wanted.stop_requested();
+            });
         },
         [this, task, asked = searches_] {
             if (asked == searches_)
