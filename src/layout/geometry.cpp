@@ -81,8 +81,31 @@ std::optional<std::size_t> Geometry::shownFrom(std::size_t leaf, bool isNext) co
 
 Caret Geometry::shown(const Caret& caret) const {
     const std::optional<std::size_t> leaf = leafOf(caret.position.block);
-    if (!leaf || !isHidden(*leaf))
+    if (!leaf)
         return caret;
+    if (!isHidden(*leaf)) {
+        const std::optional<LineAt> at = lineOf(*leaf, caret);
+        if (!at)
+            return caret;
+        const Fragment& fragment = *state_.pages[at->page]->items[at->item].fragment;
+        const InlineContent& content = *fragment.content;
+        const Line& line = *fragment.lines[at->line].line;
+        const auto isHere = [&](const Caret& each) {
+            const std::uint32_t offset = content.map.toDisplay(each.position.offset);
+            return offset < line.end || (offset == line.end && (LineView::isWrapped(line, content)
+                                                                    ? each.affinity == Affinity::Before
+                                                                    : LineView::isLast(line, content)));
+        };
+        if (isHere(caret))
+            return caret;
+        const Caret end = LineView(state_, *at).end(true);
+        if (isHere(end))
+            return end;
+        // The line is in a field that goes on behind it: before that.
+        const auto field = std::ranges::upper_bound(content.fields, line.begin, {}, &InlineField::end);
+        return field == content.fields.end() ? end
+                                             : Caret{{caret.position.block, field->model}, Affinity::After};
+    }
     for (const bool isNext : {false, true})
         if (const auto closest = shownFrom(*leaf, isNext))
             if (const auto place = endOf(*closest, !isNext))
@@ -139,9 +162,17 @@ std::optional<PageRect> shownPart(PageRect rect, std::size_t page, Emu end) {
 } // namespace
 
 std::optional<PageRect> Geometry::caretRect(const Caret& asked, std::size_t nearPage) const {
-    if (const std::optional<Alone> alone = aloneWith(asked.position.block, nearPage)) {
-        std::optional<PageRect> result = Geometry(alone->state).caretRect(asked);
-        return result ? shownPart(*result, alone->page, alone->end) : std::nullopt;
+    if (const std::optional<Alone> alone = aloneWith(asked.position.block, nearPage, true)) {
+        const Geometry part(alone->state);
+        const std::optional<LineAt> at = part.lineOf(part.shown(asked));
+        std::optional<PageRect> result = part.caretRect(asked);
+        if (!at || !result)
+            return std::nullopt;
+        // Small text can be below the end although the top of its line shows.
+        const PlacedFragment& item = alone->state.pages[at->page]->items[at->item];
+        if (result->rect.y >= alone->end)
+            result->rect.y = item.origin.y + item.fragment->lines[at->line].y;
+        return shownPart(*result, alone->page, alone->end);
     }
     const Caret caret = shown(asked);
     const std::optional<LineAt> at = lineOf(caret);
@@ -153,7 +184,7 @@ std::optional<PageRect> Geometry::caretRect(const Caret& asked, std::size_t near
 
 std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::size_t firstPage,
                                                std::size_t lastPage, std::size_t nearPage) const {
-    if (const std::optional<Alone> alone = aloneWith(selection.anchor.block, nearPage)) {
+    if (const std::optional<Alone> alone = aloneWith(selection.anchor.block, nearPage, true)) {
         std::vector<PageRect> shown;
         if (alone->page >= firstPage && alone->page < lastPage)
             for (const PageRect& each : Geometry(alone->state).selectionRects(selection))
@@ -220,7 +251,7 @@ std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::
 }
 
 Caret Geometry::moveCaret(const Caret& asked, Move move, Emu wantedX, std::size_t nearPage) const {
-    if (const std::optional<Alone> alone = aloneWith(asked.position.block, nearPage))
+    if (const std::optional<Alone> alone = aloneWith(asked.position.block, nearPage, false))
         return Geometry(alone->state).moveCaret(asked, move, wantedX);
     const Caret caret = shown(asked);
     const std::optional<LineAt> at = lineOf(caret);
@@ -236,7 +267,7 @@ Caret Geometry::moveCaret(const Caret& asked, Move move, Emu wantedX, std::size_
         return moveToLine(caret, move == Move::Down, wantedX);
     case Move::LineStart:
     case Move::LineEnd:
-        return at ? LineView(state_, *at).end(move == Move::LineEnd) : caret;
+        return at ? shown(LineView(state_, *at).end(move == Move::LineEnd)) : caret;
     case Move::DocumentStart:
     case Move::DocumentEnd: {
         const bool isStart = move == Move::DocumentStart;
@@ -264,9 +295,9 @@ std::optional<Geometry::LineAt> Geometry::endLineOf(std::size_t leaf, bool isLas
 
 std::optional<Caret> Geometry::endOf(std::size_t leaf, bool isLast) const {
     const std::optional<LineAt> at = endLineOf(leaf, isLast);
-    return at ? std::optional(LineView(state_, *at)
-                                  .placeOf(endOfParagraph(**state_.leaves->all[leaf].paragraph, isLast)))
-              : std::nullopt;
+    if (!at)
+        return std::nullopt;
+    return shown(LineView(state_, *at).placeOf(endOfParagraph(**state_.leaves->all[leaf].paragraph, isLast)));
 }
 
 Caret Geometry::moveSideways(const Caret& caret, bool isRight) const {
@@ -277,8 +308,8 @@ Caret Geometry::moveSideways(const Caret& caret, bool isRight) const {
     std::size_t stop = line.find(caret).stop;
     while (isRight ? stop + 1 < line.stops() : stop > 0) {
         stop = isRight ? stop + 1 : stop - 1;
-        if (line.isUsed(line.stop(stop)))
-            return line.caretAt(line.stop(stop));
+        if (const Caret next = line.caretAt(line.stop(stop)); line.isUsed(line.stop(stop)) && isShown(next))
+            return next;
     }
     const bool isNext = isRight != line.isRightToLeft();
     while ((at = textNeighbour(*at, isNext))) {
@@ -287,7 +318,8 @@ Caret Geometry::moveSideways(const Caret& caret, bool isRight) const {
         for (std::size_t i = 0; i < next.stops(); ++i) {
             const CaretStop place = next.stop(isFromLeft ? i : next.stops() - 1 - i);
             // The end of a line can be the same place as the start of the next one.
-            if (next.isUsed(place) && next.caretAt(place).position != caret.position)
+            if (next.isUsed(place) && next.caretAt(place).position != caret.position &&
+                isShown(next.caretAt(place)))
                 return next.caretAt(place);
         }
     }
@@ -308,8 +340,8 @@ Caret Geometry::moveByWord(const Caret& caret, bool isRight) const {
     // there may be hidden text, but a word does not start in it.
     for (std::size_t offset = caret.position.offset; isNext ? offset < text.size() : offset > 0;) {
         offset = isNext ? nextWord(text, offset) : prevWord(text, offset);
-        const Caret next = view.placeOf({{caret.position.block, static_cast<std::uint32_t>(offset)},
-                                         isNext ? Affinity::Before : Affinity::After});
+        const Caret next = shown(view.placeOf({{caret.position.block, static_cast<std::uint32_t>(offset)},
+                                               isNext ? Affinity::Before : Affinity::After}));
         if (isNext ? next.position.offset > here.offset
                    : next.position.offset == offset && offset < here.offset)
             return next;

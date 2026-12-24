@@ -41,6 +41,11 @@ bool Geometry::LineView::isWrapped(const Line& line, const InlineContent& conten
            !(line.end > line.begin && isBreak(content.text[line.end - 1]));
 }
 
+bool Geometry::LineView::isLast(const Line& line, const InlineContent& content) {
+    return line.end == content.text.size() &&
+           (line.endsPage || line.end == line.begin || !isBreak(content.text[line.end - 1]));
+}
+
 CaretStop Geometry::LineView::stop(std::size_t index) const {
     if (units_.empty())
         return {line_.begin, Affinity::After, placed_.origin.x + line_.start};

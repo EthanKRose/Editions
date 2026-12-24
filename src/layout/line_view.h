@@ -36,6 +36,7 @@ public:
 
     // Whether the line goes on in the next one without a break, so that its end is also the start of that.
     static bool isWrapped(const Line& line, const InlineContent& content);
+    static bool isLast(const Line& line, const InlineContent& content); // of the paragraph
 
     bool isRightToLeft() const { return isRight_; }
     std::size_t stops() const { return units_.size() + 1; }

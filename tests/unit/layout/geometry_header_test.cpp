@@ -117,6 +117,41 @@ TEST_CASE("what is cut off from a header has no caret") {
     CHECK(found(geometry.hitTest(0, {pt(12), pt(100)}, RegionKind::Header)).position == Position{block, 14});
 }
 
+TEST_CASE("no key goes to what is cut off from a header") {
+    SectionProps props = with(headed(), &SectionProps::headerDefault, StoryId{2});
+    const LayoutState state =
+        laidOut(inSection(doc(p(u"x"), story(StoryKind::Header, rows(12), p(u"cut"), p(u"off"))), props));
+    REQUIRE(state.pages.at(0)->header.isCut); // in the eighth line, which begins at 14
+    const Geometry geometry(state);
+    const BlockId block = firstOf(state, 2);
+    const auto moved = [&](std::uint32_t from, Move move) {
+        return geometry.moveCaret({{block, from}, Affinity::After}, move, pt(10)).position;
+    };
+    CHECK(moved(12, Move::Down) == Position{block, 14});
+    CHECK(moved(14, Move::Down) == Position{block, 14});
+    CHECK(moved(14, Move::Right) == Position{block, 15});
+    for (const Move move : {Move::Right, Move::WordRight, Move::Down, Move::LineEnd})
+        CHECK(moved(15, move) == Position{block, 15});
+    CHECK(moved(0, Move::DocumentEnd) == Position{block, 15});
+    // From a place that was cut off since, it goes back to what shows.
+    CHECK(moved(20, Move::Down) == Position{block, 15});
+    CHECK(moved(20, Move::Left) == Position{block, 14});
+}
+
+TEST_CASE("keys pass the cut-off text of a cell") {
+    SectionProps props = with(headed(), &SectionProps::headerDefault, StoryId{2});
+    const LayoutState state = laidOut(
+        inSection(doc(p(u"x"), story(StoryKind::Header,
+                                     fixedTable({40, 40}, row(cell(rows(12)), cell(p(u"b")))), p(u"end"))),
+                  props));
+    REQUIRE(state.pages.at(0)->header.isCut);
+    const Geometry geometry(state);
+    const BlockId a = found(geometry.hitTest(0, {pt(12), pt(8)}, RegionKind::Header)).position.block;
+    const BlockId b = found(geometry.hitTest(0, {pt(52), pt(8)}, RegionKind::Header)).position.block;
+    CHECK(geometry.moveCaret({{a, 15}, Affinity::After}, Move::Right).position == Position{b, 0});
+    CHECK(geometry.moveCaret({{b, 1}, Affinity::After}, Move::Right).position == Position{b, 1});
+}
+
 TEST_CASE("tables in a header have carets, clicks and selected cells") {
     SectionProps props = with(headed(), &SectionProps::headerDefault, StoryId{2});
     const LayoutState state = laidOut(inSection(
@@ -133,7 +168,7 @@ TEST_CASE("tables in a header have carets, clicks and selected cells") {
 }
 
 TEST_CASE("clicks and keys in random headers") {
-    std::size_t hits = 0;
+    std::size_t hits = 0, cut = 0;
     for (std::uint32_t seed = 1; seed <= 60; ++seed) {
         INFO("seed " << seed);
         std::mt19937 random(seed);
@@ -164,8 +199,17 @@ TEST_CASE("clicks and keys in random headers") {
                 REQUIRE(place.rect.y >= region.rect.y);
                 REQUIRE(place.rect.y + place.rect.height <= region.rect.y + region.rect.height);
             }
-            REQUIRE(isIn(geometry.moveCaret(*hit, static_cast<Move>(random() % 10), pt(20), page)));
+            Caret at = *hit;
+            for (int key = 0; key < 8; ++key) {
+                at = geometry.moveCaret(at, static_cast<Move>(random() % 10), pt(20), page);
+                REQUIRE(isIn(at));
+                if (region.isCut && geometry.caretRect(*hit, page)) {
+                    ++cut;
+                    REQUIRE(geometry.caretRect(at, page));
+                }
+            }
         }
     }
     CHECK(hits > 500);
+    CHECK(cut > 100);
 }

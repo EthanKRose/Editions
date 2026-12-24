@@ -98,7 +98,7 @@ std::optional<Caret> Geometry::hitTest(std::size_t page, Point point, RegionKind
     if (page >= pages.size())
         return std::nullopt;
     if (region != RegionKind::Body) {
-        const std::optional<Alone> alone = aloneAt(page, region);
+        const std::optional<Alone> alone = aloneAt(page, region, false);
         return alone ? Geometry(alone->state).hitTest(0, {point.x, std::min(point.y, alone->end - 1)})
                      : std::nullopt;
     }
@@ -117,7 +117,7 @@ std::optional<Caret> Geometry::hitTest(std::size_t page, Point point, RegionKind
             offer(other, item);
     if (!closest)
         return std::nullopt;
-    return LineView(state_, *closest).hit(point.x);
+    return shown(LineView(state_, *closest).hit(point.x));
 }
 
 std::vector<PageRect> Geometry::cellRects(const SelectedCells& selected, std::size_t outermost,
@@ -252,7 +252,7 @@ Caret Geometry::moveToLine(const Caret& caret, bool isDown, Emu wantedX) const {
         // In a field that goes over several lines, the closest end can be back where the caret comes from.
         for (const Caret& next : {view.hit(wantedX), view.end(!isDown)}) {
             const std::optional<LineAt> there = lineOf(next);
-            if (there &&
+            if (there && isShown(next) &&
                 (next.position.block != caret.position.block || (isDown ? *there > *at : *there < *at)))
                 return next;
         }

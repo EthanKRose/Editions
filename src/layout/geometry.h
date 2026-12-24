@@ -61,7 +61,8 @@ struct PageArea {
 //
 // A header or footer is on many pages at once. So the questions take the page that the user is at; the answer
 // is for the one closest to that which shows the story, and says which one it is. The keys stay in the story.
-// What is cut off from it has no place. For the body, that page does not matter.
+// What is cut off from it has no place, and no key or click goes there; a line of which the top shows is not
+// cut off. For the body, that page does not matter.
 //
 // In a table, the text goes on cell by cell, and Up and Down stay in the column. Headers that repeat, and
 // what is in a cell that goes on from the one above it, have no place.
@@ -114,8 +115,9 @@ private:
         std::size_t page = 0; // that it is on
         Emu end = 0;          // of what shows of it
     };
-    std::optional<Alone> aloneAt(std::size_t page, RegionKind kind) const; // none if the page has none
-    std::optional<Alone> aloneWith(BlockId block, std::size_t page) const; // none for the body
+    // `isWhole`: with the lines that are cut off. None if the page has none.
+    std::optional<Alone> aloneAt(std::size_t page, RegionKind kind, bool isWhole) const;
+    std::optional<Alone> aloneWith(BlockId block, std::size_t page, bool isWhole) const; // none for the body
 
     std::optional<std::size_t> leafOf(BlockId block) const;
     std::optional<LineAt> lineOf(const Caret& caret) const;
@@ -128,7 +130,9 @@ private:
     bool isHidden(std::size_t leaf) const;
     // The closest leaf from this one on that is a paragraph with a line, or not laid out yet; or none.
     std::optional<std::size_t> shownFrom(std::size_t leaf, bool isNext) const;
-    Caret shown(const Caret& caret) const; // out of a paragraph that is hidden
+    // Out of a paragraph that is hidden, or of the end of one that is cut off in this state.
+    Caret shown(const Caret& caret) const;
+    bool isShown(const Caret& caret) const { return shown(caret) == caret; }
     // The line with text that comes next in the document.
     std::optional<LineAt> textNeighbour(LineAt at, bool isNext) const;
     // The line below or above, in the same cell or else in the next one there.
