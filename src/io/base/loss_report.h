@@ -25,6 +25,7 @@ enum class LossCode : std::uint8_t {
     Repeated,          // the first one with this name or ID counts; the detail says which
     Repaired,          // a broken rule of the format; the detail is the name of the element
     MissingTarget,     // a style, list or part that does not exist; the detail says where and which
+    LinkedPicture,     // not in the file and not fetched; the detail is where it is
     More,              // more kinds of things than a report lists
 };
 

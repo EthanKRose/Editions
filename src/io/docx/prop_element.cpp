@@ -57,14 +57,6 @@ std::optional<double> emuPerUnit(std::string_view unit) {
     return found == units.end() ? std::nullopt : std::optional(found->emu);
 }
 
-std::optional<bool> flagOf(std::string_view text) {
-    if (text == "1" || text == "true" || text == "on")
-        return true;
-    if (text == "0" || text == "false" || text == "off")
-        return false;
-    return {};
-}
-
 std::optional<std::uint32_t> hexOf(std::string_view text) {
     std::uint32_t value = 0;
     for (const char c : text) {
@@ -103,6 +95,24 @@ std::optional<std::uint32_t> idOf(std::optional<std::string_view> text) {
     if (!measure || !measure->unit.empty() || measure->value < 0 || measure->value > INT32_MAX)
         return {};
     return static_cast<std::uint32_t>(measure->value);
+}
+
+std::optional<bool> flagOf(std::string_view text) {
+    if (text == "1" || text == "true" || text == "on")
+        return true;
+    if (text == "0" || text == "false" || text == "off")
+        return false;
+    return {};
+}
+
+std::optional<NumberInRange> numberOf(std::string_view text, std::int64_t least, std::int64_t most,
+                                      std::int64_t scale) {
+    const std::optional<Measure> measure = measureOf(text);
+    if (!measure || !measure->unit.empty())
+        return {};
+    // At most 10^15 in the text and a small scale, so it fits.
+    const std::int64_t value = std::llround(measure->value * static_cast<double>(scale));
+    return NumberInRange{std::clamp(value, least, most), value >= least && value <= most};
 }
 
 PropElement::PropElement(const XmlElement& element, PartReading& part, UnknownProps& unknown,
@@ -151,15 +161,14 @@ std::optional<std::u16string> PropElement::takeText(std::string_view name) {
 std::optional<std::int64_t> PropElement::takeNumber(std::string_view name, std::int64_t least,
                                                     std::int64_t most) {
     const auto text = peek(name);
-    const std::optional<Measure> measure = text ? measureOf(*text) : std::nullopt;
-    if (!measure || !measure->unit.empty())
+    const auto value = text ? numberOf(*text, least, most) : std::nullopt;
+    if (!value)
         return {};
     take(name);
-    const std::int64_t value = std::llround(measure->value);
-    if (value < least || value > most)
+    if (!value->isInRange)
         part_->document.add(LossSeverity::Approximated, LossCode::OutOfRange,
                             std::string(element_.name()) + " " + std::string(name));
-    return std::clamp(value, least, most);
+    return value->value;
 }
 
 std::optional<Emu> PropElement::takeLength(std::string_view name, Emu unit, Emu least, Emu most) {

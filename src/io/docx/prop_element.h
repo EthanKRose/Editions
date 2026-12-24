@@ -25,6 +25,17 @@ class PropElement;
 // A whole number that is not negative, such as an ID. Nothing for anything else, also for one above 2^31 - 1.
 std::optional<std::uint32_t> idOf(std::optional<std::string_view> text);
 
+// "1", "true" or "on", and their opposites. Nothing for anything else.
+std::optional<bool> flagOf(std::string_view text);
+
+// A number without a unit, times `scale`, as the nearest whole one in the range.
+struct NumberInRange {
+    std::int64_t value = 0;
+    bool isInRange = true; // it was there already
+};
+std::optional<NumberInRange> numberOf(std::string_view text, std::int64_t least, std::int64_t most,
+                                      std::int64_t scale = 1);
+
 // One child, in the namespace of WordprocessingML, that an element may have. A list of them is in the order
 // that the schema asks for (ECMA-376 part 1, annex A.1, and part 4 for "left" and "right"), so it is also the
 // order for writing. It has all children that the schema knows.

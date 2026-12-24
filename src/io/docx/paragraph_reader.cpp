@@ -1,3 +1,4 @@
+#include "io/docx/drawing_reader.h"
 #include "io/docx/property_rules.h"
 #include "io/docx/story_reader.h"
 #include "io/docx/unknown_content.h"
@@ -137,6 +138,9 @@ void StoryReader::readRun(const XmlElement& element) {
             content_.add(std::u16string_view(&character, 1), props);
         } else if (child.is(wordUri, "br")) {
             readBreak(child, props);
+        } else if (const Ref<Image> image =
+                       child.is(wordUri, "drawing") ? readPicture(child, part_) : nullptr) {
+            content_.add(image, props);
         } else if (!isPassing(child)) {
             addOpaque(child, props);
         }

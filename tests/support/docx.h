@@ -142,6 +142,9 @@ inline std::vector<std::string> linesOf(const LossReport& report) {
         case LossCode::Repaired:
             line += " Repaired ";
             break;
+        case LossCode::LinkedPicture:
+            line += " LinkedPicture ";
+            break;
         case LossCode::MissingTarget:
             line += " MissingTarget ";
             break;
