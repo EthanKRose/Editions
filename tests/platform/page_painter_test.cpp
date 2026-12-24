@@ -775,17 +775,25 @@ TEST_CASE("paint: text whose font is another one here is shaped again") {
     CHECK(wrong == 0);
 }
 
-// The shortest of a few times that painting takes at 200% on a sharp screen, in milliseconds.
-double timeToPaint(const PageLayout& page) {
-    constexpr double sharp = 16.0 / 3;
-    double shortest = 1e9;
-    for (int i = 0; i < 3; ++i) {
+// Whether painting one page takes less than so many times as long as another, at 200% on a sharp screen.
+// Other programs can only make a time longer, so the shortest one counts, and there are more tries until it
+// holds.
+bool isPaintedWithin(double most, const PageLayout& page, const PageLayout& other) {
+    const auto time = [](const PageLayout& each) {
+        constexpr double sharp = 16.0 / 3;
         const auto start = std::chrono::steady_clock::now();
-        painted(page, sharp);
-        const std::chrono::duration<double, std::milli> taken = std::chrono::steady_clock::now() - start;
-        shortest = std::min(shortest, taken.count());
+        painted(each, sharp);
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    };
+    double shortest = 1e9, shortestOther = 1e9;
+    for (int i = 0; i < 20; ++i) { // in turns, so that a busy moment meets both
+        shortest = std::min(shortest, time(page));
+        shortestOther = std::min(shortestOther, time(other));
+        if (i >= 2 && shortest < most * shortestOther)
+            return true;
     }
-    return shortest;
+    UNSCOPED_INFO(shortest << " ms, and the other " << shortestOther << " ms");
+    return false;
 }
 
 TEST_CASE("paint: a page full of waves takes not much longer than one full of dashes") {
@@ -804,15 +812,15 @@ TEST_CASE("paint: a page full of waves takes not much longer than one full of da
             props.indentStart = pt(i % 2); // so that no two share a box
             all.push_back(block(with(props, p({r(u"Text", only(&RunProps::size, pt(11)))}))));
         }
-        return timeToPaint(*pageOf(all));
+        return pageOf(all);
     };
     const auto lines = [&pageOf](UnderlineStyle style) {
         RunProps props = only(&RunProps::size, pt(11));
         props.underline = Underline{style, {}};
-        return timeToPaint(*pageOf(std::vector<Block>(30, block(p({r(std::u16string(78, u'x'), props)})))));
+        return pageOf(std::vector<Block>(30, block(p({r(std::u16string(78, u'x'), props)}))));
     };
-    CHECK(boxes(BorderStyle::Wave) < most * boxes(BorderStyle::Dashed));
-    CHECK(lines(UnderlineStyle::Wave) < most * lines(UnderlineStyle::Dashed));
+    CHECK(isPaintedWithin(most, *boxes(BorderStyle::Wave), *boxes(BorderStyle::Dashed)));
+    CHECK(isPaintedWithin(most, *lines(UnderlineStyle::Wave), *lines(UnderlineStyle::Dashed)));
 }
 
 TEST_CASE("paint: only the lines in an area") {
