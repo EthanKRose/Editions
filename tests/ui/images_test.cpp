@@ -377,16 +377,22 @@ private slots:
             result.crop = {49'500, 49'500, 49'500, 49'500};
             return result;
         };
-        const auto grayOf = [](std::size_t number) { return static_cast<int>(20 * number + 20); };
-        std::vector<Paragraph> lines;
-        for (std::size_t i = 0; i < 9; i += 3)
-            lines.push_back(p({obj(large(grayOf(i))), obj(large(grayOf(i + 1))), obj(large(grayOf(i + 2)))}));
-        MainWindow window(paper(lines[0], lines[1], lines[2]), fakeTools());
+        const auto grayOf = [](std::size_t number) { return static_cast<int>(18 * number + 20); };
+        const auto lineOf = [&](std::size_t first, std::size_t last) {
+            std::vector<Piece> pieces;
+            for (std::size_t i = first; i < last; ++i)
+                pieces.push_back(obj(large(grayOf(i))));
+            // With no room between the lines.
+            return with(only(&ParagraphProps::lineSpacing, LineSpacing{LineSpacingRule::Exactly, pt(30)}),
+                        p(pieces));
+        };
+        // Four fit. When the last ones come, those above them are gone.
+        MainWindow window(paper(lineOf(0, 5), lineOf(5, 10)), fakeTools());
         QVERIFY(isReady(window));
         window.canvas().clearFocus(); // no caret that blinks
         const auto areShown = [&] {
             const QImage view = shown(window);
-            for (std::size_t i = 0; i < 9; ++i)
+            for (std::size_t i = 0; i < 10; ++i)
                 if (std::abs(qGray(colorAt(view, imageArea(window, i).center()).rgb()) - grayOf(i)) > 2)
                     return false;
             return true;
@@ -397,6 +403,14 @@ private slots:
         QTest::qWait(500);
         QVERIFY(watcher.painted.isEmpty());
         QVERIFY(areShown());
+        // To the edges: a neighbor that had to go must not leave a grey line where it was touched.
+        const QImage view = shown(window);
+        for (std::size_t i = 0; i < 10; ++i) {
+            const QRectF area = imageArea(window, i).adjusted(1, 1, -1, -1);
+            for (const QPointF place :
+                 {inside(area, 0, 0.5), inside(area, 1, 0.5), inside(area, 0.5, 0), inside(area, 0.5, 1)})
+                QVERIFY(std::abs(qGray(colorAt(view, place).rgb()) - grayOf(i)) <= 2);
+        }
     }
 
     // ---- Inserting ----

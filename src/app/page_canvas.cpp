@@ -297,11 +297,14 @@ void PageCanvas::showImage(const Blob& blob) {
         }
         for (const PlacedImage& each : placedImages(*picture.page))
             if (each.image->blob == blob) {
-                const double over = 2 / devicePixelRatioF(); // it begins at a whole pixel
-                const QRectF area = toViewport(index, each.rect).adjusted(-over, -over, over, over);
-                draw(picture.pixmap, picture.part.topLeft(), *picture.page,
-                     area.translated(-pageRect(index).topLeft()));
-                viewport()->update(area.toAlignedRect());
+                // Exactly its pixels, as the picture beside it may be gone and would leave a grey line.
+                const double pixels = devicePixelRatioF();
+                const QRectF area = toViewport(index, each.rect);
+                const QRectF onPage = area.translated(-pageRect(index).topLeft());
+                const QPointF from = (onPage.topLeft() * pixels).toPoint();
+                const QPointF to = (onPage.bottomRight() * pixels).toPoint();
+                draw(picture.pixmap, picture.part.topLeft(), *picture.page, {from / pixels, to / pixels});
+                viewport()->update(area.adjusted(-1, -1, 1, 1).toAlignedRect());
             }
     }
 }
