@@ -1,0 +1,49 @@
+#pragma once
+
+#include "core/model/opaque.h"
+#include "io/docx/docx_reading.h"
+#include "io/docx/xml.h"
+
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace de {
+
+// Internal to the .docx importer: content that is kept without being understood (SPEC 8.4).
+
+// UTF-8 text from the file as the model may hold it. Only U+FFFC can be in XML and not in the model.
+std::string legalUtf8(std::string_view text);
+std::u16string legalUtf16(std::string_view text);
+
+// The whole element with the relationships that it names. The target of an internal one is the name of the
+// part with a slash in front, which is right from every part.
+OpaqueXml opaqueOf(const XmlElement& element, const PartReading& part);
+
+// The same for a wrapper around these children, which are taken out of it and must not be used afterwards.
+// Their place is behind all that is left of `holder`, which is the wrapper or its w:sdtContent.
+OpaqueXml shellOf(const XmlElement& wrapper, const XmlElement& holder, std::span<const XmlElement> children,
+                  const PartReading& part);
+
+// An element that wraps around content that we know, in a paragraph or around blocks, rows and cells.
+struct WrapperParts {
+    XmlElement holder; // what the content is directly in; none if there is no place for any
+    std::vector<XmlElement> children;
+};
+bool isWrapper(const XmlElement& element, bool isInParagraph);
+WrapperParts partsOf(const XmlElement& wrapper);
+
+// Whether the element says nothing about the document itself, but how it was last edited or laid out. It is
+// left out without a report.
+bool isPassing(const XmlElement& element);
+bool isPassing(const XmlAttribute& attribute);
+
+// Reports the attributes of an element that has no place for them, except these of WordprocessingML and
+// xml:space.
+void reportAttributes(const XmlElement& element, DocxReading& document,
+                      std::initializer_list<std::string_view> known = {});
+// The same, and all children too: for an element that should have none.
+void reportLeaf(const XmlElement& element, DocxReading& document,
+                std::initializer_list<std::string_view> known = {});
+
+} // namespace de

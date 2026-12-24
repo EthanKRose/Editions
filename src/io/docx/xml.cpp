@@ -272,6 +272,11 @@ void XmlElement::setText(std::string_view text) const {
         throw std::bad_alloc();
 }
 
+void XmlElement::remove(const XmlElement& child) const {
+    [[maybe_unused]] const bool isRemoved = nodeOf(node_).remove_child(nodeOf(child.node_));
+    assert(isRemoved);
+}
+
 XmlDocument::XmlDocument(std::unique_ptr<XmlTree> tree) : tree_(std::move(tree)) {}
 XmlDocument::XmlDocument(XmlDocument&&) noexcept = default;
 XmlDocument& XmlDocument::operator=(XmlDocument&&) noexcept = default;

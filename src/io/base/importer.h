@@ -13,6 +13,10 @@ namespace de {
 struct ImportResult {
     Document document;
     LossReport report;
+    // Something is missing because a part of the file is damaged. Saving over the file needs a warning.
+    bool isPartial = false;
+    // A template: it opens as a new document without a file of its own.
+    bool isTemplate = false;
 };
 
 // Reads one format. The file is hostile input. Runs on a worker.

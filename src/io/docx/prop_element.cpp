@@ -1,0 +1,232 @@
+#include "io/docx/prop_element.h"
+
+#include "io/docx/unknown_content.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace de {
+
+namespace {
+
+// A number with a unit behind it, or none.
+struct Measure {
+    double value = 0;
+    std::string_view unit;
+};
+
+bool isDigit(char c) { return c >= '0' && c <= '9'; }
+
+// Not the functions of the standard library, which depend on the language of the user or cannot read decimals
+// everywhere. However many digits there are, the result is finite and is right for all that we allow.
+std::optional<Measure> measureOf(std::string_view text) {
+    constexpr double most = 1e15;
+    constexpr std::string_view spaces = " \t\r\n";
+    const std::size_t first = std::min(text.find_first_not_of(spaces), text.size());
+    text = text.substr(first, text.find_last_not_of(spaces) + 1 - first);
+    const bool isNegative = text.starts_with('-');
+    if (isNegative || text.starts_with('+'))
+        text.remove_prefix(1);
+    double value = 0;
+    std::size_t at = 0;
+    for (; at < text.size() && isDigit(text[at]); ++at)
+        value = std::min(value * 10 + (text[at] - '0'), most);
+    std::size_t digits = at;
+    if (at < text.size() && text[at] == '.') {
+        double unit = 1;
+        for (++at; at < text.size() && isDigit(text[at]); ++at, ++digits) {
+            unit /= 10;
+            value += unit * (text[at] - '0');
+        }
+    }
+    if (digits == 0)
+        return {};
+    return Measure{isNegative ? -value : value, text.substr(at)};
+}
+
+// Of the units that the schema has for lengths. Empty for another one.
+std::optional<double> emuPerUnit(std::string_view unit) {
+    struct Unit {
+        std::string_view name;
+        double emu;
+    };
+    static constexpr std::array units{Unit{"pt", 12700}, Unit{"in", 914400}, Unit{"cm", 360000},
+                                      Unit{"mm", 36000}, Unit{"pc", 152400}, Unit{"pi", 152400}};
+    const auto found = std::ranges::find(units, unit, &Unit::name);
+    return found == units.end() ? std::nullopt : std::optional(found->emu);
+}
+
+std::optional<bool> flagOf(std::string_view text) {
+    if (text == "1" || text == "true" || text == "on")
+        return true;
+    if (text == "0" || text == "false" || text == "off")
+        return false;
+    return {};
+}
+
+std::optional<std::uint32_t> hexOf(std::string_view text) {
+    std::uint32_t value = 0;
+    for (const char c : text) {
+        const bool isLetter = (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        if (!isLetter && !isDigit(c))
+            return {};
+        value = value * 16 + static_cast<std::uint32_t>(isDigit(c) ? c - '0' : (c | 0x20) - 'a' + 10);
+    }
+    return value;
+}
+
+// The element inside those of the path, such as w:tabs/w:tab[2], which hold nothing else.
+OpaqueXml inside(std::string_view path, OpaqueXml kept) {
+    std::string prefix = "w";
+    const auto bound = [&] { return std::ranges::find(kept.namespaces, prefix, &NamespaceBinding::prefix); };
+    while (bound() != kept.namespaces.end() && bound()->uri != wordUri)
+        prefix += 'w';
+    if (bound() == kept.namespaces.end())
+        kept.namespaces.push_back({prefix, std::string(wordUri)});
+    while (!path.empty()) {
+        const std::size_t start = path.rfind('/') + 1; // 0 if there is none
+        std::string_view name = path.substr(start);
+        name = name.substr(0, name.find('['));
+        name.remove_prefix(2); // w:
+        const std::string tag = prefix + ":" + std::string(name) + ">";
+        kept.xml = "<" + tag + kept.xml + "</" + tag;
+        path = path.substr(0, start == 0 ? 0 : start - 1);
+    }
+    return kept;
+}
+
+} // namespace
+
+PropElement::PropElement(const XmlElement& element, PartReading& part, UnknownProps& unknown,
+                         std::string path)
+    : element_(element), part_(&part), unknown_(&unknown), path_(std::move(path)) {
+    for (const XmlAttribute& attribute : element.attributes())
+        attributes_.push_back({attribute});
+}
+
+std::optional<std::string_view> PropElement::peek(std::string_view name, std::string_view uri) const {
+    const auto found = std::ranges::find_if(attributes_, [&](const Attribute& each) {
+        return each.xml.localName == name && each.xml.namespaceUri == uri;
+    });
+    return found == attributes_.end() ? std::nullopt : std::optional(found->xml.value);
+}
+
+std::optional<std::string_view> PropElement::take(std::string_view name, std::string_view uri) {
+    std::optional<std::string_view> result;
+    for (Attribute& each : attributes_) {
+        if (each.xml.localName != name || each.xml.namespaceUri != uri)
+            continue;
+        if (result && !each.isTaken)
+            part_->document.add(LossSeverity::Approximated, LossCode::Repeated, each.xml.name);
+        else if (!result)
+            result = each.xml.value;
+        each.isTaken = true;
+    }
+    return result;
+}
+
+std::optional<bool> PropElement::takeFlag(std::string_view name) {
+    const auto text = peek(name);
+    const std::optional<bool> value = text ? flagOf(*text) : std::nullopt;
+    if (value)
+        take(name);
+    return value;
+}
+
+std::optional<bool> PropElement::takeOnOff() { return peek("val") ? takeFlag("val") : true; }
+
+std::optional<std::u16string> PropElement::takeText(std::string_view name) {
+    const auto text = take(name);
+    return text ? std::optional(legalUtf16(*text)) : std::nullopt;
+}
+
+std::optional<std::int64_t> PropElement::takeNumber(std::string_view name, std::int64_t least,
+                                                    std::int64_t most) {
+    const auto text = peek(name);
+    const std::optional<Measure> measure = text ? measureOf(*text) : std::nullopt;
+    if (!measure || !measure->unit.empty())
+        return {};
+    take(name);
+    const std::int64_t value = std::llround(measure->value);
+    if (value < least || value > most)
+        part_->document.add(LossSeverity::Approximated, LossCode::OutOfRange,
+                            std::string(element_.name()) + " " + std::string(name));
+    return std::clamp(value, least, most);
+}
+
+std::optional<Emu> PropElement::takeLength(std::string_view name, Emu unit, Emu least, Emu most) {
+    const auto text = peek(name);
+    const std::optional<Measure> measure = text ? measureOf(*text) : std::nullopt;
+    const std::optional<double> emu =
+        !measure || measure->unit.empty() ? static_cast<double>(unit) : emuPerUnit(measure->unit);
+    if (!measure || !emu)
+        return {};
+    take(name);
+    const double value = measure->value * *emu;
+    const double kept = std::clamp(value, static_cast<double>(least), static_cast<double>(most));
+    if (std::abs(value - kept) >= 0.5)
+        part_->document.add(LossSeverity::Approximated, LossCode::OutOfRange,
+                            std::string(element_.name()) + " " + std::string(name));
+    return std::llround(kept);
+}
+
+std::optional<Color> PropElement::takeColor(std::string_view name) {
+    const auto text = peek(name);
+    if (!text)
+        return {};
+    const auto rgb = text->size() == 6 ? hexOf(*text) : std::nullopt;
+    if (!rgb && *text != "auto")
+        return {};
+    take(name);
+    return rgb ? Color{false, *rgb} : Color{};
+}
+
+void PropElement::reportNearest(std::string_view name) {
+    part_->document.add(LossSeverity::Approximated, LossCode::UnsupportedValue,
+                        std::string(element_.name()) + " " + std::string(name) + "=" +
+                            std::string(peek(name).value_or("")));
+}
+
+std::string PropElement::pathOf(std::string_view child, std::size_t position) const {
+    std::string result = path_.empty() ? "w:" : path_ + "/w:";
+    result += child;
+    return position == 0 ? result : result + "[" + std::to_string(position) + "]";
+}
+
+void PropElement::addKept(const XmlElement& element, std::string_view path) {
+    OpaqueXml kept = opaqueOf(element, *part_);
+    unknown_->elements.push_back(path.empty() ? std::move(kept) : inside(path, std::move(kept)));
+}
+
+void PropElement::keepChild(const XmlElement& child) {
+    if (!isPassing(child))
+        addKept(child, path_);
+}
+
+void PropElement::keep() {
+    const std::size_t parent = path_.rfind('/');
+    addKept(element_,
+            parent == std::string::npos ? std::string_view{} : std::string_view(path_).substr(0, parent));
+    isDone_ = true;
+}
+
+const XmlElement& PropElement::handOver() {
+    isDone_ = true;
+    return element_;
+}
+
+void PropElement::finish() {
+    if (isDone_)
+        return;
+    isDone_ = true;
+    if (!areChildrenRead_)
+        for (XmlElement child = element_.firstChild(); child; child = child.next())
+            keepChild(child);
+    for (const Attribute& each : attributes_)
+        if (!each.isTaken && !isPassing(each.xml))
+            unknown_->attributes.push_back({path_, std::string(each.xml.name), legalUtf8(each.xml.value),
+                                            std::string(each.xml.namespaceUri)});
+}
+
+} // namespace de

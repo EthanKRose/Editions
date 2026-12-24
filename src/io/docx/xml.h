@@ -60,7 +60,8 @@ public:
     // For known content that keeps the XML it came with. A character that XML forbids becomes U+FFFD.
     // The name is as written, and no declaration of a namespace.
     void setAttribute(std::string_view name, std::string_view value) const;
-    void setText(std::string_view text) const; // in place of all that is in it
+    void setText(std::string_view text) const;  // in place of all that is in it
+    void remove(const XmlElement& child) const; // it and all in it, which must not be used any more
 
 private:
     friend class XmlDocument;

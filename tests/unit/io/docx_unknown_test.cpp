@@ -1,0 +1,160 @@
+#include "support/docx.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <string_view>
+#include <variant>
+
+using namespace de;
+using namespace de::test;
+
+namespace {
+
+const OpaqueXml& opaqueAt(const Paragraph& paragraph, std::size_t index) {
+    return *std::get<Ref<OpaqueInline>>(paragraph.objects.at(index))->xml;
+}
+
+std::string xmlOf(const AnchorRecord& record) { return record.payload->xml->xml; }
+
+Lines reportOf(std::string_view body) { return linesOf(read(docx(body)).report); }
+
+} // namespace
+
+TEST_CASE("docx: an unknown block, element in a paragraph and element in a run stay in their places") {
+    const ImportResult result = read(docx("<w:p/><x:block a=\"1\"><x:in/></x:block>"
+                                          "<w:p><w:r><w:t>a</w:t><x:run/><w:t>b</w:t></w:r><x:para/></w:p>"));
+    REQUIRE(body(result.document).size() == 3);
+    CHECK(get<OpaqueBlock>(body(result.document), 1).xml->xml == "<x:block a=\"1\"><x:in/></x:block>");
+    CHECK(get<OpaqueBlock>(body(result.document), 1).xml->namespaces ==
+          std::vector<NamespaceBinding>{{"x", "urn:x"}});
+    const Paragraph& paragraph = paragraphAt(result, 2);
+    CHECK(paragraph.text == u"a\uFFFCb\uFFFC");
+    CHECK(opaqueAt(paragraph, 0).xml == "<x:run/>");
+    CHECK(opaqueAt(paragraph, 1).xml == "<x:para/>");
+    CHECK(linesOf(result.report) == Lines{"Preserved UnknownElement x:block",
+                                          "Preserved UnknownElement x:run",
+                                          "Preserved UnknownElement x:para"});
+    CHECK(result.report.items[1].first == Position{paragraph.id, 1});
+}
+
+TEST_CASE("docx: unknown content has a name for the user and its text") {
+    const ImportResult result = read(docx(
+        "<w:p><m:oMath><m:r><m:t>x=1</m:t></m:r></m:oMath>"
+        "<w:r><mc:AlternateContent><mc:Choice Requires=\"x\"><w:drawing><x:wsp><w:p><w:r><w:t>in "
+        "a\xEF\xBF\xBC</w:t></w:r></w:p><w:p><w:r><w:t>box</w:t></w:r></w:p></x:wsp></w:drawing></mc:Choice>"
+        "<mc:Fallback><w:pict><w:t>again</w:t></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>"));
+    const Paragraph& paragraph = paragraphAt(result, 0);
+    CHECK(opaqueAt(paragraph, 0).label == u"Equation");
+    CHECK(opaqueAt(paragraph, 0).plainText == u"x=1");
+    CHECK(opaqueAt(paragraph, 1).label == u"Shape");
+    CHECK(opaqueAt(paragraph, 1).plainText == u"in a\uFFFD box");
+    CHECK(opaqueAt(paragraph, 1).xml.find("\xEF\xBF\xBC") == std::string::npos);
+}
+
+TEST_CASE("docx: relationships of unknown content are resolved in the part that it is in") {
+    const std::string external =
+        relationshipTo("rId2", "hyperlink", "http://example.org/?a&amp;b") + " TargetMode=\"External\"";
+    const ImportResult result =
+        read(docx("<w:p><w:r><x:a r:id=\"rId1\"><x:b r:link=\"rId2\" r:id=\"gone\"/></x:a></w:r></w:p>", {},
+                  {relationshipTo("rId1", "chart", "charts/chart1.xml"), external}));
+    const auto& found = opaqueAt(paragraphAt(result, 0), 0).relationships;
+    const std::string types(officeRelationships);
+    CHECK(found == std::vector<RelationshipRef>{
+                       {"r:id", "rId1", types + "chart", "/word/charts/chart1.xml", false},
+                       {"r:link", "rId2", types + "hyperlink", "http://example.org/?a&b", true},
+                       {"r:id", "gone", "", "", false}});
+}
+
+TEST_CASE("docx: of two relationships with one ID the first counts") {
+    const ImportResult result =
+        read(docx("<w:p><w:r><x:a r:id=\"rId1\"/></w:r></w:p>", {},
+                  {relationshipTo("rId1", "chart", "a.xml"), relationshipTo("rId1", "chart", "b.xml")}));
+    CHECK(opaqueAt(paragraphAt(result, 0), 0).relationships.at(0).target == "/word/a.xml");
+    CHECK(linesOf(result.report) ==
+          Lines{"Approximated Repeated Relationship rId1", "Preserved UnknownElement x:a"});
+}
+
+TEST_CASE("docx: content controls around blocks keep what is in them editable") {
+    const ImportResult result = read(docx(
+        "<w:sdt><w:sdtPr><w:id w:val=\"7\"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>in</w:t></w:r></w:p>"
+        "<w:customXml w:element=\"e\"><w:customXmlPr/><w:p/></w:customXml></w:sdtContent></w:sdt><w:p/>"));
+    const Wrapper& outer = get<Wrapper>(body(result.document), 0);
+    CHECK(outer.shell->xml == "<w:sdt><w:sdtPr><w:id w:val=\"7\"/></w:sdtPr><w:sdtContent/></w:sdt>");
+    REQUIRE(outer.children.size() == 2);
+    CHECK(get<Paragraph>(outer.children, 0).text == u"in");
+    const Wrapper& inner = get<Wrapper>(outer.children, 1);
+    CHECK(inner.shell->xml == "<w:customXml w:element=\"e\"><w:customXmlPr/></w:customXml>");
+    CHECK(result.report.items.empty());
+}
+
+TEST_CASE("docx: wrappers in a paragraph keep what is in them editable") {
+    const ImportResult result =
+        read(docx("<w:p><w:r><w:t>a</w:t></w:r><w:hyperlink w:anchor=\"b\"><w:sdt><w:sdtPr/><w:sdtContent>"
+                  "<w:r><w:t>link</w:t></w:r></w:sdtContent></w:sdt></w:hyperlink><w:smartTag/></w:p>"));
+    const BlockId id = paragraphAt(result, 0).id;
+    CHECK(paragraphAt(result, 0).text == u"alink");
+    REQUIRE(result.document.anchors->size() == 3);
+    const AnchorRecord outer = result.document.anchors->at(0);
+    const AnchorRecord inner = result.document.anchors->at(1);
+    CHECK(outer.anchor == Anchor{{1}, AnchorKind::InlineWrapper, {id, 1}, {id, 5}});
+    CHECK(inner.anchor == Anchor{{2}, AnchorKind::InlineWrapper, {id, 1}, {id, 5}});
+    CHECK(xmlOf(outer) == "<w:hyperlink w:anchor=\"b\"/>");
+    CHECK(xmlOf(inner) == "<w:sdt><w:sdtPr/><w:sdtContent/></w:sdt>");
+    CHECK(result.document.anchors->at(2).anchor.start == Position{id, 5});
+}
+
+TEST_CASE("docx: unknown pairs of markers are ranges that keep both") {
+    const ImportResult result =
+        read(docx("<w:permStart w:id=\"1\" w:edGrp=\"everyone\"/><w:p><w:r><w:t>ab</w:t></w:r>"
+                  "<w:bookmarkStart w:id=\"1\" w:name=\"n\"/><w:permEnd w:id=\"1\"/></w:p><w:p/>"
+                  "<w:bookmarkEnd w:id=\"1\"/>"));
+    REQUIRE(result.document.anchors->size() == 2);
+    const BlockId first = paragraphAt(result, 0).id;
+    const AnchorRecord permission = result.document.anchors->at(0);
+    CHECK(permission.anchor == Anchor{{1}, AnchorKind::OpaqueRange, {first, 0}, {first, 2}});
+    CHECK(xmlOf(permission) == "<w:permStart w:id=\"1\" w:edGrp=\"everyone\"/>");
+    CHECK(keptIn(permission.payload->unknown) == Lines{"<w:permEnd w:id=\"1\"/>"});
+    const AnchorRecord bookmark = result.document.anchors->at(1);
+    CHECK(bookmark.anchor.start == Position{first, 2});
+    CHECK(bookmark.anchor.end == Position{paragraphAt(result, 1).id, 0});
+}
+
+TEST_CASE("docx: a marker without its partner stays at its place") {
+    const ImportResult result =
+        read(docx("<w:p><w:r><w:t>a</w:t></w:r><w:permEnd w:id=\"5\"/><w:permStart w:id=\"5\"/>"
+                  "<w:permStart w:id=\"5\"/><w:r><w:t>b</w:t></w:r></w:p>"));
+    REQUIRE(result.document.anchors->size() == 3);
+    for (std::size_t i = 0; i < 3; ++i) {
+        const AnchorRecord record = result.document.anchors->at(i);
+        CHECK(record.anchor.start == Position{paragraphAt(result, 0).id, 1});
+        CHECK(record.anchor.end == record.anchor.start);
+        CHECK(xmlOf(record) == (i == 0 ? "<w:permEnd w:id=\"5\"/>" : "<w:permStart w:id=\"5\"/>"));
+        CHECK(record.payload->unknown.elements.empty());
+    }
+}
+
+TEST_CASE("docx: what part B will read is kept until then") {
+    const ImportResult result = read(docx(
+        "<w:p><w:pPr><w:rPr><w:ins w:id=\"1\" w:author=\"Ann\"/></w:rPr><w:pPrChange w:id=\"2\"/></w:pPr>"
+        "<w:ins w:id=\"3\"><w:r><w:t>new</w:t></w:r></w:ins>"
+        "<w:del w:id=\"4\"><w:r><w:delText>old</w:delText></w:r></w:del>"
+        "<w:r><w:fldChar w:fldCharType=\"begin\"/><w:footnoteReference w:id=\"2\"/></w:r></w:p>"));
+    const Paragraph& paragraph = paragraphAt(result, 0);
+    CHECK(paragraph.text == u"new\uFFFC\uFFFC\uFFFC");
+    CHECK(keptIn(paragraph.props->unknown) == Lines{"<w:pPrChange w:id=\"2\"/>"});
+    CHECK(keptIn(paragraph.mark.props->unknown) == Lines{"<w:ins w:id=\"1\" w:author=\"Ann\"/>"});
+    CHECK(result.document.anchors->size() == 1);
+    CHECK(opaqueAt(paragraph, 0).xml == "<w:del w:id=\"4\"><w:r><w:delText>old</w:delText></w:r></w:del>");
+}
+
+TEST_CASE("docx: attributes that have no place are reported") {
+    CHECK(reportOf("<w:p x:a=\"1\"><w:r x:b=\"2\"><w:t x:c=\"3\">t</w:t><w:tab x:d=\"4\"/>"
+                   "<w:br w:type=\"page\" x:e=\"5\"/></w:r></w:p>") ==
+          Lines{"Lost UnknownElement w:p x:a", "Lost UnknownElement w:r x:b", "Lost UnknownElement w:t x:c",
+                "Lost UnknownElement w:tab x:d", "Lost UnknownElement w:br x:e"});
+    CHECK(reportOf("<w:p><w:r><w:t>a<x:y/>b</w:t><w:cr><x:z/></w:cr></w:r></w:p>") ==
+          Lines{"Lost UnknownElement x:y", "Lost UnknownElement x:z"});
+    CHECK(reportOf("<w:p><w:r><w:br w:clear=\"all\"/></w:r></w:p>") ==
+          Lines{"Lost UnsupportedValue w:br all"});
+}

@@ -1,0 +1,133 @@
+#pragma once
+
+#include "core/base/units.h"
+#include "core/model/opaque.h"
+#include "core/model/properties.h"
+#include "io/docx/docx_reading.h"
+#include "io/docx/word_names.h"
+#include "io/docx/xml.h"
+
+#include <array>
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <initializer_list>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace de {
+
+class PropElement;
+
+// One child, in the namespace of WordprocessingML, that an element may have. A list of them is in the order
+// that the schema asks for (ECMA-376 part 1, annex A.1, and part 4 for "left" and "right"), so it is also the
+// order for writing. It has all children that the schema knows.
+template <class P> struct ChildRule {
+    std::string_view name;
+    // Takes what the model has a place for out of the element and into the properties. Null: the model has
+    // none, or another reader takes care of it.
+    void (*read)(PropElement& element, P& props) = nullptr;
+    bool mayRepeat = false;
+};
+
+// Internal to the .docx importer: an element with properties, one of its children, and so on. A reader takes
+// out what it understands. What nobody took is kept in `unknown` (SPEC 8.4):
+//
+// - An attribute stays if nobody took it, also one with a value that we do not know, or for which only the
+//   nearest one is in the model. Its path is that from the owner's element, with `w` as the prefix and
+//   counted from 1 where names may repeat: w:pBdr/w:top, w:tabs/w:tab[2].
+// - A child stays as it is. One that is deeper is in its parents, with nothing else in them:
+//   <w:pBdr><w:bar .../></w:pBdr>.
+class PropElement {
+public:
+    PropElement(const XmlElement& element, PartReading& part, UnknownProps& unknown, std::string path = {});
+
+    const XmlElement& element() const { return element_; }
+    PartReading& part() const { return *part_; }
+
+    // The value of an attribute, if there is one. The first one, if two prefixes give two the same name.
+    std::optional<std::string_view> peek(std::string_view name, std::string_view uri = wordUri) const;
+    std::optional<std::string_view> take(std::string_view name, std::string_view uri = wordUri);
+    std::optional<bool> takeFlag(std::string_view name); // a switch such as w:default="1"
+    std::optional<bool> takeOnOff();                     // the element is a switch: w:val, on without one
+    std::optional<std::u16string> takeText(std::string_view name);
+    // A whole number or a length, brought into the range and reported if it is not there. `unit` is that of a
+    // number without one; "12pt" says it itself.
+    std::optional<std::int64_t> takeNumber(std::string_view name, std::int64_t least, std::int64_t most);
+    std::optional<Emu> takeLength(std::string_view name, Emu unit, Emu least, Emu most);
+    std::optional<Color> takeColor(std::string_view name);
+    // If the name is not listed, the nearest value. Then the attribute stays, so a writer can write it again
+    // as long as the model has that value.
+    template <class T> std::optional<T> takeName(std::string_view name, const ValueNames<T>& names) {
+        const auto text = peek(name);
+        const auto value = text ? names.find(*text) : std::nullopt;
+        if (value)
+            take(name);
+        if (value || !text || !names.nearest)
+            return value;
+        reportNearest(name);
+        return names.nearest;
+    }
+    void reportNearest(std::string_view name);
+
+    // Reads the children by their rules. The caller reads `others` itself.
+    template <class P>
+    void children(std::span<const ChildRule<P>> rules, P& props,
+                  std::initializer_list<std::string_view> others = {});
+
+    void keep();                  // the whole element, as if no rule knew it
+    const XmlElement& handOver(); // to a reader that takes care of all in it
+    void finish();                // keeps what is left. Once, at the end
+
+private:
+    struct Attribute {
+        XmlAttribute xml;
+        bool isTaken = false;
+    };
+
+    void keepChild(const XmlElement& child);
+    void addKept(const XmlElement& element, std::string_view path);
+    std::string pathOf(std::string_view child, std::size_t position) const; // 0: it does not repeat
+
+    XmlElement element_;
+    PartReading* part_;
+    UnknownProps* unknown_;
+    std::string path_;
+    std::vector<Attribute> attributes_;
+    bool areChildrenRead_ = false;
+    bool isDone_ = false;
+};
+
+template <class P>
+void PropElement::children(std::span<const ChildRule<P>> rules, P& props,
+                           std::initializer_list<std::string_view> others) {
+    constexpr std::size_t mostRules = 64;
+    assert(rules.size() <= mostRules);
+    areChildrenRead_ = true;
+    std::array<std::size_t, mostRules> seen{};
+    for (XmlElement child = element_.firstChild(); child; child = child.next()) {
+        const std::string_view name =
+            child.namespaceUri() == wordUri ? child.localName() : std::string_view{};
+        const auto rule = std::ranges::find(rules, name, &ChildRule<P>::name);
+        const bool isOther = std::ranges::find(others, name) != others.end(); // then it has a rule too
+        if (rule == rules.end() || (rule->read == nullptr && !isOther)) {
+            keepChild(child);
+            continue;
+        }
+        const std::size_t position = ++seen[static_cast<std::size_t>(rule - rules.begin())];
+        if (position > 1 && !rule->mayRepeat) {
+            part_->document.add(LossSeverity::Approximated, LossCode::Repeated, child.name());
+            continue;
+        }
+        if (isOther)
+            continue;
+        PropElement inner(child, *part_, *unknown_, pathOf(name, rule->mayRepeat ? position : 0));
+        rule->read(inner, props);
+        inner.finish();
+    }
+}
+
+} // namespace de

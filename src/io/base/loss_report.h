@@ -20,6 +20,11 @@ enum class LossCode : std::uint8_t {
     DamagedPart,       // of the package, kept as bytes; the detail is its name
     UnreadablePicture, // a placeholder stands for it
     Footnote,          // its text, which pages do not show yet
+    OutOfRange,        // a number was brought into the range that we allow; the detail says which
+    UnsupportedValue,  // shown as the nearest one that we have; the detail says which
+    Repeated,          // the first one with this name or ID counts; the detail says which
+    Repaired,          // a broken rule of the format; the detail is the name of the element
+    MissingTarget,     // a style, list or part that does not exist; the detail says where and which
     More,              // more kinds of things than a report lists
 };
 

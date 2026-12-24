@@ -1,0 +1,166 @@
+#include "io/docx/unknown_content.h"
+
+#include "core/text/legal_text.h"
+#include "io/base/unicode.h"
+#include "io/docx/part_name.h"
+#include "io/docx/word_names.h"
+
+#include <algorithm>
+#include <array>
+#include <utility>
+
+namespace de {
+
+namespace {
+
+constexpr std::string_view mathUri = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+
+// Calls visit() for the element and all in it, in the order of the file, except what is in an element for
+// which it returns false.
+template <class Visit> void forEachElement(const XmlElement& top, const Visit& visit) {
+    std::vector<XmlElement> path{top}; // not deeper than the limit for XML
+    while (!path.empty()) {
+        XmlElement next = visit(path.back()) ? path.back().firstChild() : XmlElement();
+        while (!next && !path.empty()) {
+            if (path.size() > 1) // what follows the first one does not belong to it
+                next = path.back().next();
+            path.pop_back();
+        }
+        if (next)
+            path.push_back(next);
+    }
+}
+
+RelationshipRef resolved(const XmlAttribute& attribute, const PartReading& part) {
+    RelationshipRef result{std::string(attribute.name), std::string(attribute.value), {}, {}, false};
+    if (const Relationship* const found = part.find(attribute.value)) {
+        result.type = found->type;
+        result.external = found->external;
+        const auto name = found->external ? std::nullopt : resolveTarget(part.name, found->target);
+        result.target = name ? "/" + *name : found->target;
+    }
+    return result;
+}
+
+// What the user sees in the place of the element, by its name or the kind of a drawing in it.
+std::u16string_view labelOf(const XmlElement& element) {
+    struct Label {
+        std::string_view name;
+        std::u16string_view label;
+    };
+    static constexpr std::array labels{Label{"chart", u"Chart"},
+                                       Label{"relIds", u"Diagram"},
+                                       Label{"pic", u"Picture"},
+                                       Label{"wsp", u"Shape"},
+                                       Label{"wgp", u"Shapes"},
+                                       Label{"wpc", u"Drawing"},
+                                       Label{"pict", u"Drawing"},
+                                       Label{"object", u"Object"},
+                                       Label{"oMath", u"Equation"},
+                                       Label{"oMathPara", u"Equation"},
+                                       Label{"altChunk", u"Embedded document"},
+                                       Label{"endnoteReference", u"Endnote"},
+                                       Label{"footnoteReference", u"Footnote"}};
+    const auto found = std::ranges::find(labels, element.localName(), &Label::name);
+    return found == labels.end() ? std::u16string_view{} : found->label;
+}
+
+} // namespace
+
+std::string legalUtf8(std::string_view text) {
+    std::string result(text);
+    for (std::size_t at = result.find("\xEF\xBF\xBC"); at != std::string::npos;
+         at = result.find("\xEF\xBF\xBC", at + 3))
+        result[at + 2] = '\xBD';
+    return result;
+}
+
+std::u16string legalUtf16(std::string_view text) { return legalText(toUtf16(text)); }
+
+OpaqueXml opaqueOf(const XmlElement& element, const PartReading& part) {
+    OpaqueXml result;
+    result.xml = legalUtf8(element.xml());
+    result.namespaces = element.namespaces();
+    forEachElement(element, [&](const XmlElement& each) {
+        for (const XmlAttribute& attribute : each.attributes())
+            if (attribute.namespaceUri == relationshipUri)
+                result.relationships.push_back(resolved(attribute, part));
+        if (result.label.empty())
+            result.label = labelOf(each);
+        return true;
+    });
+    std::string text;
+    forEachElement(element, [&](const XmlElement& each) {
+        if (each.is(compatibilityNamespace, "Fallback")) // says the same again, for older programs
+            return false;
+        if (each.is(wordUri, "t") || each.is(mathUri, "t"))
+            text += each.text();
+        else if (each.is(wordUri, "p") && !text.empty())
+            text += ' ';
+        return true;
+    });
+    result.plainText = legalUtf16(text);
+    return result;
+}
+
+OpaqueXml shellOf(const XmlElement& wrapper, const XmlElement& holder, std::span<const XmlElement> children,
+                  const PartReading& part) {
+    for (const XmlElement& child : children)
+        holder.remove(child);
+    return opaqueOf(wrapper, part);
+}
+
+bool isWrapper(const XmlElement& element, bool isInParagraph) {
+    if (element.namespaceUri() != wordUri)
+        return false;
+    static constexpr std::array<std::string_view, 9> names{
+        "sdt", "customXml", "smartTag", "hyperlink", "fldSimple", "ins", "moveTo", "dir", "bdo"};
+    const auto end = isInParagraph ? names.end() : names.begin() + 2;
+    return std::find(names.begin(), end, element.localName()) != end;
+}
+
+WrapperParts partsOf(const XmlElement& wrapper) {
+    const bool isControl = wrapper.localName() == "sdt";
+    WrapperParts result{isControl ? wrapper.child(wordUri, "sdtContent") : wrapper, {}};
+    for (XmlElement child = result.holder.firstChild(); child; child = child.next()) {
+        const bool isAboutWrapper = !isControl && child.namespaceUri() == wordUri &&
+                                    (child.localName() == "customXmlPr" ||
+                                     child.localName() == "smartTagPr" || child.localName() == "fldData");
+        if (!isAboutWrapper)
+            result.children.push_back(child);
+    }
+    return result;
+}
+
+bool isPassing(const XmlElement& element) {
+    return element.namespaceUri() == wordUri &&
+           (element.localName() == "proofErr" || element.localName() == "lastRenderedPageBreak");
+}
+
+bool isPassing(const XmlAttribute& attribute) {
+    return (attribute.namespaceUri == wordUri && attribute.localName.starts_with("rsid")) ||
+           (attribute.namespaceUri == word2010Uri &&
+            (attribute.localName == "paraId" || attribute.localName == "textId"));
+}
+
+void reportAttributes(const XmlElement& element, DocxReading& document,
+                      std::initializer_list<std::string_view> known) {
+    for (const XmlAttribute& attribute : element.attributes()) {
+        const bool isKnown =
+            attribute.name == "xml:space" || (attribute.namespaceUri == wordUri &&
+                                              std::ranges::find(known, attribute.localName) != known.end());
+        if (!isKnown && !isPassing(attribute))
+            document.add(LossSeverity::Lost, LossCode::UnknownElement,
+                         std::string(element.name()) + " " + std::string(attribute.name));
+    }
+}
+
+void reportLeaf(const XmlElement& element, DocxReading& document,
+                std::initializer_list<std::string_view> known) {
+    reportAttributes(element, document, known);
+    for (XmlElement child = element.firstChild(); child; child = child.next())
+        if (!isPassing(child))
+            document.add(LossSeverity::Lost, LossCode::UnknownElement, child.name());
+}
+
+} // namespace de

@@ -1,0 +1,111 @@
+#pragma once
+
+#include "core/base/result.h"
+#include "core/model/anchors.h"
+#include "core/model/ids.h"
+#include "core/model/inline.h"
+#include "core/model/nodes.h"
+#include "core/style/stylesheet.h"
+#include "io/base/cancel_token.h"
+#include "io/base/limits.h"
+#include "io/base/loss_report.h"
+#include "io/docx/opc_package.h"
+#include "io/docx/xml.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace de {
+
+// Internal to the .docx importer: ends the reading. DocxImporter::read() catches it and returns the error.
+struct ReadingStopped {
+    Error error;
+};
+
+// The fonts of the theme, for w:asciiTheme and its like. Empty where the theme names none.
+struct ThemeFonts {
+    struct Fonts {
+        std::u16string latin, eastAsia, complex;
+    };
+    Fonts major, minor;
+
+    // Of a name such as minorHAnsi. Empty if the theme has no font for it.
+    std::u16string_view find(std::string_view name) const;
+};
+
+// Internal to the .docx importer: one file while it is read, shared by the readers of its parts.
+struct DocxReading {
+    const OpcPackage& package;
+    const Limits& limits;
+    const CancelToken& cancel;
+
+    LossReport report{};
+    std::size_t reported = 0; // how often something was added to the report
+    bool isPartial = false;
+
+    BlockId lastBlock{}; // IDs count up from 1 in reading order
+    AnchorId lastAnchor{};
+    StoryId lastStory{};
+    std::vector<AnchorRecord> anchors{};
+    std::vector<Ref<Story>> stories{};
+    std::map<std::pair<std::string, StoryKind>, std::optional<StoryId>> headers{}; // by part; empty: damaged
+    std::map<std::string, Blob, std::less<>> media{};                              // by part
+    std::size_t gridColumns = 0; // of all tables: a few bytes can ask for a thousand
+
+    ThemeFonts theme{};
+    std::unordered_map<std::string, StyleKind> styles{};
+    bool areStylesKnown = false; // before that, no name of a style is called unknown
+    std::unordered_set<NumId> lists{};
+
+    void add(LossSeverity severity, LossCode code, std::string_view detail,
+             std::optional<Position> first = {});
+    // Throws ReadingStopped if the user cancelled. Called for each block.
+    void checkStop() const;
+    [[noreturn]] void refuse(const std::string& what, std::uint64_t most) const; // above a limit
+
+    BlockId newBlock() { return {++lastBlock.value}; }
+    AnchorId newAnchor() { return {++lastAnchor.value}; }
+    StoryId newStory() { return {++lastStory.value}; }
+
+    // The part as XML. Nothing if it is damaged or its root is not one of these elements of `uri`, which is
+    // then reported. Above a limit, or cancelled, it throws.
+    std::optional<XmlDocument> xmlOf(const Part& part, std::string_view uri,
+                                     std::initializer_list<std::string_view> roots);
+    void addDamaged(std::string_view part); // that would have been read
+};
+
+// What a paragraph says about itself. The pointers are never null, except that of the section.
+struct ParagraphLook {
+    Ref<ParagraphProps> props = emptyOf<ParagraphProps>();
+    Ref<RunProps> mark = emptyOf<RunProps>();
+    Ref<SectionProps> section{};
+};
+
+// Internal to the .docx importer: one part while it is read.
+struct PartReading {
+    PartReading(DocxReading& document, const Part& part);
+
+    DocxReading& document;
+    std::string name;
+    // By ID, which counts in this part only. The first one if there are several.
+    std::unordered_map<std::string_view, const Relationship*> relationships;
+
+    // By their XML, so that runs and paragraphs that look the same share an object. Only what was read
+    // without a report, which would be missing the second time.
+    std::unordered_map<std::string, Ref<RunProps>> runs;
+    std::unordered_map<std::string, ParagraphLook> paragraphs;
+
+    const Relationship* find(std::string_view id) const; // null if there is none
+    // The part that an internal relationship leads to. Null if there is none.
+    const Part* target(const Relationship& relationship) const;
+};
+
+} // namespace de
