@@ -106,7 +106,7 @@ void PageCanvas::refuse(const QStringList& names, bool hasOthers) {
         shown += name.size() <= mostLetters ? name : name.left(mostLetters) + QChar(0x2026);
     QString list = shown.join(QStringLiteral(", "));
     if (names.size() > most)
-        list = tr("%1 and %2 more").arg(list).arg(names.size() - most);
+        list = tr("%1 and %2 more").arg(list, QString::number(names.size() - most));
     const QString reason = tr("Only %1 pictures of at most %2 MB and %3 megapixels can be inserted.")
                                .arg(readableImageFormats().join(QStringLiteral(", ")))
                                .arg(mostImageBytes / (std::size_t{1024} * 1024))

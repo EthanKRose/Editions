@@ -16,8 +16,6 @@ Result<Transaction> inOneStep(const EditContext& context, const std::vector<Comm
         if (!made.ok())
             return made.error();
         Transaction& next = made.value();
-        if (next.steps.empty())
-            continue;
         if (i + 1 < commands.size()) {
             Result<Document> after = applyToCopy(document, next);
             if (!after.ok())

@@ -400,6 +400,8 @@ private slots:
         QVERIFY(status(window).endsWith("The document is as it was."));
         window.canvas().insertImages(QStringList(20, paths[1]));
         QVERIFY(status(window).contains("and 17 more"));
+        window.canvas().insertImages(QStringList(4, files.add("50%2.txt", bytesOf("text"))));
+        QVERIFY(status(window).contains("50%2.txt, 50%2.txt, 50%2.txt and 1 more"));
     }
 
     void theFileDialogInserts() {
@@ -580,11 +582,12 @@ private slots:
         MainWindow window(paper(p(u"one")), fakeTools());
         QVERIFY(isReady(window));
         const QPoint place = pointAt(window, at(1, 1));
-        QMimeData web, words, share;
+        QMimeData web, words, share, slashes;
         web.setUrls({QUrl("https://example.com/a.png")});
         words.setText("words");
-        share.setUrls({QUrl("file://server/share/a.png")}); // on Windows, that would log in there
-        for (const QMimeData* each : {&web, &words, &share}) {
+        share.setUrls({QUrl("file://server/share/a.png")});     // on Windows, that would log in there
+        slashes.setUrls({QUrl("file:////server/share/a.png")}); // the same share, without a host
+        for (const QMimeData* each : {&web, &words, &share, &slashes}) {
             QVERIFY(!dragTo(window, *each, place));
             drop(window, *each, place);
             QCOMPARE(textOf(window), QString("one"));
@@ -751,6 +754,12 @@ private slots:
         QCOMPARE(imageArea(window), before);
         QVERIFY(!window.session().editor().undoLabel());
         QVERIFY(isPicture(selection(window), at(1, 0)));
+        // At the left, the right side stays.
+        pull(window, inside(before, 0, 0.5), {-10, 0});
+        const QImage left = shown(window);
+        QVERIFY(isMarked(left, QPointF(before.right() + 4, before.center().y()))); // the handle
+        QVERIFY(!isMarked(left, QPointF(before.right() + 10, before.top())));
+        press(window, Qt::Key_Escape);
         // A change from elsewhere ends it as well.
         pull(window, inside(before, 1, 0.5), {60, 0});
         QVERIFY(window.session()
@@ -855,6 +864,12 @@ private slots:
         QVERIFY(inDialog<ImageDialog>(window, [](ImageDialog& dialog) { dialog.accept(); }));
         QVERIFY(!window.session().editor().undoLabel()); // nothing was changed, not even by rounding
         QVERIFY(inDialog<ImageDialog>(window, [](ImageDialog& dialog) {
+            ::field<QPlainTextEdit>(dialog, "Alternative text").setPlainText("A flag");
+            dialog.accept();
+        }));
+        QCOMPARE(window.session().editor().undoLabel(), std::optional(UndoLabel::ImageText));
+        press(window, "undo");
+        QVERIFY(inDialog<ImageDialog>(window, [](ImageDialog& dialog) {
             ::field<QDoubleSpinBox>(dialog, "Width").setValue(9);
             dialog.reject();
         }));
@@ -903,6 +918,10 @@ private slots:
         across.setValue(2);
         QCOMPARE(dialog.imageHeight(), pt(1584));
         QCOMPARE(dialog.text(), QString("old"));
+        ImageDialog tall(pt(72), pt(144), {}, QLocale(QLocale::English, QLocale::UnitedStates));
+        field<QDoubleSpinBox>(tall, "Width").setValue(1000);
+        QCOMPARE(tall.imageHeight(), 2 * tall.imageWidth());
+        QVERIFY(toPoints(tall.imageHeight()) <= 1584.01);
 
         ImageDialog metric(width, height, {}, QLocale(QLocale::German, QLocale::Germany));
         QCOMPARE(field<QDoubleSpinBox>(metric, "Width").suffix(), QString(" cm"));

@@ -5,6 +5,7 @@
 #include "platform/image_decoder.h"
 
 #include <QByteArray>
+#include <QDir>
 #include <QMimeData>
 #include <QStringList>
 #include <QUrl>
@@ -65,9 +66,11 @@ bool hasPicture(const QMimeData& data) {
 
 QStringList localFiles(const QMimeData& data) {
     QStringList result;
-    for (const QUrl& url : data.urls())
-        if (url.isLocalFile() && url.host().isEmpty())
-            result += url.toLocalFile();
+    for (const QUrl& url : data.urls()) {
+        const QString path = url.isLocalFile() ? QDir::fromNativeSeparators(url.toLocalFile()) : QString();
+        if (!path.isEmpty() && !path.startsWith(QLatin1String("//"))) // also what a host becomes
+            result += path;
+    }
     return result;
 }
 
