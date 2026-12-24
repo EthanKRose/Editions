@@ -258,6 +258,14 @@ if(BUILD_TESTING)
         set_tests_properties(ui_${name}_at_150
             PROPERTIES ENVIRONMENT "${ui_test_environment};QT_SCALE_FACTOR=1.5" RUN_SERIAL ON)
     endforeach()
+    foreach(percent IN ITEMS 125 175)  # where the edges of pictures and the corners of pages are rounded
+        math(EXPR hundredths "${percent} - 100")
+        foreach(name IN ITEMS page_canvas images)
+            add_test(NAME ui_${name}_at_${percent} COMMAND ${name}_test)
+            set_tests_properties(ui_${name}_at_${percent} PROPERTIES
+                ENVIRONMENT "${ui_test_environment};QT_SCALE_FACTOR=1.${hundredths}" RUN_SERIAL ON)
+        endforeach()
+    endforeach()
     # In a foreign language, because the app must shape text the same in all. (macOS has its own setting.)
     set_property(TEST ui_editions_starts APPEND PROPERTY ENVIRONMENT LC_ALL=de_DE.UTF-8 LANG=de_DE.UTF-8
         QT_PLUGIN_PATH=${PROJECT_BINARY_DIR}/test_plugins QT_QPA_GENERIC_PLUGINS=startup_probe)
