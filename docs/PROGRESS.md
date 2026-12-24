@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, is finished and tagged `m3`. Next is M4, files, planned in `docs/plans/M4.md`.
-**Current task:** M4.1, packages, XML and limits.
-**Last verified commit:** 89acd4b (end of M3; CI run 51652744356, all seven jobs)
-**Next action:** M4.1 on the branch `m4-files`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`.
+**Current task:** M4.2, reading `.docx`. M4.1, packages, XML and limits, is done and reviewed.
+**Last verified commit:** 7c9186b (CI run 51666279654, all seven jobs)
+**Next action:** M4.2 on the branch `m4-files`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`.
 
 ## M3: everyday formatting
 

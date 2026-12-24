@@ -115,3 +115,8 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-24 | In the page setup a touched direction turns each section by its own size, also for the whole document | All sections would otherwise get the size of one of them |
 | 2026-12-24 | `findNode()` remembers for each thread where the last search in a long list ended, and looks there first | Without it, formatting 100,000 paragraphs took 8 s. As a parameter it would go through every step and command, and a new one could forget it. The ID is checked, so it changes no result |
 | 2026-12-24 | An anchor mark for tracked pastes waits for M6 | It changes the model and SPEC 6, and tracking cannot be turned on before |
+| 2026-12-24 | Each part of a package is unpacked once on opening, to check it, and again when it is used | One place for the limits; later reads are const and safe on any thread |
+| 2026-12-24 | Our own ZIP writer, about 60 lines | The one of miniz goes back in the file, which a `ByteSink` cannot |
+| 2026-12-24 | miniz reads a file through a function of ours | Its own reading from memory has undefined behaviour on damaged files |
+| 2026-12-24 | An XML part holds at most 5 million nodes, attributes included, not 10 million elements | A tiny file could take 2.5 GB. Now about 0.5 GB by estimate, and real files reach the 128 MB of a part first |
+| 2026-12-24 | The thread check leaves out what QtCore copies itself (`tests/tsan.supp`) | Qt is not built for it, so it reports Qt's locked event queue |

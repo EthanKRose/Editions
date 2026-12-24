@@ -693,7 +693,7 @@ class Exporter { public: virtual ~Exporter() = default;     // writes to a sink;
   virtual Result<LossReport> write(const Document&, const ExportContext&, ByteSink&, const CancelToken&) = 0; };
 ```
 
-`ExportContext` carries field values and the document title. `PdfExporter` additionally takes a complete `LayoutState`. File selection is by content first (ZIP with `[Content_Types].xml`, `{\rtf`), then by extension.
+`ExportContext` carries field values and the document title. `PdfExporter` additionally takes a complete `LayoutState`. File selection is by content first (ZIP or OLE goes to the `.docx` importer, which says what is wrong with it; `{\rtf`), then by extension. `CancelToken` is `std::stop_token`. A `ByteSource` reads at an offset. A `LossReport` counts equal things together, lists at most 200 and counts the rest as one.
 
 The report comes from the real write, so it cannot disagree with it. The save sequence is in 8.7.
 
@@ -712,7 +712,9 @@ The report comes from the real write, so it cannot disagree with it. The save se
 
 Style IDs, numbering IDs, note IDs and comment IDs from the file are kept, and relationship IDs where the content stays in its part (8.4). New ones get unused values. `w:rsid*` attributes and `w:lastRenderedPageBreak` are dropped without a report. Drawing and content control IDs are renumbered when duplicated.
 
-Not opened, with a clear message: encrypted files and `.doc` (both start with the OLE signature), `.docm`, and Strict Open XML. **(P)** Macros are out of scope, and Strict uses other namespaces throughout, so opaque content would be mixed. Files with a DOCTYPE are rejected.
+Not opened, with a clear message: encrypted files and `.doc` (both start with the OLE signature), `.docm`, and Strict Open XML. **(P)** Macros are out of scope, and Strict uses other namespaces throughout, so opaque content would be mixed. Files with a DOCTYPE are rejected. Templates (`.dotx`) open.
+
+A package is unpacked once when it is opened, to check every CRC and the limits on real output. A damaged part other than the main part, its relationships, the content types and the package relationships is marked, kept and written with the same bytes. The order and the dates in the ZIP are ours, so the same document gives the same file.
 
 ### 8.3 docx mapping
 
@@ -811,7 +813,8 @@ All are constants in one `Limits` struct (which contains core's `DocumentLimits`
 | One XML part, decompressed | 128 MB |
 | One media part | 256 MB |
 | Number of ZIP entries | 10,000 |
-| XML depth / elements per part | 256 / 10 million |
+| XML depth / nodes per part | 256 / 5 million (elements, attributes, namespace declarations, texts, CDATA, comments, processing instructions) |
+| Namespace declarations in force at one place | 256 |
 | Block nesting (tables, wrappers) | 32 |
 | Relationships per package | 20,000 |
 | Field nesting; style chain depth | 32; 64 |
@@ -819,8 +822,8 @@ All are constants in one `Limits` struct (which contains core's `DocumentLimits`
 | RTF group depth | 256 |
 | Image dimensions for decoding | 100 megapixels, checked from the header first |
 
-- Files are never extracted to disk. Part names are normalised; names that are absolute or contain `..`, a backslash, a drive letter or NUL reject the file, as do duplicates ignoring case.
-- XML is parsed by pugixml, which does not load external entities. Any DOCTYPE is rejected before parsing. An iterative pass checks depth before any recursive code runs.
+- Files are never extracted to disk. Part names are normalised; names that are absolute or contain `..`, a backslash, a drive letter or NUL reject the file, as do duplicates ignoring case. Names are compared after decoding %XX. Names that are not UTF-8 and do not claim to be are read as code page 437 and written as UTF-8. A name that ends in `/` is a folder if its real content is empty; otherwise the file is refused. So are entries whose packed bytes together exceed the file.
+- XML is parsed by pugixml, which does not load external entities. Any DOCTYPE is rejected before parsing. Parts are UTF-8 or UTF-16, and a declared encoding must be the real one (ASCII counts as UTF-8); characters that XML 1.0 forbids, repeated attributes, undeclared prefixes and text outside the root are refused. An iterative pass checks depth before any recursive code runs.
 - Numbers are parsed with range checks and clamped: font size 1 to 1638 pt, indents and spacing ±22 inches, page size 0.1 to 22 inches.
 - Image formats decoded: PNG, JPEG, GIF (first frame), BMP, WebP if available. Others (EMF, WMF, SVG, TIFF) are kept and shown as placeholders. External image links are kept and never fetched.
 - A clicked link shows its full target and opens only on confirmation, through the system browser, for `http`, `https` and `mailto`. Other schemes are not opened.
@@ -936,7 +939,7 @@ These are targets to test, not measurements. The shaping experiment gives the fi
 | Golden layout | JSON of page, region, line and text-range positions. Mostly with `FakeShaper`, exact on all systems. A smaller set with `QtTextShaper` and bundled fonts; tolerance 0.25 pt for positions, none for break offsets. From M3, `pages-tables`: a split row with one short and one page-long cell below a repeated header row | M2 |
 | Termination | Generated bad cases: notes taller than a page, floats that push their anchors, one-character columns. Rows that never fit, also below a repeated header, already in M3 | M3, M5 |
 | Round trip | docx to model to docx to model: equal models. One fixture per import repair and per field form. Schema order. Opaque content moved to another part. Control characters, checked with a second XML parser. Opaque XML compared in canonical form, unknown parts byte for byte. LibreOffice as a second reader where available | M4 |
-| Fuzz | libFuzzer on each importer and on ZIP and XML layers, with address and undefined-behaviour sanitizers; seeds from the fixtures. In CI on Linux Clang (Apple's Clang has no libFuzzer runtime): 60 s per target on each push, 1 hour before a release | M4 |
+| Fuzz | libFuzzer on each importer, on whole packages, on the lists of content types and relationships, and on XML, with address and undefined-behaviour sanitizers; seeds from the fixtures. In CI on Linux Clang (Apple's Clang has no libFuzzer runtime): 60 s per target on each push, 1 hour before a release | M4 |
 | UI | Qt Test on the offscreen platform, driving `ActionRegistry` and the canvas; IME through synthetic `QInputMethodEvent`, including a non-zero replacement length. `actions_test` tries each action of `ActionRegistry` in six places, by each of its keys, by clicks in the menu bar and on each of its buttons; CTest runs it in four parts. A new action needs a case in `tests/ui/action_cases.h` | M2 |
 | Reliability | Kill the app while editing and check the loss; full disk and failing writes through an injected sink; save interrupted before the rename; crash during autosave | M4 |
 
