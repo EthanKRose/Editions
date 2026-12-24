@@ -237,13 +237,18 @@ bool leadsToShare(const QString& path) {
     constexpr int mostLinks = 40;
     fs::path whole = path.toStdU16String();
     for (int links = 0; links <= mostLinks; ++links) {
-        const std::u16string name = whole.generic_u16string();
-        // The second is how Windows stores some links.
-        if (name.starts_with(u"//") || name.starts_with(u"/\?\?/"))
+        // As it was written: libstdc++ makes one slash of two in the generic form, and to convert a name that
+        // is no Unicode fails.
+        const auto& name = whole.native();
+        const auto isSlash = [&name](std::size_t i) {
+            return i < name.size() && (name[i] == '/' || name[i] == '\\');
+        };
+        const bool isStored = name.size() > 3 && name[1] == '?' && name[2] == '?' && isSlash(3); // by Windows
+        if (isSlash(0) && (isSlash(1) || isStored))
             return true;
 #ifdef Q_OS_WIN
         // Qt looks at the target of a shortcut, which can be on a share. It is no picture itself.
-        if (QString::fromStdU16String(name).endsWith(QLatin1String(".lnk"), Qt::CaseInsensitive))
+        if (QString::fromStdWString(name).endsWith(QLatin1String(".lnk"), Qt::CaseInsensitive))
             return true;
 #endif
         // One link at a time, as what is behind it may be on the share.

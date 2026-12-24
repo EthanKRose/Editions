@@ -285,6 +285,8 @@ TEST_CASE("images: a link to a network share is known without going there", "[im
     CHECK(leadsToShare(path("folder/a.png")));
     CHECK_FALSE(leadsToShare(path("c.png")));
     CHECK(leadsToShare(path("loop.png"))); // or anywhere
+    if (link("\xFF/a.png", "odd.png"))     // no text in Unicode
+        CHECK_FALSE(leadsToShare(path("odd.png")));
 }
 
 TEST_CASE("images: only regular files of a sane size are read", "[images]") {
