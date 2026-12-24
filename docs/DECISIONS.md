@@ -112,3 +112,4 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-24 | A linked header is edited where it is; only switching off "same as before" makes a copy | An edit must not cut the link unnoticed |
 | 2026-12-24 | "Whole document" in the page setup gives all sections only the fields that were touched | Sections keep their other differences |
 | 2026-12-24 | The leak that Qt's PNG writer has when it is stopped is excused, only in the sanitizer build and only around that write | It is in Qt, about 8 KB, and only when a window closes during a paste |
+| 2026-12-24 | Decrease Indent and Clear Formatting stay enabled when there is nothing to do | Whether a long selection has formatting is known only after reading all of it; other editors do the same |
