@@ -53,10 +53,12 @@ TableProps rightToLeft() {
 }
 
 const Table& tableIn(MainWindow& window) {
-    for (const Block& each : body(window.session().editor().document()))
-        if (const auto* found = std::get_if<Ref<Table>>(&each))
-            return **found;
-    qFatal("no table");
+    const auto& all = body(window.session().editor().document());
+    const auto found =
+        std::ranges::find_if(all, [](const Block& each) { return std::holds_alternative<Ref<Table>>(each); });
+    if (found == all.end())
+        qFatal("no table");
+    return *std::get<Ref<Table>>(*found);
 }
 std::size_t rowsIn(MainWindow& window) { return tableIn(window).rows.size(); }
 std::size_t columnsIn(MainWindow& window) { return tableIn(window).grid.size(); }
@@ -85,10 +87,12 @@ std::size_t cellsSelected(MainWindow& window) {
 }
 
 const CellBox& boxOf(MainWindow& window, std::uint32_t row, std::uint32_t column) {
-    for (const CellBox& box : window.session().layout().state().pages[0]->cells)
-        if (box.row == row && box.column == column)
-            return box;
-    qFatal("no such cell");
+    const auto& cells = window.session().layout().state().pages[0]->cells;
+    const auto found = std::ranges::find_if(
+        cells, [&](const CellBox& box) { return box.row == row && box.column == column; });
+    if (found == cells.end())
+        qFatal("no such cell");
+    return *found;
 }
 QRectF areaOf(MainWindow& window, std::uint32_t row, std::uint32_t column) {
     const Rect& rect = boxOf(window, row, column).rect;
