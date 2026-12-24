@@ -75,7 +75,7 @@ TEST_CASE("the limits are those of the specification") {
     CHECK(limits.mediaPart == 256 * megabyte);
     CHECK(limits.zipEntries == 10'000);
     CHECK(limits.xmlDepth == 256);
-    CHECK(limits.xmlElements == 10'000'000);
+    CHECK(limits.xmlNodes == 5'000'000);
     CHECK(limits.relationships == 20'000);
     CHECK(limits.rtfDepth == 256);
 }

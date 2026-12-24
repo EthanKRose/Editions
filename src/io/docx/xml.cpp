@@ -14,9 +14,9 @@ namespace de {
 namespace {
 
 // Everything stays in the tree, because unknown content is written back as it was; spaces between elements
-// too. A DOCTYPE does as well, so that checkTree() can refuse it.
+// too. checkText() has refused any DOCTYPE.
 constexpr unsigned parseOptions =
-    pugi::parse_default | pugi::parse_comments | pugi::parse_pi | pugi::parse_ws_pcdata | pugi::parse_doctype;
+    pugi::parse_default | pugi::parse_comments | pugi::parse_pi | pugi::parse_ws_pcdata;
 
 constexpr std::string_view xmlUri = "http://www.w3.org/XML/1998/namespace";
 constexpr std::string_view compatibilityUri = "http://schemas.openxmlformats.org/markup-compatibility/2006";

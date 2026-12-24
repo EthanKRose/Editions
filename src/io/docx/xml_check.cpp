@@ -13,19 +13,7 @@ namespace {
 // How much is checked between two looks at the token.
 constexpr std::size_t cancelInterval = std::size_t{1} << 16U;
 
-// Whether a DOCTYPE stands where one is allowed, before the first element.
-bool hasDoctype(std::string_view text) {
-    while (true) {
-        text.remove_prefix(std::min(text.find_first_not_of(" \t\r\n"), text.size()));
-        const std::string_view end = text.starts_with("<?") ? "?>" : text.starts_with("<!--") ? "-->" : "";
-        if (end.empty())
-            return text.starts_with("<!");
-        const std::size_t at = text.find(end, 2);
-        if (at == std::string_view::npos)
-            return false; // damaged, as the parser will find
-        text.remove_prefix(at + end.size());
-    }
-}
+constexpr std::string_view whiteSpace = " \t\r\n";
 
 // Whether a reference such as &#x1F; at the start of the text is to a character that XML does not have.
 // pugixml writes whatever it is, and a zero ends the text there without a word.
@@ -49,16 +37,88 @@ bool isBadReference(std::string_view text) {
     return at > begin && at < text.size() && text[at] == ';' && !isXmlCharacter(value);
 }
 
-bool hasDuplicates(const std::vector<std::string_view>& names, std::vector<std::string_view>& sorted) {
+bool hasBadReference(std::string_view text) {
+    for (std::size_t at = text.find("&#"); at != std::string_view::npos; at = text.find("&#", at + 2))
+        if (isBadReference(text.substr(at)))
+            return true;
+    return false;
+}
+
+// Behind the first `mark` from `from` on; npos if there is none.
+std::size_t behind(std::string_view text, std::string_view mark, std::size_t from) {
+    const std::size_t at = text.find(mark, from);
+    return at == std::string_view::npos ? at : at + mark.size();
+}
+
+// Behind the > that ends the tag at the start of the text. One in quotes does not.
+std::size_t behindTag(std::string_view text) {
+    std::size_t at = 1;
+    while (true) {
+        at = text.find_first_of(">\"'", at);
+        if (at == std::string_view::npos || text[at] == '>')
+            return at == std::string_view::npos ? at : at + 1;
+        at = behind(text, text.substr(at, 1), at + 1);
+    }
+}
+
+// Goes over the markup once, before the parser takes memory for it. What it does not see in damaged XML makes
+// the parser stop at the same place.
+Result<void> checkMarkup(std::string_view text, const Limits& limits, const CancelToken& cancel) {
+    std::size_t nodes = 0, depth = 0;
+    bool hasRoot = false;
+    std::size_t end = 0;
+    for (std::size_t round = 0; !text.empty(); ++round, text.remove_prefix(end)) {
+        if (round % cancelInterval == 0 && cancel.stop_requested())
+            return cancelledError();
+        bool isNode = true;
+        if (text.front() != '<') {
+            end = std::min(text.find('<'), text.size());
+            const std::string_view piece = text.substr(0, end);
+            isNode = depth > 0;
+            if (isNode ? hasBadReference(piece)
+                       : piece.find_first_not_of(whiteSpace) != std::string_view::npos)
+                return damagedXml();
+        } else if (text.starts_with("<!--")) {
+            end = behind(text, "-->", 4);
+        } else if (text.starts_with("<![CDATA[") && depth > 0) {
+            end = behind(text, "]]>", 9);
+        } else if (text.starts_with("<?")) {
+            end = behind(text, "?>", 2);
+            isNode = round > 0 || !text.starts_with("<?xml"); // the declaration of XML
+        } else if (text.starts_with("<!DOCTYPE")) {
+            return Error{
+                ErrorCode::InvalidArgument, "the file has a DOCTYPE, which Editions does not open", {}};
+        } else if (text.starts_with("</") && depth > 0) {
+            --depth;
+            isNode = false;
+            end = behind(text, ">", 2);
+        } else {
+            const bool isStart =
+                text.size() > 1 && text[1] != '!' && text[1] != '/' && (depth > 0 || !hasRoot);
+            end = isStart ? behindTag(text) : std::string_view::npos;
+            hasRoot = true;
+            if (end != std::string_view::npos && hasBadReference(text.substr(0, end)))
+                return damagedXml();
+            if (end != std::string_view::npos && text[end - 2] != '/')
+                ++depth;
+        }
+        if (end == std::string_view::npos)
+            return damagedXml();
+        if (isNode && ++nodes > limits.xmlNodes)
+            return tooMany("XML nodes of a part", limits.xmlNodes);
+    }
+    return {};
+}
+
+bool hasDuplicates(std::vector<std::string_view>& names) { // may change their order
     if (names.size() < 8) {
         for (auto name = names.begin(); name != names.end(); ++name)
             if (std::find(names.begin(), name, *name) != name)
                 return true;
         return false;
     }
-    sorted = names;
-    std::ranges::sort(sorted);
-    return std::ranges::adjacent_find(sorted) != sorted.end();
+    std::ranges::sort(names);
+    return std::ranges::adjacent_find(names) != names.end();
 }
 
 bool isWellNamed(std::string_view name) {
@@ -95,7 +155,7 @@ public:
         }
         const std::string_view elementName = element.name();
         const std::string_view elementPrefix = splitName(elementName).first;
-        if (hasDuplicates(names_, sorted_) || !isWellNamed(elementName) ||
+        if (hasDuplicates(names_) || !isWellNamed(elementName) ||
             (!elementPrefix.empty() && findUri(around, elementPrefix) == nullptr))
             return damagedXml();
         for (const std::string_view name : names_) {
@@ -111,7 +171,7 @@ public:
 private:
     XmlTree& tree_;
     const Limits& limits_;
-    std::vector<std::string_view> names_, sorted_; // kept for their memory
+    std::vector<std::string_view> names_; // kept for its memory
 };
 
 } // namespace
@@ -119,9 +179,6 @@ private:
 Error damagedXml() { return {ErrorCode::InvalidArgument, "the XML is damaged", {}}; }
 
 Result<void> checkText(std::string_view text, const Limits& limits, const CancelToken& cancel) {
-    if (hasDoctype(text))
-        return Error{ErrorCode::InvalidArgument, "the file has a DOCTYPE, which Editions does not open", {}};
-    std::size_t elements = 0;
     std::size_t nextLook = 0;
     for (std::size_t at = 0; at < text.size();) {
         if (at >= nextLook) {
@@ -132,27 +189,15 @@ Result<void> checkText(std::string_view text, const Limits& limits, const Cancel
         const Utf8Character next = utf8At(text, at);
         if (!next.valid || !isXmlCharacter(next.value))
             return damagedXml();
-        // Each could be an element. Counted before the parser needs memory for them; what looks like one in a
-        // comment or CDATA counts too.
-        if (next.value == U'<' && at + 1 < text.size() &&
-            std::string_view("/!?").find(text[at + 1]) == std::string_view::npos &&
-            ++elements > limits.xmlElements)
-            return tooMany("XML elements of a part", limits.xmlElements);
-        if (next.value == U'&' && text.substr(at, 2) == "&#" && isBadReference(text.substr(at)))
-            return damagedXml();
         at += next.length;
     }
-    return {};
+    return checkMarkup(text, limits, cancel);
 }
 
 Result<void> checkTree(XmlTree& tree, const Limits& limits, const CancelToken& cancel) {
-    // pugixml takes several elements side by side, and a DOCTYPE after them.
     const pugi::xml_node root = elementFrom(tree.document.first_child());
-    if (!root || elementFrom(root.next_sibling()))
+    if (!root)
         return damagedXml();
-    for (const pugi::xml_node node : tree.document.children())
-        if (node.type() == pugi::node_doctype)
-            return damagedXml();
 
     TreeCheck check(tree, limits);
     std::vector<const XmlScope*> scopes{

@@ -29,7 +29,7 @@ de::Limits smallLimits() {
     limits.mediaPart = 2 * de::Limits::megabyte;
     limits.zipEntries = 1000;
     limits.xmlDepth = 64;
-    limits.xmlElements = 10'000;
+    limits.xmlNodes = 10'000;
     limits.xmlNamespaces = 64;
     limits.relationships = 1000;
     return limits;

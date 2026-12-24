@@ -244,11 +244,37 @@ TEST_CASE("XML may be as deep as the limit and no deeper") {
     CHECK(problemOf(nested(200'000)) == "levels of XML: at most 256"); // and frees them without a stack
 }
 
-TEST_CASE("XML may have as many elements as the limit and no more") {
-    de::Limits limits;
-    limits.xmlElements = 4;
-    CHECK(problemOf("<a><b/><b/><b>x</b></a>", limits).empty());
-    CHECK(problemOf("<a><b/><b/><b>x</b><b/></a>", limits) == "XML elements of a part: at most 4");
+TEST_CASE("XML may have as many nodes as the limit and no more, whatever they are") {
+    for (const std::string_view node : {"<b/>"sv, "<b c='>'></b>"sv, "text"sv, " "sv, "<!--<b/>-->"sv,
+                                        "<![CDATA[<b><b>]]>"sv, "<?p <b/>?>"sv}) {
+        CAPTURE(node);
+        std::string xml = "<?xml version='1.0'?>\n<a>"; // a node, but not what is before it
+        for (int i = 0; i < 3; ++i) {
+            xml += node;
+            xml += "<c/>"; // so that two texts are two
+        }
+        xml += "</a>\n";
+        de::Limits limits;
+        limits.xmlNodes = 7;
+        CHECK(problemOf(xml, limits).empty());
+        limits.xmlNodes = 6;
+        CHECK(problemOf(xml, limits) == "XML nodes of a part: at most 6");
+    }
+}
+
+TEST_CASE("only what is a reference is taken for one") {
+    CHECK(parseXml("<a><![CDATA[&#0;]]><!--&#0;--><?p &#0;?></a>").value().root().text() == "&#0;");
+    CHECK(problemOf("<!--&#0;--><a/>").empty());
+    CHECK(problemOf("<a b='>&#0;'/>") == damaged);
+}
+
+TEST_CASE("nothing but white space, comments and instructions is around the root") {
+    CHECK(problemOf("<?xml version='1.0'?>\r\n\t <!--c--><?p?><a/> <!--c--><?p?>\n").empty());
+    for (const std::string_view text : {"junk<a/>"sv, "<a/>junk"sv, "<a/>&#32;"sv, "<![CDATA[]]><a/>"sv,
+                                        "<a/><![CDATA[x]]>"sv, "<a/></a>"sv}) {
+        CAPTURE(text);
+        CHECK(problemOf(text) == damaged);
+    }
 }
 
 TEST_CASE("an XML part may be as long as the limit and no longer") {
