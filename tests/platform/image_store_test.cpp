@@ -1,3 +1,4 @@
+#include "platform/image_decoder.h"
 #include "platform/image_store.h"
 
 #include "support/pictures.h"
@@ -208,6 +209,7 @@ TEST_CASE("images: a store can go while it decodes") {
 int main(int argc, char** argv) {
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
+    qputenv(noImageThreads, "1"); // as in main.cpp
     const QGuiApplication app(argc, argv);
     return Catch::Session().run(argc, argv);
 }

@@ -245,7 +245,7 @@ if(BUILD_TESTING)
     target_link_libraries(startup_probe PRIVATE Qt6::Gui)
     de_set_warnings(startup_probe)
     add_test(NAME ui_editions_starts
-        COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:editions> "-DEXPECT=locale C, window shown: Editions" -DEXIT=zero
+        COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:editions> "-DEXPECT=locale C, images on one thread: yes, window shown: Editions" -DEXIT=zero
             -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
 
     set_tests_properties(${ui_tests} ui_editions_starts

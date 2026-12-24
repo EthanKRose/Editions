@@ -19,6 +19,12 @@ namespace de {
 // can. The format is recognised by the content, and nothing else gets to a decoder of Qt. All of this may be
 // called on any thread.
 
+// The variable of the environment that keeps Qt from splitting the work on one picture (scaling it, another
+// format of its pixels) over up to eight threads of its own. We decode on one thread, which must leave the
+// others to typing, and it takes no longer. Qt reads it once, so set it before the first picture. Qt does not
+// document it; it is in QtGui's qtGuiThreadPool() of 6.8 and 6.12. It counts for drawing as well.
+inline constexpr const char* noImageThreads = "QT_NO_GUI_THREADPOOL";
+
 // Of one picture, which is one media part of a document.
 inline constexpr std::size_t mostImageBytes = std::size_t{256} * 1024 * 1024;
 

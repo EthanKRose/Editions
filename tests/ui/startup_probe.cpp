@@ -3,6 +3,7 @@
 #include <QLocale>
 #include <QTimer>
 #include <QWindow>
+#include <QtEnvironmentVariables>
 
 // Test code that Qt itself loads into the built app (QT_QPA_GENERIC_PLUGINS), so the app needs none. Waits
 // for a window on screen, reports it and closes it. The caller of create() owns the returned timer.
@@ -18,7 +19,9 @@ public:
                 if (!window->isExposed())
                     continue;
                 timer->stop();
-                qInfo("startup probe: locale %s, window shown: %s", qUtf8Printable(QLocale().name()),
+                qInfo("startup probe: locale %s, images on one thread: %s, window shown: %s",
+                      qUtf8Printable(QLocale().name()),
+                      qEnvironmentVariableIsSet("QT_NO_GUI_THREADPOOL") ? "yes" : "no",
                       qUtf8Printable(window->title()));
                 window->close();
                 return;

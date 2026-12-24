@@ -1,6 +1,7 @@
 #include "app/main_window.h"
 #include "app/page_canvas.h"
 #include "core/style/default_document.h"
+#include "platform/image_decoder.h"
 #include "platform/page_painter.h"
 #include "platform/shaping_locale.h"
 #include "support/build.h"
@@ -460,6 +461,7 @@ int main(int argc, char** argv) try {
     if (!qEnvironmentVariableIsSet(largestGlyphImage)) // as in main.cpp
         qputenv(largestGlyphImage, "256");
 #endif
+    qputenv(noImageThreads, "1"); // as in main.cpp
     const QApplication app(argc, argv);
     useSameShapingEverywhere();
     for (const char* file : {"NotoSans-Regular", "NotoSans-Italic", "NotoSerif-Regular"})
