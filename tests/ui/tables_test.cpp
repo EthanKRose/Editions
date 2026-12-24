@@ -677,6 +677,54 @@ private slots:
         }));
     }
 
+    // Each line keeps what was not touched.
+    void theDialogChangesAPartOfMixedBorders() {
+        MainWindow window(withTable(bare()), fakeTools());
+        QVERIFY(isReady(window));
+        const Border thin{BorderStyle::Single, 4, 0, {}}, thick{BorderStyle::Dotted, 8, 0, {false, 0x00FF00}};
+        const auto frame = [&window](std::size_t index, const AreaBorders& lines) {
+            put(window, index);
+            window.canvas().run([&](const EditContext& context) { return applyBorders(context, lines); });
+        };
+        // Of the cells a, b, d and e: above, a and b; between the columns, a and d; and all around e.
+        frame(1, {.top = thin, .bottom = {}, .start = {}, .end = thin, .insideH = {}, .insideV = {}});
+        frame(2, {.top = thick, .bottom = {}, .start = {}, .end = {}, .insideH = {}, .insideV = {}});
+        frame(5, {.top = thick, .bottom = thick, .start = thick, .end = thick, .insideH = {}, .insideV = {}});
+        const Document before = window.session().editor().document();
+        select(window, allOf(window, 1, 5).anchor, allOf(window, 1, 5).head);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [](TableDialog& dialog) {
+            for (const char* side : {"Above", "Below", "Right", "Between rows", "Between columns"})
+                QCOMPARE(field<CheckField>(dialog, side).checkState(), Qt::PartiallyChecked);
+            QVERIFY(field<QComboBox>(dialog, "Border width").isEnabled());
+            choose(dialog, "Border width", "6 pt");
+            dialog.accept();
+        }));
+        const auto wide = [](Border border) {
+            border.eighthPoints = 48;
+            return std::optional(border);
+        };
+        const auto cellAt = [&window](std::size_t row, std::size_t column) {
+            return *tableIn(window).rows[row]->cells[column]->props;
+        };
+        const auto shown = [](const std::optional<Border>& border) { return border.value_or(Border()); };
+        QCOMPARE(cellAt(0, 0).borderTop, wide(thin));
+        QCOMPARE(cellAt(0, 1).borderTop, wide(thick));
+        QCOMPARE(cellAt(0, 0).borderEnd, wide(thin));
+        QCOMPARE(cellAt(0, 1).borderStart, wide(thin)); // the cells on both sides say the same
+        QCOMPARE(cellAt(1, 0).borderEnd, wide(thick));
+        for (const auto side : {&CellProps::borderTop, &CellProps::borderBottom, &CellProps::borderStart,
+                                &CellProps::borderEnd})
+            QCOMPARE(cellAt(1, 1).*side, wide(thick));
+        QCOMPARE(cellAt(0, 1).borderBottom, wide(thick));
+        QCOMPARE(cellAt(1, 2).borderStart, wide(thick));
+        QCOMPARE(cellAt(2, 1).borderTop, wide(thick));
+        for (const Border& none : {shown(cellAt(0, 0).borderStart), shown(cellAt(0, 0).borderBottom),
+                                   shown(cellAt(1, 0).borderBottom), shown(cellAt(0, 1).borderEnd)})
+            QCOMPARE(none, Border());
+        press(window, "undo"); // one step
+        QVERIFY(window.session().editor().document() == before);
+    }
+
     void theDialogSetsWidths() {
         const double unit = usualUnit().emu;
         const auto shownAs = [unit](double points) {

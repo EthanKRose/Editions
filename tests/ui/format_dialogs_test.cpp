@@ -396,6 +396,93 @@ private slots:
         QCOMPARE(propsAt(window, 0).shading, Shading{});
     }
 
+    // Each paragraph and side keeps what was not touched.
+    void aPartOfMixedBordersIsChanged() {
+        const Border thin{BorderStyle::Single, 4, fromPoints(1), {}},
+            thick{BorderStyle::Dotted, 8, fromPoints(3), {false, 0x00FF00}};
+        const auto framed = [](std::uint64_t id, const std::optional<Border>& top,
+                               const std::optional<Border>& bottom) {
+            Paragraph made = p(u"text");
+            made.id = {id};
+            ParagraphProps props;
+            props.borderTop = top;
+            props.borderBottom = bottom;
+            made.props = ref(props);
+            return block(std::move(made));
+        };
+        const Document document =
+            withBody(mixed(), BlockList(std::vector<Block>{framed(1, thin, thin), framed(2, thick, {}),
+                                                           framed(3, {}, thick), framed(4, thick, thick)}));
+        MainWindow window(document);
+        QVERIFY(isReady(window));
+        select(window, at(1, 0), at(3, 4));
+        const auto withWidth = [](Border border, std::uint32_t width) {
+            border.eighthPoints = width;
+            return border;
+        };
+        const auto change = [&window](const char* name, const QString& choice) {
+            return inDialog<ParagraphDialog>(window, "paragraph", [&](ParagraphDialog& dialog) {
+                field<QTabWidget>(dialog, "Parts").setCurrentIndex(2);
+                QCOMPARE(field<QCheckBox>(dialog, "Above").checkState(), Qt::PartiallyChecked);
+                auto& box = field<QComboBox>(dialog, name);
+                QVERIFY(box.isEnabled());
+                QCOMPARE(box.currentIndex(), -1); // it is mixed
+                choose(dialog, name, choice);
+                accept(dialog);
+            });
+        };
+        QVERIFY(change("Border width", "6 pt"));
+        QCOMPARE(propsAt(window, 0).borderTop, withWidth(thin, 48));
+        QCOMPARE(propsAt(window, 0).borderBottom, withWidth(thin, 48));
+        QCOMPARE(propsAt(window, 1).borderTop, withWidth(thick, 48));
+        QCOMPARE(propsAt(window, 1).borderBottom, Border{}); // there is still none
+        QCOMPARE(propsAt(window, 2).borderTop, Border{});
+        QCOMPARE(propsAt(window, 2).borderBottom, withWidth(thick, 48));
+        QCOMPARE(propsAt(window, 3).borderTop, thick); // not selected
+        press(window, "undo");                         // one step
+        QVERIFY(window.session().editor().document() == document);
+        QVERIFY(change("Border width", numberText(0.5) + " pt")); // that of one of them
+        QCOMPARE(propsAt(window, 1).borderTop, withWidth(thick, 4));
+        press(window, "undo");
+        QVERIFY(change("Border style", "Double"));
+        QCOMPARE(propsAt(window, 0).borderTop.value_or(Border()).style, BorderStyle::Double);
+        QCOMPARE(propsAt(window, 0).borderTop.value_or(Border()).eighthPoints, 4U);
+        QCOMPARE(propsAt(window, 1).borderTop.value_or(Border()).style, BorderStyle::Double);
+        QCOMPARE(propsAt(window, 1).borderTop.value_or(Border()).color, thick.color);
+        press(window, "undo");
+        QVERIFY(change("Border color", "Blue"));
+        QCOMPARE(propsAt(window, 0).borderTop.value_or(Border()).color,
+                 propsAt(window, 1).borderTop.value_or(Border()).color);
+        QVERIFY(propsAt(window, 0).borderTop != thin && propsAt(window, 1).borderTop != thick);
+        QCOMPARE(propsAt(window, 1).borderTop.value_or(Border()).style, BorderStyle::Dotted);
+    }
+
+    void aMixedBorderIsTakenAwayOrDrawnEverywhere() {
+        Document document = mixed();
+        MainWindow window(document);
+        QVERIFY(isReady(window));
+        select(window, at(1, 0), at(1, 1));
+        window.canvas().run([](const EditContext& context) {
+            return applyParagraphProps(
+                context, ParagraphPropsPatch().set(&ParagraphProps::borderTop,
+                                                   Border{BorderStyle::Double, 12, 0, {false, 0xFF0000}}));
+        });
+        press(window, "selectAll");
+        for (const bool isThere : {true, false}) {
+            QVERIFY(inDialog<ParagraphDialog>(window, "paragraph", [&](ParagraphDialog& dialog) {
+                field<QTabWidget>(dialog, "Parts").setCurrentIndex(2);
+                click(dialog, "Above"); // the first time from mixed to there
+                QCOMPARE(field<QCheckBox>(dialog, "Above").isChecked(), isThere);
+                accept(dialog);
+            }));
+            for (const std::size_t index : {0U, 1U}) {
+                const Border shown = propsAt(window, index).borderTop.value_or(Border());
+                QCOMPARE(shown.style, isThere ? BorderStyle::Single : BorderStyle::None);
+                QCOMPARE(shown.eighthPoints, isThere ? 4U : 0U);
+            }
+        }
+    }
+
     // ---- Styles ----
 
     void aStyleIsMadeChangedAndUsed() {

@@ -31,7 +31,8 @@ public:
 private:
     QWidget* makeSpacing();
     void showSample();
-    ParagraphPropsPatch patch() const; // but for the side and the tab stops
+    ParagraphPropsPatch patch() const; // but for the side, the tab stops and parts of mixed borders
+    Transaction changeMixedBorders(const EditContext& context) const;
     std::optional<PageSide> side() const;
 
     TextLook look_;

@@ -30,6 +30,7 @@ private:
     QWidget* makeRows();
     QWidget* makeCells();
     BordersPage* makeBorders(const AreaBorders& now);
+    Result<Transaction> changeMixedBorders(const EditContext& context) const;
     std::vector<Emu> widths() const; // of all columns, or none if the user has not changed them
 
     TableArea area_;

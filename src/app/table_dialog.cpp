@@ -164,6 +164,51 @@ std::vector<Emu> TableDialog::widths() const {
     return result;
 }
 
+// Where the lines of the cells differ, each keeps what the user has not touched. Cell by cell, as each of
+// them has one border on a side. shortcut: each cell costs time for all of the table, make it a command of
+// core if someone does this with thousands of cells.
+Result<Transaction> TableDialog::changeMixedBorders(const EditContext& context) const {
+    std::vector<Command> commands;
+    const std::vector<Ref<Row>>& rows = area_.table->rows;
+    for (std::size_t row = area_.firstRow; row < area_.endRow; ++row) {
+        const std::vector<Place> places = placesOf(*rows[row]);
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            const auto first = static_cast<std::size_t>(places[i].column),
+                       end = static_cast<std::size_t>(places[i].end());
+            if (first >= area_.endColumn || end <= area_.firstColumn ||
+                (row > area_.firstRow && continues(*rows[row]->cells[i]))) // that was the one above it
+                continue;
+            const std::optional<Selection> cell = selectionOver({area_.table, row, row + 1, first, end});
+            if (!cell)
+                continue;
+            // In the order of makeBorders().
+            const std::size_t left = isRightToLeft_ ? 3 : 2, right = isRightToLeft_ ? 2 : 3;
+            const std::size_t startLine = i == 0 || first <= area_.firstColumn ? left : 5,
+                              endLine = i + 1 == places.size() || end >= area_.endColumn ? right : 5;
+            commands.emplace_back([this, cell, startLine, endLine](const EditContext& now) {
+                const EditContext here{now.document, *cell,   now.tracking,    now.author,
+                                       now.clock,    now.ids, now.typingProps, now.wallClock};
+                const std::optional<TableArea> area = touchedArea(now.document, *cell);
+                const AreaBorders shown = bordersOf(here);
+                AreaBorders lines;
+                bool isAny = false;
+                const auto change = [&](std::optional<Border> AreaBorders::* side, std::size_t line) {
+                    lines.*side = borders_->changedPart(line, (shown.*side).value_or(Border()));
+                    isAny = isAny || lines.*side;
+                };
+                change(&AreaBorders::top, area && area->firstRow > area_.firstRow ? 4 : 0);
+                change(&AreaBorders::bottom, area && area->endRow < area_.endRow ? 4 : 1);
+                change(&AreaBorders::start, startLine);
+                change(&AreaBorders::end, endLine);
+                Transaction result = isAny ? applyBorders(here, lines) : Transaction();
+                result.selectionAfter = now.selection;
+                return result;
+            });
+        }
+    }
+    return inOneStep(context, commands);
+}
+
 Result<Transaction> TableDialog::change(const EditContext& context) const {
     TablePropsPatch table;
     if (const std::optional<int> side = alignment_->changed())
@@ -195,6 +240,8 @@ Result<Transaction> TableDialog::change(const EditContext& context) const {
                                   [&](const EditContext& now) { return applyRowProps(now, rows); },
                                   [&](const EditContext& now) { return applyCellProps(now, cells); },
                                   [&](const EditContext& now) { return applyBorders(now, lines); }};
+    if (borders_->hasChangedParts())
+        commands.emplace_back([this](const EditContext& now) { return changeMixedBorders(now); });
     const std::vector<Emu> columns = widths();
     if (!columns.empty())
         commands.emplace_back([&columns](const EditContext& now) { return setColumnWidths(now, columns); });

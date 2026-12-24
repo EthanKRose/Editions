@@ -33,6 +33,8 @@ BordersPage::BordersPage(const std::vector<Line>& lines, const std::optional<Sha
             hasOneWidth = hasOneWidth && other.eighthPoints == border->eighthPoints;
             hasOneColor = hasOneColor && other.color == border->color;
             first = other;
+        } else if (!border && line.isThere) {
+            hasOneStyle = hasOneWidth = hasOneColor = false;
         }
         connect(check, &QCheckBox::clicked, this, &BordersPage::enableLines);
     }
@@ -89,6 +91,28 @@ void BordersPage::enableLines() {
         each->setEnabled(isAny);
 }
 
+Border BordersPage::withChanges(Border border) const {
+    border.style = style_->changedValue().value_or(border.style);
+    border.eighthPoints = width_->changedValue().value_or(border.eighthPoints);
+    border.color = color_->changed().value_or(border.color);
+    return border;
+}
+
+bool BordersPage::hasChangedParts() const {
+    return (style_->changedValue() || width_->changedValue() || color_->changed()) &&
+           std::ranges::any_of(lines_, [](const Shown& each) {
+               return each.line.isThere && each.check->checkState() == Qt::PartiallyChecked;
+           });
+}
+
+std::optional<Border> BordersPage::changedPart(std::size_t index, const Border& now) const {
+    const auto& [line, check] = lines_.at(index);
+    if (!line.isThere || check->checkState() != Qt::PartiallyChecked || now.style == BorderStyle::None)
+        return {};
+    const Border border = withChanges(now);
+    return border == now ? std::nullopt : std::optional(border);
+}
+
 std::optional<Border> BordersPage::changed(std::size_t index) const {
     const auto& [line, check] = lines_.at(index);
     if (!line.isThere)
@@ -99,10 +123,7 @@ std::optional<Border> BordersPage::changed(std::size_t index) const {
         return {};
     Border border;
     if (line.now && line.now->style != BorderStyle::None) {
-        border = *line.now;
-        border.style = style_->changedValue().value_or(border.style);
-        border.eighthPoints = width_->changedValue().value_or(border.eighthPoints);
-        border.color = color_->changed().value_or(border.color);
+        border = withChanges(*line.now);
     } else {
         border.style = style_->value().value_or(newBorder.style);
         border.eighthPoints = width_->value().value_or(newBorder.eighthPoints);

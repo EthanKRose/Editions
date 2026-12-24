@@ -4,7 +4,9 @@
 #include "app/look_preview.h"
 #include "app/one_step.h"
 #include "app/paragraph_pages.h"
+#include "core/commands/draft.h"
 #include "core/style/overlay.h"
+#include "core/style/resolver.h"
 #include "layout/region.h"
 
 #include <QFormLayout>
@@ -38,6 +40,11 @@ std::optional<int> sideOf(const ParagraphProps& look) {
         return {};
     return (*look.alignment == Alignment::End) != *look.rightToLeft ? Right : Left;
 }
+
+// In the order of the page with the borders.
+constexpr std::optional<Border> ParagraphProps::* borderSides[] = {
+    &ParagraphProps::borderTop, &ParagraphProps::borderBottom, &ParagraphProps::borderStart,
+    &ParagraphProps::borderEnd, &ParagraphProps::borderBetween};
 
 // The number for a rule: lines, or points.
 double numberOf(const LineSpacing& spacing) {
@@ -212,9 +219,7 @@ ParagraphPropsPatch ParagraphDialog::patch() const {
         if (const std::optional<bool> isOn = check->changed())
             result.set(field, *isOn);
     std::size_t line = 0;
-    for (const auto side :
-         {&ParagraphProps::borderTop, &ParagraphProps::borderBottom, &ParagraphProps::borderStart,
-          &ParagraphProps::borderEnd, &ParagraphProps::borderBetween})
+    for (const auto side : borderSides)
         if (const std::optional<Border> border = borders_->changed(line++))
             result.set(side, *border);
     if (const std::optional<Shading> shading = borders_->shading())
@@ -222,9 +227,26 @@ ParagraphPropsPatch ParagraphDialog::patch() const {
     return result;
 }
 
+// Where the paragraphs have different borders, each keeps what the user has not touched.
+Transaction ParagraphDialog::changeMixedBorders(const EditContext& context) const {
+    StyleResolver resolver;
+    return changeParagraphs(
+        context, UndoLabel::ParagraphFormat, [&](const Paragraph& paragraph, const TablePlace& place) {
+            const Ref<ParagraphProps> shown = resolver.paragraph(context.document, paragraph.props, place);
+            ParagraphProps result = *paragraph.props;
+            for (std::size_t line = 0; const auto side : borderSides)
+                if (const std::optional<Border> border =
+                        borders_->changedPart(line++, ((*shown).*side).value_or(Border())))
+                    result.*side = border;
+            return result;
+        });
+}
+
 Result<Transaction> ParagraphDialog::change(const EditContext& context) const {
     std::vector<Command> commands{
         [this](const EditContext& now) { return applyParagraphProps(now, patch()); }};
+    if (borders_->hasChangedParts())
+        commands.emplace_back([this](const EditContext& now) { return changeMixedBorders(now); });
     if (const std::optional<PageSide> chosen = side())
         commands.emplace_back([chosen](const EditContext& now) { return alignTo(now, *chosen); });
     if (std::vector<TabStop> stops = tabs_->changes(); !stops.empty())
