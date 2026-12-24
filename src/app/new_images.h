@@ -28,7 +28,8 @@ struct NewImages {
     QStringList refused;
 };
 // Both can take seconds and are for a worker. What they give after a stop is requested is of no use.
-NewImages readImages(const QStringList& files, const std::stop_token& stop);
+// Links that lead to a network share are refused, unless the user has chosen the files in a dialog.
+NewImages readImages(const QStringList& files, bool areChosen, const std::stop_token& stop);
 NewImages imageFrom(std::vector<std::byte> bytes, const QString& name);
 
 // Makes it smaller if there is no room for it.

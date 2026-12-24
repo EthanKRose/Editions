@@ -67,7 +67,7 @@ Selection PageCanvas::insertAt(const Selection& place, const std::vector<Image>&
 
 void PageCanvas::insertImages(const QStringList& files) {
     endComposition();
-    expect([files](const std::stop_token& stop) { return readImages(files, stop); },
+    expect([files](const std::stop_token& stop) { return readImages(files, true, stop); },
            session_.editor().selection());
 }
 
@@ -168,7 +168,9 @@ bool PageCanvas::pastePicture() {
         return false;
     // Before the text, which for files of Finder is their names.
     if (const QStringList files = localFiles(*offered); !files.isEmpty()) {
-        insertImages(files);
+        endComposition();
+        expect([files](const std::stop_token& stop) { return readImages(files, false, stop); },
+               session_.editor().selection());
         return true;
     }
     if (offered->hasFormat(QStringLiteral("text/plain")))
@@ -222,7 +224,7 @@ void PageCanvas::dropEvent(QDropEvent* event) {
         return;
     event->setDropAction(Qt::CopyAction);
     event->accept();
-    expect([files](const std::stop_token& stop) { return readImages(files, stop); },
+    expect([files](const std::stop_token& stop) { return readImages(files, false, stop); },
            {place->position, place->position});
 }
 

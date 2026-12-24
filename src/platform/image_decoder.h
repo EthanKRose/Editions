@@ -43,6 +43,10 @@ QImage decodeImage(std::span<const std::byte> bytes, QSize atMost, const std::st
 // The picture as a PNG file. Empty if that does not work or would be too large, or after a stop.
 std::vector<std::byte> toPng(const QImage& image, const std::stop_token& stop = {});
 
+// Whether the path is that of a network share, or a link in it goes to one. Finds that out without asking the
+// share, because Windows would log in there. Also true if the links have no end.
+bool leadsToShare(const QString& path);
+
 // All of a regular file; nothing else is opened. Whether it is a picture is for readImageInfo().
 // Fails soon after a stop is requested.
 Result<std::vector<std::byte>> readImageFile(const QString& path, const std::stop_token& stop = {});

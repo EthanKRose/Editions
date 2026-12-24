@@ -31,7 +31,7 @@ QStringList pictureFormats(const QMimeData& data) {
 
 } // namespace
 
-NewImages readImages(const QStringList& files, const std::stop_token& stop) {
+NewImages readImages(const QStringList& files, bool areChosen, const std::stop_token& stop) {
     // So that very many photos at once cannot take all the memory. As much as a document may have.
     std::size_t left = std::size_t{1024} * 1024 * 1024;
     NewImages result;
@@ -39,6 +39,10 @@ NewImages readImages(const QStringList& files, const std::stop_token& stop) {
         if (stop.stop_requested())
             break;
         const QString name = QFileInfo(path).fileName().simplified();
+        if (!areChosen && leadsToShare(path)) {
+            result.refused += name;
+            continue;
+        }
         Result<std::vector<std::byte>> bytes = readImageFile(path, stop);
         const std::size_t size = bytes.ok() ? bytes.value().size() : 0;
         if (!bytes.ok() || size > left) {

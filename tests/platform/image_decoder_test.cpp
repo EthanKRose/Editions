@@ -16,8 +16,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <stop_token>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -260,6 +262,29 @@ TEST_CASE("images: a picture without a file becomes a PNG", "[images]") {
     CHECK(decodeImage(png, anySize).convertToFormat(QImage::Format_RGB32) == quarters(300, 200));
     CHECK(readImageInfo(png).value().dpiX == 144);
     CHECK(toPng(QImage()).empty());
+}
+
+TEST_CASE("images: a link to a network share is known without going there", "[images]") {
+    const QTemporaryDir directory;
+    REQUIRE(directory.isValid());
+    const auto path = [&](const char* name) { return directory.filePath(QLatin1String(name)); };
+    const auto link = [&](const char* target, const char* name) {
+        std::error_code error;
+        std::filesystem::create_symlink(target, path(name).toStdU16String(), error);
+        return !error; // Windows allows it to few
+    };
+    CHECK(leadsToShare("//server/share/a.png"));
+    CHECK_FALSE(leadsToShare(path("missing.png")));
+    CHECK_FALSE(leadsToShare({}));
+    if (!link("//server/share/a.png", "a.png"))
+        return;
+    CHECK(leadsToShare(path("a.png")));
+    REQUIRE((link("a.png", "b.png") && link("//server/share", "folder") && link("missing.png", "c.png") &&
+             link("loop.png", "loop.png")));
+    CHECK(leadsToShare(path("b.png")));
+    CHECK(leadsToShare(path("folder/a.png")));
+    CHECK_FALSE(leadsToShare(path("c.png")));
+    CHECK(leadsToShare(path("loop.png"))); // or anywhere
 }
 
 TEST_CASE("images: only regular files of a sane size are read", "[images]") {

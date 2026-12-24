@@ -34,9 +34,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
+#include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -786,6 +788,27 @@ private slots:
             drop(window, *each, place);
             QCOMPARE(textOf(window), QString("one"));
         }
+    }
+
+    void aLinkToANetworkShareIsNotFollowed() {
+        Files files;
+        const QString picture = files.add("a.png", quarters(40, 20)), path = picture + ".link";
+        std::error_code error; // Like a share, but macOS and Linux would open the picture.
+        std::filesystem::create_symlink(("/" + picture).toStdU16String(), path.toStdU16String(), error);
+        if (error)
+            QSKIP("no right to make links");
+        MainWindow window(paper(p(u"one")), fakeTools());
+        QVERIFY(isReady(window));
+        const std::unique_ptr<QMimeData> data(filesAsMime({path}));
+        const QPoint place = pointAt(window, at(1, 1));
+        QVERIFY(dragTo(window, *data, place));
+        drop(window, *data, place);
+        QVERIFY(isInserted(window));
+        QVERIFY(status(window).startsWith("Not inserted: a.png.link."));
+        QGuiApplication::clipboard()->setMimeData(filesAsMime({path}));
+        press(window, "paste");
+        QVERIFY(isInserted(window));
+        QCOMPARE(countOf(window), std::size_t{0});
     }
 
     void aDropOfNoPictureLeavesTheSelection() {

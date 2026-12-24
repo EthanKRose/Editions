@@ -12,10 +12,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <iterator>
 #include <limits>
 #include <new>
+#include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace de {
@@ -227,6 +230,41 @@ std::vector<std::byte> toPng(const QImage& image, const std::stop_token& stop) {
     if (!writer.write(image))
         return {};
     return std::move(target.bytes);
+}
+
+bool leadsToShare(const QString& path) {
+    namespace fs = std::filesystem;
+    constexpr int mostLinks = 40;
+    fs::path whole = path.toStdU16String();
+    for (int links = 0; links <= mostLinks; ++links) {
+        const std::u16string name = whole.generic_u16string();
+        // The second is how Windows stores some links.
+        if (name.starts_with(u"//") || name.starts_with(u"/\?\?/"))
+            return true;
+#ifdef Q_OS_WIN
+        // Qt looks at the target of a shortcut, which can be on a share. It is no picture itself.
+        if (QString::fromStdU16String(name).endsWith(QLatin1String(".lnk"), Qt::CaseInsensitive))
+            return true;
+#endif
+        // One link at a time, as what is behind it may be on the share.
+        fs::path before = whole.root_path(), next;
+        for (const fs::path& part : whole.relative_path()) {
+            if (!next.empty()) {
+                next /= part;
+                continue;
+            }
+            std::error_code error;
+            const fs::path target = fs::read_symlink(before / part, error);
+            if (error)
+                before /= part;
+            else
+                next = before / target;
+        }
+        if (next.empty())
+            return false;
+        whole = next;
+    }
+    return true;
 }
 
 Result<std::vector<std::byte>> readImageFile(const QString& path, const std::stop_token& stop) {
