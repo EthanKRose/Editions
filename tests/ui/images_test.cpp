@@ -36,6 +36,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <span>
@@ -205,6 +206,19 @@ bool isMarked(const QImage& view, QPointF place) {
     const QColor color = colorAt(view, place);
     return color != QColor(Qt::red) && color != QColor(Qt::green) && color != QColor(Qt::blue) &&
            color != QColor(Qt::yellow) && color != QColor(Qt::white);
+}
+
+// Whether all eight handles are where the picture is.
+bool isFramed(MainWindow& window) {
+    const QImage view = shown(window);
+    const QRectF area = imageArea(window);
+    return std::ranges::all_of(
+        std::initializer_list<std::pair<double, double>>{
+            {0, 0}, {0.5, 0}, {1, 0}, {1, 0.5}, {1, 1}, {0.5, 1}, {0, 1}, {0, 0.5}},
+        [&](const auto& handle) {
+            const QPointF place = inside(area, handle.first, handle.second);
+            return isMarked(view, place + QPointF(0, 4)) || isMarked(view, place + QPointF(4, 0));
+        });
 }
 
 // Does something with the dialog that the action opens.
@@ -838,25 +852,81 @@ private slots:
         clickAt(window, imageArea(window).center());
         QVERIFY(isPicture(selection(window), at(1, 2)));
         QVERIFY(isEnabled(window, "copy") && isEnabled(window, "image"));
-        const QImage view = shown(window);
-        QVERIFY(showsQuarters(view, imageArea(window))); // in its own colors, unlike selected text
-        const auto isMarkedAt = [&](double right, double down) {
-            return isMarked(view, inside(imageArea(window), right, down) + QPointF(0, 4)) ||
-                   isMarked(view, inside(imageArea(window), right, down) + QPointF(4, 0));
-        };
-        for (const auto& [right, down] : {std::pair(0.0, 0.0),
-                                          {0.5, 0.0},
-                                          {1.0, 0.0},
-                                          {1.0, 0.5},
-                                          {1.0, 1.0},
-                                          {0.5, 1.0},
-                                          {0.0, 1.0},
-                                          {0.0, 0.5}})
-            QVERIFY(isMarkedAt(right, down));
+        QVERIFY(showsImage(window)); // in its own colors, unlike selected text
+        QVERIFY(isFramed(window));
         clickAt(window, inside(imageArea(window), 0.9, 1.0) + QPointF(60, -3)); // in the text behind it
         QCOMPARE(selection(window).anchor, selection(window).head);
         QVERIFY(!isEnabled(window, "image"));
         QVERIFY(!isMarked(shown(window), inside(imageArea(window), 0.0, 0.0) + QPointF(2, 2)));
+    }
+
+    void theFrameIsWhereThePictureIs() {
+        // Not in the middle of the line, cut off at its left, and too large for the page.
+        Image cropped = photo(), large = photo();
+        cropped.crop.left = 50'000;
+        large.width = pt(450);
+        large.height = pt(330);
+        const auto isShown = [](MainWindow& window) {
+            clickAt(window, inside(imageArea(window), 0.4, 0.4));
+            return isPicture(selection(window), at(1, 0)) && isFramed(window);
+        };
+        MainWindow centered(
+            paper(with(only(&ParagraphProps::alignment, Alignment::Center), p({obj(photo())}))), fakeTools());
+        QVERIFY(isReady(centered));
+        QTRY_VERIFY(showsImage(centered));
+        QVERIFY(imageArea(centered).left() > centered.canvas().pageRect(0).left() + 100);
+        QVERIFY(isShown(centered));
+
+        MainWindow cut(paper(p({obj(cropped)})), fakeTools());
+        QVERIFY(isReady(cut));
+        const auto isOnlyRight = [&] {
+            const QImage view = shown(cut);
+            const QRectF area = imageArea(cut);
+            return colorAt(view, inside(area, 0.1, 0.2)) == QColor(Qt::green) &&
+                   colorAt(view, inside(area, 0.9, 0.8)) == QColor(Qt::yellow);
+        };
+        QTRY_VERIFY(isOnlyRight());
+        QVERIFY(isAbout(imageArea(cut).size(), 80, 53.3)); // the size is that of the part
+        QVERIFY(isShown(cut));
+
+        MainWindow wide(paper(p({obj(large)})), fakeTools());
+        QVERIFY(isReady(wide));
+        const QRectF area = imageArea(wide);
+        QVERIFY(area.width() > wide.canvas().pageRect(0).width());
+        QTRY_COMPARE(colorAt(shown(wide), inside(area, 0.2, 0.2)), QColor(Qt::red));
+        const QImage before = shown(wide);
+        clickAt(wide, inside(area, 0.4, 0.4));
+        QVERIFY(isPicture(selection(wide), at(1, 0)));
+        const QImage after = shown(wide);
+        for (const auto& [right, down] :
+             {std::pair(0.0, 0.0), {0.5, 0.0}, {1.0, 0.0}, {1.0, 0.5}, {0.0, 0.5}}) {
+            const QPointF place = inside(area, right, down);
+            QVERIFY(wide.canvas().viewport()->rect().contains(place.toPoint())); // also beside the page
+            QVERIFY(colorAt(before, place + QPointF(3, 3)) != colorAt(after, place + QPointF(3, 3)) ||
+                    colorAt(before, place) != colorAt(after, place));
+        }
+    }
+
+    void composingHidesTheFrame() {
+        for (const bool isTracking : {false, true}) { // then the picture stays in sight, as deleted
+            MainWindow window(paper(p({r(u"ab"), obj(photo()), r(u"cd")})), fakeTools());
+            QVERIFY(isReady(window));
+            window.session().editor().setTracking(isTracking);
+            QTRY_VERIFY(showsImage(window));
+            clickAt(window, imageArea(window).center());
+            QVERIFY(isFramed(window));
+            const QRectF before = imageArea(window);
+            compose(window, "x");
+            QVERIFY(window.canvas().isComposing());
+            QCOMPARE(imagesOn(window).size(), isTracking ? std::size_t{1} : std::size_t{0});
+            QVERIFY(!isTracking || !isFramed(window));
+            compose(window, ""); // canceled
+            QVERIFY(!window.canvas().isComposing());
+            QCOMPARE(imageArea(window), before);
+            QVERIFY(isPicture(selection(window), at(1, 2)));
+            QVERIFY(isFramed(window));
+            QVERIFY(!window.session().editor().isModified());
+        }
     }
 
     void theKeyboardSelectsThePicture() {
@@ -951,6 +1021,20 @@ private slots:
         QVERIFY(!window.session().editor().undoLabel());
     }
 
+    void aSideThatIsNotPulledKeepsItsLength() {
+        Image wide = photo(); // the layout shows at most 1584 points of that
+        wide.width = pt(2000);
+        wide.height = pt(100);
+        MainWindow window(paper(p({obj(wide)}), p()), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 0), at(1, 1));
+        resize(window, 0.5, 1, {0, 30});
+        QCOMPARE(imageAt(window, 0).width, pt(2000));
+        QVERIFY(imageAt(window, 0).height != pt(100));
+        press(window, "undo");
+        QCOMPARE(imageAt(window, 0).height, pt(100));
+    }
+
     void anOutlineShowsTheNewSize() {
         MainWindow window(paper(p({obj(photo())}), p()), fakeTools());
         QVERIFY(isReady(window));
@@ -973,6 +1057,7 @@ private slots:
         letGo(window, before.center());
         QCOMPARE(imageArea(window), before);
         QVERIFY(!window.session().editor().undoLabel());
+        QVERIFY(!window.session().editor().isModified());
         QVERIFY(isPicture(selection(window), at(1, 0)));
         // At the left, the right side stays.
         pull(window, inside(before, 0, 0.5), {-10, 0});
@@ -1094,6 +1179,7 @@ private slots:
             dialog.reject();
         }));
         QVERIFY(!window.session().editor().undoLabel());
+        QVERIFY(!window.session().editor().isModified());
     }
 
     void aDoubleClickOpensTheDialog() {
