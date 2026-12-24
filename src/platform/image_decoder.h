@@ -1,0 +1,46 @@
+#pragma once
+
+#include "core/base/result.h"
+
+#include <QImage>
+#include <QSize>
+#include <QString>
+#include <QStringList>
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <stop_token>
+#include <vector>
+
+namespace de {
+
+// Pictures from files, which are hostile input (docs/SPEC.md 8.6): PNG, JPEG, GIF, BMP, and WebP if this Qt
+// can. The format is recognised by the content, and nothing else gets to a decoder of Qt. All of this may be
+// called on any thread.
+
+// Of one picture, which is one media part of a document.
+inline constexpr std::size_t mostImageBytes = std::size_t{256} * 1024 * 1024;
+
+// What the header says. The picture is as it is shown, so a photo that was taken upright is higher than wide.
+struct ImageInfo {
+    std::uint32_t width = 0, height = 0;
+    double dpiX = 96, dpiY = 96; // 96 if the file has no resolution, or one that makes no sense
+};
+// Decodes nothing. Fails for what is no picture, and for more bytes or pixels than are allowed.
+Result<ImageInfo> readImageInfo(std::span<const std::byte> bytes);
+
+// Not larger than `atMost`, each side by itself, nor than it is; premultiplied if it is transparent. Of an
+// animation, the first picture. Null if that does not work, or soon after a stop is requested.
+QImage decodeImage(std::span<const std::byte> bytes, QSize atMost, const std::stop_token& stop = {});
+
+// The picture as a PNG file. Empty if that does not work or would be too large, or after a stop.
+std::vector<std::byte> toPng(const QImage& image, const std::stop_token& stop = {});
+
+// All of a regular file; nothing else is opened. Whether it is a picture is for readImageInfo().
+Result<std::vector<std::byte>> readImageFile(const QString& path);
+
+// Their names for the user, which in lower case are the ends of file names.
+QStringList readableImageFormats();
+
+} // namespace de

@@ -134,7 +134,8 @@ if(BUILD_TESTING)
     # 300: with a sanitizer, the random documents of one test take about two minutes.
     catch_discover_tests(de_layout_tests TEST_PREFIX "layout: " PROPERTIES TIMEOUT 300)
 
-    add_executable(de_platform_tests tests/platform/geometry_test.cpp tests/platform/lines_test.cpp tests/platform/main.cpp tests/platform/page_painter_test.cpp
+    add_executable(de_platform_tests tests/platform/geometry_test.cpp tests/platform/image_decoder_test.cpp
+        tests/platform/lines_test.cpp tests/platform/main.cpp tests/platform/page_painter_test.cpp
         tests/platform/table_painter_test.cpp
         tests/platform/shaping_hostile_test.cpp tests/platform/shaping_paths_test.cpp
         tests/platform/shaping_test.cpp tests/support/golden.cpp)
