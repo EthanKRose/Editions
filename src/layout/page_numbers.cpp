@@ -127,8 +127,17 @@ std::size_t pageOf(const LayoutState& state, std::size_t leaf, std::uint32_t off
             [display](const Ref<PageLayout>& each) { return each->end.offset <= display; });
         return std::min(static_cast<std::size_t>(there - state.pages.begin()), last);
     }
-    // In a row each cell goes on for itself.
+    // In a row each cell goes on for itself. Hidden text is where the row begins.
+    const LeafRow& row = *state.leaves->rowOf(leaf);
+    const LeafTable& table = state.leaves->tables[row.table];
+    const auto index = static_cast<std::size_t>(&row - state.leaves->rows.data()) - table.firstRow;
+    const auto isOfRow = [&, id = (*table.table)->id](const CellBox& box) {
+        return box.table == id && box.region == RegionKind::Body && !box.isRepeated && box.row <= index &&
+               index < std::size_t{box.row} + box.rows;
+    };
     std::size_t result = page;
+    while (page < last && reach[page].end == unit && std::ranges::none_of(state.pages[page]->cells, isOfRow))
+        result = ++page;
     for (; page <= last; ++page) {
         for (const PlacedFragment& item : state.pages[page]->items) {
             if (item.fragment->block != found.id() || item.isRepeated)

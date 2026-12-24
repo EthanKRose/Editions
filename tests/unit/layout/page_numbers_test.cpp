@@ -85,6 +85,21 @@ TEST_CASE("a reference shows the page of its target in the format of the section
     CHECK(textOn(settled(document).state, 0).starts_with('3'));
 }
 
+TEST_CASE("a reference to hidden text in a table shows the page where the row begins") {
+    // The first page is full before the row. In the second table it goes on over the next one.
+    for (const int count : {1, 7}) {
+        Document document =
+            pages(p({pageRef(u"t")}), rows(4),
+                  fixedTable({50, 50}, row(cell(hidden(p(u"t")), rows(count)), cell(p(u"b")))));
+        for (const auto& [id, paragraph] : paragraphsOf(document))
+            if (paragraph->text == u"t")
+                document = marked(document, u"t", id.value);
+        const LayoutState state = settled(document).state;
+        CHECK(state.pages.size() == (count == 1 ? 2 : 3));
+        CHECK(textOn(state, 0) == "2x\nx\nx\nx");
+    }
+}
+
 TEST_CASE("a page field without a value shows what was saved") {
     Field locked;
     locked.spec = {FieldKind::Page, u" PAGE ", {}, true};
