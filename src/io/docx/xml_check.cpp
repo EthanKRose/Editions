@@ -50,14 +50,16 @@ std::size_t behind(std::string_view text, std::string_view mark, std::size_t fro
     return at == std::string_view::npos ? at : at + mark.size();
 }
 
-// Behind the > that ends the tag at the start of the text. One in quotes does not.
-std::size_t behindTag(std::string_view text) {
+// Behind the > that ends the tag at the start of the text. One in quotes does not. Adds the number of
+// attributes, each of which has one value in quotes.
+std::size_t behindTag(std::string_view text, std::size_t& attributes) {
     std::size_t at = 1;
     while (true) {
         at = text.find_first_of(">\"'", at);
         if (at == std::string_view::npos || text[at] == '>')
             return at == std::string_view::npos ? at : at + 1;
         at = behind(text, text.substr(at, 1), at + 1);
+        ++attributes;
     }
 }
 
@@ -95,7 +97,7 @@ Result<void> checkMarkup(std::string_view text, const Limits& limits, const Canc
         } else {
             const bool isStart =
                 text.size() > 1 && text[1] != '!' && text[1] != '/' && (depth > 0 || !hasRoot);
-            end = isStart ? behindTag(text) : std::string_view::npos;
+            end = isStart ? behindTag(text, nodes) : std::string_view::npos;
             hasRoot = true;
             if (end != std::string_view::npos && hasBadReference(text.substr(0, end)))
                 return damagedXml();
@@ -209,6 +211,7 @@ Result<void> checkEncoding(std::string_view text, std::optional<std::endian> utf
     std::ranges::transform(encoding, encoding.begin(),
                            [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; });
     if (!isDeclared || (utf16 ? encoding == "UTF-16" : encoding == "UTF-8") ||
+        (!utf16 && (encoding == "US-ASCII" || encoding == "ASCII")) || // a part of UTF-8
         (utf16 == std::endian::little && encoding == "UTF-16LE") ||
         (utf16 == std::endian::big && encoding == "UTF-16BE"))
         return {};

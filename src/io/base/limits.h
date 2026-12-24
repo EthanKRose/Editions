@@ -23,7 +23,8 @@ struct Limits {
     std::size_t mediaPart = mostImageBytes; // every part that is not XML
     std::size_t zipEntries = 10'000;
     std::size_t xmlDepth = 256;
-    // Elements, texts, CDATA, comments and processing instructions of one part, each of which takes memory.
+    // Elements, attributes, declarations of namespaces, texts, CDATA, comments and processing instructions of
+    // one part, each of which takes memory.
     std::size_t xmlNodes = 5'000'000;
     // Declarations that are in force at one place of a part. Each name is looked up among them.
     std::size_t xmlNamespaces = 256;

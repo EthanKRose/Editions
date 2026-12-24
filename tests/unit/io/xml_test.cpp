@@ -8,6 +8,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace std::string_view_literals;
@@ -187,12 +188,12 @@ TEST_CASE("the encoding that XML declares must be the one it has") {
             wide += {c, '\0'};
         return wide;
     };
-    for (const std::string_view good : {"UTF-8", "utf-8"})
+    for (const std::string_view good : {"UTF-8", "utf-8", "us-ascii", "ASCII"})
         CHECK(problemOf("<?xml version=\"1.0\" encoding='" + std::string(good) + "' ?><a/>").empty());
     CHECK(problemOf("<?xml version = '1.0' standalone='yes'?><a/>").empty());
     CHECK(problemOf(utf16("<?xml version='1.0' encoding='utf-16'?><a/>")).empty());
     CHECK(problemOf(utf16("<?xml version='1.0' encoding='UTF-16LE'?><a/>")).empty());
-    for (const std::string_view other : {"ISO-8859-1", "windows-1252", "US-ASCII", "UTF-7", "UTF-32", ""}) {
+    for (const std::string_view other : {"ISO-8859-1", "windows-1252", "UTF-7", "UTF-32", ""}) {
         CAPTURE(other);
         CHECK(problemOf("<?xml version='1.0' encoding='" + std::string(other) + "'?><a/>") ==
               "the XML is in an encoding that Editions does not read");
@@ -269,8 +270,11 @@ TEST_CASE("XML may be as deep as the limit and no deeper") {
 }
 
 TEST_CASE("XML may have as many nodes as the limit and no more, whatever they are") {
-    for (const std::string_view node : {"<b/>"sv, "<b c='>'></b>"sv, "text"sv, " "sv, "<!--<b/>-->"sv,
-                                        "<![CDATA[<b><b>]]>"sv, "<?p <b/>?>"sv}) {
+    using Case = std::pair<std::string_view, std::size_t>;
+    for (const auto& [node, count] :
+         {Case{"<b/>", 1}, Case{"<b c='>'></b>", 2}, Case{"<b xmlns='' xmlns:d = \"'\" d:c='' />", 4},
+          Case{"text", 1}, Case{" ", 1}, Case{"<!--<b c=''/>-->", 1}, Case{"<![CDATA[<b><b>]]>", 1},
+          Case{"<?p <b/>?>", 1}}) {
         CAPTURE(node);
         std::string xml = "<?xml version='1.0'?>\n<a>"; // a node, but not what is before it
         for (int i = 0; i < 3; ++i) {
@@ -279,10 +283,10 @@ TEST_CASE("XML may have as many nodes as the limit and no more, whatever they ar
         }
         xml += "</a>\n";
         de::Limits limits;
-        limits.xmlNodes = 7;
+        limits.xmlNodes = 4 + 3 * count;
         CHECK(problemOf(xml, limits).empty());
-        limits.xmlNodes = 6;
-        CHECK(problemOf(xml, limits) == "XML nodes of a part: at most 6");
+        --limits.xmlNodes;
+        CHECK(problemOf(xml, limits) == "XML nodes of a part: at most " + std::to_string(limits.xmlNodes));
     }
 }
 
