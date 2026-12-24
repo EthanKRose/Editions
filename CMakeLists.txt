@@ -103,6 +103,7 @@ if(BUILD_TESTING)
         tests/property/layout_commands.cpp
         tests/property/start_document.cpp
         tests/support/golden.cpp
+        tests/unit/layout/cell_borders_random_test.cpp
         tests/unit/layout/derived_data_test.cpp
         tests/unit/layout/fake_shaper_test.cpp
         tests/unit/layout/flow_cache_test.cpp

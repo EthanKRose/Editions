@@ -825,6 +825,33 @@ private slots:
         QCOMPARE(cellAt(beside, 1, 1).borderStart, wide(dotted));
     }
 
+    // The page shows one line where the cells on both sides have borders.
+    void theDialogChangesTheBorderThatShows() {
+        const Border thin{BorderStyle::Single, 4, 0, {}}, blue{BorderStyle::Single, 12, 0, {false, 0x0000FF}};
+        MainWindow window(withTable(bare()), fakeTools());
+        QVERIFY(isReady(window));
+        const auto give = [&window](std::size_t index, std::optional<Border> AreaBorders::* line,
+                                    const Border& border) {
+            put(window, index);
+            AreaBorders lines;
+            lines.*line = border;
+            window.canvas().run([&](const EditContext& context) { return applyBorders(context, lines); });
+        };
+        give(1, &AreaBorders::end, thin);
+        give(3, &AreaBorders::start, blue);
+        put(window, 2);
+        press(window, "deleteColumns");
+        select(window, allOf(window, 1, 2).anchor, allOf(window, 1, 2).head);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [](TableDialog& dialog) {
+            QCOMPARE(field<CheckField>(dialog, "Between columns").checkState(), Qt::Checked);
+            choose(dialog, "Border width", "6 pt");
+            dialog.accept();
+        }));
+        const Border wide{BorderStyle::Single, 48, 0, {false, 0x0000FF}};
+        QCOMPARE(tableIn(window).rows[0]->cells[0]->props->borderEnd, std::optional(wide));
+        QCOMPARE(tableIn(window).rows[0]->cells[1]->props->borderStart, std::optional(wide));
+    }
+
     void theDialogSetsWidths() {
         const double unit = usualUnit().emu;
         const auto shownAs = [unit](double points) {

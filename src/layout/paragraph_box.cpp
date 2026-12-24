@@ -52,25 +52,6 @@ ParagraphBox sidesOf(const ParagraphProps& props, Emu width) {
     return box;
 }
 
-Emu lineWidth(const Border& border) {
-    return border.style == BorderStyle::None
-               ? 0
-               : static_cast<Emu>(std::clamp<std::uint32_t>(border.eighthPoints, 2, 96)) * emuPerPoint / 8;
-}
-
-int lineCount(const Border& border) {
-    switch (border.style) {
-    case BorderStyle::None:
-        return 0;
-    case BorderStyle::Double:
-        return 2;
-    case BorderStyle::Triple:
-        return 3;
-    default:
-        return 1;
-    }
-}
-
 Emu thicknessOf(const Border& border) {
     const int parts = border.style == BorderStyle::Wave ? 3 : 2 * lineCount(border) - 1;
     return border.style == BorderStyle::None ? 0 : parts * lineWidth(border);

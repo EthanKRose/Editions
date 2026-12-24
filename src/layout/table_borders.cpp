@@ -1,101 +1,28 @@
 #include "layout/table_borders.h"
 
+#include "core/style/shown_border.h"
 #include "layout/paragraph_box.h"
 
 #include <algorithm>
 #include <cstddef>
-#include <optional>
-#include <tuple>
 #include <utility>
 
 namespace de {
 
 namespace {
 
-// Of one of the two sides that meet at a line. No border: there is none, or no cell.
-struct EdgeSide {
-    Border border;
-    bool isOfCell = false; // not of the table
-};
-
-// The number of a style in the standard's list, of which only some are in the model.
-int numberOf(BorderStyle style) {
-    switch (style) {
-    case BorderStyle::None:
-        return 0;
-    case BorderStyle::Single:
-        return 1;
-    case BorderStyle::Thick:
-        return 2;
-    case BorderStyle::Double:
-        return 3;
-    case BorderStyle::Dotted:
-        return 4;
-    case BorderStyle::Dashed:
-        return 5;
-    case BorderStyle::DotDash:
-        return 6;
-    case BorderStyle::DotDotDash:
-        return 7;
-    case BorderStyle::Triple:
-        return 8;
-    case BorderStyle::Wave:
-        return 18;
-    }
-    return 0;
-}
-
-// Larger is stronger. Of colors, the standard compares these three sums, the smaller one first.
-auto strengthOf(const Border& border) {
-    const std::uint32_t rgb = border.color.automatic ? 0 : border.color.rgb;
-    const int red = static_cast<int>(rgb >> 16U & 0xFFU), green = static_cast<int>(rgb >> 8U & 0xFFU),
-              blue = static_cast<int>(rgb & 0xFFU);
-    const int number = numberOf(border.style);
-    return std::tuple(number * lineCount(border), -number, lineWidth(border), -(red + blue + 2 * green),
-                      -(blue + 2 * green), -green);
-}
-
-Border shown(const EdgeSide& first, const EdgeSide& second) {
-    const Border& winner =
-        first.isOfCell != second.isOfCell
-            ? (first.isOfCell ? first : second).border
-            : (strengthOf(second.border) > strengthOf(first.border) ? second : first).border;
-    return winner.style == BorderStyle::None ? Border() : winner;
-}
-
-EdgeSide sideOf(const std::optional<Border>& ofCell, const std::optional<Border>& ofTable) {
-    return ofCell ? EdgeSide{*ofCell, true} : EdgeSide{ofTable.value_or(Border()), false};
-}
-
-using Edge = std::optional<Border> CellProps::*;
-
-// The upper or lower side of a cell. `isOuter`: no cell is there.
-EdgeSide acrossOf(const TableProps& table, const CellProps& look, bool isTop, bool isOuter) {
-    const std::optional<Border>& own = isTop ? look.borderTop : look.borderBottom;
-    if (isOuter)
-        return sideOf(own, isTop ? table.borderTop : table.borderBottom);
-    return sideOf(own ? own : look.borderInsideH, table.borderInsideH);
-}
-EdgeSide downOf(const TableProps& table, const CellProps& direct, const CellProps& look, bool isStart,
-                bool isOuter) {
-    const Edge edge = isStart ? &CellProps::borderStart : &CellProps::borderEnd;
-    if (isOuter)
-        return sideOf(look.*edge, isStart ? table.borderStart : table.borderEnd);
-    const bool isInside = !(direct.*edge) && look.borderInsideV;
-    return sideOf(isInside ? look.borderInsideV : look.*edge, table.borderInsideV);
-}
-
 // The border at each edge of the cells, from the first to the last one.
 Border borderAt(const TableProps& table, const Row& row, const RowLook& look, std::size_t edge) {
     const std::size_t count = row.cells.size();
     const auto side = [&](std::size_t cell, bool isStart) {
-        return downOf(table, *row.cells[cell]->props, look.cells[cell], isStart, edge == 0 || edge == count);
+        return sideDown(table, *row.cells[cell]->props, look.cells[cell], isStart,
+                        edge == 0 || edge == count);
     };
     if (edge == 0)
-        return shown(side(0, true), EdgeSide());
+        return shownBorder(side(0, true), BorderSide());
     if (edge == count)
-        return shown(side(count - 1, false), EdgeSide());
-    return shown(side(edge - 1, false), side(edge, true));
+        return shownBorder(side(count - 1, false), BorderSide());
+    return shownBorder(side(edge - 1, false), side(edge, true));
 }
 // The same, by the column where the edge is; no border if there is none.
 Border borderAtColumn(const TableProps& table, const Row* row, const RowLook* look, std::uint64_t column) {
@@ -148,9 +75,9 @@ std::vector<TableLine> linesAcross(const TableProps& table, const RowPair& rows,
         const bool isBelow = cellAt(rows.belowLook, below, edges[i]);
         if ((!isAbove && !isBelow) || (isBelow && isMergedUp(rows, below)))
             continue;
-        const Border border =
-            shown(isAbove ? acrossOf(table, rows.aboveLook->cells[above], false, !isBelow) : EdgeSide(),
-                  isBelow ? acrossOf(table, rows.belowLook->cells[below], true, !isAbove) : EdgeSide());
+        const Border border = shownBorder(
+            isAbove ? sideAcross(table, rows.aboveLook->cells[above], false, !isBelow) : BorderSide(),
+            isBelow ? sideAcross(table, rows.belowLook->cells[below], true, !isAbove) : BorderSide());
         if (border.style == BorderStyle::None)
             continue;
         if (!stretches.empty() && stretches.back().to == edges[i] && stretches.back().border == border)

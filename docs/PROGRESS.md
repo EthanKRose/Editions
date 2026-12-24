@@ -1,7 +1,7 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, is finished and tagged `m3`. Next is M4, files, planned in `docs/plans/M4.md`.
-**Current task:** borders where two cells differ (known problem below), and M4.1, packages, XML and limits.
+**Current task:** M4.1, packages, XML and limits.
 **Last verified commit:** 89acd4b (end of M3; CI run 51652744356, all seven jobs)
 **Next action:** M4.1 on the branch `m4-files`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`.
 
@@ -142,7 +142,6 @@ The milestone review confirmed 8 minor findings. All are fixed.
 - With tracking on, cells that are pasted over cells can bring a bookmark or opaque range that reaches over several of them. When the paste is rejected, it stays around the old text (reject law, seeds 7001582 and 8103163). Anchors need an insertion mark in the model for that. Tracking cannot be turned on before M6; decide it there.
 - Formatting thousands of blocks that are two content controls deep, and deleting thousands of sections that each have their own header, takes time by the square of their number: 0.75 s for 20,000 blocks, 0.45 s to undo 5,000 sections.
 - The status bar has no words and no language yet (SPEC 10): language comes with the spell check in M6, words with it.
-- When two cells with different borders meet at one line, changing only the width in Table Properties can show the colour of the other cell. Fix first in M4.
 - Copied cells pasted over themselves make an undo step that shows nothing.
 - The font dialog has no hidden text or letter spacing, and borders have no field for their distance to the text.
 - A section that starts on an even or odd page starts on the next page; no empty page is put in.

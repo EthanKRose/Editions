@@ -2,6 +2,7 @@
 
 #include "core/base/units.h"
 #include "core/model/properties.h"
+#include "core/style/shown_border.h"
 #include "layout/region.h"
 
 namespace de {
@@ -30,10 +31,7 @@ bool isOneBox(const ParagraphProps& above, const ParagraphProps& below, Emu widt
 ParagraphBox sidesOf(const ParagraphProps& props, Emu width);
 
 // How thick a border is, with the gaps between its lines, and how much room it takes with the space to the
-// text. Nothing without a style. Limited to what Word takes: a quarter of a point to 12 points for a line,
-// and up to 31 points of space.
-Emu lineWidth(const Border& border); // of each line and each gap
-int lineCount(const Border& border);
+// text, which is limited to what Word takes: up to 31 points. Nothing without a style.
 Emu thicknessOf(const Border& border);
 Emu roomOf(const Border& border);
 

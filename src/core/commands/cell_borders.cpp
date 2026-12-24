@@ -6,14 +6,14 @@
 #include "core/commands/table_grid.h"
 #include "core/commands/tables.h"
 #include "core/style/resolver.h"
+#include "core/style/shown_border.h"
 
 #include <algorithm>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <set>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -21,157 +21,133 @@ namespace de {
 
 namespace {
 
-enum class Side : std::uint8_t { Top, Bottom, Start, End };
-constexpr Side sides[] = {Side::Top, Side::Bottom, Side::Start, Side::End};
-
-std::optional<Border> CellProps::* fieldOf(Side side) {
-    switch (side) {
-    case Side::Top:
-        return &CellProps::borderTop;
-    case Side::Bottom:
-        return &CellProps::borderBottom;
-    case Side::Start:
-        return &CellProps::borderStart;
-    case Side::End:
-        break;
-    }
-    return &CellProps::borderEnd;
-}
-Side opposite(Side side) {
-    switch (side) {
-    case Side::Top:
-        return Side::Bottom;
-    case Side::Bottom:
-        return Side::Top;
-    case Side::Start:
-        return Side::End;
-    case Side::End:
-        break;
-    }
-    return Side::Start;
-}
-
 struct Index {
     std::size_t row = 0, cell = 0;
+    bool operator==(const Index&) const = default;
 };
 
-// A side of a cell, and which of the lines of the area that is.
-struct Line {
-    Index at;
-    Side side = Side::Top;
-    std::optional<Border> AreaBorders::* which = nullptr;
-    bool isTableEdge = false;
+// A piece of a line between the cells of a table, as long as the same two cells meet there, or one and none.
+struct Stretch {
+    std::optional<Index> cells[2];                        // above and below it, or before and behind it
+    BorderSide sides[2];                                  // their borders there
+    std::optional<Border> AreaBorders::* which = nullptr; // null: none of its cells is touched
+    Border shown;                                         // of these two
+    Border wanted; // what a command wants to show here: `shown`, until that is changed
+    bool isChanged = false;
 };
+using Stretches = std::vector<Stretch>;
 
+// The lines at the touched cells, by the same rule as layout has (shown_border.h).
 class Lines {
 public:
-    explicit Lines(const TableArea& area) : area_(area) {
-        for (const Ref<Row>& row : area.table->rows)
-            places_.push_back(placesOf(*row));
-    }
-
-    // Calls visit(line) for each side of the cells of the area, and of those beside it.
-    template <class Visit> void each(const Visit& visit) const {
-        for (std::size_t i = area_.firstRow; i < area_.endRow; ++i)
-            for (std::size_t j = 0; j < places_[i].size(); ++j)
-                if (touches(places_[i][j]))
-                    for (const Side side : sides)
-                        if (const auto line = lineOf({i, j}, side))
-                            visit(*line);
-    }
-
-    // The cells on the other side of the line.
-    std::vector<Index> beyond(const Line& line) const {
-        const auto [row, cell] = line.at;
-        std::vector<Index> result;
-        if (line.side == Side::Start || line.side == Side::End) {
-            if (line.side == Side::Start ? cell > 0 : cell + 1 < places_[row].size())
-                result.push_back({row, line.side == Side::Start ? cell - 1 : cell + 1});
-            return result;
+    Lines(const Document& document, const TableArea& area) : area_(area), rows_(area.table->rows) {
+        StyleResolver resolver;
+        look_ = resolver.table(document, area.table->props);
+        const std::size_t first = area.firstRow > 0 ? area.firstRow - 1 : 0;
+        shapes_.resize(rows_.size());
+        for (std::size_t i = first; i < std::min(area.endRow + 1, rows_.size()); ++i) {
+            const std::vector<Ref<Cell>>& cells = rows_[i]->cells;
+            shapes_[i].places = placesOf(*rows_[i]);
+            for (std::size_t j = 0; j < cells.size(); ++j)
+                shapes_[i].looks.push_back(
+                    resolver.cell(document, cells[j]->props,
+                                  {area.table->props, static_cast<std::uint32_t>(i),
+                                   static_cast<std::uint32_t>(rows_.size()), static_cast<std::uint32_t>(j),
+                                   static_cast<std::uint32_t>(cells.size())}));
         }
-        if (line.side == Side::Top ? row == 0 : row + 1 == places_.size())
-            return result;
-        const std::size_t other = line.side == Side::Top ? row - 1 : row + 1;
-        const Place& own = places_[row][cell];
-        for (std::size_t j = 0; j < places_[other].size(); ++j)
-            if (const Place& each = places_[other][j]; each.column < own.end() && each.end() > own.column)
-                result.push_back({other, j});
-        return result;
+    }
+
+    // Calls visit(stretches, isAcross) for each line between two rows, from side to side, and for each edge
+    // in a row, which is one stretch. Without those inside a merged cell.
+    template <class Visit> void each(const Visit& visit) const {
+        for (std::size_t i = area_.firstRow; i <= area_.endRow; ++i) {
+            visit(across(i), true);
+            for (std::size_t edge = 0; i < area_.endRow && edge <= shapes_[i].places.size(); ++edge)
+                visit(down(i, edge), false);
+        }
     }
 
 private:
-    bool touches(const Place& cell) const {
-        return cell.column < area_.endColumn && cell.end() > area_.firstColumn;
+    struct Shape {
+        std::vector<Place> places;
+        std::vector<CellProps> looks;
+    };
+
+    bool isTouched(const std::optional<Index>& at) const {
+        if (!at || at->row < area_.firstRow || at->row >= area_.endRow)
+            return false;
+        const Place& place = shapes_[at->row].places[at->cell];
+        return place.column < area_.endColumn && place.end() > area_.firstColumn;
     }
-    std::optional<Line> lineOf(Index at, Side side) const {
-        const Place& place = places_[at.row][at.cell];
-        const std::vector<Ref<Row>>& rows = area_.table->rows;
-        const auto goesOn = [&](std::size_t row) { // into the cell of the row above
-            const auto same = std::ranges::find(places_[row], place);
-            return same != places_[row].end() &&
-                   continues(*rows[row]->cells[static_cast<std::size_t>(same - places_[row].begin())]);
+
+    // The line above the row, or at the end of the table.
+    Stretches across(std::size_t row) const {
+        std::vector<std::uint64_t> edges;
+        for (std::size_t i = row > 0 ? row - 1 : 0; i < std::min(row + 1, rows_.size()); ++i)
+            for (const Place& place : shapes_[i].places) {
+                edges.push_back(place.column);
+                edges.push_back(place.end());
+            }
+        std::ranges::sort(edges);
+        edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
+        std::size_t next[2] = {0, 0};
+        const auto cellAt = [&](std::size_t side, std::uint64_t column) -> std::optional<Index> {
+            if (row + side == 0 || row + side > rows_.size())
+                return {};
+            const std::vector<Place>& places = shapes_[row + side - 1].places;
+            while (next[side] < places.size() && places[next[side]].end() <= column)
+                ++next[side];
+            if (next[side] == places.size() || places[next[side]].column > column)
+                return {};
+            return Index{row + side - 1, next[side]};
         };
-        Line result{at, side, &AreaBorders::insideV, false};
-        switch (side) {
-        case Side::Top:
-            if (at.row > 0 && goesOn(at.row))
-                return {};
-            result.isTableEdge = at.row == 0;
-            result.which = at.row == area_.firstRow ? &AreaBorders::top : &AreaBorders::insideH;
-            break;
-        case Side::Bottom:
-            if (at.row + 1 < rows.size() && goesOn(at.row + 1))
-                return {};
-            result.isTableEdge = at.row + 1 == rows.size();
-            result.which = at.row + 1 == area_.endRow ? &AreaBorders::bottom : &AreaBorders::insideH;
-            break;
-        case Side::Start:
-            result.isTableEdge = at.cell == 0;
-            if (at.cell == 0 || place.column <= area_.firstColumn)
-                result.which = &AreaBorders::start;
-            break;
-        case Side::End:
-            result.isTableEdge = at.cell + 1 == places_[at.row].size();
-            if (result.isTableEdge || place.end() >= area_.endColumn)
-                result.which = &AreaBorders::end;
-            break;
+        Stretches result;
+        for (const std::uint64_t column : edges) {
+            const std::optional<Index> above = cellAt(0, column), below = cellAt(1, column);
+            // A cell that goes on is as wide as the one above it.
+            if ((!above && !below) || (above && below && continues(*rows_[row]->cells[below->cell])))
+                continue;
+            Stretch each{{above, below}, {}, nullptr, {}, {}, false};
+            if (above)
+                each.sides[0] = sideAcross(look_, shapes_[row - 1].looks[above->cell], false, !below);
+            if (below)
+                each.sides[1] = sideAcross(look_, shapes_[row].looks[below->cell], true, !above);
+            each.shown = each.wanted = shownBorder(each.sides[0], each.sides[1]);
+            if (isTouched(above) || isTouched(below))
+                each.which = row == area_.firstRow ? &AreaBorders::top
+                             : row == area_.endRow ? &AreaBorders::bottom
+                                                   : &AreaBorders::insideH;
+            result.push_back(each);
         }
         return result;
+    }
+
+    Stretches down(std::size_t row, std::size_t edge) const {
+        const std::size_t count = shapes_[row].places.size();
+        if (count == 0)
+            return {};
+        Stretch result;
+        for (const std::size_t side : {0U, 1U}) {
+            if (edge + side == 0 || edge + side > count)
+                continue;
+            const std::size_t cell = edge + side - 1;
+            result.cells[side] = Index{row, cell};
+            result.sides[side] = sideDown(look_, *rows_[row]->cells[cell]->props, shapes_[row].looks[cell],
+                                          side == 1, edge == 0 || edge == count);
+        }
+        const bool isBefore = isTouched(result.cells[0]), isBehind = isTouched(result.cells[1]);
+        if (isBefore || isBehind)
+            result.which = !isBehind   ? &AreaBorders::end
+                           : !isBefore ? &AreaBorders::start
+                                       : &AreaBorders::insideV;
+        result.shown = result.wanted = shownBorder(result.sides[0], result.sides[1]);
+        return {result};
     }
 
     const TableArea& area_;
-    std::vector<std::vector<Place>> places_; // of all rows
-};
-
-std::optional<Border> ofTable(const TableProps& table, const Line& line) {
-    const bool isAcross = line.side == Side::Top || line.side == Side::Bottom;
-    if (!line.isTableEdge)
-        return isAcross ? table.borderInsideH : table.borderInsideV;
-    if (isAcross)
-        return line.side == Side::Top ? table.borderTop : table.borderBottom;
-    return line.side == Side::Start ? table.borderStart : table.borderEnd;
-}
-
-bool isLine(const std::optional<Border>& border) { return border && border->style != BorderStyle::None; }
-
-// The borders that the cells have themselves, also from the style, but not those of the table.
-class OwnBorders {
-public:
-    OwnBorders(const Document& document, const Table& table) : document_(document), table_(table) {}
-
-    std::optional<Border> of(Index at, Side side) {
-        const Row& row = *table_.rows[at.row];
-        const TablePlace place{
-            table_.props, static_cast<std::uint32_t>(at.row), static_cast<std::uint32_t>(table_.rows.size()),
-            static_cast<std::uint32_t>(at.cell), static_cast<std::uint32_t>(row.cells.size())};
-        return resolver_.cell(document_, row.cells[at.cell]->props, place).*fieldOf(side);
-    }
-    TableProps ofTable() { return resolver_.table(document_, table_.props); }
-
-private:
-    const Document& document_;
-    const Table& table_;
-    StyleResolver resolver_;
+    const std::vector<Ref<Row>>& rows_;
+    TableProps look_;
+    std::vector<Shape> shapes_; // of the touched rows and those beside them
 };
 
 // New borders, kept until all are known, since the change of a cell is recorded once.
@@ -179,13 +155,13 @@ class NewBorders {
 public:
     explicit NewBorders(const Table& table) : table_(table), now_(table.rows.size()) {}
 
-    void set(Index at, Side side, const Border& border) {
+    void set(Index at, std::optional<Border> CellProps::* side, const Border& border) {
         std::vector<std::optional<CellProps>>& row = now_[at.row];
         row.resize(table_.rows[at.row]->cells.size());
         std::optional<CellProps>& props = row[at.cell];
         if (!props)
             props = *table_.rows[at.row]->cells[at.cell]->props;
-        (*props).*fieldOf(side) = border;
+        (*props).*side = border;
     }
 
     Transaction transaction(const EditContext& context) const {
@@ -211,84 +187,205 @@ private:
     std::vector<std::vector<std::optional<CellProps>>> now_;
 };
 
+// Finds borders for the cells along a line, so that it shows what is wanted. Each cell has one border for all
+// of its side, so where cells over several columns lie across from others, the choice for one depends on the
+// next. Goes along the line once and keeps the best way to each pair of choices for the two cells there.
+class Solver {
+public:
+    explicit Solver(const Stretches& line) : line_(line) {
+        for (const std::size_t side : {0U, 1U})
+            for (std::size_t i = 0, end = 0; i < line.size(); i = end) {
+                end = i + 1;
+                while (line[i].cells[side] && end < line.size() &&
+                       line[end].cells[side] == line[i].cells[side])
+                    ++end;
+                parts_[side].push_back(partOf(i, end, side));
+            }
+    }
+
+    // Calls set(cell, side, border) for each that gets one. `side`: 0 if the cell comes before the line.
+    template <class Set> void run(const Set& set) {
+        std::vector<std::vector<Way>> ways(line_.size()); // for each pair of choices
+        std::size_t at[2] = {0, 0};
+        for (std::size_t i = 0; i < line_.size(); ++i) {
+            const bool isNew[2] = {parts_[0][at[0]].from == i, parts_[1][at[1]].from == i};
+            const Part &before = parts_[0][at[0]], &behind = parts_[1][at[1]];
+            // The best way up to here, for each choice of a cell that goes on.
+            std::vector<Way> known((isNew[0] ? 1 : before.choices.size()) *
+                                   (isNew[1] ? 1 : behind.choices.size()));
+            const auto knownAt = [&](std::size_t first, std::size_t second) -> Way& {
+                return known[(isNew[0] ? 0 : first) * (isNew[1] ? 1 : behind.choices.size()) +
+                             (isNew[1] ? 0 : second)];
+            };
+            if (i > 0) {
+                const std::size_t seconds = parts_[1][at[1] - (isNew[1] ? 1 : 0)].choices.size();
+                for (std::size_t from = 0; from < ways[i - 1].size(); ++from)
+                    if (Way& best = knownAt(from / seconds, from % seconds);
+                        !best.isThere || ways[i - 1][from].cost < best.cost)
+                        best = {ways[i - 1][from].cost, from, true};
+            }
+            for (std::size_t first = 0; first < before.choices.size(); ++first)
+                for (std::size_t second = 0; second < behind.choices.size(); ++second) {
+                    Way way = knownAt(first, second);
+                    way.isThere = true;
+                    way.cost.unlike += (isNew[0] ? before.choices[first].cost : 0) +
+                                       (isNew[1] ? behind.choices[second].cost : 0);
+                    const Border shown = shownBorder(sideOf(i, 0, before.choices[first]),
+                                                     sideOf(i, 1, behind.choices[second]));
+                    if (shown != line_[i].wanted) {
+                        const std::size_t spoilt = isSpoilt(line_[i], shown) ? 1 : 0;
+                        (line_[i].which ? way.cost.spoilt : way.cost.spoiltBeside) += spoilt;
+                        ++(line_[i].which ? way.cost.wrong : way.cost.wrongBeside);
+                    }
+                    ways[i].push_back(way);
+                }
+            for (const std::size_t side : {0U, 1U})
+                at[side] += parts_[side][at[side]].end == i + 1 ? 1 : 0;
+        }
+        // Back along the best way.
+        std::size_t choice = 0;
+        for (std::size_t i = line_.size(); i-- > 0;) {
+            if (i + 1 == line_.size())
+                choice = static_cast<std::size_t>(std::ranges::min_element(ways[i], {}, &Way::cost) -
+                                                  ways[i].begin());
+            for (const std::size_t side : {0U, 1U})
+                at[side] -= at[side] == parts_[side].size() || parts_[side][at[side]].from > i ? 1 : 0;
+            const std::size_t seconds = parts_[1][at[1]].choices.size();
+            for (const std::size_t side : {0U, 1U}) {
+                const Part& part = parts_[side][at[side]];
+                const Choice& chosen = part.choices[side == 0 ? choice / seconds : choice % seconds];
+                if (part.cell && part.from == i && chosen.border)
+                    set(*part.cell, side, *chosen.border);
+            }
+            choice = ways[i][choice].from;
+        }
+    }
+
+private:
+    // In how many stretches or cells something is not as it should be. What counts first comes first.
+    struct Cost {
+        std::size_t spoilt = 0; // of the touched cells, with a style or color that nobody has asked for
+        std::size_t wrong = 0;  // all of the touched cells that do not show what is wanted
+        std::size_t spoiltBeside = 0, wrongBeside = 0; // the same of the others
+        std::size_t unlike = 0; // cells with another border than they should have, though it shows nowhere
+        auto operator<=>(const Cost&) const = default;
+    };
+    struct Way {
+        Cost cost;
+        std::size_t from = 0; // the pair of choices at the stretch before
+        bool isThere = false;
+    };
+    struct Choice {
+        std::optional<Border> border; // nothing: as it is
+        std::size_t cost = 0;
+    };
+    // One cell along the line, or a stretch without one.
+    struct Part {
+        std::optional<Index> cell;
+        std::size_t from = 0, end = 0; // of the stretches
+        std::vector<Choice> choices;
+    };
+
+    // Worse than a border that stays, or only does not get its new width.
+    static bool isSpoilt(const Stretch& at, const Border& now) {
+        return (now.style != at.shown.style && now.style != at.wanted.style) ||
+               (now.color != at.shown.color && now.color != at.wanted.color);
+    }
+
+    Part partOf(std::size_t from, std::size_t end, std::size_t side) const {
+        Part result{line_[from].cells[side], from, end, {Choice()}};
+        if (!result.cell)
+            return result;
+        bool isTouching = false, isBeyond = false, isUniform = true, isChanged = false, isVisible = false;
+        for (std::size_t i = from; i < end; ++i) {
+            const Stretch& each = line_[i];
+            isTouching = isTouching || each.which;
+            isBeyond = isBeyond || !each.which;
+            isUniform = isUniform && each.wanted == line_[from].wanted;
+            isChanged = isChanged || each.isChanged;
+            isVisible = isVisible ||
+                        (each.sides[side].isOfCell && each.sides[side].border.style != BorderStyle::None);
+        }
+        if (!isTouching) // neither touched nor across from a touched cell
+            return result;
+        // Both cells at a line get what shows there. One with different borders along its side has to get
+        // another if it has one. One that goes on beside the touched cells is better left alone.
+        const bool isGiven = isChanged && !isBeyond && (isUniform || isVisible);
+        result.choices.front().cost = isGiven ? 1 : 0;
+        const auto add = [&](const Border& border, std::size_t cost) {
+            if (std::ranges::find(result.choices, border, &Choice::border) == result.choices.end())
+                result.choices.push_back({border, cost});
+        };
+        for (std::size_t i = from; i < end; ++i)
+            add(line_[i].wanted,
+                isGiven && (isUniform || line_[i].wanted.style != BorderStyle::None) ? 0 : 1);
+        add(Border(), 2);
+        return result;
+    }
+    BorderSide sideOf(std::size_t stretch, std::size_t side, const Choice& choice) const {
+        return choice.border ? BorderSide{*choice.border, true} : line_[stretch].sides[side];
+    }
+
+    const Stretches& line_;
+    std::vector<Part> parts_[2];
+};
+
+// Shows at each stretch of the touched cells what `wanted(stretch)` gives; nothing: what is there stays.
+template <class Wanted> Transaction showing(const EditContext& context, const Wanted& wanted) {
+    const std::optional<TableArea> area = touchedArea(context.document, context.selection);
+    if (!area)
+        return {};
+    NewBorders result(*area->table);
+    Lines(context.document, *area).each([&](Stretches line, bool isAcross) {
+        bool isAny = false;
+        for (Stretch& each : line)
+            if (const std::optional<Border> border = each.which ? wanted(each) : std::nullopt) {
+                each.wanted = border->style == BorderStyle::None ? Border() : *border;
+                each.isChanged = isAny = true;
+            }
+        if (!isAny)
+            return;
+        Solver(line).run([&](Index at, std::size_t side, const Border& border) {
+            result.set(at,
+                       isAcross ? (side == 0 ? &CellProps::borderBottom : &CellProps::borderTop)
+                                : (side == 0 ? &CellProps::borderEnd : &CellProps::borderStart),
+                       border);
+        });
+    });
+    return result.transaction(context);
+}
+
 } // namespace
 
 AreaBorders bordersOf(const EditContext& context) {
     const std::optional<TableArea> area = touchedArea(context.document, context.selection);
     if (!area)
         return {};
-    OwnBorders own(context.document, *area->table);
-    const TableProps look = own.ofTable();
     AreaBorders result, first;
-    const Lines lines(*area);
-    lines.each([&](const Line& line) {
-        std::optional<Border> shown = own.of(line.at, line.side);
-        for (const Index& other : lines.beyond(line))
-            if (const std::optional<Border> theirs = own.of(other, opposite(line.side));
-                !isLine(shown) && (theirs || !shown))
-                shown = theirs;
-        const Border border = shown ? *shown : ofTable(look, line).value_or(Border());
-        std::optional<Border>&known = first.*line.which, &common = result.*line.which;
-        if (!known)
-            known = common = border;
-        else if (*known != border)
-            common.reset();
+    Lines(context.document, *area).each([&](const Stretches& line, bool /*isAcross*/) {
+        for (const Stretch& each : line) {
+            if (!each.which)
+                continue;
+            std::optional<Border>&known = first.*each.which, &common = result.*each.which;
+            if (!known)
+                known = common = each.wanted;
+            else if (*known != each.wanted)
+                common.reset();
+        }
     });
     return result;
 }
 
 Transaction applyBorders(const EditContext& context, const AreaBorders& borders) {
-    const std::optional<TableArea> area = touchedArea(context.document, context.selection);
-    if (!area)
-        return {};
-    NewBorders now(*area->table);
-    const Lines lines(*area);
-    lines.each([&](const Line& line) {
-        const std::optional<Border>& border = borders.*line.which;
-        if (!border)
-            return;
-        now.set(line.at, line.side, *border);
-        for (const Index& other : lines.beyond(line))
-            now.set(other, opposite(line.side), *border);
-    });
-    return now.transaction(context);
+    return showing(context, [&](const Stretch& each) { return borders.*each.which; });
 }
 
 Transaction changeBorders(const EditContext& context,
                           const std::function<std::optional<Border>(std::optional<Border> AreaBorders::* line,
                                                                     const Border& now)>& change) {
-    const std::optional<TableArea> area = touchedArea(context.document, context.selection);
-    if (!area)
-        return {};
-    OwnBorders own(context.document, *area->table);
-    const TableProps look = own.ofTable();
-    NewBorders now(*area->table);
-    const Lines lines(*area);
-    // Each side once: a cell over many columns is beyond the lines of all cells below it.
-    std::set<std::tuple<std::size_t, std::size_t, Side>> seen;
-    const auto changeSide = [&](const Line& line, const std::vector<Index>& beyond) {
-        if (!seen.emplace(line.at.row, line.at.cell, line.side).second)
-            return;
-        std::optional<Border> shown = own.of(line.at, line.side);
-        if (!shown && std::ranges::none_of(beyond, [&](const Index& other) {
-                return own.of(other, opposite(line.side)).has_value();
-            }))
-            shown = ofTable(look, line);
-        if (!isLine(shown))
-            return;
-        if (const std::optional<Border> border = change(line.which, *shown))
-            now.set(line.at, line.side, *border);
-    };
-    lines.each([&](const Line& line) {
-        const std::vector<Index> beyond = lines.beyond(line);
-        changeSide(line, beyond);
-        for (const Index& other : beyond) {
-            const Line back{other, opposite(line.side), line.which, line.isTableEdge};
-            if (!seen.contains({other.row, other.cell, back.side}))
-                changeSide(back, lines.beyond(back));
-        }
+    return showing(context, [&](const Stretch& each) {
+        return each.wanted.style == BorderStyle::None ? std::nullopt : change(each.which, each.wanted);
     });
-    return now.transaction(context);
 }
 
 } // namespace de

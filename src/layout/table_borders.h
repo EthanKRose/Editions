@@ -30,13 +30,7 @@ struct RowPair {
 // Whether a cell shows as a part of the one above it. Only if there is one in the same columns.
 bool isMergedUp(const RowPair& rows, std::size_t cellBelow);
 
-// Which border shows where cells meet, or a cell and the edge of the table (ECMA-376, part 1, 17.4.66):
-// - That of a cell beats that of the table, also if it says that there is none.
-// - Else a border beats none, then the one with the higher weight: the number of its lines times the place of
-//   its style in the list of the standard. If both weigh the same, the style that comes first in the list.
-// - The standard says nothing of the width, which counts next. Then the darker one, and at last that of the
-// cell that comes first. In what a table style gives to a part of a table, the line between two columns is
-// `borderInsideV`, if it has one.
+// Which border shows where cells meet is in core/style/shown_border.h.
 //
 // The lines between two rows from left to right, with their tops at 0, and the lines in a row, as high as
 // `height`, from 0 on. Those of merged cells are left out.

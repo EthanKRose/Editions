@@ -326,22 +326,27 @@ TEST_CASE("each border at a line of a wide cell keeps what is not changed") {
     const std::u16string_view text = u"[a- / b ]c";
     CHECK(has(changed(withBorders(text, {{1, 0, top, thin}, {1, 1, top, dotted}}, {})), text,
               {{1, 0, top, wide(thin)}, {1, 1, top, wide(dotted)}}));
-    // The wide cell has one too, and the line of the table shows over none of them.
+    // The wide cell has one too, which shows above b.
     TableProps ruled;
     ruled.borderInsideH = thin;
     CHECK(has(changed(withBorders(text, {{0, 0, bottom, thin}, {1, 1, top, dotted}}, ruled)), text,
-              {{0, 0, bottom, wide(thin)}, {1, 1, top, wide(dotted)}}, ruled));
+              {{0, 0, bottom, wide(thin)}, {1, 0, top, wide(thin)}, {1, 1, top, wide(dotted)}}, ruled));
     // Beside c it shows: b gets it, and the wide cell does not, where it would cover that of c.
     CHECK(has(changed(withBorders(text, {{1, 1, top, dotted}}, ruled)), text,
               {{1, 0, top, wide(thin)}, {1, 1, top, wide(dotted)}}, ruled));
 }
 
 TEST_CASE("each border beside a merged cell is changed") {
-    const auto start = &CellProps::borderStart;
+    const auto start = &CellProps::borderStart, end = &CellProps::borderEnd;
     const std::u16string_view text = u"@_a b / ^c d / e f";
     CHECK(has(
         changed(withBorders(text, {{0, 1, start, thin}, {1, 1, start, dotted}, {2, 1, start, dotted}}, {})),
-        text, {{0, 1, start, wide(thin)}, {1, 1, start, wide(dotted)}, {2, 1, start, dotted}}));
+        text,
+        {{0, 0, end, wide(thin)},
+         {0, 1, start, wide(thin)},
+         {1, 0, end, wide(dotted)},
+         {1, 1, start, wide(dotted)},
+         {2, 1, start, dotted}}));
 }
 
 TEST_CASE("the change is told which line a border is at, also from right to left") {
@@ -353,7 +358,11 @@ TEST_CASE("the change is told which line a border is at, also from right to left
     s.run(changeBorders(s.editor.context(), [](std::optional<Border> AreaBorders::* line, const Border& now) {
         return line == &AreaBorders::insideV ? std::nullopt : std::optional(wide(now));
     }));
-    CHECK(has(s.table(), text, {{0, 0, start, wide(thin)}, {0, 0, end, thin}, {0, 2, start, wide(dotted)}},
+    CHECK(has(s.table(), text,
+              {{0, 0, start, wide(thin)},
+               {0, 0, end, thin},
+               {0, 1, end, wide(dotted)},
+               {0, 2, start, wide(dotted)}},
               props));
 }
 
@@ -384,6 +393,97 @@ TEST_CASE("a line of the table or its style is changed on the cells, where it sh
     const std::vector<OnCell> hidden{{0, 1, start, Border()}, {0, 1, end, Border()}};
     CHECK(has(changed(withBorders(text, hidden, ruled)), text, hidden, ruled));
     CHECK(has(changed(withBorders(text, {}, {})), text, {}));
+}
+
+TEST_CASE("of two borders at one line the one that shows counts") {
+    const auto start = &CellProps::borderStart, end = &CellProps::borderEnd;
+    const Border blue{BorderStyle::Single, 12, 0, {false, 0x0000FF}}; // wider, but not as dark as `thin`
+    const std::u16string_view text = u"[a ]b";
+    const tables::Case both = withBorders(text, {{0, 0, end, thin}, {0, 1, start, blue}}, {});
+    CHECK(bordersOf(Session(both).editor.context()).insideV == blue);
+    CHECK(has(changed(both), text, {{0, 0, end, wide(blue)}, {0, 1, start, wide(blue)}}));
+}
+
+TEST_CASE("of two equally strong borders that of the cell that comes first shows") {
+    const auto start = &CellProps::borderStart, end = &CellProps::borderEnd;
+    const auto top = &CellProps::borderTop, bottom = &CellProps::borderBottom;
+    const Border black{BorderStyle::Single, 4, 0, {false, 0x000000}}; // `thin` is automatic, as dark
+    const auto shown = [](std::u16string_view text, const OnCell& first, const OnCell& second) {
+        return bordersOf(Session(withBorders(text, {first, second}, {})).editor.context());
+    };
+    CHECK(shown(u"[a ]b", {0, 0, end, thin}, {0, 1, start, black}).insideV == thin);
+    CHECK(shown(u"[a ]b", {0, 0, end, black}, {0, 1, start, thin}).insideV == black);
+    CHECK(shown(u"[a / ]b", {0, 0, bottom, thin}, {1, 0, top, black}).insideH == thin);
+    CHECK(shown(u"[a / ]b", {0, 0, bottom, black}, {1, 0, top, thin}).insideH == black);
+}
+
+TEST_CASE("where a wish cannot be shown, no border gets the style or color of another") {
+    const auto top = &CellProps::borderTop, bottom = &CellProps::borderBottom;
+    const Border blue{BorderStyle::Single, 12, 0, {false, 0x0000FF}};
+    const std::u16string_view text = u"a- [b / c ]d-";
+    // d would show its new border under b too, as it is darker.
+    CHECK(has(changed(withBorders(text, {{0, 1, bottom, blue}, {1, 1, top, thin}}, {})), text,
+              {{0, 1, bottom, wide(blue)}, {1, 1, top, thin}}));
+}
+
+TEST_CASE("the border of a wide cell is all that shows along its side") {
+    const auto top = &CellProps::borderTop;
+    const auto below = [](const tables::Case& start) {
+        return bordersOf(Session(start).editor.context()).bottom;
+    };
+    CHECK(below(withBorders(u"@a- / b c", {{1, 0, top, thin}, {1, 1, top, dotted}}, {})) == std::nullopt);
+    CHECK(below(withBorders(u"@a- / b c", {{1, 0, top, thin}}, {})) == std::nullopt);
+    CHECK(below(withBorders(u"@a- / b c", {{1, 0, top, thin}, {1, 1, top, thin}}, {})) == thin);
+}
+
+TEST_CASE("a border is that of the edge of the table where a row has no cell") {
+    TableProps props;
+    props.borderBottom = props.borderEnd = thin;
+    props.borderInsideH = props.borderInsideV = dotted;
+    const AreaBorders now = bordersOf(Session(withBorders(u"a @b / c .", {}, props)).editor.context());
+    CHECK(now.bottom == thin);
+    CHECK(now.end == thin);
+    CHECK(now.start == dotted);
+}
+
+TEST_CASE("the borders between cells of a style count like those of the cells") {
+    Style style;
+    style.id = "Parts";
+    style.kind = StyleKind::Table;
+    CellProps inside;
+    inside.borderInsideH = thin;
+    inside.borderInsideV = dotted;
+    style.cell = ref(inside);
+    TableProps named;
+    named.style = style.id;
+    tables::Case start = withBorders(u"[a b / c ]d", {}, named);
+    StyleSheet sheet = *start.document.styles;
+    sheet.styles.push_back(ref(style));
+    start.document.styles = ref(sheet);
+    const AreaBorders now = bordersOf(Session(start).editor.context());
+    CHECK(now.insideH == thin);
+    CHECK(now.insideV == dotted);
+    CHECK(now.top == Border());
+    CHECK(changed(start).rows[0]->cells[0]->props->borderEnd == wide(dotted));
+}
+
+TEST_CASE("the border of a neighbour that goes on beside the touched cells changes only if it must") {
+    const auto top = &CellProps::borderTop, bottom = &CellProps::borderBottom;
+    const std::u16string_view text = u"a- / @b c";
+    TableProps ruled;
+    ruled.borderInsideH = thin;
+    CHECK(has(changed(withBorders(text, {}, ruled)), text, {{1, 0, top, wide(thin)}}, ruled));
+
+    const auto withTop = [text](const Border& now, const Border& border) {
+        Session s(withBorders(text, {{0, 0, &CellProps::borderBottom, now}}, {}));
+        AreaBorders lines;
+        lines.top = border;
+        s.run(applyBorders(s.editor.context(), lines));
+        return s.table();
+    };
+    CHECK(has(withTop(thin, dotted), text, {{0, 0, bottom, thin}, {1, 0, top, dotted}}));
+    CHECK(has(withTop(dotted, thin), text, {{0, 0, bottom, thin}, {1, 0, top, thin}})); // it would win
+    CHECK(has(withTop(thin, Border()), text, {{0, 0, bottom, Border()}, {1, 0, top, Border()}}));
 }
 
 TEST_CASE("changed borders are recorded once for each cell") {
