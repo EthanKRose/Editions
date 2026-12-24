@@ -18,11 +18,12 @@ class BackgroundJob : public QObject {
 public:
     using Work = std::function<void(const std::stop_token&)>;
 
-    using QObject::QObject;
+    explicit BackgroundJob(QObject* parent = nullptr);
 
     bool isRunning() const { return thread_.joinable(); }
     // Not while it runs. What `work` has written, `done` can read: it comes on the thread of this object,
-    // also if the work has thrown, which is swallowed.
+    // also if the work has thrown, which is swallowed. If it throws itself, as no thread can be made, nothing
+    // has begun.
     void start(Work work, std::function<void()> done);
 
 Q_SIGNALS:
