@@ -47,7 +47,7 @@ FindBar::FindBar(DocumentSession& session, PageCanvas& canvas, QWidget* parent)
     note_->setObjectName(QStringLiteral("note"));
     note_->setWordWrap(true);
     for (QLineEdit* each : {find_, with_})
-        each->setMinimumWidth(120);
+        each->setMinimumWidth(110);
     auto* close = new QPushButton(tr("Close"));
 
     auto* options = new QHBoxLayout;
