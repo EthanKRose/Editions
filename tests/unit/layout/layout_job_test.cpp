@@ -459,6 +459,54 @@ TEST_CASE("an edit in a header, or of a border at the end of a page, reaches the
     }
 }
 
+TEST_CASE("a header that repeats also depends on the row behind it") {
+    // The first cell of the header is merged with the next row, which is no header. Its height decides
+    // whether the header fits into half of a page.
+    const auto merged = [](VerticalMerge merge) { return only(&CellProps::verticalMerge, merge); };
+    Table table = fixedTable(
+        {40, 40}, with(headerRow(), row(with(merged(VerticalMerge::Start), cell(p(u"h"))), cell(p(u"i")))),
+        row(with(merged(VerticalMerge::Continue), cell(p())), cell(p(u"b"))));
+    for (int i = 0; i < 40; ++i)
+        table.rows.push_back(ref(row(cell(p(u"a")), cell(p(u"a")))));
+    const Document document = pages(table, p());
+    const auto second =
+        std::get<Ref<Paragraph>>(get<Table>(body(document), 0).rows[1]->cells[1]->children.at(0));
+    Editing editing(document);
+    for (const char16_t* text : {u"b\nb", u"b", u"b\nb\nb", u"b"}) {
+        editing.to(withText(document, second->id.value, text));
+        editing.to(document);
+    }
+
+    // The border below the header is that of the first body row too, but not its text.
+    Table plain = fixedTable({40}, with(headerRow(), row(cell(p(u"h")))));
+    for (int i = 0; i < 40; ++i)
+        plain.rows.push_back(ref(row(cell(p(u"a")))));
+    const Document other = pages(plain, p());
+    const auto withBorder = [&other](std::uint32_t rgb) {
+        Table changed = get<Table>(body(other), 0);
+        Row row = *changed.rows[1];
+        row.cells = {
+            ref(with(only(&CellProps::borderTop, thick(1, BorderStyle::Single, rgb)), *row.cells[0]))};
+        changed.rows[1] = ref(row);
+        return withBody(other, body(other).replace(0, ref(changed)));
+    };
+    Editing bordered(withBorder(0xFF0000));
+    CHECK(bordered.to(withBorder(0x00FF00)) > 2); // the header of each page shows it
+    const auto first = std::get<Ref<Paragraph>>(get<Table>(body(other), 0).rows[1]->cells[0]->children.at(0));
+    CHECK(bordered.to(withText(withBorder(0x00FF00), first->id.value, u"k")) <= 2);
+
+    // The look of a row counts for it and those beside it, although no paragraph changed.
+    CHECK(Editing(other).to(other) == 0);
+    Table shaded = get<Table>(body(other), 0);
+    Row middle = *shaded.rows[19];
+    middle.cells = {
+        ref(with(only(&CellProps::shading, Shading{ShadingPattern::Clear, 0, {}, {false, 0x00FF00}}),
+                 *middle.cells[0]))};
+    shaded.rows[19] = ref(middle);
+    Editing look(other);
+    CHECK(look.to(withBody(other, body(other).replace(0, ref(shaded)))) == 1);
+}
+
 TEST_CASE("the place of a paragraph in a table counts") {
     Table two = table(row(cell(rows(12))), row(cell(rows(1)))); // the first page sees only the first row
     TableProps props = only(&TableProps::style, "T");

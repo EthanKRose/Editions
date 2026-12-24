@@ -30,6 +30,8 @@ public:
         while (result.front + result.back < count &&
                isSame(a[a.size() - 1 - result.back], b[b.size() - 1 - result.back]))
             ++result.back;
+        if (result.front == count && a.size() == b.size()) // only rows can differ
+            result.back = count;
         compareRows(result);
         result.front = wholeRowsUpTo(result.front);
         result.back = b.size() - wholeRowsFrom(b.size() - result.back);
@@ -118,35 +120,49 @@ private:
         const LeafRow* old = a.rowOf(leaf + moved);
         const LeafTable& oldTable = a.tables[old->table];
         const auto index = static_cast<std::uint32_t>(indexOf(b, *row) - table.firstRow);
-        if (index == 0 || !hasSameColumns(old->table, row->table) || !hasSameHeader(oldTable, table, index))
+        if (index == 0 || !hasSameColumns(old->table, row->table) ||
+            !hasSameHeader(oldTable, table, index,
+                           static_cast<std::uint32_t>(indexOf(a, *old) - oldTable.firstRow)))
             return end;
         // The border above the row is also that of the row above it, as is what is merged.
         const Row& above = nodeOf(b, table.firstRow + index - 1);
         const Row& oldAbove = nodeOf(a, oldTable.firstRow + index - 1);
-        const auto isAlike = [](const Ref<Cell>& x, const Ref<Cell>& y) {
-            return isEqual(x->props, y->props);
-        };
-        const bool isSameAbove =
-            &above == &oldAbove || (isEqual(above.props, oldAbove.props) &&
-                                    std::ranges::equal(above.cells, oldAbove.cells, isAlike));
-        return isSameAbove ? leaf : row->end;
+        return looksAlike(above, oldAbove) ? leaf : row->end;
     }
 
-    // Of the header rows before this row.
-    bool hasSameHeader(const LeafTable& before, const LeafTable& after, std::uint32_t row) {
+    // Whether two rows do the same to those beside them.
+    static bool looksAlike(const Row& a, const Row& b) {
+        return &a == &b || (isEqual(a.props, b.props) &&
+                            std::ranges::equal(a.cells, b.cells, [](const Ref<Cell>& x, const Ref<Cell>& y) {
+                                return isEqual(x->props, y->props);
+                            }));
+    }
+
+    // Whether the header rows of a table are the same on pages from this row on, with all that decides how
+    // they are laid out: the rows merged with them, and the borders of the row behind these.
+    bool hasSameHeader(const LeafTable& before, const LeafTable& after, std::uint32_t row,
+                       std::uint32_t oldRow) {
         const Leaves &a = *before_.leaves, &b = *after_.leaves;
-        const std::uint32_t count = tables_.headersOf(**after.table, row);
-        if (count != tables_.headersOf(**before.table, row))
+        const Table &old = **before.table, &now = **after.table;
+        const std::uint32_t count = tables_.headersOf(now, row);
+        if (count != tables_.headersOf(old, oldRow) || (count > row && row != oldRow))
             return false;
-        for (std::uint32_t i = 0; i < std::min(count, row); ++i) {
+        if (count == 0)
+            return true;
+        std::uint32_t end = count;
+        while (tables_.isMergedUp(now, end))
+            ++end;
+        if (old.rows.size() < end || (old.rows.size() == end) != (now.rows.size() == end))
+            return false;
+        for (std::uint32_t i = 0; i < end; ++i) {
             const LeafRow &x = a.rows[before.firstRow + i], &y = b.rows[after.firstRow + i];
-            if (&nodeOf(a, before.firstRow + i) != &nodeOf(b, after.firstRow + i))
+            if (old.rows[i] != now.rows[i])
                 return false;
             for (std::size_t leaf = 0; leaf < x.end - x.first; ++leaf)
                 if (!isSame(a.all[x.first + leaf], b.all[y.first + leaf]))
                     return false;
         }
-        return true;
+        return end == now.rows.size() || looksAlike(*old.rows[end], *now.rows[end]);
     }
 
     void takeColumns(const Unchanged& unchanged) {
