@@ -222,7 +222,7 @@ if(BUILD_TESTING)
     catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
 
     foreach(name IN ITEMS main_window page_canvas editing input_method clipboard images toolbar
-                          format_dialogs lists find_bar tables headers)
+                          format_dialogs lists find_bar tables headers actions)
         add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h tests/ui/editing.h tests/ui/controls.h)
         target_include_directories(${name}_test PRIVATE tests)
         target_link_libraries(${name}_test PRIVATE de_app de_platform Qt6::Widgets Qt6::Test)
@@ -231,6 +231,7 @@ if(BUILD_TESTING)
         list(APPEND ui_tests ui_${name})
         list(APPEND ui_autogen ${name}_test_autogen)
     endforeach()
+    target_sources(actions_test PRIVATE tests/ui/action_cases.h)
     if(TARGET Qt6::GuiPrivate)  # to stand in for an input method, and for other desktops
         foreach(name IN ITEMS input_method main_window)
             target_link_libraries(${name}_test PRIVATE Qt6::GuiPrivate)
