@@ -281,6 +281,16 @@ bool isTableOnly(const Slice& slice) {
     return body && body->blocks.size() == 1 && std::holds_alternative<Ref<Table>>(body->blocks.at(0));
 }
 
+// Whether a command replaces text by a paste: a selection, or with only a caret what is in the cells that are
+// filled from there on (SPEC 5.5).
+bool pastesOver(const std::string& name, const Session& session) {
+    const Selection& selection = session.editor.selection();
+    const Slice& slice = name == "paste" ? session.copied : session.copiedElsewhere;
+    return name.starts_with("paste") &&
+           (selection.anchor != selection.head ||
+            (isTableOnly(slice) && touchedArea(session.editor.document(), selection)));
+}
+
 // As tracked_edits::unwrapped(). But what stands beside a table makes a paste one of blocks, also if it is
 // left out then (SPEC 5.5). So where only a table is left, a block stays behind it.
 Slice unwrappedAsCopied(Slice slice, bool inLine) {
@@ -318,11 +328,10 @@ std::optional<Edited> editedBy(const EditCommand& command, Session& session, con
                                bool isTracking) {
     Session::Time now;
     const Selection& selection = session.editor.selection();
-    const bool pastesOver = command.name.starts_with("paste") && selection.anchor != selection.head;
     const Document& before = session.editor.document();
     Editor editor(
-        pastesOver ? withNamesTaken(before, selection) : before, [&now] { return now; },
-        [&now] { return wallTime(now); });
+        pastesOver(command.name, session) ? withNamesTaken(before, selection) : before,
+        [&now] { return now; }, [&now] { return wallTime(now); });
     editor.setTracking(isTracking);
     editor.setAuthor(u"Ann");
     if (!editor.setSelection(session.editor.selection()))
@@ -979,6 +988,28 @@ TEST_CASE("the laws see every difference between two documents") {
     };
     CHECK_FALSE(withCell(fromPoints(72)).empty());
     CHECK(changed([](Paragraph&, Table& table) { table.grid.at(0) += 1; }).empty());
+}
+
+// Pasted cells replace all that is in the cells there, also with nothing but a caret in the first.
+TEST_CASE("the accept law allows a new name when cells are pasted at a caret over the bookmark they bring") {
+    Document document =
+        doc(table(row(cell(p(u"ab")), cell(p(u"cd")))), p(), story(StoryKind::Header, p(u"header")));
+    const Table& cells = get<Table>(body(document), 0);
+    const BlockId first = blockId(cells.rows.at(0)->cells.at(0)->children.at(0));
+    const BlockId second = blockId(cells.rows.at(0)->cells.at(1)->children.at(0));
+    const Anchor hidden{{1}, AnchorKind::Bookmark, {second, 0}, {second, 1}};
+    document.anchors = ref(AnchorTable({{hidden, ref(AnchorPayload{u"_Ref1", {}, {}})}}));
+
+    Session::Time now;
+    Editor editor(document, [&now] { return now; }, [&now] { return wallTime(now); });
+    Session session(editor, document, now);
+    session.copied = copySlice(document, {{first, 0}, {second, 2}});
+    session.select({{first, 1}, {first, 1}});
+    const auto paste = std::ranges::find(editCommands(), "paste", &EditCommand::name);
+    REQUIRE(paste != editCommands().end());
+    compared(*paste).act(session, Choices({0, 0, 0}));
+    INFO(session.problem().value_or(""));
+    CHECK_FALSE(session.problem());
 }
 
 TEMPLATE_TEST_CASE_SIG("rejecting all tracked edits gives the document from before", "",

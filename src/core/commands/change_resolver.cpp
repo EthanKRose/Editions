@@ -387,9 +387,9 @@ BlockList ChangeResolver::list(const BlockList& blocks, bool mustStart) {
 // --- Documents
 
 // Places in paragraphs that are gone go where NearestLeft says, as with a ReplaceChildren. A paragraph that
-// went because it was empty only does so if the end before it, in the same cell or container, goes as well:
-// then one deletion reaches over both, and what was in it is where that began. Else what was in it is before
-// the next block, where ListBuilder put it.
+// went because it was empty only does so if the end of the paragraph before it, in whatever cell, goes as
+// well, and one is left before it in its own cell or container: then one deletion reaches over both, and what
+// was in it is where that began. Else what was in it is before the next block, where ListBuilder put it.
 void ChangeResolver::placeGone(const BlockList& blocks) {
     NearestLeft nearest;
     std::vector<std::pair<BlockId, std::size_t>> places;
