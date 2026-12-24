@@ -98,8 +98,11 @@ private:
     RowLayout frameOf(const TableAt& table, std::uint32_t row);
     Ref<RowLayout> rowOf(const TableAt& table, std::uint32_t row, std::size_t leaf,
                          std::uint32_t notesBefore);
+    // `known`: the whole row with the same text, for other columns or neighbours, or null.
     void fill(RowLayout& layout, const Row& row, std::size_t leaf, std::uint32_t notesBefore,
-              const BreakState* from, Emu room, bool mustPlace);
+              const BreakState* from, Emu room, bool mustPlace, const RowLayout* known);
+    // How far lines reach below this height, except for those that a row of an exact height cuts off.
+    static Emu overflowOf(const Content& content, Emu height);
     CellFlow flowCell(const Cell& cell, std::size_t leaf, std::uint32_t notesBefore, Emu width,
                       const BreakState& from, Emu room, bool mustPlace);
     std::vector<Unit> unitsOf(const BlockList& blocks, std::size_t leaf);
@@ -112,6 +115,15 @@ private:
 
     const LayoutState& state_;
     FlowCache& cache_;
+
+    // The lines below the row that was made last, which are those above the next one. The looks are of one
+    // version of a row in one table.
+    struct Between {
+        Ref<RowLook> above, below;
+        Ref<std::vector<Emu>> columns;
+        std::vector<TableLine> lines;
+    };
+    Between last_;
 };
 
 } // namespace de

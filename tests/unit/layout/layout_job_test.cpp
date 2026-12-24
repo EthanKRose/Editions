@@ -414,19 +414,21 @@ TEST_CASE("a key in a cell shapes its paragraph and lays out its row") {
             const Block& child = body(editing.state.document).at(0);
             const Table& now = *std::get<Ref<Table>>(child);
             const auto typed = std::get<Ref<Paragraph>>(now.rows[row]->cells[2]->children.at(0))->id;
+            // Another word in each row, since known ones are not shaped again.
+            const std::u16string word(2, static_cast<char16_t>(u'c' + row % 8));
             // The three cells of its row and the paragraph behind the table, if the last page has it.
-            const auto [added, shaped] = newOnes(withText(editing.state.document, typed.value, u"cc"), 2);
+            const auto [added, shaped] = newOnes(withText(editing.state.document, typed.value, word), 2);
             CHECK(added >= 3);
             CHECK(added <= 4);
-            CHECK(shaped == (isFixed ? 1 : 2)); // once more for the width it asks for
+            CHECK(shaped == 1);
         }
-        // A wider column is one for all rows.
+        // A wider column is one for all rows, but the lines of the others stay the same.
         const Table& now = *std::get<Ref<Table>>(body(editing.state.document).at(0));
         const auto typed = std::get<Ref<Paragraph>>(now.rows[50]->cells[2]->children.at(0))->id;
         const auto [added, shaped] = newOnes(withText(editing.state.document, typed.value, u"ccccc"),
                                              isFixed ? 2 : editing.state.pages.size());
-        CHECK((isFixed ? added <= 4 : added >= 300));
-        CHECK((isFixed ? shaped == 1 : shaped >= 100));
+        CHECK(added <= 4);
+        CHECK(shaped == 1);
     }
 }
 

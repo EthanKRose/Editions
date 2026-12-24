@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -82,6 +83,43 @@ TEST_CASE("a line ends behind the last word that fits, and its spaces may reach 
     // Clusters are offsets of the paragraph, positions count from the part.
     CHECK(shown.layout.lines[1]->parts.at(0).glyphs.visual.at(0).clusters == Starts{8, 9, 10});
     CHECK(shown.layout.lines[1]->parts.at(0).glyphs.visual.at(0).positions.at(1) == Point{pt(5), 0});
+}
+
+TEST_CASE("which other widths give the same lines") {
+    const ParagraphLayout wrapped = lines(p(u"aaa bbb ccc"), 37).layout; // aaa bbb|ccc
+    CHECK(wrapped.leastWidth == pt(35));
+    CHECK(wrapped.mostWidth == pt(55) - 1);
+    CHECK(lines(p(u"aaa"), 50).layout.leastWidth == pt(15));
+    CHECK(lines(p(u"aaa"), 50).layout.mostWidth == maxLength);
+    for (const ParagraphProps& props :
+         {aligned(Alignment::End), aligned(Alignment::Justify), only(&ParagraphProps::indentStart, pt(1)),
+          only(&ParagraphProps::indentEnd, pt(1)), only(&ParagraphProps::indentFirstLine, pt(1)),
+          only(&ParagraphProps::rightToLeft, true)}) {
+        const ParagraphLayout none = lines(with(props, p(u"aaa bbb")), 37).layout;
+        CHECK(none.mostWidth < none.leastWidth);
+    }
+    const ParagraphLayout tabbed = lines(p(u"a\tb"), 90).layout;
+    CHECK(tabbed.mostWidth < tabbed.leastWidth);
+
+    std::mt19937 random(1);
+    std::size_t others = 0;
+    for (int i = 0; i < 2000; ++i) {
+        std::u16string text;
+        for (std::size_t size = static_cast<std::size_t>(random() % 40); size > 0; --size)
+            text += u"abcd  \n\u00AD\u05D0"[static_cast<std::size_t>(random() % 9)];
+        const double width = static_cast<double>(random() % 120);
+        const ParagraphLayout layout = lines(p(text), width).layout;
+        for (const Emu other : {layout.leastWidth, layout.mostWidth,
+                                layout.leastWidth + static_cast<Emu>(random() % 100'000)}) {
+            if (other < layout.leastWidth || other > layout.mostWidth)
+                continue;
+            ++others;
+            FakeShaper shaper;
+            const ParagraphLayout again = broken(doc(p(text)), shaper, other).layout;
+            REQUIRE(std::ranges::equal(layout.lines, again.lines, isEqual<Line>));
+        }
+    }
+    CHECK(others > 4000);
 }
 
 TEST_CASE("bad text and narrow columns: each line takes at least one cluster") {

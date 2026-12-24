@@ -122,16 +122,21 @@ Flow FlowCache::get(const Document& document, const DerivedData& derived, const 
     const bool isSame = known && hasSameText(*known, entry);
     if (isSame)
         entry.content = known->content;
-    if (isSame && known->flow.layout && known->width == width) {
+    if (isSame && known->flow.layout &&
+        (known->width == width ||
+         (known->flow.layout->leastWidth <= width && width <= known->flow.layout->mostWidth))) {
+        if (known->flow.props == entry.flow.props && known->flow.content == entry.flow.content &&
+            known->flow.labelLook == entry.flow.labelLook && known->mark == entry.mark)
+            return known->flow;
         entry.flow.layout = known->flow.layout;
         entry.bytes = known->bytes;
     } else {
         entry.flow.layout =
-            std::make_shared<const ParagraphLayout>(breakLines(inputOf(entry), shaper_, width));
+            std::make_shared<const ParagraphLayout>(breakLines(inputOf(entry), shaperFor(leaf), width));
         entry.bytes = sizeOf(*entry.flow.layout) + sizeOf(**leaf.paragraph, *entry.flow.content);
     }
     Flow result = entry.flow;
-    // Known lines too, so that the next comparison finds the same objects.
+    // Known lines too if they were of other objects, so that the next comparison finds the same ones.
     lines_->put(std::make_shared<const Entry>(std::move(entry)), document);
     return result;
 }
@@ -142,7 +147,7 @@ ContentWidths FlowCache::widths(const Document& document, const DerivedData& der
     const bool isSame = known && hasSameText(*known, entry);
     if (isSame && known->content)
         return *known->content;
-    const ContentWidths result = contentWidths(inputOf(entry), shaper_);
+    const ContentWidths result = contentWidths(inputOf(entry), shaperFor(leaf));
     if (isSame) {
         entry = *known;
     } else {

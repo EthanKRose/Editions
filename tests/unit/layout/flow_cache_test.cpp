@@ -52,6 +52,34 @@ private:
 
 } // namespace
 
+TEST_CASE("lines are kept in regions of other widths that give the same ones") {
+    const Document document = doc(p(u"aaa bbb ccc"));
+    Asked asked;
+    CHECK(asked.makes(document, pt(37)));
+    CHECK_FALSE(asked.makes(document, pt(35)));
+    CHECK_FALSE(asked.makes(document, pt(54)));
+    CHECK(asked.makes(document, pt(34)));
+    CHECK(asked.makes(document, pt(37)));
+    CHECK(asked.makes(document, pt(55)));
+}
+
+TEST_CASE("text in a table is shaped once for all widths") {
+    const Document document = doc(table(row(cell(p(u"aaa bbb ccc")))), p(u"ddd eee"));
+    const DerivedData derived = computeDerivedData(document);
+    const Leaves leaves(document);
+    Asked asked;
+    asked.cache.widths(document, derived, leaves.all.at(0));
+    CHECK(asked.shaper.shapings == 1);
+    for (const double width : {10, 20, 37, 60})
+        CHECK(asked.cache.get(document, derived, leaves.all.at(0), pt(width), 0).layout->lines.back()->end ==
+              11);
+    CHECK(asked.shaper.shapings == 1);
+    // Not outside of tables, where a paragraph seldom gets another width.
+    for (const double width : {20, 40})
+        asked.cache.get(document, derived, leaves.all.at(1), pt(width), 0);
+    CHECK(asked.shaper.shapings == 3);
+}
+
 TEST_CASE("lines are made again only if something changed that they depend on") {
     Document document = doc(p(u"aaa bbb\tccc"));
     Asked asked;

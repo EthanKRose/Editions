@@ -23,6 +23,9 @@ struct RowCell {
     Emu contentX = 0, contentWidth = 0, marginTop = 0, marginBottom = 0;
     Ref<Content> content; // from its own top left corner
     Emu contentHeight = 0;
+    // For content of this width, from the least up to the most, `content` differs only by that. None if there
+    // are borders, shading or tables in it, or if ParagraphLayout does not know.
+    Emu leastWidth = 1, mostWidth = 0;
     bool isMergedUp = false, isMergedDown = false;
     VerticalAlignment alignment = VerticalAlignment::Top;
     Shading shading;

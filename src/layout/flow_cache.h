@@ -4,6 +4,7 @@
 #include "layout/leaves.h"
 #include "layout/line_breaker.h"
 #include "layout/row_store.h"
+#include "layout/shaped_store.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -33,8 +34,9 @@ public:
 
     explicit LineStore(std::size_t maxBytes = defaultBytes) : maxBytes_(maxBytes) {}
 
-    std::size_t bytes() const; // an estimate, without the rows
+    std::size_t bytes() const; // an estimate, without the rows and what is shaped
     RowStore& rows() { return rows_; }
+    ShapedStore& shaped() { return shaped_; }
 
 private:
     friend class FlowCache;
@@ -57,6 +59,7 @@ private:
     std::unordered_map<const Paragraph*, Ref<Entry>> entries_;
     const std::size_t maxBytes_;
     RowStore rows_;
+    ShapedStore shaped_;
 };
 
 // Makes the lines of leaves, and remembers them by the paragraph, which it keeps alive. The result is always
@@ -70,7 +73,7 @@ class FlowCache {
 public:
     // The shaper must outlive the cache. The store is never null.
     explicit FlowCache(TextShaper& shaper, std::shared_ptr<LineStore> lines = std::make_shared<LineStore>())
-        : shaper_(shaper), lines_(std::move(lines)) {}
+        : shaper_(shaper), lines_(std::move(lines)), remembering_(shaper_, lines_->shaped()) {}
 
     // The leaf is one of this document. `notesBefore` is how many numbered notes are before it.
     Flow get(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
@@ -96,10 +99,13 @@ private:
                   std::uint32_t notesBefore);
     static ParagraphInput inputOf(const Entry& entry);
     static bool hasSameText(const Entry& a, const Entry& b);
+    // In a table, text gets another width when that of another cell changes, so what is shaped is kept.
+    TextShaper& shaperFor(const Leaf& leaf) { return leaf.place.table ? remembering_ : shaper_; }
     Ref<Line> boxFor(const Document& document, const OpaqueBlock& block, Emu width);
 
     TextShaper& shaper_;
     std::shared_ptr<LineStore> lines_;
+    RememberingShaper remembering_;
     StyleResolver resolver_;
     InlineContentCache contents_{std::size_t{16} << 20U};
 };

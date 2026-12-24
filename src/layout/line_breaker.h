@@ -53,6 +53,9 @@ struct Line {
 
 struct ParagraphLayout {
     std::vector<Ref<Line>> lines; // shared by the pages they are on
+    // The lines are the same at least in regions of these widths, from the least up to the most. Known only
+    // for text that starts at the left edge and has no tabs; else there are none.
+    Emu leastWidth = 1, mostWidth = 0;
 };
 
 // All that the lines of a paragraph depend on. Refers to the caller's objects.

@@ -123,6 +123,12 @@ public:
             return look.props->caps.value_or(false) || look.props->smallCaps.value_or(false);
         });
         addAtoms();
+        isSameInOthers_ =
+            !isRight_ && !input.label && props_.alignment.value_or(Alignment::Start) == Alignment::Start &&
+            props_.indentStart.value_or(0) == 0 && props_.indentEnd.value_or(0) == 0 &&
+            props_.indentFirstLine.value_or(0) == 0 &&
+            std::ranges::none_of(content_.items,
+                                 [](const InlineItem& item) { return item.kind == ItemKind::Tab; });
     }
 
     ParagraphLayout run() {
@@ -141,6 +147,10 @@ public:
             at_ = line.end;
             result.lines.push_back(std::make_shared<const Line>(std::move(line)));
             first = last;
+        }
+        if (isSameInOthers_) {
+            result.leastWidth = leastWidth_;
+            result.mostWidth = mostWidth_;
         }
         return result;
     }
@@ -368,8 +378,8 @@ private:
         return isBehind && stop.kind == TabKind::Start;
     }
 
-    // Behind the last atom of the line that begins with `first`.
-    std::size_t lineEnd(std::size_t first, Emu start) const {
+    // Behind the last atom of the line that begins with `first`. Notes in which other regions it ends there.
+    std::size_t lineEnd(std::size_t first, Emu start) {
         Ruler ruler(start, limit());
         std::size_t lastBreak = first;
         for (std::size_t i = first; i < atoms_.size(); ++i) {
@@ -377,14 +387,32 @@ private:
             const bool isLeft = add(ruler, atom);
             const bool needsRoom = !atom.isSpace && !atom.endsLine();
             if (i > first && (isLeft || (needsRoom && ruler.isTooLong())))
-                if (const std::size_t end = lastBreak > first ? lastBreak : letterOf(i); end > first)
+                if (const std::size_t end = lastBreak > first ? lastBreak : letterOf(i); end > first) {
+                    mostWidth_ =
+                        std::min(mostWidth_, (end == lastBreak ? wordEnd(ruler, i) : ruler.visibleEnd()) - 1);
                     return end;
+                }
+            if (i > first && needsRoom)
+                leastWidth_ = std::max(leastWidth_, ruler.visibleEnd());
             if (atom.endsLine())
                 return i + 1;
             if (atom.breakAfter == LineBreak::Allowed)
                 lastBreak = i + 1;
         }
         return atoms_.size();
+    }
+
+    // Where the word would end on this line that goes to the next one. Of a very long word only the start
+    // counts: many lines can break in one.
+    Emu wordEnd(Ruler ruler, std::size_t atom) const {
+        constexpr std::size_t most = 32;
+        Emu result = ruler.visibleEnd();
+        for (std::size_t i = atom + 1;
+             i < std::min(atom + most, atoms_.size()) && atoms_[i - 1].breakAfter == LineBreak::None; ++i) {
+            add(ruler, atoms_[i]);
+            result = std::max(result, ruler.visibleEnd());
+        }
+        return result;
     }
 
     // The first atom of the letter that this one is of.
@@ -486,6 +514,7 @@ private:
         const bool isBroken = last < atoms_.size() && atoms_[last - 1].breakAfter == LineBreak::Allowed;
         isBrokenTooLong_ =
             isBroken && last > first + 1 && tooWide > 0 && ruler.visibleEnd() + tooWide > ruler.limit();
+        isSameInOthers_ = isSameInOthers_ && tooWide <= 0;
         setHeight(line, endsParagraph(last, line));
         line.start = start;
         align(line, first, last, ruler.limit() - ruler.visibleEnd() - tooWide);
@@ -669,6 +698,8 @@ private:
     std::optional<Label> label_;     // of the line being made
     std::optional<Emu> hangingStop_; // of the first line
     bool isBrokenTooLong_ = false;   // the line could end where it does, but got wider by that
+    bool isSameInOthers_ = false;    // see ParagraphLayout::leastWidth
+    Emu leastWidth_ = 0, mostWidth_ = maxLength;
     std::optional<FontRequest> knownFont_;
     FontMetrics knownMetrics_;
 };
