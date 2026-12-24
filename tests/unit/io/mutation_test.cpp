@@ -22,9 +22,22 @@ std::size_t below(Random& random, std::size_t end) { return end == 0 ? 0 : rando
 
 // One to four changes: another byte, a number that is often at a border, a piece cut out, copied or moved.
 std::string changed(std::string input, Random& random) {
-    static const std::vector<std::string> pieces{
-        std::string(4, '\xFF'), std::string(4, '\0'), "PK\x01\x02",    "PK\x05\x06", "<",   "&#0;", "&#x26;",
-        "<!DOCTYPE ",           "<![CDATA[]]>",       "xmlns:w=\"x\"", "<a><a><a>",  "../", "\"",   "mc:"};
+    static const std::vector<std::string> pieces{std::string(4, '\xFF'),
+                                                 std::string(4, '\0'),
+                                                 "PK\x01\x02",
+                                                 "PK\x05\x06",
+                                                 "<",
+                                                 "&#0;",
+                                                 "&#x26;",
+                                                 "&#13;",
+                                                 "\r",
+                                                 "<!DOCTYPE ",
+                                                 "<![CDATA[]]>",
+                                                 "xmlns:w=\"x\"",
+                                                 "<a><a><a>",
+                                                 "../",
+                                                 "\"",
+                                                 "mc:"};
     for (std::size_t round = 0; round <= random() % 4; ++round) {
         const std::size_t at = below(random, input.size());
         const std::size_t length = below(random, std::min<std::size_t>(input.size() - at, 40) + 1);

@@ -24,11 +24,32 @@ constexpr std::string_view schemaInstanceUri = "http://www.w3.org/2001/XMLSchema
 
 class StringWriter : public pugi::xml_writer {
 public:
+    // pugixml escapes a carriage return in attributes but not in text, where a reader would make a line feed
+    // of it. Nothing else can hold one: see useLineFeeds().
     void write(const void* data, std::size_t size) override {
-        text.append(static_cast<const char*>(data), size);
+        std::string_view rest(static_cast<const char*>(data), size);
+        for (std::size_t at = rest.find('\r'); at != std::string_view::npos; at = rest.find('\r')) {
+            text += rest.substr(0, at);
+            text += "&#13;";
+            rest.remove_prefix(at + 1);
+        }
+        text += rest;
     }
     std::string text;
 };
+
+// Every end of a line becomes a line feed, as XML asks for. What is a carriage return in the tree after that
+// was written as a reference.
+void useLineFeeds(std::string& text) {
+    std::size_t end = std::min(text.find('\r'), text.size());
+    for (std::size_t at = end; at < text.size(); ++at) {
+        if (text[at] != '\r')
+            text[end++] = text[at];
+        else if (at + 1 == text.size() || text[at + 1] != '\n')
+            text[end++] = '\n';
+    }
+    text.resize(end);
+}
 
 pugi::xml_node nodeOf(void* node) { return pugi::xml_node(static_cast<pugi::xml_node_struct*>(node)); }
 
@@ -280,6 +301,7 @@ Result<XmlDocument> XmlDocument::parseFragment(std::string_view xml, std::vector
 
 Result<XmlDocument> XmlDocument::parseText(std::string text, std::vector<NamespaceBinding> outside,
                                            const Limits& limits, const CancelToken& cancel) {
+    useLineFeeds(text);
     if (const auto checked = checkText(text, limits, cancel); !checked)
         return checked.error();
     auto tree = std::make_unique<XmlTree>();

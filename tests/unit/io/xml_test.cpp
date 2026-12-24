@@ -141,6 +141,18 @@ TEST_CASE("an attribute and a text can be changed in place") {
           "</b></a>");
 }
 
+TEST_CASE("a carriage return is kept if it was written as a reference, and only then") {
+    const auto document = parseXml("<a b='1&#13;2'>1&#13;2\r\n3\r4<!--\r--><![CDATA[\r\n]]><?p x\r?></a>");
+    REQUIRE(document.ok());
+    const de::XmlElement a = document.value().root();
+    CHECK(a.text() == "1\r2\n3\n4\n");
+    CHECK(a.xml() == "<a b=\"1&#13;2\">1&#13;2\n3\n4<!--\n--><![CDATA[\n]]><?p x\n?></a>");
+    a.setText("x\r\ny");
+    CHECK(a.xml() == "<a b=\"1&#13;2\">x&#13;\ny</a>");
+    const std::string changed = a.xml();
+    CHECK(parseXml(changed).value().root().text() == "x\r\ny");
+}
+
 TEST_CASE("UTF-16 is read in both orders, and a mark at the beginning of UTF-8") {
     const std::u16string_view text = u"\uFEFF<?xml version='1.0' encoding='UTF-16'?><a>\u20AC\U0001F469</a>";
     std::string little, big;

@@ -32,7 +32,7 @@ std::vector<std::string> descriptionSeeds() {
 std::vector<std::string> xmlSeeds() {
     return {
         R"(<?xml version="1.0" encoding="UTF-8"?><!--c--><w:document xmlns:w="urn:w" xmlns:r="urn:r" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="urn:14" mc:Ignorable="w14"><w:body><w:p w14:id="1"><w:r><w:t xml:space="preserve"> a &amp; &#x20AC; </w:t><mc:AlternateContent><mc:Choice Requires="w14"><v xmlns="urn:v" r:id="rId1"><x/></v></mc:Choice></mc:AlternateContent></w:r></w:p><![CDATA[<raw>]]><?pi x?></w:body></w:document>)",
-        "<a b='1' c=\"2\">text<b xmlns='urn:b'/>\r\n</a>"};
+        "<a b='1' c=\"2\">text&#13;<b xmlns='urn:b'/>\r\n</a>"};
 }
 
 } // namespace fuzz
