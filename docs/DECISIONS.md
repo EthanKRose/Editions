@@ -96,3 +96,6 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-23 | Some borders are drawn plainer: Thick is one line, Double and Triple have equal lines and gaps, corners of patterns are not aligned | Few cases in the painter; nobody has missed them yet |
 | 2026-12-23 | A selection between two cells of a table acts on whole cells, and Delete empties them but leaves the table | What is changed must be what the screen shows as selected; Word does the same |
 | 2026-12-23 | With changes pending, text in a section whose own break is marked as deleted may show no header | Which headers a section has is not tracked. Taking the header over at once would make rejecting inexact. Look at it again in M6 |
+| 2026-12-23 | A reference to a page whose target is missing shows its saved text in the look of an error, or "Missing reference" | Nothing disappears without a sign |
+| 2026-12-23 | These page fields show their saved text: a target in a header or note, a switch we do not support, a locked or deleted field | A saved number is better than a wrong one |
+| 2026-12-23 | The space above the body counts as header and that below as footer, also where a page has none | So a double click there can start one (M3.9) |

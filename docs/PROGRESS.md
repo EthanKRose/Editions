@@ -1,7 +1,7 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, planned in `docs/plans/M3.md`. M2 is finished and tagged `m2`.
-**Current task:** M3.4, headers, footers and page numbers. M3.1 to M3.3 are written; the check of the last table fixes is running
+**Current task:** M3.5, images. M3.1 to M3.4 are written; the review of M3.4 is running
 **Last verified commit:** a244ada (end of M2; CI run 51338550660, all six jobs)
 **Next action:** go on with `docs/plans/M3.md` on the branch `m3-everyday-formatting`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
 
@@ -99,7 +99,10 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Known problems
 
-- In a table of 1,600 rows with fitted columns, the first key that changes all columns takes 22 ms; the others stay below 16 ms (p95 14.9).
+- In a table of 1,600 rows with fitted columns a key in the middle or at the end took 17 to 19 ms (p95, offscreen) at the end of M3.4, 14.9 before; whether that comes from headers is being checked.
+- A section that starts on an even or odd page starts on the next page; no empty page is put in.
+- A page number in a repeated header row of a table is that of the first page of the table.
+- In the sanitizer build, the random test of incremental layout leaves out the last versions of its longest documents (13 of 224); all other builds check them.
 - With tracking on, a section whose own break is marked as deleted can lose a header that only a tracked new break had brought, until the changes are accepted or rejected (header law, seeds 122415231 and 122419766). Decide in M6.
 - A pasted section often loses a header of its own; the paste reports it (SPEC 5.5).
 - One table row is one step of layout: in a cell of 10,000 paragraphs a key takes 0.1 s and opening it 0.7 s.
@@ -121,7 +124,6 @@ The milestone review confirmed 8 minor findings. All are fixed.
 - **M6:** Tracked paragraph marks and tracked changes of formatting are not painted yet.
 - **M5:** Not shown yet: restarts of note numbering.
 - **M4, compare with Word:** borders of table cells that say "none" beside a neighbour with a border; whether hidden list items count in the numbering (ours do), the size of small capitals, and that a paragraph mark counts in the height of the last line; the space between two paragraphs is the sum of both; rules of lines and pages that the spec did not give are listed in `docs/DECISIONS.md`, 2026-12-23.
-- **M3, moved from M2.6 (SPEC 7.8):** page number fields, together with headers and footers. Tests: `Page`, `NumPages`, `PageRef` with number formats; a missing target; a reference that grows from 9 to 10 and moves its own target; at most 5 passes; the shown numbers match the final pages; the document and `isModified()` are untouched. `computeDerivedData` does not carry `pageValues` over.
 - **M6:** In the `Final` view, a paragraph whose mark is deleted should be shown joined to the next one. Layout takes one paragraph at a time and does not do that; the view cannot be chosen before M6.
 - **M3:** The first command that changes properties of a table, row, cell or section must record them when tracking is on (SPEC 6.4). No such command exists yet; accepting and rejecting such records works.
 - **M6:** SPEC 6.4 lets the status bar say when a tracked deletion leaves a content control or unknown block in place. `deleteSelection` does not report that yet.

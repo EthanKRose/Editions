@@ -545,9 +545,9 @@ FlowResult flowBlock(const Block&, const BreakState& from, Region&, Emu y, FlowC
 
 **In M2** nothing nests on a page yet, so its items are a flat list of paragraphs and opaque boxes, `Builder::step()` places one of them, and a checkpoint holds the block ID, the text offset and the count of numbered notes before it. 
 
-**Since M3** a page has flat lists of fragments, cells and border lines, each at its place on the page; a cell names the cell around it. Painting and clicks so need no recursion; layout recurses, bounded by `DocumentLimits::blockNesting`. A table row is the unit of paging, of remembering and of comparing, and `BreakState` says for each cell where it goes on.
+**Since M3** a page has flat lists of fragments, cells and border lines, each at its place on the page; a cell names the cell around it. Painting and clicks so need no recursion; layout recurses, bounded by `DocumentLimits::blockNesting`. A table row is the unit of paging, of remembering and of comparing, and `BreakState` says for each cell where it goes on. Fragments, cells and border lines carry the `RegionKind` they are in: body, header or footer.
 
-**Page builder.** For each page: choose the section's page template; lay out header and footer into their regions (a tall header pushes the body down); create one body region per column; flow blocks region by region. A page is finished when its last region is full or a page or section break is reached.
+**Page builder.** For each page: choose the section's page template; lay out header and footer into their regions (a tall header pushes the body down, a tall footer up; the body keeps at least a third of the page, and what then does not fit of a header or footer is cut off, `Region::isCut`); create one body region per column; flow blocks region by region. A page is finished when its last region is full or a page or section break is reached.
 
 **Progress rule.** Each new empty page places at least one line, row part, or object, even if it overflows. Repeated header rows and carried notes do not count as progress for a table row (7.7). Hence every document ends in finitely many pages.
 
@@ -606,12 +606,16 @@ Page numbers can change text width, which can change pagination.
 1. Lay out with the values from the previous layout (after import: the cached results).
 2. Compute new values from the result. If all displayed values are equal, stop.
 3. Otherwise mark the paragraphs with changed values as dirty and repeat from the first of them.
-4. From pass 3 on, each page-dependent field is given a width that never shrinks: the maximum so far.
-5. After 5 passes, stop. The numbers shown are always computed from the final page positions; only their reserved width can then be slightly wrong.
+4. From pass 3 on, each page-dependent field is given a width that never shrinks, the maximum so far, and no line breaks inside it.
+5. After 5 passes, stop, and correct the numbers once in the room they have. They are always those of the final pages; only their reserved width can then be slightly wrong.
+
+The UI thread does the first pass with the last known numbers, after opening those saved in the file; the worker does the others. `nextDerivedData(document, before)` carries `pageValues` over, `computeDerivedData` does not. The document does not change: no transaction, no undo step.
 
 A document can have two stable results: a reference that says 9 keeps its target on page 9, and one that says 10 pushes it to page 10. Either is valid; which one appears depends on the starting values.
 
 Header and footer fields are handled per page: headers are laid out per (story, page number, page count). A changed page count only touches pages that show it.
+
+**Geometry.** A story shows on many pages, so `caretRect`, `selectionRects` and `moveCaret` take the page the person is at and answer for the nearest page that shows the story. `hitTest(page, point, region)` looks in one region; `areaAt(page, point)` says which region, section, `PagePart` and story a point is in. Text that is cut off has no caret.
 
 ### 7.9 Incremental layout
 
