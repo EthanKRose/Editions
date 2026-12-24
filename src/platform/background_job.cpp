@@ -1,0 +1,25 @@
+#include "platform/background_job.h"
+
+#include <utility>
+
+namespace de {
+
+void BackgroundJob::start(Work work, std::function<void()> done) {
+    done_ = std::move(done);
+    connect(
+        this, &BackgroundJob::finished, this,
+        [this] {
+            thread_.join();
+            std::exchange(done_, {})(); // it may start the next one
+        },
+        static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+    thread_ = std::jthread([this, work = std::move(work)](const std::stop_token& stop) {
+        try {
+            work(stop);
+        } catch (...) { // NOLINT(bugprone-empty-catch): `done` sees that there is no result
+        }
+        Q_EMIT finished(QPrivateSignal());
+    });
+}
+
+} // namespace de

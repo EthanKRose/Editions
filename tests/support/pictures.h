@@ -59,7 +59,7 @@ inline std::uint32_t crcOf(const Bytes& bytes, std::size_t from, std::size_t to)
     for (std::size_t i = from; i < to; ++i) {
         crc ^= std::to_integer<std::uint32_t>(bytes[i]);
         for (int bit = 0; bit < 8; ++bit)
-            crc = (crc >> 1) ^ ((crc & 1) != 0 ? 0xEDB88320U : 0U);
+            crc = (crc >> 1U) ^ ((crc & 1U) != 0 ? 0xEDB88320U : 0U);
     }
     return ~crc;
 }

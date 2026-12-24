@@ -6,6 +6,7 @@
 #include "core/edit/editor.h"
 #include "layout/geometry.h"
 #include "layout/layout_state.h"
+#include "platform/image_store.h"
 #include "platform/page_painter.h"
 
 #include <QAbstractScrollArea>
@@ -120,6 +121,7 @@ private:
         double scale = 0; // device pixels for a point
         QRect part;       // what the picture has, in device pixels from the corner of the page
         QPixmap pixmap;
+        bool isOld = false; // something came for it that is not in it
     };
     struct Place { // on a page or beside it
         std::size_t page = 0;
@@ -144,11 +146,16 @@ private:
     bool arrange(); // the pages and the scroll bars; false if all pages are where they were
     void viewMoved();
     void showLayout(std::size_t first, std::size_t last); // these pages are new
-    std::optional<Rect> refresh(std::size_t page);        // the picture; returns what changed on the page
+    // The picture; returns what changed on the page. `isAhead`: nobody sees it yet.
+    std::optional<Rect> refresh(std::size_t page, bool isAhead = false);
+    // The picture begins at `from`, in device pixels from the corner of the page. The area is in logical
+    // pixels from there.
+    void draw(QPixmap& pixmap, QPoint from, const PageLayout& page, const QRectF& area, bool isAhead = false);
     // Whether the picture of the page is mostly dark there, in the viewport. Looks at a few pixels only.
     bool isDark(std::size_t page, const QRectF& area) const;
     void shade(QPainter& painter, std::size_t page, const std::vector<PageRect>& rects, const QColor& color);
     void drawPage(QPainter& painter, const PageLayout& page, const QRectF& area);
+    void showImage(const Blob& blob); // it is ready
 
     QRect caretArea() const; // empty if it is nowhere
     void updateCaret();      // draws it again soon
@@ -204,6 +211,7 @@ private:
     bool isResetting_ = false; // what the input method sends now is not wanted
 
     PagePainter painter_;
+    ImageStore images_;
     double zoom_ = 1;
     std::vector<QRectF> places_; // of the pages, from the top of the document and the middle of its width
     std::map<std::size_t, Picture> pictures_;

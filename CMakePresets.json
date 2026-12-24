@@ -76,6 +76,7 @@
       "configurePreset": "tsan",
       "targets": [
         "layout_controller_test",
+        "image_store_test",
         "de_layout_tests",
         "data_race"
       ],
@@ -133,7 +134,7 @@
       },
       "filter": {
         "include": {
-          "name": "^ui: layout: |^layout: two threads |^sanitizer"
+          "name": "^ui: layout: |^layout: two threads |^platform: store of |^sanitizer"
         }
       },
       "execution": {

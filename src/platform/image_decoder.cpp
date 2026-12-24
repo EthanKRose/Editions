@@ -36,7 +36,7 @@ bool hasAt(Bytes bytes, std::size_t at, std::string_view text) {
 std::uint32_t numberAt(Bytes bytes, std::size_t at, std::size_t length, bool isBig) {
     std::uint32_t result = 0;
     for (std::size_t i = 0; i < length; ++i)
-        result = (result << 8) | std::to_integer<std::uint32_t>(bytes[at + (isBig ? i : length - 1 - i)]);
+        result = (result << 8U) | std::to_integer<std::uint32_t>(bytes[at + (isBig ? i : length - 1 - i)]);
     return result;
 }
 
@@ -110,7 +110,7 @@ const Format* formatOf(Bytes bytes) {
 void prepare(QImageReader& reader) {
     // For headers that say less than the decoder finds. As much as the largest picture takes with 16 bits.
     static const bool isLimited = [] {
-        QImageReader::setAllocationLimit(static_cast<int>(mostPixels * 8 / (1024 * 1024)) + 1);
+        QImageReader::setAllocationLimit(static_cast<int>(mostPixels * 8 / 1'048'576) + 1);
         return true;
     }();
     static_cast<void>(isLimited);
@@ -167,7 +167,10 @@ Result<ImageInfo> readImageInfo(Bytes bytes) {
     const Format* format = formatOf(bytes);
     if (!format)
         return noPicture("not a picture of a known format");
-    Source source(bytes, {});
+    // To count the pictures of a GIF, Qt reads all of it, if it gets it.
+    constexpr std::size_t enough = std::size_t{1024} * 1024;
+    const bool isGif = std::string_view(format->key) == "gif";
+    Source source(isGif ? bytes.first(std::min(bytes.size(), enough)) : bytes, {});
     QImageReader reader(&source, format->key);
     prepare(reader);
     QSize size = reader.size();
@@ -211,7 +214,9 @@ QImage decodeImage(Bytes bytes, QSize atMost, const std::stop_token& stop) {
 
 std::vector<std::byte> toPng(const QImage& image, const std::stop_token& stop) {
     Target target(stop);
-    if (!QImageWriter(&target, "png").write(image))
+    QImageWriter writer(&target, "png");
+    writer.setQuality(75); // which here is the time to pack it: a photo is 20% larger, and ready in a fifth
+    if (!writer.write(image))
         return {};
     return std::move(target.bytes);
 }

@@ -3,6 +3,7 @@
 #include "layout/run_font.h"
 #include "platform/box_painter.h"
 #include "platform/changed_area.h"
+#include "platform/image_painter.h"
 #include "platform/page_painter_known.h"
 
 #include <QColor>
@@ -28,13 +29,14 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace de {
 
 namespace {
 
-constexpr QRgb boxFill = 0xFFE6E6E6, boxFrame = 0xFFA0A0A0, errorColor = 0xFFC00000;
+constexpr QRgb errorColor = 0xFFC00000;
 QColor colorOf(Highlight highlight) {
     switch (highlight) {
     case Highlight::None:
@@ -231,7 +233,7 @@ private:
                     fill(each.left, textTop_, each.right, textBottom_,
                          marked.isValid() ? marked : colorOf(each.look->props->shading.value_or(Shading())));
                 }
-                drawBox(part);
+                drawObject(part);
                 continue;
             }
             drawGlyphs(part, stretches);
@@ -645,11 +647,12 @@ private:
         }
     }
 
-    // The grey box for an image or opaque content.
-    void drawBox(const LinePart& part) {
+    // A picture, or the grey box for opaque content.
+    void drawObject(const LinePart& part) {
         if (part.kind != LinePart::Kind::Object)
             return;
         double top = baseline_ - toPoints(part.height), bottom = baseline_;
+        const Image* image = nullptr;
         if (fragment_->content) {
             const std::vector<InlineItem>& items = fragment_->content->items;
             const auto item = std::ranges::lower_bound(items, part.begin, {}, &InlineItem::offset);
@@ -659,13 +662,18 @@ private:
                 top = textTop_;
                 bottom = textBottom_;
             }
+            if (const auto* found = std::get_if<Ref<Image>>(&item->object))
+                image = found->get();
         }
-        const double left = toPoints(left_ + part.x), right = left + toPoints(part.width);
-        const QColor frame = QColor::fromRgb(boxFrame);
-        fill(left, top, right, bottom, frame);
-        const double edge = std::max(0.5, pixel_);
-        if (right - left > 2 * edge && bottom - top > 2 * edge)
-            fill(left + edge, top + edge, right - edge, bottom - edge, QColor::fromRgb(boxFill));
+        const QRectF box(toPoints(left_ + part.x), top, toPoints(part.width), bottom - top);
+        if (!image) {
+            drawGreyBox(painter_, box, pixel_);
+            return;
+        }
+        // One that does not show need not be decoded. Its pixels can reach a little out of its place.
+        const double over = 2 * pixel_;
+        if (!options_.area || inPoints(*options_.area).intersects(box.adjusted(-over, -over, over, over)))
+            drawImage(painter_, box, *image, options_.images, pixel_);
     }
 
     QPainter& painter_;

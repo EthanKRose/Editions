@@ -1,5 +1,7 @@
 #include "app/page_canvas.h"
 
+#include "platform/placed_images.h"
+
 #include <QColor>
 #include <QGuiApplication>
 #include <QImage>
@@ -47,10 +49,11 @@ PageCanvas::PageCanvas(DocumentSession& session, QWidget* parent)
     connect(&neighbours_, &QTimer::timeout, this, [this] {
         const auto [first, last] = visiblePages();
         if (first > 0)
-            refresh(first - 1);
+            refresh(first - 1, true);
         if (last < places_.size())
-            refresh(last);
+            refresh(last, true);
     });
+    connect(&images_, &ImageStore::imageReady, this, &PageCanvas::showImage);
     gesture_.setSingleShot(true);
     gesture_.setInterval(std::chrono::milliseconds{150});
     connect(&gesture_, &QTimer::timeout, this, [this] {
@@ -221,28 +224,31 @@ std::size_t PageCanvas::pictureBytes() const {
     return result;
 }
 
-std::optional<Rect> PageCanvas::refresh(std::size_t index) {
+void PageCanvas::draw(QPixmap& pixmap, QPoint from, const PageLayout& page, const QRectF& area,
+                      bool isAhead) {
+    images_.beginPaint(isAhead);
+    QPainter painter(&pixmap);
+    painter.translate(-from.toPointF() / devicePixelRatioF());
+    drawPage(painter, page, area);
+}
+
+std::optional<Rect> PageCanvas::refresh(std::size_t index, bool isAhead) {
     const Ref<PageLayout>& page = session_.layout().pages()[index];
     Picture& picture = pictures_[index];
     const double pixels = devicePixelRatioF();
     const double exact = scale() * pixels;
     const QPointF corner = pageRect(index).topLeft();
-    // Begins at a place in device pixels from the corner of the page.
-    const auto draw = [&](QPixmap& pixmap, QPoint from, const QRectF& area) {
-        QPainter painter(&pixmap);
-        painter.translate(-from.toPointF() / pixels);
-        drawPage(painter, *page, area);
-    };
 
     std::optional<Rect> changed = Rect{0, 0, page->width, page->height};
-    if (picture.page && picture.scale == exact && picture.page->width == page->width &&
+    if (picture.page && !picture.isOld && picture.scale == exact && picture.page->width == page->width &&
         picture.page->height == page->height) {
         const Ref<PageLayout> before = std::exchange(picture.page, page);
         changed = before == page ? std::nullopt : changedArea(*before, *page);
         if (changed && !picture.pixmap.isNull())
-            draw(picture.pixmap, picture.part.topLeft(), toViewport(index, *changed).translated(-corner));
+            draw(picture.pixmap, picture.part.topLeft(), *page,
+                 toViewport(index, *changed).translated(-corner), isAhead);
     } else {
-        picture = {page, exact, {}, {}};
+        picture = {page, exact, {}, {}, false};
     }
 
     const QRect whole(QPoint(), (places_[index].size() * pixels).toSize());
@@ -257,8 +263,8 @@ std::optional<Rect> PageCanvas::refresh(std::size_t index) {
         QPainter(&next).drawPixmap((picture.part.topLeft() - part.topLeft()).toPointF() / pixels,
                                    picture.pixmap);
     for (const QRect& missing : QRegion(part) - picture.part)
-        draw(next, part.topLeft(),
-             QRectF(missing.topLeft().toPointF() / pixels, missing.size().toSizeF() / pixels));
+        draw(next, part.topLeft(), *page,
+             QRectF(missing.topLeft().toPointF() / pixels, missing.size().toSizeF() / pixels), isAhead);
     picture.part = part;
     picture.pixmap = std::move(next);
     return changed;
@@ -273,9 +279,28 @@ void PageCanvas::drawPage(QPainter& painter, const PageLayout& page, const QRect
     painter.fillRect(whole, Qt::white);
     painter.scale(scale(), scale());
     const auto length = [this](double value) { return fromPoints(value / scale()); };
-    painter_.paint(
-        painter, page,
-        {Rect{length(whole.x()), length(whole.y()), length(whole.width()), length(whole.height())}});
+    painter_.paint(painter, page,
+                   {Rect{length(whole.x()), length(whole.y()), length(whole.width()), length(whole.height())},
+                    &images_});
+}
+
+void PageCanvas::showImage(const Blob& blob) {
+    for (auto& [index, picture] : pictures_) {
+        if (picture.pixmap.isNull() || index >= places_.size())
+            continue;
+        if (picture.scale != scale() * devicePixelRatioF()) { // a zoom gesture, which ends with a new one
+            picture.isOld = true;
+            continue;
+        }
+        for (const PlacedImage& each : placedImages(*picture.page))
+            if (each.image->blob == blob) {
+                const double over = 2 / devicePixelRatioF(); // it begins at a whole pixel
+                const QRectF area = toViewport(index, each.rect).adjusted(-over, -over, over, over);
+                draw(picture.pixmap, picture.part.topLeft(), *picture.page,
+                     area.translated(-pageRect(index).topLeft()));
+                viewport()->update(area.toAlignedRect());
+            }
+    }
 }
 
 bool PageCanvas::isDark(std::size_t page, const QRectF& area) const {
@@ -443,7 +468,7 @@ void PageCanvas::paintEvent(QPaintEvent* event) {
             continue;
         const auto known = pictures_.find(page);
         if (gesture_.isActive() && known != pictures_.end() && !known->second.pixmap.isNull()) {
-            const auto& [layout, before, part, pixmap] = known->second;
+            const auto& [layout, before, part, pixmap, isOld] = known->second;
             const double larger = scale() / before; // logical pixels now for a device pixel then
             painter.fillRect(place, Qt::white);     // a picture of a part may not reach everywhere
             painter.setRenderHint(QPainter::SmoothPixmapTransform);

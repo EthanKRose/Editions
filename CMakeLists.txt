@@ -135,7 +135,7 @@ if(BUILD_TESTING)
     catch_discover_tests(de_layout_tests TEST_PREFIX "layout: " PROPERTIES TIMEOUT 300)
 
     add_executable(de_platform_tests tests/platform/geometry_test.cpp tests/platform/image_decoder_test.cpp
-        tests/platform/lines_test.cpp tests/platform/main.cpp tests/platform/page_painter_test.cpp
+        tests/platform/image_painter_test.cpp tests/platform/lines_test.cpp tests/platform/main.cpp tests/platform/page_painter_test.cpp
         tests/platform/table_painter_test.cpp
         tests/platform/shaping_hostile_test.cpp tests/platform/shaping_paths_test.cpp
         tests/platform/shaping_test.cpp tests/support/golden.cpp)
@@ -146,6 +146,13 @@ if(BUILD_TESTING)
     de_set_warnings(de_platform_tests)
     # The debug run on Windows takes up to 110 s for 100,000 letters that change direction; quadratic time takes hours.
     catch_discover_tests(de_platform_tests TEST_PREFIX "platform: " PROPERTIES TIMEOUT 400)
+
+    # Apart from the others, for the thread sanitizer.
+    add_executable(image_store_test tests/platform/image_store_test.cpp)
+    target_include_directories(image_store_test PRIVATE tests)
+    target_link_libraries(image_store_test PRIVATE de_platform Qt6::Gui Catch2::Catch2)
+    de_set_warnings(image_store_test)
+    catch_discover_tests(image_store_test TEST_PREFIX "platform: store of " PROPERTIES TIMEOUT 300)
     if(APPLE)  # offscreen draws with CoreText there; Linux and offscreen on Windows with FreeType
         add_test(NAME platform_freetype COMMAND de_platform_tests "paint: *")
         set_tests_properties(platform_freetype PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=cocoa:fontengine=freetype)
@@ -212,7 +219,7 @@ if(BUILD_TESTING)
     de_set_warnings(layout_controller_test)
     catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
 
-    foreach(name IN ITEMS main_window page_canvas editing input_method clipboard)
+    foreach(name IN ITEMS main_window page_canvas editing input_method clipboard images)
         add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h tests/ui/editing.h)
         target_include_directories(${name}_test PRIVATE tests)
         target_link_libraries(${name}_test PRIVATE de_app de_platform Qt6::Widgets Qt6::Test)
@@ -244,7 +251,7 @@ if(BUILD_TESTING)
     set_tests_properties(${ui_tests} ui_editions_starts
         PROPERTIES ENVIRONMENT "${ui_test_environment}" RUN_SERIAL ON)  # their timers dislike a loaded machine
     # Windows often scales by 150%, and then widgets can begin between two pixels.
-    foreach(name IN ITEMS page_canvas editing)
+    foreach(name IN ITEMS page_canvas editing images)
         add_test(NAME ui_${name}_at_150 COMMAND ${name}_test)
         set_tests_properties(ui_${name}_at_150
             PROPERTIES ENVIRONMENT "${ui_test_environment};QT_SCALE_FACTOR=1.5" RUN_SERIAL ON)

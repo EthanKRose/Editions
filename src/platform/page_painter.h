@@ -9,6 +9,8 @@ class QPainter;
 
 namespace de {
 
+class ImageSource;
+
 // The variable of the environment with the size in device pixels up to which Qt draws letters from images
 // that it keeps. Larger ones are outlines, which take 100 times as long. Without it that is 64, which 12
 // points reach at 200% on a Retina screen. Qt reads it once, so set it before the first text is drawn. Only
@@ -17,6 +19,7 @@ inline constexpr const char* largestGlyphImage = "QT_MAX_CACHED_GLYPH_SIZE";
 
 struct PaintOptions {
     std::optional<Rect> area = {}; // of the page: draw only the lines that can show in it, and clip to it
+    ImageSource* images = nullptr; // for the pictures; without one they are grey boxes
 };
 
 // Where the pictures of two versions of a page can differ, as wide as the page: the paragraphs that changed
@@ -25,7 +28,8 @@ struct PaintOptions {
 std::optional<Rect> changedArea(const PageLayout& before, const PageLayout& after);
 
 // Draws the content of pages on any QPainter: borders and shading of paragraphs, text, lines and marks on it,
-// labels, tab leaders, bar tabs, and grey boxes for images and opaque content. The paper, the caret and the
+// labels, tab leaders, bar tabs, pictures, and grey boxes for opaque content and for pictures that are not
+// there yet or cannot be shown. The paper, the caret and the
 // selection are up to the caller.
 //
 // The painter's unit is one point, from the top left corner of the page, so the caller sets the zoom with
