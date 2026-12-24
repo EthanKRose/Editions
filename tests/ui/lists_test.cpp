@@ -124,9 +124,9 @@ private slots:
         press(window, Qt::Key_Backtab, Qt::ShiftModifier);
         press(window, Qt::Key_Backtab, Qt::ShiftModifier); // there is none before
         QCOMPARE(selection(window), allOf(window, 1));
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < 3; ++i)
             press(window, Qt::Key_Tab);
-        QCOMPARE(selection(window), allOf(window, 4)); // a new row comes with M3.8
+        QCOMPARE(selection(window), allOf(window, 4)); // tables_test.cpp has what comes after the last one
         QVERIFY(window.session().editor().document() == before);
     }
 

@@ -63,6 +63,9 @@ private:
     void addText();       // characters,
     void addParagraphs(); // paragraphs and lists,
     void addPictures();   // and a picture
+    void addTables();     // the menu Table
+    void askForNewTable();
+    void askForTable();
     void askForFont();
     void askForParagraph();
     void askForStyles();
@@ -76,6 +79,7 @@ private:
     DocumentSession& session_;
     PageCanvas& canvas_;
     bool canPaste_ = false, canPastePlain_ = false;
+    bool isInTable_ = false; // the selection
     std::vector<Entry> entries_;
     std::vector<Choice> choices_;
     LookReader look_;

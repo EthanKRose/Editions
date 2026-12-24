@@ -3,6 +3,7 @@
 #include "core/commands/draft.h"
 #include "core/commands/table_grid.h"
 #include "core/edit/block_path.h"
+#include "core/model/walk.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -38,6 +39,14 @@ template <class Change> Ref<Row> withCells(const Ref<Row>& row, const Change& ch
     Row result = *row;
     result.cells = std::move(cells);
     return std::make_shared<const Row>(std::move(result));
+}
+
+// The cell, or the first one of the merge that hides it.
+const Ref<Cell>& shownCell(const std::vector<Ref<Row>>& rows, std::size_t row, std::size_t cell) {
+    const std::size_t first = mergedRows(rows, row, cell).first;
+    const std::vector<Place> places = placesOf(*rows[first]);
+    const auto same = std::ranges::find(places, placesOf(*rows[row])[cell]);
+    return rows[first]->cells[static_cast<std::size_t>(same - places.begin())];
 }
 
 } // namespace
@@ -142,6 +151,34 @@ std::optional<TableArea> touchedArea(const Document& document, const Selection& 
         return result;
     }
     return {};
+}
+
+std::optional<Selection> selectionOver(const TableArea& area) {
+    const std::vector<Ref<Row>>& rows = area.table->rows;
+    using Index = std::pair<std::size_t, std::size_t>; // of a row and of a cell in it
+    std::optional<Index> first, last;
+    for (std::size_t i = area.firstRow; i < area.endRow; ++i) {
+        const std::vector<Place> places = placesOf(*rows[i]);
+        for (std::size_t j = 0; j < places.size(); ++j) {
+            if (places[j].column >= area.endColumn || places[j].end() <= area.firstColumn)
+                continue;
+            last = Index(i, j);
+            first = first ? first : last;
+        }
+    }
+    if (!first || !last)
+        return {};
+    const auto endsOf = [&rows](const Index& at) {
+        std::pair<const Paragraph*, const Paragraph*> ends; // every cell has one
+        walk(shownCell(rows, at.first, at.second)->children,
+             [&ends](BlockId /*id*/, const Paragraph* paragraph) {
+                 ends.first = ends.first ? ends.first : paragraph;
+                 ends.second = paragraph ? paragraph : ends.second;
+             });
+        return ends;
+    };
+    const Paragraph& end = *endsOf(*last).second;
+    return Selection{{endsOf(*first).first->id, 0}, {end.id, static_cast<std::uint32_t>(end.text.size())}};
 }
 
 std::optional<SelectedCells> selectedCells(const Document& document, const Selection& selection) {

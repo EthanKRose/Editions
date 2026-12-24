@@ -1,3 +1,4 @@
+#include "core/commands/cell_borders.h"
 #include "core/commands/images.h"
 #include "core/commands/sections.h"
 #include "core/commands/styles.h"
@@ -51,6 +52,18 @@ void formatCells(Session& session, const Choices& choices) {
     const auto& [name, patch] = patches.at(choices.pick(2, patches.size()));
     session.note(name);
     session.run(applyCellProps(session.editor.context(), patch));
+}
+
+void drawBorders(Session& session, const Choices& choices) {
+    selectInTable(session, choices);
+    AreaBorders borders;
+    const Border line{choices.pick(2, 3) == 0 ? BorderStyle::None : BorderStyle::Double, 8, 0, {}};
+    const std::size_t which = choices.pick(1, 3);
+    if (which != 1)
+        borders.top = borders.bottom = borders.start = borders.end = line;
+    if (which != 0)
+        borders.insideH = borders.insideV = line;
+    session.run(applyBorders(session.editor.context(), borders));
 }
 
 // Not tracked, unlike the rest of a table's formatting: rejecting never touches widths.
@@ -292,14 +305,14 @@ void describeImage(Session& session, const Choices& choices) {
 
 std::vector<EditCommand> layoutCommands() {
     return {{"format a table", 3, formatTable},     {"format rows", 3, formatRows},
-            {"format cells", 3, formatCells},       {"table width", 3, resizeTable},
-            {"column widths", 3, dragColumns},      {"format sections", 3, formatSections},
-            {"page break", 3, breakPage},           {"section break", 3, breakSection},
-            {"edit a header", 3, editHeader},       {"link a header", 4, linkHeader},
-            {"even pages", 2, switchEvenPages},     {"create a style", 3, addStyle},
-            {"change a style", 3, alterStyle},      {"delete a style", 4, removeStyle},
-            {"insert an image", 3, addImage},       {"resize an image", 3, scaleImage},
-            {"describe an image", 3, describeImage}};
+            {"format cells", 3, formatCells},       {"draw borders", 3, drawBorders},
+            {"table width", 3, resizeTable},        {"column widths", 3, dragColumns},
+            {"format sections", 3, formatSections}, {"page break", 3, breakPage},
+            {"section break", 3, breakSection},     {"edit a header", 3, editHeader},
+            {"link a header", 4, linkHeader},       {"even pages", 2, switchEvenPages},
+            {"create a style", 3, addStyle},        {"change a style", 3, alterStyle},
+            {"delete a style", 4, removeStyle},     {"insert an image", 3, addImage},
+            {"resize an image", 3, scaleImage},     {"describe an image", 3, describeImage}};
 }
 
 } // namespace de::test::property

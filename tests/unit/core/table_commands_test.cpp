@@ -113,6 +113,23 @@ TEST_CASE("a selection touches all rows and columns of the cells at its ends, an
     CHECK(areaOf(u"_a b / ^c [d / ]e f") == "1-3, 0-2");
 }
 
+TEST_CASE("the selection over an area touches that area, from cells that show") {
+    const auto over = [](std::u16string_view text, std::size_t firstRow, std::size_t endRow,
+                         std::size_t firstColumn, std::size_t endColumn) {
+        tables::Case start = tables::parse(text);
+        const Ref<Table>& table = std::get<Ref<Table>>(body(start.document).at(1));
+        const std::optional<Selection> made =
+            selectionOver({table, firstRow, endRow, firstColumn, endColumn});
+        return made ? tables::print(start.document, *made) : "none";
+    };
+    CHECK(over(u"a b c / d e f", 1, 2, 0, 3) == "a b c / [d e ]f");
+    CHECK(over(u"a b c / d e f", 0, 2, 1, 2) == "a [b c / d ]e f");
+    CHECK(over(u"a- b / c d- / e f g", 0, 3, 1, 2) == "[a- b / c d- / e ]f g");
+    CHECK(over(u"a _b / c ^d", 1, 2, 0, 2) == "a ]_b / [c ^d");     // the end of the merged cell
+    CHECK(over(u". a b / c d .", 0, 2, 0, 1) == ". a b / []c d ."); // the only cell there
+    CHECK(over(u". a b / c d .", 0, 1, 0, 1) == "none");
+}
+
 TEST_CASE("without a table around both ends nothing is touched, and nothing is done") {
     for (const std::u16string_view text :
          {u"{a^} T({b}) {}", u"{a[} T({b]}) {}", u"T({a[}) T({b]}) {}", u"{[a} T({b}) {c]}"}) {

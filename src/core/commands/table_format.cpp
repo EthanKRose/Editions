@@ -115,6 +115,7 @@ Result<Transaction> setColumnWidths(const EditContext& context, const std::vecto
         withColumns(table, {ColumnChange::Kind::Delete, 0, 0}, widths, before, after, context.ids);
     TableProps props = *table.props;
     props.width = inProportion(props.width, before.total(), after.total());
+    props.fixedLayout = true; // else its content would have the last word
     Transaction result = withRows(context, table, changed.rows);
     if (widths != table.grid || props != *table.props)
         result.steps.insert(
@@ -125,6 +126,31 @@ Result<Transaction> setColumnWidths(const EditContext& context, const std::vecto
         return Transaction{};
     result.selectionAfter = context.selection;
     result.label = UndoLabel::ColumnWidths;
+    return result;
+}
+
+std::vector<Emu> leastColumnWidths(const Document& document, const Table& table) {
+    constexpr Emu forText = fromPoints(5); // as layout leaves at least
+    std::vector<Emu> result(table.grid.size(), forText);
+    StyleResolver resolver;
+    for (std::size_t i = 0; i < table.rows.size(); ++i) {
+        const Row& row = *table.rows[i];
+        TablePlace place{table.props, static_cast<std::uint32_t>(i),
+                         static_cast<std::uint32_t>(table.rows.size()), 0,
+                         static_cast<std::uint32_t>(row.cells.size())};
+        const std::vector<Place> places = placesOf(row);
+        for (; place.column < place.columns; ++place.column) {
+            const Place& at = places[place.column];
+            if (at.span != 1 || at.column >= result.size())
+                continue;
+            const CellProps cell = resolver.cell(document, row.cells[place.column]->props, place);
+            const auto padding = [](const std::optional<Emu>& side) {
+                return std::clamp<Emu>(side.value_or(0), 0, fromPoints(1584)); // no page is wider
+            };
+            Emu& least = result[static_cast<std::size_t>(at.column)];
+            least = std::max(least, padding(cell.marginStart) + padding(cell.marginEnd) + forText);
+        }
+    }
     return result;
 }
 

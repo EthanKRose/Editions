@@ -90,7 +90,8 @@ public:
     // Changes the document, as one undo step or as a part of the typing before, and shows the caret, which
     // then stands beside that character. If that is refused, it says so in message().
     using Command = std::function<Result<Transaction>(const EditContext&)>;
-    bool run(const Command& command, Affinity caret = Affinity::After); // false if it is refused
+    // Returns false if it is refused. `isShown`: scroll to the caret if need be.
+    bool run(const Command& command, Affinity caret = Affinity::After, bool isShown = true);
     void undo();
     void redo();
     void selectAll(); // without scrolling
@@ -114,6 +115,9 @@ public:
     std::size_t markedCount();                // how many places are marked there
     bool selectMatch(const TextMatch& match); // and shows it; false if it is on no page
     void typeTab(bool isBack);                // or what else the key means at this place
+    // What the selection touches of a table: its whole rows or columns, or all of the table.
+    enum class TablePart : std::uint8_t { Rows, Columns, Table };
+    void selectInTable(TablePart part);
     Caret caret() const { return {session_.editor().selection().head, affinity_}; }
     // Whether an input method has text that is not in the document yet.
     bool isComposing() const { return composition_.has_value(); }
@@ -260,6 +264,36 @@ private:
     void finishResizing();
     void drawPictureFrame(QPainter& painter);
 
+    void addRow();
+    void insertTab(); // the character
+
+    // Tables, in page_canvas_tables.cpp.
+    struct CellBeside { // that the pointer is left of or above, close to it and in no cell
+        CellBox cell;
+        TablePart part = TablePart::Rows;
+    };
+    struct ColumnBorder { // on a page
+        std::size_t page = 0;
+        Ref<Table> table;
+        std::size_t index = 0; // from 1: that at the end of so many columns
+        bool isRightToLeft = false;
+        Emu x = 0;
+    };
+    struct Pulling { // at the border of a column; the document waits until it is let go
+        ColumnBorder border;
+        QPointF from;            // in the viewport
+        Emu moved = 0;           // in the direction of the table
+        std::vector<Emu> widths; // of all columns as they are
+        Emu least = 0, most = 0; // of `moved`
+    };
+    std::optional<CellBeside> cellBesidePointer(QPointF at) const;
+    bool selectBesidePointer(QPointF at); // false if there is no table
+    std::optional<ColumnBorder> columnBorderAt(QPointF at) const;
+    bool startPulling(QPointF at); // false if there is no border
+    void pullTo(QPointF at);
+    void finishPulling();
+    void drawPulling(QPainter& painter);
+
     // What is selected at once: with the mouse, by one, two or three clicks.
     enum class Unit : std::uint8_t { Character, Word, Paragraph };
     void select(Position anchor, Caret head, bool isScrolling = true);
@@ -280,6 +314,7 @@ private:
     std::vector<PageRect> selected_;  // on the visible pages
     std::optional<PageRect> picture_; // the same: one that is selected as an object
     std::optional<Resizing> resizing_;
+    std::optional<Pulling> pulling_;
     bool isCaretOn_ = true;
     QTimer blink_;
 

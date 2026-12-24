@@ -1,0 +1,540 @@
+#include "app/table_dialog.h"
+#include "app/table_size.h"
+#include "ui/controls.h"
+
+#include <QAccessible>
+#include <QCursor>
+#include <QMenu>
+#include <QSpinBox>
+#include <QToolButton>
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace de;
+using namespace de::test;
+
+namespace {
+
+TableProps bare() {
+    TableProps props;
+    props.fixedLayout = true;
+    props.marginTop = props.marginBottom = props.marginStart = props.marginEnd = 0;
+    return props;
+}
+TableProps ruled() {
+    TableProps props = bare();
+    props.borderTop = props.borderBottom = props.borderStart = props.borderEnd = props.borderInsideH =
+        props.borderInsideV = Border{BorderStyle::Single, 8, 0, {}};
+    return props;
+}
+
+// Three rows of three cells with the letters from a to i, 30 points wide each, between two paragraphs, at
+// (10, 20) of a page of 120 by 70 points. The paragraphs have the indexes 0 to 10.
+Document withTable(TableProps props = ruled()) {
+    std::vector<Row> rows;
+    for (const char16_t first : {u'a', u'd', u'g'}) {
+        const auto letter = [first](int more) {
+            return cell(p(std::u16string(1, static_cast<char16_t>(first + more))));
+        };
+        rows.push_back(row(letter(0), letter(1), letter(2)));
+    }
+    Table made = table(rows[0], rows[1], rows[2]);
+    made.props = ref(std::move(props));
+    made.grid.assign(3, pt(30));
+    return withBody(pages(p()), Numberer(1).list(blocks(p(u"before"), made, p(u"after"))));
+}
+TableProps rightToLeft() {
+    TableProps props = ruled();
+    props.rightToLeft = true;
+    return props;
+}
+
+const Table& tableIn(MainWindow& window) {
+    for (const Block& each : body(window.session().editor().document()))
+        if (const auto* found = std::get_if<Ref<Table>>(&each))
+            return **found;
+    qFatal("no table");
+}
+std::size_t rowsIn(MainWindow& window) { return tableIn(window).rows.size(); }
+std::size_t columnsIn(MainWindow& window) { return tableIn(window).grid.size(); }
+
+// In points, rounded to half ones: a pixel is less at every zoom that is tried.
+std::vector<double> widthsIn(MainWindow& window) {
+    std::vector<double> result;
+    for (const Emu width : tableIn(window).grid)
+        result.push_back(std::round(toPoints(width) * 2) / 2);
+    return result;
+}
+
+void put(MainWindow& window, std::size_t index, std::uint32_t offset = 0) {
+    const BlockId id = paragraph(window, index)->id;
+    select(window, {id, offset}, {id, offset});
+}
+Selection allOf(MainWindow& window, std::size_t from, std::size_t to) {
+    const Ref<Paragraph> first = paragraph(window, from), last = paragraph(window, to);
+    return {{first->id, 0}, {last->id, static_cast<std::uint32_t>(last->text.size())}};
+}
+
+// 0 if it is text.
+std::size_t cellsSelected(MainWindow& window) {
+    const auto cells = selectedCells(window.session().editor().document(), selection(window));
+    return cells ? cells->cells.size() : 0;
+}
+
+const CellBox& boxOf(MainWindow& window, std::uint32_t row, std::uint32_t column) {
+    for (const CellBox& box : window.session().layout().state().pages[0]->cells)
+        if (box.row == row && box.column == column)
+            return box;
+    qFatal("no such cell");
+}
+QRectF areaOf(MainWindow& window, std::uint32_t row, std::uint32_t column) {
+    const Rect& rect = boxOf(window, row, column).rect;
+    const double scale = window.canvas().zoom() * 96 / 72;
+    return {window.canvas().pageRect(0).topLeft() + QPointF(toPoints(rect.x), toPoints(rect.y)) * scale,
+            QSizeF(toPoints(rect.width), toPoints(rect.height)) * scale};
+}
+void clickAt(MainWindow& window, QPointF place) {
+    QTest::mouseClick(window.canvas().viewport(), Qt::LeftButton, {}, place.toPoint());
+}
+// Moves with the button down, but does not let it go.
+void pull(MainWindow& window, QPointF from, QPointF by) {
+    send(window, QEvent::MouseButtonPress, from, 1000);
+    QWidget& view = *window.canvas().viewport();
+    for (const double part : {0.5, 1.0}) {
+        const QPointF place = from + by * part;
+        QMouseEvent move(QEvent::MouseMove, place, view.mapToGlobal(place), Qt::NoButton, Qt::LeftButton, {});
+        QCoreApplication::sendEvent(&view, &move);
+    }
+}
+void letGo(MainWindow& window, QPointF place) { send(window, QEvent::MouseButtonRelease, place, 1100); }
+// The border behind a cell of the first row, by this many points.
+void dragBorder(MainWindow& window, std::uint32_t column, double points, bool isRightToLeft = false) {
+    const QRectF cell = areaOf(window, 0, column);
+    const QPointF from(isRightToLeft ? cell.left() : cell.right(), cell.center().y());
+    const QPointF by(points * window.canvas().zoom() * 96 / 72, 3);
+    pull(window, from, by);
+    letGo(window, from + by);
+}
+
+} // namespace
+
+class TablesTest : public WindowTest {
+    Q_OBJECT
+
+private slots:
+    // ---- Inserting ----
+
+    void theDialogInsertsATable() {
+        MainWindow window(text({u"one", u"two"}));
+        QVERIFY(isReady(window));
+        click(window, at(2, 0));
+        QVERIFY(inDialog<InsertTableDialog>(window, "insertTable", [](InsertTableDialog& dialog) {
+            field<QSpinBox>(dialog, "Columns").setValue(4);
+            field<QSpinBox>(dialog, "Rows").setValue(2);
+            dialog.accept();
+        }));
+        QCOMPARE(rowsIn(window), std::size_t{2});
+        QCOMPARE(columnsIn(window), std::size_t{4});
+        QCOMPARE(head(window).block, paragraph(window, 1)->id); // in the first cell
+        type(window, "x");
+        QCOMPARE(textOf(window), QString("one|x||||||||two"));
+        press(window, "undo");
+        press(window, "undo"); // one step
+        QCOMPARE(textOf(window), QString("one|two"));
+    }
+
+    void theDialogKeepsToTheLimits() {
+        MainWindow window(text({u"one"}));
+        QVERIFY(isReady(window));
+        QVERIFY(inDialog<InsertTableDialog>(window, "insertTable", [](InsertTableDialog& dialog) {
+            auto &columns = field<QSpinBox>(dialog, "Columns"), &rows = field<QSpinBox>(dialog, "Rows");
+            rows.setValue(1'000'000);
+            QCOMPARE(rows.value(), 33'333);
+            columns.setValue(5'000);
+            QCOMPARE(columns.value(), 1'024);
+            QCOMPARE(rows.value(), 97);
+            dialog.reject();
+        }));
+        QVERIFY(!window.session().editor().undoLabel());
+    }
+
+    void theSquaresInsertATableByKeyboard() {
+        MainWindow window(text({u"one"}));
+        QVERIFY(isReady(window));
+        auto& button = field<QToolButton>(window.toolbar(), "Insert table");
+        button.setFocus();
+        bool wasThere = false;
+        QTimer waiting; // the menu has an event loop of its own
+        connect(&waiting, &QTimer::timeout, &window, [&] {
+            QWidget* menu = QApplication::activePopupWidget();
+            if (!menu)
+                return;
+            waiting.stop();
+            auto& grid = field<TableSizeGrid>(*menu, "Table size");
+            wasThere = grid.hasFocus() || menu->focusWidget() == &grid;
+            for (const Qt::Key key : {Qt::Key_Right, Qt::Key_Right, Qt::Key_Down, Qt::Key_Left, Qt::Key_Down})
+                QTest::keyClick(menu->windowHandle(), key);
+            QCOMPARE(grid.accessibleDescription(), QString("2 columns, 3 rows"));
+            QTest::keyClick(menu->windowHandle(), Qt::Key_Return);
+            if (QWidget* open = QApplication::activePopupWidget()) {
+                open->close();
+                QFAIL("the menu stays open");
+            }
+        });
+        waiting.start(1);
+        QTest::keyClick(&button, Qt::Key_Space);
+        QTRY_VERIFY(wasThere);
+        QCOMPARE(rowsIn(window), std::size_t{3});
+        QCOMPARE(columnsIn(window), std::size_t{2});
+        window.activateWindow(); // the offscreen platform does not after a menu
+        QTRY_VERIFY(window.canvas().hasFocus());
+    }
+
+    void theSquaresInsertATableByMouse() {
+        TableSizeGrid grid;
+        grid.resize(grid.sizeHint());
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        std::pair<std::size_t, std::size_t> size;
+        connect(&grid, &TableSizeGrid::chosen, this,
+                [&size](std::size_t rows, std::size_t columns) { size = {rows, columns}; });
+        QTest::mouseClick(&grid, Qt::LeftButton, {}, QPoint(8 + 3 * 20 + 10, 8 + 20 + 10));
+        QCOMPARE(size, std::pair(std::size_t{2}, std::size_t{4}));
+        QTest::mouseMove(&grid, QPoint(5'000, 5'000)); // no farther than there are squares
+        QTest::mouseClick(&grid, Qt::LeftButton, {}, QPoint(grid.width() - 1, grid.height() - 1));
+        QCOMPARE(size, std::pair(std::size_t{8}, std::size_t{10}));
+    }
+
+    // ---- Rows and columns ----
+
+    void rowsAndColumnsComeAndGoByKeys() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        put(window, 5); // e
+        for (const auto& [id, rows, columns] :
+             {std::tuple{"insertRowsAbove", 4U, 3U}, std::tuple{"insertRowsBelow", 4U, 3U},
+              std::tuple{"insertColumnsLeft", 3U, 4U}, std::tuple{"insertColumnsRight", 3U, 4U},
+              std::tuple{"deleteRows", 2U, 3U}, std::tuple{"deleteColumns", 3U, 2U}}) {
+            press(window, id);
+            QCOMPARE(rowsIn(window), std::size_t{rows});
+            QCOMPARE(columnsIn(window), std::size_t{columns});
+            press(window, "undo");
+            QCOMPARE(textOf(window), QString("before|a|b|c|d|e|f|g|h|i|after"));
+        }
+    }
+
+    void withoutATableItsCommandsCannotBeUsed() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        const char* const ids[] = {"insertRowsAbove",    "insertRowsBelow", "insertColumnsLeft",
+                                   "insertColumnsRight", "deleteRows",      "deleteColumns",
+                                   "selectRows",         "selectColumns",   "selectTable",
+                                   "tableProperties"};
+        put(window, 0);
+        for (const char* id : ids)
+            QVERIFY2(!actionOf(window, id)->isEnabled(), id);
+        put(window, 1);
+        for (const char* id : ids)
+            QVERIFY2(actionOf(window, id)->isEnabled(), id);
+        QVERIFY(actionOf(window, "insertTable")->isEnabled());
+    }
+
+    // ---- Tab ----
+
+    void tabInTheLastCellAddsARow() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        put(window, 9, 1);
+        press(window, Qt::Key_Tab);
+        QCOMPARE(rowsIn(window), std::size_t{4});
+        QCOMPARE(head(window).block, paragraph(window, 10)->id); // the first new cell
+        type(window, "x");
+        QCOMPARE(textOf(window), QString("before|a|b|c|d|e|f|g|h|i|x|||after"));
+        press(window, "undo");
+        press(window, "undo"); // one step
+        QCOMPARE(textOf(window), QString("before|a|b|c|d|e|f|g|h|i|after"));
+        select(window, allOf(window, 1, 9).anchor, allOf(window, 1, 9).head); // from the last cell on
+        press(window, Qt::Key_Tab);
+        QCOMPARE(rowsIn(window), std::size_t{4}); // not as many as were selected
+    }
+
+    void anotherKeyTypesATabInACell() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        put(window, 1, 1);
+#ifdef Q_OS_MACOS
+        press(window, Qt::Key_Tab, Qt::AltModifier);
+#else
+        press(window, Qt::Key_Tab, Qt::ControlModifier);
+#endif
+        QCOMPARE(paragraph(window, 1)->text, std::u16string(u"a\t"));
+        QCOMPARE(head(window), (Position{paragraph(window, 1)->id, 2}));
+    }
+
+    // ---- Selecting ----
+
+    void rowsAndColumnsAreSelectedByKeys() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        put(window, 5); // e
+        press(window, "selectRows");
+        QCOMPARE(selection(window), allOf(window, 4, 6));
+        press(window, "selectTable");
+        QCOMPARE(selection(window), allOf(window, 1, 9));
+        put(window, 5);
+        press(window, "selectColumns");
+        QCOMPARE(selection(window), allOf(window, 2, 8));
+        press(window, "deleteColumns");
+        QCOMPARE(textOf(window), QString("before|a|c|d|f|g|i|after"));
+    }
+
+    void aClickBesideTheTableSelectsARowOrAColumn() {
+        for (const double zoom : {1.0, 1.7, 3.0}) {
+            MainWindow window(withTable(), fakeTools());
+            QVERIFY(isReady(window));
+            window.canvas().setZoom(zoom);
+            const QRectF cell = areaOf(window, 1, 0);
+            clickAt(window, {cell.left() - 9, cell.center().y()});
+            QCOMPARE(selection(window), allOf(window, 4, 6));
+            const QRectF top = areaOf(window, 0, 2);
+            clickAt(window, {top.center().x(), top.top() - 3});
+            QCOMPARE(selection(window), allOf(window, 3, 9));
+            QCOMPARE(cellsSelected(window), std::size_t{3});
+            clickAt(window, cell.center()); // in it as ever
+            QCOMPARE(selection(window).anchor, selection(window).head);
+        }
+    }
+
+    void draggingOverCellsSelectsThem() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        const QPointF from = areaOf(window, 0, 0).center(), to = areaOf(window, 1, 1).center();
+        pull(window, from, to - from);
+        letGo(window, to);
+        QCOMPARE(cellsSelected(window), std::size_t{4});
+    }
+
+    void arrowsWithShiftGoOnFromCellToCell() {
+        TableProps props = ruled();
+        props.marginStart = pt(2);
+        MainWindow window(withTable(props), fakeTools());
+        QVERIFY(isReady(window));
+        const auto count = [&window] { return cellsSelected(window); };
+        put(window, 1);
+        QVERIFY(press(window, QKeySequence::SelectNextChar));
+        QCOMPARE(count(), std::size_t{0}); // the letter
+        QVERIFY(press(window, QKeySequence::SelectNextChar));
+        QCOMPARE(count(), std::size_t{2});
+        QVERIFY(press(window, QKeySequence::SelectNextLine));
+        QCOMPARE(count(), std::size_t{4});
+        press(window, "copy");
+        QVERIFY(press(window, QKeySequence::SelectPreviousLine));
+        QCOMPARE(count(), std::size_t{2});
+    }
+
+    // ---- The borders of columns ----
+
+    void aBorderOfAColumnIsDragged() {
+        for (const double zoom : {1.0, 1.7, 3.0}) {
+            MainWindow window(withTable(), fakeTools());
+            QVERIFY(isReady(window));
+            window.canvas().setZoom(zoom);
+            put(window, 0);
+            dragBorder(window, 0, 12);
+            QVERIFY(std::abs(widthsIn(window)[0] - 42) <= 1);
+            QVERIFY(std::abs(widthsIn(window)[1] - 18) <= 1);
+            QCOMPARE(widthsIn(window)[2], 30.0);
+            QCOMPARE(head(window), (Position{paragraph(window, 0)->id, 0})); // the caret stays
+            press(window, "undo");                                           // one step
+            QCOMPARE(widthsIn(window), (std::vector<double>{30, 30, 30}));
+            QVERIFY(!window.session().editor().undoLabel());
+            dragBorder(window, 2, -10); // the last one changes the table
+            QCOMPARE(widthsIn(window)[1], 30.0);
+            QVERIFY(std::abs(widthsIn(window)[2] - 20) <= 1);
+        }
+    }
+
+    void aBorderIsDraggedInATableFromRightToLeft() {
+        MainWindow window(withTable(rightToLeft()), fakeTools());
+        QVERIFY(isReady(window));
+        QVERIFY(areaOf(window, 0, 0).left() > areaOf(window, 0, 1).left());
+        dragBorder(window, 0, -12, true); // to the left
+        QVERIFY(std::abs(widthsIn(window)[0] - 42) <= 1);
+        QVERIFY(std::abs(widthsIn(window)[1] - 18) <= 1);
+    }
+
+    void aColumnKeepsRoomForItsPadding() {
+        TableProps props = ruled();
+        props.marginStart = props.marginEnd = pt(4);
+        MainWindow window(withTable(props), fakeTools());
+        QVERIFY(isReady(window));
+        dragBorder(window, 0, -300);
+        QCOMPARE(widthsIn(window), (std::vector<double>{13, 47, 30}));
+        dragBorder(window, 0, 300);
+        QCOMPARE(widthsIn(window), (std::vector<double>{47, 13, 30}));
+    }
+
+    void columnsThatFitTheirContentStayAsTheyAreDragged() {
+        TableProps props = ruled();
+        props.fixedLayout = false;
+        MainWindow window(withTable(props), fakeTools());
+        QVERIFY(isReady(window));
+        const double before = areaOf(window, 0, 2).width();
+        QVERIFY(before < 30); // as its letter needs
+        dragBorder(window, 2, 20);
+        const double points = (areaOf(window, 0, 2).width() - before) * 72 / 96;
+        QVERIFY2(std::abs(points - 20) <= 1, qPrintable(QString::number(points)));
+    }
+
+    void whileABorderIsDraggedOnlyALineMoves() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        const Document before = window.session().editor().document();
+        const QRectF cell = areaOf(window, 0, 0);
+        const QPointF from(cell.right(), cell.center().y()), by(12, 0);
+        const QImage old = shown(window);
+        pull(window, from, by);
+        QVERIFY(window.session().editor().document() == before);
+        QVERIFY(shown(window) != old);
+        press(window, Qt::Key_Escape);
+        QCOMPARE(shown(window), old);
+        letGo(window, from + by);
+        QVERIFY(window.session().editor().document() == before);
+        QVERIFY(!window.session().editor().undoLabel());
+        // Without a move it is a click.
+        clickAt(window, from);
+        QVERIFY(window.session().editor().document() == before);
+        QVERIFY(touchedArea(before, selection(window)).has_value());
+    }
+
+    void thePointerTellsWhatCanBeDone() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        const auto shapeAt = [&window](QPointF place) {
+            QTest::mouseMove(window.canvas().viewport(), place.toPoint());
+            return window.canvas().viewport()->cursor().shape();
+        };
+        const QRectF cell = areaOf(window, 0, 0);
+        QCOMPARE(shapeAt(cell.center()), Qt::IBeamCursor);
+        QCOMPARE(shapeAt({cell.right(), cell.center().y()}), Qt::SplitHCursor);
+        QCOMPARE(shapeAt({cell.left() - 9, cell.center().y()}), Qt::ArrowCursor);
+        QCOMPARE(shapeAt({cell.center().x(), cell.top() - 3}), Qt::ArrowCursor);
+        QVERIFY(shapeAt({cell.left(), cell.center().y()}) != Qt::SplitHCursor); // that stays where it is
+    }
+
+    // ---- The dialog ----
+
+    void theDialogChangesOnlyWhatIsTouched() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        const Document before = window.session().editor().document();
+        select(window, allOf(window, 1, 5).anchor, allOf(window, 1, 5).head);
+        QVERIFY(
+            inDialog<TableDialog>(window, "tableProperties", [](TableDialog& dialog) { dialog.accept(); }));
+        QVERIFY(!window.session().editor().undoLabel());
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [](TableDialog& dialog) {
+            choose(dialog, "Table alignment", "Center");
+            click(dialog, "Repeat as header on each page");
+            click(dialog, "A row may be split between two pages");
+            choose(dialog, "Vertical alignment", "Middle");
+            choose(dialog, "Row height", "At least");
+            fill(dialog, "Row height value", "1");
+            choose(dialog, "Shading", "Yellow");
+            dialog.accept();
+        }));
+        const Table& now = tableIn(window);
+        QCOMPARE(now.props->alignment, std::optional(Alignment::Center));
+        for (const std::size_t row : {0U, 1U, 2U}) {
+            QCOMPARE(now.rows[row]->props->repeatAsHeader.value_or(false), row < 2);
+            QCOMPARE(now.rows[row]->props->cantSplit.value_or(false), row < 2);
+            QCOMPARE(now.rows[row]->props->height.has_value(), row < 2);
+            QCOMPARE(now.rows[row]->cells[1]->props->shading.has_value(), row < 2);
+            QVERIFY(!now.rows[row]->cells[2]->props->shading);
+        }
+        QCOMPARE(now.rows[0]->cells[0]->props->verticalAlignment, std::optional(VerticalAlignment::Center));
+        press(window, "undo"); // one step
+        QVERIFY(window.session().editor().document() == before);
+    }
+
+    void theDialogDrawsBordersAroundTheCells() {
+        MainWindow window(withTable(bare()), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, allOf(window, 1, 5).anchor, allOf(window, 1, 5).head);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [](TableDialog& dialog) {
+            click(dialog, "Above");
+            click(dialog, "Between columns");
+            choose(dialog, "Border style", "Double");
+            dialog.accept();
+        }));
+        const Table& now = tableIn(window);
+        QCOMPARE(now.rows[0]->cells[0]->props->borderTop.value_or(Border()).style, BorderStyle::Double);
+        QCOMPARE(now.rows[1]->cells[0]->props->borderEnd.value_or(Border()).style, BorderStyle::Double);
+        QVERIFY(!now.rows[1]->cells[0]->props->borderTop && !now.rows[0]->cells[2]->props->borderTop);
+        put(window, 1);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [](TableDialog& dialog) {
+            QVERIFY(field<CheckField>(dialog, "Above").isChecked());
+            QVERIFY(!field<CheckField>(dialog, "Below").isChecked());
+            QVERIFY(!field<CheckField>(dialog, "Between rows").isEnabled()); // of one cell
+            dialog.reject();
+        }));
+    }
+
+    void theDialogSetsWidths() {
+        const double unit = usualUnit().emu;
+        const auto shownAs = [unit](double points) {
+            return QLocale().toString(static_cast<double>(pt(points)) / unit, 'g', 6);
+        };
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        put(window, 2);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [&](TableDialog& dialog) {
+            fill(dialog, "Column width", shownAs(18));
+            dialog.accept();
+        }));
+        QCOMPARE(widthsIn(window), (std::vector<double>{30, 18, 30}));
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [&](TableDialog& dialog) {
+            fill(dialog, "Table width", shownAs(39)); // half
+            dialog.accept();
+        }));
+        QCOMPARE(widthsIn(window), (std::vector<double>{15, 9, 15}));
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [&](TableDialog& dialog) {
+            fill(dialog, "Column width", shownAs(1)); // no room for text
+            dialog.accept();
+            QVERIFY(dialog.isVisible());
+            dialog.reject();
+        }));
+        QCOMPARE(widthsIn(window), (std::vector<double>{15, 9, 15}));
+    }
+
+    void onlyTheFirstRowsCanBeTheHeader() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        put(window, 5);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [](TableDialog& dialog) {
+            QVERIFY(!field<CheckField>(dialog, "Repeat as header on each page").isEnabled());
+            dialog.reject();
+        }));
+    }
+
+    // ---- Pasting ----
+
+    void copiedCellsFillCells() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, allOf(window, 1, 5).anchor, allOf(window, 1, 5).head);
+        press(window, "copy");
+        put(window, 9);
+        press(window, "paste");
+        QCOMPARE(rowsIn(window), std::size_t{4});
+        QCOMPARE(columnsIn(window), std::size_t{4});
+        QCOMPARE(textOf(window), QString("before|a|b|c||d|e|f||g|h|a|b|||d|e|after"));
+        press(window, "undo");
+        QCOMPARE(rowsIn(window), std::size_t{3});
+    }
+};
+
+QTEST_MAIN(TablesTest)
+#include "tables_test.moc"

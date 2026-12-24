@@ -1,5 +1,4 @@
 // The part of PageCanvas that turns keys and the mouse into commands and selections.
-#include "app/clipboard.h"
 #include "app/page_canvas.h"
 #include "app/selection_ends.h"
 #include "core/commands/text.h"
@@ -105,7 +104,7 @@ const Leaf* nextText(const LayoutState& state, BlockId block) {
 
 // ---- Commands ----
 
-bool PageCanvas::run(const Command& command, Affinity caret) {
+bool PageCanvas::run(const Command& command, Affinity caret, bool isShown) {
     endComposition();
     Editor& editor = session_.editor();
     QString reason;
@@ -124,7 +123,7 @@ bool PageCanvas::run(const Command& command, Affinity caret) {
     affinity_ = caret;
     wantedX_.reset();
     Q_EMIT message({});
-    showCaret(!hasSelection());
+    showCaret(isShown && !hasSelection());
     return true;
 }
 
@@ -147,56 +146,6 @@ void PageCanvas::travel(bool isUndo) {
         showSelection();
     else
         showCaret(true);
-}
-
-// ---- The clipboard ----
-
-bool PageCanvas::copy() {
-    endComposition();
-    const Editor& editor = session_.editor();
-    if (editor.selection().anchor == editor.selection().head)
-        return false;
-    try {
-        if (!copyToClipboard(copySlice(editor.document(), editor.selection()))) {
-            Q_EMIT message(tr("Nothing was copied: another program is using the clipboard."));
-            return false;
-        }
-    } catch (const std::bad_alloc&) {
-        Q_EMIT message(tr("Nothing was copied: out of memory."));
-        return false;
-    }
-    return true;
-}
-
-void PageCanvas::cut() {
-    if (copy())
-        run([](const EditContext& context) { return deleteSelection(context, DeleteUnit::GraphemeBefore); });
-}
-
-void PageCanvas::paste() {
-    const std::shared_ptr<const Slice> slice = copiedSlice();
-    if (!slice) {
-        if (!pastePicture())
-            pastePlain();
-        return;
-    }
-    DropReport dropped;
-    const bool isDone = run([&](const EditContext& context) { return pasteSlice(context, *slice, &dropped); },
-                            Affinity::Before);
-    if (isDone && !dropped.empty())
-        Q_EMIT message(tr("Left out: %1.").arg(describe(dropped)));
-}
-
-void PageCanvas::pastePlain(QClipboard::Mode from) {
-    const QMimeData* found = QGuiApplication::clipboard()->mimeData(from);
-    if (!found || !found->hasText())
-        return;
-    run(
-        [found](const EditContext& context) {
-            const QString text = found->text(); // not copied again, as it may be very long
-            return pasteText(context, {QStringView(text).utf16(), static_cast<std::size_t>(text.size())});
-        },
-        Affinity::Before);
 }
 
 // ---- Moving and selecting ----
@@ -292,7 +241,7 @@ void PageCanvas::movePage(bool isDown, bool isSelecting) {
 // ---- Keys ----
 
 void PageCanvas::keyPressEvent(QKeyEvent* event) {
-    if (resizing_ && event->key() == Qt::Key_Escape) {
+    if ((resizing_ || pulling_) && event->key() == Qt::Key_Escape) {
         endDrag();
         return;
     }
@@ -307,6 +256,15 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
     const Qt::KeyboardModifiers held = event->modifiers() & ~(Qt::KeypadModifier | Qt::ShiftModifier);
     if ((event->key() == Qt::Key_Tab || event->key() == Qt::Key_Backtab) && held == Qt::NoModifier) {
         typeTab(event->key() == Qt::Key_Backtab || event->modifiers().testFlag(Qt::ShiftModifier));
+        return;
+    }
+#ifdef Q_OS_MACOS
+    constexpr Qt::KeyboardModifier forText = Qt::AltModifier; // Command and Tab goes to another app
+#else
+    constexpr Qt::KeyboardModifier forText = Qt::ControlModifier;
+#endif
+    if (event->key() == Qt::Key_Tab && event->modifiers() == forText) {
+        insertTab();
         return;
     }
     for (const auto& [move, select, to] : moveKeys)
@@ -423,16 +381,17 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
             static_cast<std::uint64_t>(hints.mouseDoubleClickInterval()) &&
         (event->position() - doubleClickedAt_).manhattanLength() <= hints.mouseDoubleClickDistance();
     doubleClickTime_.reset();
-    if (startResizing(event->position()))
+    const bool isSelecting = event->modifiers().testFlag(Qt::ShiftModifier);
+    if (startResizing(event->position()) || (!isSelecting && startPulling(event->position())))
         return;
-    if (event->modifiers().testFlag(Qt::ShiftModifier)) {
+    if (isSelecting) {
         endComposition();
         const Position anchor = session_.editor().selection().anchor;
         unit_ = Unit::Character;
         dragged_ = {anchor, anchor};
         pointer_ = event->position();
         drag(pointer_);
-    } else if (!selectPictureAt(event->position())) {
+    } else if (!selectPictureAt(event->position()) && !selectBesidePointer(event->position())) {
         press(event->position(), isThird ? Unit::Paragraph : Unit::Character);
     }
 }
@@ -446,6 +405,8 @@ void PageCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
         Q_EMIT pictureActivated();
         return;
     }
+    if (startPulling(event->position()) || selectBesidePointer(event->position()))
+        return;
     doubleClickTime_ = event->timestamp();
     doubleClickedAt_ = event->position();
     press(event->position(), Unit::Word);
@@ -456,6 +417,8 @@ void PageCanvas::mouseMoveEvent(QMouseEvent* event) {
         endDrag();
     if (resizing_)
         resizeTo(event->position());
+    else if (pulling_)
+        pullTo(event->position());
     else if (event->buttons() == Qt::NoButton)
         showPointer(event->position());
     if (!dragged_)
@@ -472,6 +435,7 @@ void PageCanvas::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton)
         return;
     finishResizing();
+    finishPulling();
     const bool hasSelected = dragged_ && hasSelection();
     endDrag();
     if (isPainting() && hasSelected)
@@ -481,7 +445,8 @@ void PageCanvas::mouseReleaseEvent(QMouseEvent* event) {
 void PageCanvas::endDrag() {
     dragged_.reset();
     dragScroll_.stop();
-    if (std::exchange(resizing_, {}))
+    const bool wasPulling = std::exchange(pulling_, {}).has_value();
+    if (std::exchange(resizing_, {}) || wasPulling)
         viewport()->update();
 }
 

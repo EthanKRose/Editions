@@ -5,6 +5,7 @@
 #include "app/icons.h"
 #include "app/new_images.h"
 #include "app/page_canvas.h"
+#include "core/commands/tables.h"
 #include "platform/image_decoder.h"
 
 #include <QAction>
@@ -88,10 +89,14 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
             canvas.insertImages(files);
     });
 
+    add("insertTable", insert, tr("&Table…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B)},
+        [this] { askForNewTable(); });
+
     addDialogs();
     addText();
     addParagraphs();
     addPictures();
+    addTables();
     connect(&look_, &LookReader::lookChanged, this, &ActionRegistry::showState);
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &ActionRegistry::readClipboard);
     readClipboard();
@@ -110,6 +115,7 @@ void ActionRegistry::refresh() {
 }
 
 void ActionRegistry::showState() {
+    isInTable_ = touchedArea(session_.editor().document(), session_.editor().selection()).has_value();
     for (const Entry& entry : entries_) {
         if (entry.isEnabled)
             entry.action->setEnabled(entry.isEnabled());

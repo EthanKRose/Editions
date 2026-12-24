@@ -50,11 +50,39 @@ void PageCanvas::typeTab(bool isBack) {
     } else if (touchedArea(document, selection)) {
         session_.layout().ensureLaidOut(selection.head);
         const Geometry geometry(session_.layout().state());
-        if (const std::optional<Selection> cell = geometry.cellBeside(selection.head, !isBack))
+        const std::optional<Selection> cell = geometry.cellBeside(selection.head, !isBack);
+        if (cell)
             select(cell->anchor, {cell->head, Affinity::Before});
+        else if (!isBack)
+            addRow();
     } else if (!isBack) {
-        run([](const EditContext& now) { return insertText(now, u"\t"); }, Affinity::Before);
+        insertTab();
     }
+}
+
+void PageCanvas::insertTab() {
+    run([](const EditContext& now) { return insertText(now, u"\t"); }, Affinity::Before);
+}
+
+// Below the last one, from which the Tab key goes on into it.
+void PageCanvas::addRow() {
+    const Position last = session_.editor().selection().head;
+    const bool isDone = run([last](const EditContext& now) -> Result<Transaction> {
+        return insertRows({now.document,
+                           {last, last},
+                           now.tracking,
+                           now.author,
+                           now.clock,
+                           now.ids,
+                           now.typingProps,
+                           now.wallClock},
+                          RowSide::Below);
+    });
+    if (!isDone)
+        return;
+    session_.layout().ensureLaidOut(session_.editor().selection().head);
+    if (const std::optional<Selection> first = Geometry(session_.layout().state()).cellBeside(last, true))
+        select(first->anchor, {first->head, Affinity::Before});
 }
 
 } // namespace de

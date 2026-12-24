@@ -42,6 +42,11 @@ struct TableArea {
 // Nothing if no table holds both ends. For the commands below, and for a UI that shows what they will do.
 std::optional<TableArea> touchedArea(const Document& document, const Selection& selection);
 
+// The other way round: from the start of the first cell that shows in these rows and columns of the grid to
+// the end of the last one, so that touchedArea() gives them, and more if a cell reaches out of them. Of a
+// table whose rows do not all have the same columns it can be less. Nothing if no cell is there.
+std::optional<Selection> selectionOver(const TableArea& area);
+
 // A selection over several cells of a table means these cells, and all that is in them (SPEC 5.5).
 struct SelectedCells {
     TableArea area;

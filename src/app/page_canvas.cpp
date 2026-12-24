@@ -358,6 +358,7 @@ void PageCanvas::paintEvent(QPaintEvent* event) {
     const Selection& selection = session_.editor().selection();
     const bool hasCaret = composition_ ? composition_->isCaretShown : selection.anchor == selection.head;
     drawPictureFrame(painter);
+    drawPulling(painter);
     if (dropAt_ || (isCaretOn_ && hasFocus() && hasCaret))
         drawCaret(painter);
     if (!gesture_.isActive())

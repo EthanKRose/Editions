@@ -28,9 +28,13 @@ Transaction applyRowProps(const EditContext& context, const RowPropsPatch& patch
 Transaction applyCellProps(const EditContext& context, const CellPropsPatch& patch);
 
 // Gives the columns of the table these widths, from the start side on. Cells and rows that say how wide they
-// are follow, and so does the table. Not tracked. Refuses another number of columns than the grid has, and
-// widths that are not positive or beyond any page.
+// are follow, and so does the table, whose columns no longer fit their content by themselves. Not tracked.
+// Refuses another number of columns than the grid has, and widths that are not positive or beyond any page.
 Result<Transaction> setColumnWidths(const EditContext& context, const std::vector<Emu>& widths);
+
+// The least width that leaves room in each column of the grid: the padding of its cells, and some more for
+// text. For a UI that lets the user pull at a column.
+std::vector<Emu> leastColumnWidths(const Document& document, const Table& table);
 
 // What the selected part of a table looks like, for a dialog. The values are the effective ones, as
 // StyleResolver gives them, and empty where the rows or cells differ. A cell's borders and verticalMerge are

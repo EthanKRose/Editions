@@ -1,5 +1,6 @@
 #include "core/commands/table_format.h"
 
+#include "core/commands/cell_borders.h"
 #include "core/commands/resolve_revisions.h"
 #include "core/commands/tables.h"
 #include "support/commands.h"
@@ -194,6 +195,7 @@ TEST_CASE("setting column widths takes the widths of cells and of the table alon
         REQUIRE(s.editor.run(transaction).ok());
         CHECK(s.table().grid == widths);
         CHECK(s.table().props->width == TableWidth{WidthKind::Length, fromPoints(120)});
+        CHECK(s.table().props->fixedLayout == true);
         CHECK(tables::areWidthsOfGrid({s.editor.document(), {}}));
         CHECK(validate(s.editor.document()).empty());
         CHECK_FALSE(s.table().propsChange);
@@ -217,6 +219,85 @@ TEST_CASE("setting column widths refuses what does not fit the table") {
     CHECK_FALSE(isRefused({1, 1}));
     Session outside(u"a b");
     CHECK(setColumnWidths(outside.editor.context(), {}).value().steps.empty());
+}
+
+// "t2" for a double line above, and so on; "." for none, "?" if they differ or there is no such line.
+std::string bordersIn(Session& s) {
+    const AreaBorders now = bordersOf(s.editor.context());
+    std::string result;
+    for (const auto& each : {now.top, now.bottom, now.start, now.end, now.insideH, now.insideV})
+        result += !each                                ? "?"
+                  : each->style == BorderStyle::None   ? "."
+                  : each->style == BorderStyle::Single ? "1"
+                                                       : "2";
+    return result;
+}
+
+TEST_CASE("borders go around the touched cells, or between them") {
+    const Border two{BorderStyle::Double, 8, 0, {}};
+    Session s(u"a [b c / d ]e f / g h i"); // only the first two of b c / d e
+    s.run(applyTableProps(s.editor.context(),
+                          TablePropsPatch()
+                              .set(&TableProps::borderTop, Border{BorderStyle::Single, 4, 0, {}})
+                              .set(&TableProps::borderInsideH, Border{BorderStyle::Single, 4, 0, {}})));
+    CHECK(bordersIn(s) == "11..1?"); // one column has no line between columns
+    AreaBorders change;
+    change.top = change.start = two;
+    change.insideH = Border();
+    s.run(applyBorders(s.editor.context(), change));
+    CHECK(bordersIn(s) == "212..?");
+    const auto lineOf = [&s](std::size_t row, std::size_t cell, std::optional<Border> CellProps::* side) {
+        return s.table().rows[row]->cells[cell]->props.get()->*side;
+    };
+    CHECK(lineOf(0, 0, &CellProps::borderEnd) == two); // the cell beside says the same
+    CHECK(lineOf(1, 1, &CellProps::borderTop) == Border());
+    CHECK_FALSE(lineOf(0, 1, &CellProps::borderEnd));
+    CHECK_FALSE(lineOf(1, 1, &CellProps::borderBottom));
+    s.run(applyBorders(s.editor.context(), change)); // once more changes nothing
+
+    REQUIRE(s.editor.setSelection({s.editor.selection().head, s.editor.selection().head}).ok());
+    CHECK(bordersIn(s) == ".12.??"); // the one above is that of the other cell
+}
+
+TEST_CASE("no border runs through merged cells") {
+    Session s(u"[_a b / ^c ]d");
+    CHECK(bordersIn(s) == "......");
+    AreaBorders change;
+    change.insideH = Border{BorderStyle::Double, 8, 0, {}};
+    s.run(applyBorders(s.editor.context(), change));
+    CHECK(s.cells([](const Cell& cell) { return cell.props->borderTop || cell.props->borderBottom; }) ==
+          "-x/-x");
+}
+
+TEST_CASE("new borders are recorded as formatting") {
+    Session s(u"[a ]b", u"Ann");
+    AreaBorders change;
+    change.insideV = Border{BorderStyle::Double, 8, 0, {}};
+    const Document before = s.editor.document();
+    s.run(applyBorders(s.editor.context(), change));
+    CHECK(s.cells([](const Cell& cell) { return cell.propsChange != nullptr; }) == "xx");
+    s.resolve(Resolution::Reject);
+    CHECK(s.editor.document() == before);
+}
+
+TEST_CASE("a column needs room for the padding of its cells, and for some text") {
+    Session s(u"a b c / d- e");
+    CellProps padded;
+    padded.marginStart = fromPoints(7);
+    padded.marginEnd = fromPoints(9);
+    tables::Case start = tables::parse(u"@a b c / d- e");
+    start = tables::withTable(start, [&](Table& table) {
+        tables::changeRow(table, 0, [&](Row& line) {
+            Cell cell = *line.cells[1];
+            cell.props = ref(padded);
+            line.cells[1] = ref(std::move(cell));
+        });
+        TableProps props = *table.props;
+        props.marginStart = props.marginEnd = fromPoints(3);
+        table.props = ref(std::move(props));
+    });
+    const std::vector<Emu> least = leastColumnWidths(start.document, tables::tableOf(start.document));
+    CHECK(least == std::vector<Emu>{fromPoints(11), fromPoints(21), fromPoints(11)});
 }
 
 TEST_CASE("the look of a table selection has what all its rows and cells share") {

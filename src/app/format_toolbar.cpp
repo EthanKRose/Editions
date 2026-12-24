@@ -7,6 +7,8 @@
 #include "app/icons.h"
 #include "app/number_text.h"
 #include "app/page_canvas.h"
+#include "app/table_size.h"
+#include "core/commands/tables.h"
 #include "core/text/legal_text.h"
 #include "platform/page_painter.h"
 
@@ -19,6 +21,7 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QToolButton>
+#include <QWidgetAction>
 
 #include <initializer_list>
 #include <optional>
@@ -78,6 +81,7 @@ FormatToolbar::FormatToolbar(ActionRegistry& actions, DocumentSession& session, 
     addGroup({"alignLeft", "alignCenter", "alignRight", "justify", "lineSpacing"});
     addGroup({"bulletList", "numberedList", "multilevelList", "indentLess", "indentMore"});
     addGroup({"insertImage"});
+    addTableButton();
     widgetForAction(actions.action("copyFormat"))->installEventFilter(this);
 
     auto* escape = new QShortcut(Qt::Key_Escape, this);
@@ -86,6 +90,37 @@ FormatToolbar::FormatToolbar(ActionRegistry& actions, DocumentSession& session, 
     connect(this, &QToolBar::actionTriggered, this, &FormatToolbar::leave); // after the action itself
     connect(&actions, &ActionRegistry::refreshed, this, &FormatToolbar::refresh);
     refresh();
+}
+
+// Squares for a small table, and the dialog for any other. No menu of the registry, because the menu bar of
+// macOS shows no widgets.
+void FormatToolbar::addTableButton() {
+    auto* button = new QToolButton(this);
+    button->setObjectName("table");
+    button->setIcon(iconOf("insertTable"));
+    button->setAccessibleName(tr("Insert table"));
+    button->setToolTip(tr("Insert table"));
+    button->setPopupMode(QToolButton::InstantPopup);
+    button->setFocusPolicy(Qt::TabFocus);
+    auto* menu = new QMenu(button);
+    menu->setAccessibleName(tr("Insert table"));
+    auto* grid = new TableSizeGrid(menu);
+    auto* squares = new QWidgetAction(menu);
+    squares->setText(tr("Table size"));
+    squares->setDefaultWidget(grid);
+    menu->addAction(squares);
+    menu->addAction(tr("&Other Size…"), this, [this] { actions_.action("insertTable")->trigger(); });
+    button->setMenu(menu);
+    addWidget(button);
+    connect(menu, &QMenu::aboutToShow, grid, [grid] {
+        grid->reset();
+        grid->setFocus();
+    });
+    connect(grid, &TableSizeGrid::chosen, this, [this, menu](std::size_t rows, std::size_t columns) {
+        menu->close();
+        canvas_.run([&](const EditContext& context) { return insertTable(context, rows, columns); });
+        leave();
+    });
 }
 
 void FormatToolbar::takeFocus() { style_->setFocus(Qt::ShortcutFocusReason); }

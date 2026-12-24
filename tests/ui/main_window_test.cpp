@@ -115,7 +115,7 @@ private slots:
                 if (!each->isSeparator())
                     shown += each;
         }
-        QCOMPARE(titles, QStringList({"&File", "&Edit", "&View", "&Insert", "F&ormat"}));
+        QCOMPARE(titles, QStringList({"&File", "&Edit", "&View", "&Insert", "F&ormat", "&Table"}));
         QList<QAction*> expected;
         for (const de::ActionRegistry::Entry& entry : window.registry().entries())
             expected += entry.action;
@@ -255,15 +255,56 @@ private slots:
         QStringList ids;
         for (const de::ActionRegistry::Entry& entry : window.registry().entries())
             ids += entry.id;
-        QCOMPARE(ids,
-                 QStringList({"quit",           "undo",        "redo",        "cut",        "copy",
-                              "paste",          "pastePlain",  "selectAll",   "find",       "findNext",
-                              "findPrevious",   "replace",     "zoomIn",      "zoomOut",    "actualSize",
-                              "goToToolbar",    "insertImage", "font",        "paragraph",  "styles",
-                              "bold",           "italic",      "underline",   "textColor",  "highlight",
-                              "copyFormat",     "pasteFormat", "clearFormat", "alignLeft",  "alignCenter",
-                              "alignRight",     "justify",     "lineSpacing", "bulletList", "numberedList",
-                              "multilevelList", "indentMore",  "indentLess",  "image"}));
+        QCOMPARE(ids, QStringList({"quit",
+                                   "undo",
+                                   "redo",
+                                   "cut",
+                                   "copy",
+                                   "paste",
+                                   "pastePlain",
+                                   "selectAll",
+                                   "find",
+                                   "findNext",
+                                   "findPrevious",
+                                   "replace",
+                                   "zoomIn",
+                                   "zoomOut",
+                                   "actualSize",
+                                   "goToToolbar",
+                                   "insertImage",
+                                   "insertTable",
+                                   "font",
+                                   "paragraph",
+                                   "styles",
+                                   "bold",
+                                   "italic",
+                                   "underline",
+                                   "textColor",
+                                   "highlight",
+                                   "copyFormat",
+                                   "pasteFormat",
+                                   "clearFormat",
+                                   "alignLeft",
+                                   "alignCenter",
+                                   "alignRight",
+                                   "justify",
+                                   "lineSpacing",
+                                   "bulletList",
+                                   "numberedList",
+                                   "multilevelList",
+                                   "indentMore",
+                                   "indentLess",
+                                   "image",
+                                   "insertRowsAbove",
+                                   "insertRowsBelow",
+                                   "insertColumnsLeft",
+                                   "insertColumnsRight",
+                                   "deleteRows",
+                                   "deleteColumns",
+                                   "selectRows",
+                                   "selectColumns",
+                                   "selectTable",
+                                   "tableProperties"}));
     }
 
     void aLayoutThatFailsIsReported() {

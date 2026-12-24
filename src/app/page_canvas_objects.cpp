@@ -69,7 +69,10 @@ void PageCanvas::showPointer(QPointF at) {
     if (isPainting())
         return;
     const std::optional<FrameHandle> handle = handleUnder(at);
-    viewport()->setCursor(handle ? cursorOf(*handle) : pictureAt(at) ? Qt::ArrowCursor : Qt::IBeamCursor);
+    viewport()->setCursor(handle                                   ? cursorOf(*handle)
+                          : columnBorderAt(at)                     ? Qt::SplitHCursor
+                          : pictureAt(at) || cellBesidePointer(at) ? Qt::ArrowCursor
+                                                                   : Qt::IBeamCursor);
 }
 
 bool PageCanvas::startResizing(QPointF at) {

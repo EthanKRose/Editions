@@ -1,5 +1,6 @@
 #include "app/paragraph_dialog.h"
 
+#include "app/borders_page.h"
 #include "app/look_preview.h"
 #include "app/one_step.h"
 #include "app/paragraph_pages.h"
@@ -53,7 +54,14 @@ ParagraphDialog::ParagraphDialog(const Document& document, const TextLook& look,
     parts->addTab(makeSpacing(), tr("Indents and Spacing"));
     tabs_ = new TabStopsPage(look.paragraph.tabs, look.paragraph.rightToLeft.value_or(false));
     parts->addTab(tabs_, tr("Tab Stops"));
-    borders_ = new BordersPage(look.paragraph);
+    // The distances are those of Word.
+    const ParagraphProps& now = look.paragraph;
+    borders_ = new BordersPage({{tr("&Above"), now.borderTop, fromPoints(1)},
+                                {tr("&Below"), now.borderBottom, fromPoints(1)},
+                                {tr("Be&fore the text"), now.borderStart, fromPoints(4)},
+                                {tr("Af&ter the text"), now.borderEnd, fromPoints(4)},
+                                {tr("Bet&ween paragraphs"), now.borderBetween, fromPoints(1)}},
+                               now.shading);
     parts->addTab(borders_, tr("Borders and Shading"));
     preview_ = new LookPreview(document, 450);
     column().addWidget(parts);
@@ -203,7 +211,14 @@ ParagraphPropsPatch ParagraphDialog::patch() const {
                                        std::pair{&ParagraphProps::widowControl, keepsPairs_}})
         if (const std::optional<bool> isOn = check->changed())
             result.set(field, *isOn);
-    borders_->addTo(result);
+    std::size_t line = 0;
+    for (const auto side :
+         {&ParagraphProps::borderTop, &ParagraphProps::borderBottom, &ParagraphProps::borderStart,
+          &ParagraphProps::borderEnd, &ParagraphProps::borderBetween})
+        if (const std::optional<Border> border = borders_->changed(line++))
+            result.set(side, *border);
+    if (const std::optional<Shading> shading = borders_->shading())
+        result.set(&ParagraphProps::shading, *shading);
     return result;
 }
 

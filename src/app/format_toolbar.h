@@ -32,6 +32,7 @@ Q_SIGNALS:
     void message(const QString& text); // why what was typed is not taken
 
 private:
+    void addTableButton();
     void refresh(); // shows the look, but not in a box that somebody types in
     void showText(QComboBox& box);
     void showStyles(); // those to choose from, and the one of the selection

@@ -222,7 +222,7 @@ if(BUILD_TESTING)
     catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
 
     foreach(name IN ITEMS main_window page_canvas editing input_method clipboard images toolbar
-                          format_dialogs lists find_bar)
+                          format_dialogs lists find_bar tables)
         add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h tests/ui/editing.h tests/ui/controls.h)
         target_include_directories(${name}_test PRIVATE tests)
         target_link_libraries(${name}_test PRIVATE de_app de_platform Qt6::Widgets Qt6::Test)
@@ -256,14 +256,14 @@ if(BUILD_TESTING)
     set_tests_properties(${ui_tests} ui_editions_starts
         PROPERTIES ENVIRONMENT "${ui_test_environment}" RUN_SERIAL ON)  # their timers dislike a loaded machine
     # Windows often scales by 150%, and then widgets can begin between two pixels.
-    foreach(name IN ITEMS page_canvas editing images toolbar find_bar)
+    foreach(name IN ITEMS page_canvas editing images toolbar find_bar tables)
         add_test(NAME ui_${name}_at_150 COMMAND ${name}_test)
         set_tests_properties(ui_${name}_at_150
             PROPERTIES ENVIRONMENT "${ui_test_environment};QT_SCALE_FACTOR=1.5" RUN_SERIAL ON)
     endforeach()
     foreach(percent IN ITEMS 125 175)  # where the edges of pictures and the corners of pages are rounded
         math(EXPR hundredths "${percent} - 100")
-        foreach(name IN ITEMS page_canvas images)
+        foreach(name IN ITEMS page_canvas images tables)
             add_test(NAME ui_${name}_at_${percent} COMMAND ${name}_test)
             set_tests_properties(ui_${name}_at_${percent} PROPERTIES
                 ENVIRONMENT "${ui_test_environment};QT_SCALE_FACTOR=1.${hundredths}" RUN_SERIAL ON)

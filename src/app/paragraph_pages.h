@@ -49,29 +49,4 @@ private:
     QPushButton *remove_, *removeAll_;
 };
 
-// The part with borders and shading.
-class BordersPage : public QWidget {
-    Q_OBJECT
-
-public:
-    explicit BordersPage(const ParagraphProps& now);
-    void addTo(ParagraphPropsPatch& patch) const;
-
-private:
-    // What a border has that is new, unless the fields say otherwise.
-    static constexpr Border newBorder{BorderStyle::Single, 4, 0, {}};
-    void enableLines(); // the fields for borders, if there is one
-    using Side = std::optional<Border> ParagraphProps::*;
-    struct Line {
-        Side side = nullptr;
-        std::optional<Border> now;
-        CheckField* check = nullptr;
-    };
-    std::vector<Line> lines_;
-    ValueBox<BorderStyle>* style_;
-    ValueBox<std::uint32_t>* width_;
-    ColorBox* color_;
-    ColorBox* shading_;
-};
-
 } // namespace de
