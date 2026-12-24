@@ -24,3 +24,8 @@ Things only Ethan can check. Each entry says what to do and what should happen. 
 | M3 | Set a word in bold and red, press the paint brush in the toolbar, drag over another word | The other word looks the same; the next drag only selects | |
 | M3 | Cmd+F, type a word in Japanese or Chinese with its input method, press Return | The word appears once in the box; Return goes to the first match | |
 | M3 | Turn on VoiceOver (Cmd+F5) and go through the toolbar, the font dialog and the find bar | Each control says its name and state | |
+| M3 | Insert a table with the grid in the toolbar, drag a border between two columns, then press Tab in the last cell | A line follows the mouse, the column changes when you let go; Tab adds a row | |
+| M3 | Double-click above the text, type a header, put a picture in and drag its corner, press Esc | The text is paler meanwhile; the picture follows; Esc goes back to the text | |
+| M3 | In a header, type a word in Japanese or Chinese with its input method | It appears once, on all pages | |
+| M3 | In a table press F8 (with fn on most Macs), then Cmd+Z; look at the menus Table and Page | A row is added and goes again; the menus show their keys | |
+| M3 | VoiceOver on the table grid, the bar for headers, the table dialog and the page setup | Each control says its name and state | |

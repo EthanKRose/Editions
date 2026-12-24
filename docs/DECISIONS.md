@@ -107,3 +107,8 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-24 | The icons are drawn by our own code | No license to keep track of, sharp at each scale, and right in light and dark mode |
 | 2026-12-23 | Shift does nothing while a picture is resized | What Word does could not be checked |
 | 2026-12-23 | Two times stay over the 16 ms for now: some keys in a fitted table of 1,600 rows, and keys at 400% zoom | They are rare and exceed it by a few ms; a real cure is a larger change to painting or threads. M8 decides, with measurements in a real window |
+| 2026-12-24 | Copied cells fill the cells of a table one by one, and the target keeps its own properties | A table inside a cell is rarely what is wanted |
+| 2026-12-24 | Table and page commands use F2, F4, F5, F8 and F9, with Shift and Ctrl for their relatives | The letters are taken; most Mac keyboards need fn for them, and all are in the menus |
+| 2026-12-24 | A linked header is edited where it is; only switching off "same as before" makes a copy | An edit must not cut the link unnoticed |
+| 2026-12-24 | "Whole document" in the page setup gives all sections only the fields that were touched | Sections keep their other differences |
+| 2026-12-24 | The leak that Qt's PNG writer has when it is stopped is excused, only in the sanitizer build and only around that write | It is in Qt, about 8 KB, and only when a window closes during a paste |

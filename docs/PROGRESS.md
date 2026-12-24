@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, planned in `docs/plans/M3.md`. M2 is finished and tagged `m2`.
-**Current task:** the findings of the review of M3.6 and M3.7, then M3.8 and M3.9, table, header and page setup controls. M3.1 to M3.7 are written, and the picture work has had its second round of fixes
+**Current task:** M3.10, closing M3. M3.1 to M3.9 are written; M3.1 to M3.7 are reviewed, the review of M3.8 and M3.9 (table, header and page setup controls) is running
 **Last verified commit:** a244ada (end of M2; CI run 51338550660, all six jobs)
-**Next action:** M3.10, closing M3, on the branch `m3-everyday-formatting`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
+**Next action:** fix what that review finds, finish M3.10 on the branch `m3-everyday-formatting`, then the milestone review. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`. Ethan asked on 2026-12-23 to finish without more questions.
 
 ## M2: editing on a page
 
@@ -103,10 +103,11 @@ The milestone review confirmed 8 minor findings. All are fixed.
 - At 400% zoom on a sharp screen a key takes 12 to 18 ms (p95, offscreen), over 16 in some runs: the page is wider than the window, so most keys scroll sideways and all of the window is painted again. Keeping the picture in tiles would solve it. Decide in M8.
 - WebP pictures show only where Qt has its `qtimageformats` plugin; the Homebrew Qt here has not. To decide with the installers (M8).
 - Colour profiles of pictures are not converted: photos in Display P3 look slightly duller.
-- A search cannot be stopped half way, so closing a window can wait for one: 31 ms on 100 pages. Replace All of 29,000 matches takes 0.16 s.
+- Replace All of 29,000 matches takes 0.16 s.
+- A key in a header of a 100-page document with page numbers takes 12 to 16 ms (p95, offscreen), and 32 ms in a header of 700 letters, because each page has a header of its own. Decide in M8.
+- No date can be put into a header: the core has no date field.
+- Copied cells pasted over themselves make an undo step that shows nothing.
 - The font dialog has no hidden text or letter spacing, and borders have no field for their distance to the text.
-- The thread check (`tsan`) does not run the threads of the search and of the toolbar.
-- A picture in a header cannot be selected by a click until headers can be edited (M3.9).
 - A section that starts on an even or odd page starts on the next page; no empty page is put in.
 - A page number in a repeated header row of a table is that of the first page of the table.
 - In the sanitizer build, the random test of incremental layout leaves out the last versions of its longest documents (13 of 224); all other builds check them.
