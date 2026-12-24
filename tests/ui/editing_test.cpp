@@ -1,6 +1,7 @@
 #include "app/action_registry.h"
 #include "app/main_window.h"
 #include "app/page_canvas.h"
+#include "core/commands/find.h"
 #include "core/commands/text.h"
 #include "core/style/resolver.h"
 #include "layout/geometry.h"
@@ -524,6 +525,95 @@ private slots:
         window.canvas().verticalScrollBar()->setValue(0);
         press(window, "undo");
         QVERIFY(isVisible(window, head(window)));
+    }
+
+    // The pages far down are old ones until the worker is done, but they show the same text.
+    void aLongSelectionStaysMarkedFarDownAfterACommand() {
+        LayoutTools tools = fakeTools();
+        tools.workerDelay = std::chrono::hours{1};
+        std::chrono::steady_clock::time_point now;
+        tools.clock = [&now] { return now += std::chrono::milliseconds{3}; }; // the budget ends at once
+        MainWindow window(manyPages(200), tools);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        LayoutController& layout = window.session().layout();
+        const auto layOutAll = [&layout] {
+            layout.ensurePage(199);
+            return layout.state().isComplete();
+        };
+        QVERIFY(layOutAll());
+        press(window, "selectAll");
+        QScrollBar& bar = *window.canvas().verticalScrollBar();
+        bar.setValue(bar.maximum());
+        QVERIFY(isVisible(window, at(999, 4)));
+        QPointF onPage; // the selected end of a paragraph, where no ink is
+        const auto findPlace = [&] {
+            onPage = placeOf(window, {at(999, 4), Affinity::Before}).topLeft() + QPointF(1.5, 3) -
+                     window.canvas().pageRect(199).topLeft();
+        };
+        findPlace();
+        const auto isMarked = [&](std::size_t page) {
+            const QPointF place = window.canvas().pageRect(page).topLeft() + onPage;
+            return window.canvas().viewport()->rect().toRectF().contains(place) &&
+                   colorAt(shown(window), place) != QColor(Qt::white);
+        };
+        QVERIFY(isMarked(199));
+        for (const char* command : {"bold", "undo", "redo", "alignCenter", "alignLeft"}) {
+            QVERIFY(layOutAll());
+            findPlace();
+            press(window, command);
+            QVERIFY(!layout.state().isComplete());
+            QVERIFY2(isMarked(199), command);
+        }
+        bar.setValue(bar.maximum() / 2); // where no mark was before
+        QVERIFY(!layout.state().isComplete());
+        QVERIFY(isMarked(window.canvas().currentPage()));
+        // After an undo, the selection can reach over more text than an old page has.
+        QVERIFY(layOutAll());
+        window.canvas().run([](const EditContext& context) { return replaceAll(context, {u"line"}, u"li"); });
+        QVERIFY(layOutAll());
+        bar.setValue(bar.maximum());
+        onPage = placeOf(window, {at(999, 2), Affinity::Before}).topLeft() + QPointF(1.5, 3) -
+                 window.canvas().pageRect(199).topLeft();
+        press(window, "undo");
+        QCOMPARE(selection(window), (Selection{at(1, 0), at(1000, 4)}));
+        QVERIFY(!layout.state().isComplete());
+        QVERIFY(isMarked(199));
+    }
+
+    void undoShowsWhereASelectionBegins() {
+        LayoutTools tools = fakeTools();
+        tools.workerDelay = std::chrono::hours{1};
+        tools.clock = [] { return std::chrono::steady_clock::time_point(); };
+        MainWindow window(manyPages(200), tools);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        LayoutController& layout = window.session().layout();
+        QScrollBar& bar = *window.canvas().verticalScrollBar();
+        layout.ensurePage(199);
+        const Selection long_{at(300, 1), at(1000, 2)}, backwards{at(1000, 2), at(300, 1)};
+        for (const Selection& each : {long_, backwards}) {
+            QVERIFY(window.session().editor().setSelection(each).ok());
+            press(window, "bold");
+            for (const char* command : {"undo", "redo"}) {
+                layout.ensurePage(199);
+                QVERIFY(layout.state().isComplete());
+                bar.setValue(0);
+                press(window, command);
+                QCOMPARE(selection(window), each);
+                QVERIFY2(isVisible(window, at(300, 1)), command);
+                QVERIFY(layout.state().pages.size() < 70); // it is on page 60
+                // Some of it is visible: the view stays.
+                layout.ensurePage(199);
+                bar.setValue(bar.maximum());
+                const int before = bar.value();
+                press(window, command == std::string_view("undo") ? "redo" : "undo");
+                QCOMPARE(bar.value(), before);
+                press(window, command);
+            }
+        }
     }
 
     void selectAll() {

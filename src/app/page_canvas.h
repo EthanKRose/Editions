@@ -182,6 +182,11 @@ private:
     // After a change of the document or the selection. Lays out up to the caret, but if there is a selection
     // and the view stays, that can be far from what is seen.
     void showCaret(bool isScrolling);
+    void scrollTo(const QRect& area); // in the viewport, no farther than needed
+    // The start of the selection if nothing of it is in the view, or the caret.
+    void showSelection();
+    // On these pages, also those that are of the version before.
+    std::vector<PageRect> selectedRects(std::size_t first, std::size_t last) const;
     bool hasSelection() const; // that is not empty
     void restartBlinking();
     Caret shownCaret() const; // that of the document, of the composed text or of a file that is dragged

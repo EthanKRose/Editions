@@ -143,7 +143,10 @@ void PageCanvas::travel(bool isUndo) {
     affinity_ = Affinity::After;
     wantedX_.reset();
     Q_EMIT message({});
-    showCaret(!hasSelection());
+    if (hasSelection())
+        showSelection();
+    else
+        showCaret(true);
 }
 
 // ---- The clipboard ----

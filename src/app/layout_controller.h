@@ -82,6 +82,9 @@ public:
     // The pages of the newest version, from the first one on: all, or as far as layout has got. Valid until
     // the next call or event. Never null of a document once there was one.
     const LayoutState& state() const { return state_; }
+    // The last version of which all pages were made. While state() is not complete, pages() behind it are
+    // mostly those of this one.
+    const LayoutState& lastComplete() const { return complete_; }
     // The pages to show: those of state(), and while that is not complete, older ones in place of the rest.
     std::span<const Ref<PageLayout>> pages() const { return pages_; }
 

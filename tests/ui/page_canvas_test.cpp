@@ -1,5 +1,6 @@
 #include "app/main_window.h"
 #include "app/page_canvas.h"
+#include "core/commands/sections.h"
 #include "core/commands/text.h"
 #include "platform/page_painter.h"
 #include "platform/qt_text_shaper.h"
@@ -333,6 +334,31 @@ private slots:
         QVERIFY(!isClose(onPage(canvas, 0, place), before, 10));
         QTest::qWait(400); // the gesture is over
         pinchOften(100, 0.005);
+    }
+
+    // Pages can get other places in the middle of a gesture. Then what is under the pointer now stays there.
+    void aZoomGestureGoesOnWhereThePagesAreNow() {
+        MainWindow window(manyPages(30), fakeTools());
+        QVERIFY(isReady(window));
+        PageCanvas& canvas = window.canvas();
+        canvas.verticalScrollBar()->setValue(canvas.verticalScrollBar()->maximum() / 2);
+        const QPointF place(300, 100);
+        pinch(canvas, place, 0.001);
+        const int scrolled = canvas.verticalScrollBar()->value();
+        Editor& editor = window.session().editor();
+        const SectionProps& old = *editor.document().finalSection;
+        const auto higher =
+            SectionPropsPatch()
+                .set(&SectionProps::pageHeight, old.pageHeight.value_or(0) + fromPoints(30))
+                .set(&SectionProps::marginBottom, old.marginBottom.value_or(0) + fromPoints(30));
+        QVERIFY(editor.run(applySectionProps(editor.context(), higher, SectionScope::Document)).ok());
+        QCOMPARE(canvas.verticalScrollBar()->value(), scrolled);
+        std::size_t page = 0;
+        while (canvas.pageRect(page).bottom() < place.y())
+            ++page;
+        const QPointF now = onPage(canvas, page, place);
+        pinch(canvas, place, 0.001);
+        QVERIFY(isClose(onPage(canvas, page, place), now, 2));
     }
 
     void aZoomGestureShowsScaledPicturesUntilItEnds() {
