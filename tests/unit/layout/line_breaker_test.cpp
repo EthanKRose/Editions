@@ -101,9 +101,10 @@ TEST_CASE("which other widths give the same lines") {
     const ParagraphLayout tabbed = lines(p(u"a\tb"), 90).layout;
     CHECK(tabbed.mostWidth < tabbed.leastWidth);
 
-    std::mt19937 random(1);
     std::size_t others = 0;
-    for (int i = 0; i < 2000; ++i) {
+    for (std::uint32_t seed = 1; seed <= 2000; ++seed) {
+        INFO("seed " << seed);
+        std::mt19937 random(seed);
         std::u16string text;
         for (std::size_t size = static_cast<std::size_t>(random() % 40); size > 0; --size)
             text += u"abcd  \n\u00AD\u05D0"[static_cast<std::size_t>(random() % 9)];
