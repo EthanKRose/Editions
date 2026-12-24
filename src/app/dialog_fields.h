@@ -32,7 +32,7 @@ struct LengthUnit {
 LengthUnit usualUnit(); // for lengths, where the user lives
 
 // A number within limits. Takes a comma or a point as the decimal sign; the up and down keys count by the
-// step. (QDoubleSpinBox would make 105 of "10,5" where the comma separates thousands.)
+// step. (Where the comma separates thousands, QDoubleSpinBox makes 105 of "10,5", or 10 if 105 is too much.)
 class NumberField : public QLineEdit {
     Q_OBJECT
 

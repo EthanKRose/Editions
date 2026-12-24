@@ -19,8 +19,8 @@ namespace de {
 
 namespace {
 
-// Reads and writes numbers as the other dialogs do. The one of Qt makes 10 of "10,5" where the comma
-// separates thousands, and of "10.5" where the point does.
+// Reads and writes numbers as the other dialogs do. Where the comma separates thousands, the one of Qt makes
+// 105 of "10,5", or 10 if 105 is too much, and the same of "10.5" where the point does.
 class LengthBox : public QDoubleSpinBox {
 public:
     QValidator::State validate(QString& text, int& /*place*/) const override {
