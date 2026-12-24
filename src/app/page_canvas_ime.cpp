@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <new>
 #include <string>
 #include <string_view>
@@ -94,7 +95,7 @@ void PageCanvas::inputMethodEvent(QInputMethodEvent* event) {
 // Windows does this before it sends other text for a word. The places count in Qt::ImSurroundingText.
 void PageCanvas::selectAround(std::int64_t start, std::int64_t length) {
     const Position head = session_.editor().selection().head;
-    const Leaves leaves(session_.editor().document());
+    const Leaves leaves = leavesAround(session_.editor().document(), head.block);
     const Leaf* leaf = findLeaf(leaves, head.block);
     if (!leaf)
         return;
@@ -112,7 +113,7 @@ void PageCanvas::selectAround(std::int64_t start, std::int64_t length) {
 // shortcut: a range beside that is joined with it, together with what is between; no platform asks for that.
 TextRange PageCanvas::rangeOf(const QInputMethodEvent& event) const {
     const Selection& selection = session_.editor().selection();
-    const Leaves leaves(session_.editor().document());
+    const Leaves leaves = leavesAround(session_.editor().document(), selection.head.block);
     auto [from, to] = endsOf(leaves, selection);
     std::int64_t first = event.replacementStart(), last = first + event.replacementLength();
     if (composition_) {
@@ -180,7 +181,7 @@ void PageCanvas::compose(const QInputMethodEvent& event, std::optional<TextRange
         if (made.ok() && typed.selectionAfter) {
             // The caret is behind the text, or behind marks that combine with its end.
             next.start = typed.selectionAfter->head;
-            const Leaves leaves(made.value());
+            const Leaves leaves = leavesAround(made.value(), next.start.block);
             if (const Leaf* leaf = findLeaf(leaves, next.start.block)) {
                 const std::size_t latest =
                     next.start.offset - std::min<std::size_t>(next.start.offset, text.size());
@@ -251,9 +252,10 @@ QVariant PageCanvas::inputMethodQuery(Qt::InputMethodQuery query) const {
     default:
         return QAbstractScrollArea::inputMethodQuery(query);
     }
-    const Leaves& leaves = *session_.layout().state().leaves;
     const Selection selection =
         composition_ ? Selection{composition_->start, composition_->start} : session_.editor().selection();
+    const Ref<Leaves> here = leavesAround(session_.layout().state(), selection.head.block);
+    const Leaves& leaves = *here;
     const Leaf* leaf = findLeaf(leaves, selection.head.block);
     if (!leaf)
         return {};
@@ -290,7 +292,8 @@ void PageCanvas::drawComposition(QPainter& painter, std::size_t page) {
         Position first = composition_->start, last = first;
         first.offset += static_cast<std::uint32_t>(from);
         last.offset += static_cast<std::uint32_t>(from + length);
-        std::vector<PageRect> result = geometry.selectionRects({first, last});
+        std::vector<PageRect> result =
+            geometry.selectionRects({first, last}, 0, std::numeric_limits<std::size_t>::max(), nearPage());
         std::erase_if(result, [page](const PageRect& each) { return each.page != page; });
         return result;
     };

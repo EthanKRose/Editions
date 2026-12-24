@@ -3,6 +3,7 @@
 #include "app/action_registry.h"
 #include "app/find_bar.h"
 #include "app/format_toolbar.h"
+#include "app/header_bar.h"
 #include "app/page_canvas.h"
 
 #include <QLabel>
@@ -20,7 +21,8 @@ MainWindow::MainWindow(Document document, LayoutTools tools)
     : session_(std::move(document), std::move(tools)), canvas_(new PageCanvas(session_, this)),
       actions_(new ActionRegistry(session_, *canvas_, this)),
       toolbar_(new FormatToolbar(*actions_, session_, *canvas_, this)),
-      findBar_(new FindBar(session_, *canvas_, this)), page_(new QLabel(this)), zoom_(new QLabel(this)) {
+      headerBar_(new HeaderBar(*actions_, *canvas_, this)), findBar_(new FindBar(session_, *canvas_, this)),
+      page_(new QLabel(this)), zoom_(new QLabel(this)) {
     setWindowTitle(tr("Editions (preview: cannot save)"));
     resize(1024, 768);
     auto* content = new QWidget(this);
@@ -28,6 +30,7 @@ MainWindow::MainWindow(Document document, LayoutTools tools)
     layout->setContentsMargins({});
     layout->setSpacing(0);
     layout->addWidget(canvas_, 1);
+    layout->addWidget(headerBar_);
     layout->addWidget(findBar_); // below, so that the text stays where it is when the bar opens
     setCentralWidget(content);
     addToolBar(toolbar_);
@@ -68,6 +71,7 @@ MainWindow::MainWindow(Document document, LayoutTools tools)
 // What shows the session goes before it.
 MainWindow::~MainWindow() {
     delete findBar_;
+    delete headerBar_;
     delete toolbar_;
     delete actions_;
     delete canvas_;

@@ -10,6 +10,7 @@ namespace de {
 
 class ActionRegistry;
 class FindBar;
+class HeaderBar;
 class FormatToolbar;
 class PageCanvas;
 
@@ -30,6 +31,7 @@ public:
     DocumentSession& session() { return session_; }
     PageCanvas& canvas() { return *canvas_; }
     FormatToolbar& toolbar() { return *toolbar_; }
+    HeaderBar& headerBar() { return *headerBar_; }
     FindBar& findBar() { return *findBar_; }
     const ActionRegistry& registry() const { return *actions_; }
 
@@ -40,6 +42,7 @@ private:
     PageCanvas* canvas_ = nullptr;
     ActionRegistry* actions_ = nullptr;
     FormatToolbar* toolbar_ = nullptr;
+    HeaderBar* headerBar_ = nullptr;
     FindBar* findBar_ = nullptr;
     QLabel* page_ = nullptr;
     QLabel* zoom_ = nullptr;

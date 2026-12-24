@@ -84,9 +84,9 @@ bool isTyped(const QKeyEvent& event) {
     });
 }
 
-const Leaf* findLeaf(const LayoutState& state, BlockId block) {
-    const auto found = std::ranges::find(state.leaves->all, block, &Leaf::id);
-    return found == state.leaves->all.end() || !found->paragraph ? nullptr : &*found;
+const Leaf* findLeaf(const Leaves& leaves, BlockId block) {
+    const auto found = std::ranges::find(leaves.all, block, &Leaf::id);
+    return found == leaves.all.end() || !found->paragraph ? nullptr : &*found;
 }
 
 // The first paragraph behind this block. Null if there is none.
@@ -161,7 +161,9 @@ void PageCanvas::select(Position anchor, Caret head, bool isScrolling) {
 void PageCanvas::selectAll() {
     endComposition();
     const auto isText = [](const Leaf& leaf) { return leaf.paragraph != nullptr; };
-    const std::vector<Leaf>& leaves = session_.layout().state().leaves->all;
+    const Ref<Leaves> here =
+        leavesAround(session_.layout().state(), session_.editor().selection().head.block);
+    const std::vector<Leaf>& leaves = here->all;
     const auto first = std::ranges::find_if(leaves, isText);
     const auto last = std::find_if(leaves.rbegin(), leaves.rend(), isText);
     if (first == leaves.end())
@@ -175,16 +177,18 @@ void PageCanvas::move(Move move, bool isSelecting) {
     LayoutController& layout = session_.layout();
     const Selection selection = session_.editor().selection();
     if (!isSelecting && selection.anchor != selection.head && (move == Move::Left || move == Move::Right)) {
-        const auto [from, to] = endsOf(*layout.state().leaves, selection);
+        const Ref<Leaves> leaves = leavesAround(layout.state(), selection.head.block);
+        const auto [from, to] = endsOf(*leaves, selection);
         const Caret first{from, Affinity::After}, last{to, Affinity::Before};
         layout.ensureLaidOut(to);
         const Geometry geometry(layout.state());
-        const auto start = geometry.caretRect(first), end = geometry.caretRect(last);
+        const auto start = geometry.caretRect(first, nearPage()), end = geometry.caretRect(last, nearPage());
         bool isFirstLeft = true;
         if (start && end &&
-            geometry.moveCaret(first, Move::LineStart) == geometry.moveCaret(last, Move::LineStart)) {
+            geometry.moveCaret(first, Move::LineStart, 0, nearPage()) ==
+                geometry.moveCaret(last, Move::LineStart, 0, nearPage())) {
             isFirstLeft = start->rect.x <= end->rect.x;
-        } else if (const Leaf* leaf = findLeaf(layout.state(), from.block)) { // on several lines
+        } else if (const Leaf* leaf = findLeaf(*leaves, from.block)) { // on several lines
             isFirstLeft = !StyleResolver()
                                .paragraph(layout.state().document, (*leaf->paragraph)->props, leaf->place)
                                ->rightToLeft.value_or(false);
@@ -195,15 +199,17 @@ void PageCanvas::move(Move move, bool isSelecting) {
     }
 
     layout.ensureLaidOut(selection.head);
-    if (move == Move::DocumentEnd)
+    if (move == Move::DocumentEnd && !edited_)
         layout.ensurePage(allPages);
     std::optional<Emu> wanted;
     if (move == Move::Up || move == Move::Down) {
         wanted = wantedX_;
-        if (const auto place = Geometry(layout.state()).caretRect(caret()); place && !wanted)
+        if (const auto place = Geometry(layout.state()).caretRect(caret(), nearPage()); place && !wanted)
             wanted = place->rect.x;
     }
-    const auto next = [&] { return Geometry(layout.state()).moveCaret(caret(), move, wanted.value_or(0)); };
+    const auto next = [&] {
+        return Geometry(layout.state()).moveCaret(caret(), move, wanted.value_or(0), nearPage());
+    };
     Caret goal = next();
     const bool isWithinPages = move == Move::Up || move == Move::LineStart || move == Move::LineEnd ||
                                move == Move::DocumentStart || move == Move::DocumentEnd;
@@ -221,6 +227,10 @@ void PageCanvas::movePage(bool isDown, bool isSelecting) {
     session_.layout().ensureLaidOut(session_.editor().selection().head);
     if (!caretRect_)
         return;
+    if (edited_) { // which is on this page only
+        move(isDown ? Move::DocumentEnd : Move::DocumentStart, isSelecting);
+        return;
+    }
     const PageRect before = *caretRect_;
     const Emu wanted = wantedX_.value_or(before.rect.x);
     Rect place = before.rect;
@@ -250,7 +260,10 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
         return;
     }
     if (event->key() == Qt::Key_Escape) {
-        Q_EMIT escapePressed();
+        if (edited_)
+            leaveHeader();
+        else
+            Q_EMIT escapePressed();
         return;
     }
     const Qt::KeyboardModifiers held = event->modifiers() & ~(Qt::KeypadModifier | Qt::ShiftModifier);
@@ -319,15 +332,25 @@ void PageCanvas::focusOutEvent(QFocusEvent* event) {
 
 // ---- Mouse ----
 
-std::optional<Caret> PageCanvas::caretAt(QPointF at) {
+std::optional<Caret> PageCanvas::caretAt(QPointF at, bool isDragging) {
+    if (edited_ && isDragging) {
+        const QPointF point = (at - pageRect(edited_->page).topLeft()) / scale();
+        return Geometry(session_.layout().state())
+            .hitTest(edited_->page, {fromPoints(point.x()), fromPoints(point.y())}, edited_->area.kind);
+    }
     session_.layout().ensurePage(placeAt(at).page);
     const Place place = placeAt(at); // there may be fewer pages now
-    return Geometry(session_.layout().state()).hitTest(place.page, place.point);
+    const Geometry geometry(session_.layout().state());
+    if (!edited_)
+        return geometry.hitTest(place.page, place.point);
+    const std::optional<PageArea> area = geometry.areaAt(place.page, place.point);
+    return area && isHere(*area) ? geometry.hitTest(place.page, place.point, area->kind) : std::nullopt;
 }
 
 std::pair<Position, Position> PageCanvas::unitAt(const Caret& caret) const {
     const Position& at = caret.position;
-    const Leaf* leaf = findLeaf(session_.layout().state(), at.block);
+    const Ref<Leaves> leaves = leavesAround(session_.layout().state(), at.block);
+    const Leaf* leaf = findLeaf(*leaves, at.block);
     if (!leaf || unit_ == Unit::Character)
         return {at, at};
     const std::u16string& text = (*leaf->paragraph)->text;
@@ -338,26 +361,32 @@ std::pair<Position, Position> PageCanvas::unitAt(const Caret& caret) const {
             {at.block, static_cast<std::uint32_t>(range.end)}};
 }
 
-void PageCanvas::press(QPointF at, Unit unit) {
+bool PageCanvas::press(QPointF at, Unit unit) {
     endComposition();
     const std::optional<Caret> caret = caretAt(at);
-    if (!caret)
-        return;
+    if (!caret) {
+        if (edited_)
+            Q_EMIT message(tr("To leave the header or footer, press Esc or double-click the text."));
+        return false;
+    }
+    if (edited_)
+        edited_->page = placeAt(at).page; // the same header can be on many
     unit_ = unit;
     pointer_ = at;
     dragged_ = unitAt(*caret);
     select(dragged_->first, unit == Unit::Character ? *caret : Caret{dragged_->second, Affinity::Before},
            false);
+    return true;
 }
 
 void PageCanvas::drag(QPointF to) {
     endComposition();
-    const std::optional<Caret> caret = caretAt(to);
+    const std::optional<Caret> caret = caretAt(to, true);
     if (!caret || !dragged_)
         return;
     const auto [from, end] = unitAt(*caret);
     const auto [first, last] = *dragged_;
-    if (endsOf(*session_.layout().state().leaves, {first, from}).first == first)
+    if (endsOf(*leavesAround(session_.layout().state(), first.block), {first, from}).first == first)
         select(first, unit_ == Unit::Character ? *caret : Caret{end, Affinity::Before}, false);
     else
         select(last, unit_ == Unit::Character ? *caret : Caret{from, Affinity::After}, false);
@@ -365,9 +394,10 @@ void PageCanvas::drag(QPointF to) {
 
 void PageCanvas::mousePressEvent(QMouseEvent* event) {
     if (event->button() == Qt::MiddleButton && QGuiApplication::clipboard()->supportsSelection()) { // X11
-        press(event->position(), Unit::Character);
+        const bool isText = press(event->position(), Unit::Character);
         endDrag();
-        pastePlain(QClipboard::Selection);
+        if (isText)
+            pastePlain(QClipboard::Selection);
         return;
     }
     if (event->button() != Qt::LeftButton) {
@@ -399,6 +429,14 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
 void PageCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton) {
         event->ignore();
+        return;
+    }
+    if (const std::optional<EditedPart> under = areaUnder(event->position());
+        under && !isHere(under->area) && !handleUnder(event->position())) {
+        if (under->area.kind == RegionKind::Body)
+            leaveHeader();
+        else
+            editHeader(under->area.kind, under->page, placeAt(event->position()).point);
         return;
     }
     if (handleUnder(event->position()) || selectPictureAt(event->position())) {

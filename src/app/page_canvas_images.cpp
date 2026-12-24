@@ -34,7 +34,9 @@ ImageRoom PageCanvas::roomAt(const Position& position) {
         for (const PlacedFragment& placed : page->items) {
             if (placed.fragment->block != position.block)
                 continue;
-            ImageRoom room{placed.width, page->body.rect.height};
+            // A header that is too high would be cut off.
+            ImageRoom room{placed.width,
+                           placed.region == RegionKind::Body ? page->body.rect.height : page->height / 5};
             if (const Ref<ParagraphProps>& props = placed.fragment->props) {
                 room.width -= props->indentStart.value_or(0) + props->indentEnd.value_or(0);
                 if (position.offset == 0)
@@ -97,7 +99,8 @@ void PageCanvas::insertArrival(NewImages loaded) {
     const Arrival arrival = std::move(arrivals_.front());
     arrivals_.erase(arrivals_.begin());
     if (!loaded.images.empty()) {
-        const ImageRoom room = roomAt(endsOf(*session_.layout().state().leaves, arrival.place).first);
+        const ImageRoom room = roomAt(
+            endsOf(*leavesAround(session_.layout().state(), arrival.place.head.block), arrival.place).first);
         for (Image& image : loaded.images)
             fitInto(image, room);
         // Those that were asked for right after it, and so in the same place, go behind it.
@@ -128,11 +131,10 @@ void PageCanvas::insertArrival(NewImages loaded) {
 void PageCanvas::moveArrivals(const Change& change) {
     if (arrivals_.empty())
         return;
-    const Leaves leaves(change.after);
     const auto move = [&](Selection& place) {
         const Selection moved{change.mapping.map(place.anchor, Gravity::Before).pos,
                               change.mapping.map(place.head, Gravity::Before).pos};
-        const Position start = endsOf(leaves, moved).first;
+        const Position start = endsOf(leavesAround(change.after, moved.head.block), moved).first;
         place = start.block != BlockId{} ? Selection{start, start} : session_.editor().selection();
     };
     for (Arrival& each : arrivals_) {

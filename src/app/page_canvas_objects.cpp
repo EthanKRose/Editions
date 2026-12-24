@@ -19,7 +19,7 @@ constexpr double leastPoints = 5, mostPoints = toPoints(maxLength);
 
 } // namespace
 
-// Those that a click can mean. In headers there is no caret either, until they can be edited.
+// Those that a click can mean.
 std::optional<Position> PageCanvas::pictureAt(QPointF at) const {
     const LayoutState& state = session_.layout().state();
     const Place place = placeAt(at);
@@ -27,7 +27,7 @@ std::optional<Position> PageCanvas::pictureAt(QPointF at) const {
         return {};
     for (const PlacedImage& each : placedImages(*state.pages[place.page])) {
         const Rect& shown = each.shown;
-        if (each.at && !each.isRepeated && each.region == RegionKind::Body && place.point.x >= shown.x &&
+        if (each.at && !each.isRepeated && isHere(place.page, each.region) && place.point.x >= shown.x &&
             place.point.x < shown.x + shown.width && place.point.y >= shown.y &&
             place.point.y < shown.y + shown.height)
             return each.at;
@@ -41,6 +41,8 @@ bool PageCanvas::selectPictureAt(QPointF at) {
     const std::optional<Position> found = pictureAt(at);
     if (!found)
         return false;
+    if (edited_)
+        edited_->page = placeAt(at).page;
     select(*found, {{found->block, found->offset + 1}, Affinity::Before}, false);
     return true;
 }
@@ -53,7 +55,11 @@ std::optional<PageRect> PageCanvas::findSelectedPicture() const {
     if (!selected)
         return {};
     const std::vector<Ref<PageLayout>>& pages = session_.layout().state().pages;
-    const auto [first, last] = visiblePages();
+    auto [first, last] = visiblePages();
+    if (edited_) { // a header is on many
+        first = std::max(first, edited_->page);
+        last = std::min(last, edited_->page + 1);
+    }
     for (std::size_t page = first; page < std::min(last, pages.size()); ++page)
         for (const PlacedImage& each : placedImages(*pages[page]))
             if (each.at == selected->at && !each.isRepeated)

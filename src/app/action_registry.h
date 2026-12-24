@@ -64,6 +64,8 @@ private:
     void addParagraphs(); // paragraphs and lists,
     void addPictures();   // and a picture
     void addTables();     // the menu Table
+    void addPages();      // the menu Page
+    void askForPages();
     void askForNewTable();
     void askForTable();
     void askForFont();

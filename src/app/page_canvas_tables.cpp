@@ -93,7 +93,7 @@ std::optional<PageCanvas::CellBeside> PageCanvas::cellBesidePointer(QPointF at) 
         const QRectF area = toViewport(place.page, box.rect);
         if (area.contains(at))
             return {};
-        if (box.region != RegionKind::Body || box.isRepeated || box.around != noCell)
+        if (!isHere(place.page, box.region) || box.isRepeated || box.around != noCell)
             continue;
         const bool isAcross = at.x() >= area.left() && at.x() < area.right();
         const bool isDown = at.y() >= area.top() && at.y() < area.bottom();
@@ -144,7 +144,7 @@ std::optional<PageCanvas::ColumnBorder> PageCanvas::columnBorderAt(QPointF at) c
     double closest = nearBorder;
     for (const CellBox& box : state.pages[place.page]->cells) {
         const QRectF area = toViewport(place.page, box.rect);
-        if (box.region != RegionKind::Body || box.isRepeated || at.y() < area.top() ||
+        if (!isHere(place.page, box.region) || box.isRepeated || at.y() < area.top() ||
             at.y() >= area.bottom())
             continue;
         for (const bool isLeft : {true, false}) {

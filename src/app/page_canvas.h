@@ -58,6 +58,13 @@ struct Composition {
     std::vector<Marked> marked;
 };
 
+// A part of a page; for one that is edited, the header or footer there.
+struct EditedPart {
+    std::size_t page = 0;
+    PageArea area;
+    bool operator==(const EditedPart&) const = default;
+};
+
 // Shows the pages of a document below one another with the caret and the selection, scrolls and zooms them,
 // and turns keys and the mouse into commands (docs/SPEC.md 10). The caret of the document is the head of the
 // editor's selection; what the document does not know of it, the canvas keeps: on which side of a line's end
@@ -118,6 +125,15 @@ public:
     // What the selection touches of a table: its whole rows or columns, or all of the table.
     enum class TablePart : std::uint8_t { Rows, Columns, Table };
     void selectInTable(TablePart part);
+    // The header or footer with the caret, and the page on which the user edits it.
+    const std::optional<EditedPart>& edited() const { return edited_; }
+    QString editedName() const; // for the user, such as "Header, section 1"; empty for the body
+    // Goes to that of the page with the caret, or of the current one. If it has none, it gets one.
+    void editHeader(RegionKind kind);
+    void leaveHeader(); // to where the caret was in the body
+    // Changes which headers or footers there are, and goes to the one that the page shows then. That is one
+    // undo step, also if it has to be made. Only while one is edited.
+    void changeHeaders(const Command& command);
     Caret caret() const { return {session_.editor().selection().head, affinity_}; }
     // Whether an input method has text that is not in the document yet.
     bool isComposing() const { return composition_.has_value(); }
@@ -220,6 +236,16 @@ private:
     void restartBlinking();
     Caret shownCaret() const; // that of the document, of the composed text or of a file that is dragged
 
+    // Headers and footers, in page_canvas_headers.cpp. Which one is edited follows from the selection.
+    bool isHere(const PageArea& area) const; // where the caret is, so that a click goes there
+    bool isHere(std::size_t page, RegionKind kind) const;
+    std::size_t nearPage() const { return edited_ ? edited_->page : 0; } // for Geometry
+    void followSelection();
+    bool editShown(const Command& command, std::size_t page, RegionKind kind);
+    void editHeader(RegionKind kind, std::size_t page, const std::optional<Point>& at);
+    std::optional<EditedPart> areaUnder(QPointF at);
+    void drawHeaderState(QPainter& painter, std::size_t page, const PageLayout& layout);
+
     // Input methods, in page_canvas_ime.cpp. A composition ends before anything else happens to the document,
     // the selection or the focus. Then its text is committed.
     void compose(const QInputMethodEvent& event, std::optional<TextRange> replaced);
@@ -300,9 +326,11 @@ private:
     void move(Move move, bool isSelecting);
     void movePage(bool isDown, bool isSelecting);
     void travel(bool isUndo);
-    std::optional<Caret> caretAt(QPointF at); // on the newest pages; lays them out if they are missing
+    // On the newest pages; lays them out if they are missing. Where the text goes on that is edited: nothing
+    // in the body while that is a header, and the other way round. While dragging, the closest place instead.
+    std::optional<Caret> caretAt(QPointF at, bool isDragging = false);
     std::pair<Position, Position> unitAt(const Caret& caret) const;
-    void press(QPointF at, Unit unit);
+    bool press(QPointF at, Unit unit); // false if there is no text to go to
     void drag(QPointF to);
     void endDrag();
     void scrollWhileDragging();
@@ -350,6 +378,8 @@ private:
     // Kept from one event to the next, because the scroll bars have whole pixels, and what is lost would add
     // up. Empty when the gesture ends and when the pages are arranged anew.
     std::optional<Held> held_;
+    std::optional<EditedPart> edited_;
+    Selection bodySelection_; // that was there last
     Subscription changes_;
 };
 

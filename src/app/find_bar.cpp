@@ -229,7 +229,8 @@ void FindBar::go(FindDirection direction) {
         if (const std::optional<std::size_t> current = currentMatch()) {
             from = isForward ? found_->all[*current].to : found_->all[*current].from;
         } else {
-            const auto [start, end] = endsOf(*session_.layout().state().leaves, editor.selection());
+            const auto [start, end] = endsOf(
+                *leavesAround(session_.layout().state(), editor.selection().head.block), editor.selection());
             from = isForward ? end : start;
         }
         if (const std::optional<TextMatch> match =

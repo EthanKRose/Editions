@@ -65,12 +65,13 @@ bool PageCanvas::selectMatch(const TextMatch& match) {
     const Selection before = session_.editor().selection();
     const Caret caretBefore = caret();
     select(match.from, {match.to, Affinity::Before});
-    if (caretRect_)
+    const auto isShown = [&] { return caretRect_ && session_.editor().selection().head == match.to; };
+    if (isShown())
         return true;
     // In a header, perhaps of a page that is not laid out yet.
     session_.layout().ensurePage(std::numeric_limits<std::size_t>::max());
     showCaret(true);
-    if (caretRect_)
+    if (isShown())
         return true;
     select(before.anchor, caretBefore, false);
     return false;

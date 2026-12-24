@@ -128,7 +128,7 @@ void PageCanvas::measure() {
         selected_ = std::move(selected);
         viewport()->update();
     }
-    if (const std::optional<PageRect> now = geometry.caretRect(shownCaret()); now != caretRect_) {
+    if (const std::optional<PageRect> now = geometry.caretRect(shownCaret(), nearPage()); now != caretRect_) {
         updateCaret();
         caretRect_ = now;
         updateCaret();
@@ -139,9 +139,9 @@ void PageCanvas::measure() {
 std::vector<PageRect> PageCanvas::selectedRects(std::size_t first, std::size_t last) const {
     const LayoutState &now = session_.layout().state(), &before = session_.layout().lastComplete();
     Selection selection = session_.editor().selection();
-    std::vector<PageRect> result = Geometry(now).selectionRects(selection, first, last);
+    std::vector<PageRect> result = Geometry(now).selectionRects(selection, first, last, nearPage());
     first = std::max(first, now.pages.size());
-    if (now.isComplete() || first >= std::min(last, before.pages.size()))
+    if (edited_ || now.isComplete() || first >= std::min(last, before.pages.size()))
         return result;
     for (Position* end : {&selection.anchor, &selection.head}) {
         const std::vector<Leaf>& leaves = before.leaves->all;
@@ -166,6 +166,7 @@ bool PageCanvas::hasSelection() const {
 void PageCanvas::showCaret(bool isScrolling) {
     if (isScrolling || !hasSelection())
         session_.layout().ensureLaidOut(shownCaret().position);
+    followSelection();
     measure();
     restartBlinking();
     updateMicroFocus();
@@ -196,11 +197,12 @@ void PageCanvas::showSelection() {
     showCaret(false);
     if (!hasSelection() || isSeen())
         return;
-    const Caret start{endsOf(*session_.layout().state().leaves, session_.editor().selection()).first,
+    const Selection& selection = session_.editor().selection();
+    const Caret start{endsOf(*leavesAround(session_.layout().state(), selection.head.block), selection).first,
                       Affinity::After};
     session_.layout().ensureLaidOut(start.position);
     measure();
-    const std::optional<PageRect> place = Geometry(session_.layout().state()).caretRect(start);
+    const std::optional<PageRect> place = Geometry(session_.layout().state()).caretRect(start, nearPage());
     if (place && !isSeen())
         scrollTo(toViewport(place->page, place->rect).toAlignedRect());
 }

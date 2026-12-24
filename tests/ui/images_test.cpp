@@ -333,7 +333,9 @@ private slots:
         MainWindow window(document, fakeTools());
         QVERIFY(isReady(window));
         QCOMPARE(imagesOn(window).size(), std::size_t{2});
-        QTRY_VERIFY(showsImage(window, 0) && showsImage(window, 1));
+        QTRY_VERIFY(showsImage(window, 0));
+        press(window, "editHeader"); // until then it is paler
+        QTRY_VERIFY(showsImage(window, 1));
     }
 
     void editsAndUndoWhileAPictureIsDecoded() {
@@ -1015,7 +1017,7 @@ private slots:
         QCOMPARE(selection(window), (Selection{at(1, 0), at(1, 3)}));
     }
 
-    void aPictureInAHeaderIsNotHitByAClick() { // until headers can be edited
+    void aPictureInAHeaderIsNotHitByAClick() { // but by a double click
         SectionProps headed = section(400, 300);
         headed.marginTop = pt(50);
         headed.marginHeader = pt(5);
@@ -1027,7 +1029,7 @@ private slots:
         clickAt(window, imageArea(window).center());
         QCOMPARE(head(window).block, BlockId{1});
         const Position place{{2}, 0};
-        select(window, place, {{2}, 1}); // as it will be then
+        select(window, place, {{2}, 1}); // as in headers_test.cpp
         QVERIFY(isEnabled(window, "image"));
         QVERIFY(resize(window, 1, 1, {30, 20}).width() > 100);
     }

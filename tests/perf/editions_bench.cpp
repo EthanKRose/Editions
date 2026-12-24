@@ -376,6 +376,15 @@ public:
         waitForLayout();
     }
 
+    // Into the header of the page in view, a new one the first time.
+    void goToHeader(double part) {
+        canvas().leaveHeader();
+        goTo(part);
+        canvas().editHeader(RegionKind::Header);
+        press(Qt::Key_X, QStringLiteral("x"));
+        waitForLayout();
+    }
+
     std::vector<double> type(int count) {
         const QString text = QStringLiteral("typing some words here ");
         std::vector<double> result;
@@ -504,6 +513,12 @@ int main(int argc, char** argv) try {
     }
     std::printf("%zu pages at the end, seed %u, %s, pixel ratio %.1f\n", view.pages(), seed,
                 qPrintable(QGuiApplication::platformName()), view.canvas().devicePixelRatioF());
+
+    view.canvas().setZoom(1);
+    for (const auto& [name, part] : {std::pair{"beginning", 0.0}, {"end", 1.0}}) {
+        view.goToHeader(part);
+        bench.add(std::string("header, key, ") + name, view.type(50));
+    }
 
     View bordered(documents.borderedPage());
     bench.add("borders, 200%, drawn again", bordered.redraw(20));

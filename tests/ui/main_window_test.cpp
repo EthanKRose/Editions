@@ -115,7 +115,7 @@ private slots:
                 if (!each->isSeparator())
                     shown += each;
         }
-        QCOMPARE(titles, QStringList({"&File", "&Edit", "&View", "&Insert", "F&ormat", "&Table"}));
+        QCOMPARE(titles, QStringList({"&File", "&Edit", "&View", "&Insert", "F&ormat", "&Table", "&Page"}));
         QList<QAction*> expected;
         for (const de::ActionRegistry::Entry& entry : window.registry().entries())
             expected += entry.action;
@@ -304,7 +304,18 @@ private slots:
                                    "selectRows",
                                    "selectColumns",
                                    "selectTable",
-                                   "tableProperties"}));
+                                   "tableProperties",
+                                   "pageSetup",
+                                   "pageBreak",
+                                   "sectionBreak",
+                                   "editHeader",
+                                   "editFooter",
+                                   "differentFirstPage",
+                                   "differentEvenPages",
+                                   "sameAsBefore",
+                                   "pageNumber",
+                                   "pageCount",
+                                   "leaveHeader"}));
     }
 
     void aLayoutThatFailsIsReported() {

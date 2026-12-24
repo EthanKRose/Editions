@@ -70,6 +70,8 @@ PageCanvas::PageCanvas(DocumentSession& session, QWidget* parent)
     changes_ = session_.editor().onChange([this](const Change& change) {
         endDrag(); // which knows places in the old text
         moveArrivals(change);
+        for (Position* end : {&bodySelection_.anchor, &bodySelection_.head})
+            *end = change.mapping.map(*end, Gravity::Before).pos;
         if (!composition_)
             return;
         composition_.reset();
@@ -77,6 +79,7 @@ PageCanvas::PageCanvas(DocumentSession& session, QWidget* parent)
         showCaret(false);
     });
     arrange();
+    followSelection();
     measure();
 }
 
@@ -166,7 +169,7 @@ void PageCanvas::viewMoved() {
 }
 
 void PageCanvas::showLayout(std::size_t first, std::size_t last) {
-    if (arrange()) {
+    if (arrange() || edited_) { // the sign and the pale parts move with the edge of the header
         viewport()->update();
     } else {
         const PageRange visible = visiblePages();
@@ -327,6 +330,7 @@ void PageCanvas::paintEvent(QPaintEvent* event) {
     const QColor highlight =
         palette().color(hasFocus() || matches_ ? QPalette::Active : QPalette::Inactive, QPalette::Highlight);
     const auto drawMarks = [&](std::size_t page) {
+        drawHeaderState(painter, page, *pictures_[page].page);
         drawMatches(painter, page);
         shade(painter, page, selected_, highlight);
         drawComposition(painter, page);

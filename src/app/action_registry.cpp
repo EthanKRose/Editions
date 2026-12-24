@@ -97,6 +97,7 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
     addParagraphs();
     addPictures();
     addTables();
+    addPages();
     connect(&look_, &LookReader::lookChanged, this, &ActionRegistry::showState);
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &ActionRegistry::readClipboard);
     readClipboard();
