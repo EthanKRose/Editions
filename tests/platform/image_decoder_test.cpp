@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QImage>
 #include <QTemporaryDir>
+#include <QTransform>
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -169,6 +170,23 @@ TEST_CASE("images: as large as needed, and never larger than they are", "[images
         CHECK(decodeImage(bytes, {0, 0}).size() == QSize(1, 1));
     }
     CHECK(decodeImage(bytesOf(quarters(1, 1), "png"), {500, 500}).size() == QSize(1, 1));
+}
+
+TEST_CASE("images: a BMP can begin with its upper row", "[images]") {
+    const QImage picture = quarters(40, 20);
+    Bytes bytes = bytesOf(picture.transformed(QTransform().scale(1, -1)), "bmp");
+    REQUIRE(bytes.at(22) == std::byte{20});
+    bytes[22] = std::byte{0xEC}; // the height is -20 now
+    bytes[23] = bytes[24] = bytes[25] = std::byte{0xFF};
+    const Result<ImageInfo> info = readImageInfo(bytes);
+    REQUIRE(info.ok());
+    CHECK((info.value().width == 40 && info.value().height == 20));
+    CHECK(decodeImage(bytes, anySize) == picture);
+    CHECK(showsQuarters(decodeImage(bytes, {20, 10})));
+    bytes[22] = bytes[23] = bytes[24] = std::byte{0}; // the least number there is
+    bytes[25] = std::byte{0x80};
+    CHECK_FALSE(readImageInfo(bytes).ok());
+    CHECK(decodeImage(bytes, anySize).isNull());
 }
 
 TEST_CASE("images: a camera can have been held in eight ways", "[images]") {

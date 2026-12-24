@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <new>
 #include <string_view>
 #include <utility>
@@ -122,6 +123,12 @@ void prepare(QImageReader& reader) {
     reader.setAutoTransform(true);
 }
 
+QSize sizeOf(const QImageReader& reader) {
+    QSize size = reader.size();
+    if (size.height() < 0 && size.height() > std::numeric_limits<int>::min()) // a BMP from the top down
+        size.setHeight(-size.height());
+    return size;
+}
 bool isAllowed(QSize size) {
     return !size.isEmpty() &&
            static_cast<std::uint64_t>(size.width()) * static_cast<std::uint64_t>(size.height()) <= mostPixels;
@@ -174,7 +181,7 @@ Result<ImageInfo> readImageInfo(Bytes bytes) {
     Source source(bytes, {});
     QImageReader reader(&source, format->key);
     prepare(reader);
-    QSize size = reader.size();
+    QSize size = sizeOf(reader);
     if (size.isEmpty())
         return noPicture("the header is damaged");
     if (!isAllowed(size))
@@ -198,7 +205,7 @@ QImage decodeImage(Bytes bytes, QSize atMost, const std::stop_token& stop) {
     Source source(bytes, stop);
     QImageReader reader(&source, format->key);
     prepare(reader);
-    const QSize size = reader.size();
+    const QSize size = sizeOf(reader);
     if (!isAllowed(size))
         return {};
     const QSize wanted =
