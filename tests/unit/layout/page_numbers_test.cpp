@@ -95,7 +95,7 @@ TEST_CASE("a page field without a value shows what was saved") {
         p(u"x"), story(StoryKind::Header, p(u"head")));
     document = marked(marked(document, u"at", 2), u"head", 3);
     const LayoutState state = settled(document).state;
-    const std::string missing(missingReference.begin(), missingReference.end());
+    const std::string missing = narrow(missingReference);
     CHECK(textOn(state, 0) == "7\n" + missing + "\n9 9 L hx");
     const InlineContent& content = *state.pages[0]->items.at(0).fragment->content;
     CHECK(content.fields.at(0).missingTarget);

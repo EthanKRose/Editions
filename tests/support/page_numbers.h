@@ -17,12 +17,21 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
 // Documents with page numbers, after all passes.
 namespace de::test {
+
+// ASCII text for messages. Not by the iterators of the text: MSVC warns of that.
+inline std::string narrow(std::u16string_view text) {
+    std::string result;
+    for (const char16_t c : text)
+        result += static_cast<char>(c);
+    return result;
+}
 
 inline Piece pageRef(const std::u16string& bookmark, const std::u16string& switches = {},
                      std::u16string saved = u"9") {
@@ -145,9 +154,8 @@ inline std::string wrongNumber(const LayoutState& state) {
                 const auto wanted = expected(*std::get<Ref<Field>>(paragraph.objects.at(object)), page);
                 const std::u16string text = content.text.substr(shown.begin, shown.end - shown.begin);
                 if (wanted && !equalIgnoringCase(text, *wanted)) // it can be in capitals
-                    return "page " + std::to_string(page) + " shows " +
-                           std::string(text.begin(), text.end()) + " instead of " +
-                           std::string(wanted->begin(), wanted->end());
+                    return "page " + std::to_string(page) + " shows " + narrow(text) + " instead of " +
+                           narrow(*wanted);
             }
         }
     return {};
