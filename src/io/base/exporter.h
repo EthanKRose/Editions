@@ -1,0 +1,35 @@
+#pragma once
+
+#include "core/base/result.h"
+#include "core/derived/field_values.h"
+#include "core/model/document.h"
+#include "io/base/byte_stream.h"
+#include "io/base/cancel_token.h"
+#include "io/base/loss_report.h"
+
+#include <string>
+
+namespace de {
+
+// What a writer needs besides the document.
+struct ExportContext {
+    FieldValues fields;   // of the same version of the document
+    std::u16string title; // for formats that have one; may be empty
+};
+
+// Writes one format to a sink, never to the file of the user. Runs on a worker.
+class Exporter {
+public:
+    Exporter() = default;
+    virtual ~Exporter() = default;
+    Exporter(const Exporter&) = delete;
+    Exporter(Exporter&&) = delete;
+    Exporter& operator=(const Exporter&) = delete;
+    Exporter& operator=(Exporter&&) = delete;
+
+    // What the written file does not have. After an error the sink holds an unusable beginning.
+    virtual Result<LossReport> write(const Document& document, const ExportContext& context, ByteSink& sink,
+                                     const CancelToken& cancel) = 0;
+};
+
+} // namespace de

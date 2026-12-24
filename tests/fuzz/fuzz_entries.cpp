@@ -1,0 +1,139 @@
+#include "fuzz/fuzz_entries.h"
+
+#include "io/docx/opc_package.h"
+#include "io/docx/part_name.h"
+#include "io/docx/xml_writer.h"
+#include "support/package.h"
+#include "support/xml.h"
+
+#include <algorithm>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace fuzz {
+
+namespace {
+
+void require(bool holds, const char* what) {
+    if (!holds)
+        throw std::logic_error(what);
+}
+
+// Small, so that no input takes long or much memory.
+de::Limits smallLimits() {
+    de::Limits limits;
+    limits.unpacked = 4 * de::Limits::megabyte;
+    limits.xmlPart = de::Limits::megabyte;
+    limits.mediaPart = 2 * de::Limits::megabyte;
+    limits.zipEntries = 1000;
+    limits.xmlDepth = 64;
+    limits.xmlElements = 10'000;
+    limits.xmlNamespaces = 64;
+    limits.relationships = 1000;
+    return limits;
+}
+
+de::Result<de::OpcPackage> open(std::span<const std::byte> file, const de::Limits& limits) {
+    de::MemorySource source(file);
+    return de::OpcPackage::read(source, limits);
+}
+
+// Writes the package, reads it again and compares.
+void checkWritten(const de::OpcPackage& package) {
+    de::MemorySink sink;
+    require(package.write(sink).ok(), "a package that was read cannot be written");
+    const auto again = open(sink.bytes(), {});
+    require(again.ok(), "a written package cannot be read");
+    require(again.value().parts().size() == package.parts().size(), "a part is lost");
+    for (const auto& [key, part] : package.parts()) {
+        const de::Part* const other = again.value().find(part.entry.name);
+        require(other != nullptr, "a part is lost");
+        require(std::ranges::equal(other->entry.packed(), part.entry.packed()), "a part has changed");
+        require(other->contentType == part.contentType, "a content type has changed");
+        require(other->isDamaged == part.isDamaged, "a damaged part has changed");
+        require(std::ranges::equal(again.value().relationships(part.entry.name),
+                                   package.relationships(part.entry.name)),
+                "relationships have changed");
+        for (const de::Relationship& relationship : package.relationships(part.entry.name))
+            if (const auto name = de::resolveTarget(part.entry.name, relationship.target))
+                require(de::partKey(*name).has_value(), "a target leads to a forbidden name");
+        if (!part.isDamaged)
+            require(de::OpcPackage::bytesOf(part).ok(), "a checked part cannot be unpacked");
+    }
+}
+
+void checkPackage(std::span<const std::byte> file) {
+    auto package = open(file, smallLimits());
+    if (!package)
+        return;
+    require(package.value().mainPart() != nullptr, "a package without a main part");
+    checkWritten(package.value());
+    // With a change, the content types are written anew.
+    de::OpcPackage changed = package.value();
+    require(changed.setPart("added/part.bin", "application/x-added", {}).ok(), "no part added");
+    std::vector<de::Relationship> relationships(changed.relationships("").begin(),
+                                                changed.relationships("").end());
+    require(changed.setRelationships("", std::move(relationships)).ok(), "no relationships written");
+    checkWritten(changed);
+}
+
+void checkElement(const de::XmlElement& element, const de::Limits& limits) {
+    const std::string source = element.xml();
+    const auto namespaces = element.namespaces();
+    const auto fragment = de::XmlDocument::parseFragment(source, namespaces, limits);
+    require(fragment.ok(), "the XML of an element cannot be read");
+    const de::XmlElement again = fragment.value().root();
+    require(again.name() == element.name() && again.namespaceUri() == element.namespaceUri(),
+            "an element has another name");
+    require(again.text() == element.text(), "an element has another text");
+    require(again.xml() == source, "an element has another content");
+    require(again.namespaces() == namespaces, "an element needs other namespaces");
+
+    // Where the prefixes that it needs mean something else, or nothing.
+    de::XmlWriter writer;
+    writer.start("place");
+    writer.attribute("xmlns:a", "urn:not-the-same");
+    writer.raw(source, namespaces);
+    writer.end();
+    const auto placed = parseXml(writer.finish());
+    require(placed.ok(), "kept XML cannot be read at another place");
+    const de::XmlElement there = placed.value().root().firstChild();
+    require(there.is(element.namespaceUri(), element.localName()) && there.text() == element.text(),
+            "kept XML has changed at another place");
+}
+
+} // namespace
+
+void zip(std::span<const std::byte> file) { checkPackage(file); }
+
+void description(std::span<const std::byte> xml) {
+    std::string text;
+    for (const std::byte byte : xml)
+        text += static_cast<char>(byte);
+    const std::size_t end = std::min(text.find('\0'), text.size());
+    std::vector<RawEntry> entries = smallPackage();
+    entries[0].packed = text.substr(0, end);
+    entries[1].packed = text.substr(std::min(end + 1, text.size()));
+    const std::string file = zipOf(entries);
+    checkPackage(bytesOf(file));
+}
+
+void xml(std::span<const std::byte> part) {
+    const de::Limits limits = smallLimits();
+    const auto document = de::XmlDocument::parse(part, limits);
+    if (!document)
+        return;
+    int left = 50; // elements to look at closely
+    std::vector<de::XmlElement> open{document.value().root()};
+    while (!open.empty() && left-- > 0) {
+        const de::XmlElement element = open.back();
+        open.pop_back();
+        checkElement(element, limits);
+        for (de::XmlElement child = element.firstChild(); child; child = child.next())
+            open.push_back(child);
+    }
+}
+
+} // namespace fuzz

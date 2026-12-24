@@ -7,6 +7,8 @@ list(FILTER de_headers EXCLUDE REGEX "/tests/build_rules/cases/")
 # The sanitizer probes are wrong on purpose and built only in sanitizer builds: formatted, not analysed.
 set(de_tidy_sources ${de_sources})
 list(FILTER de_tidy_sources EXCLUDE REGEX "/tests/sanitizers/")
+# So is this: only the fuzz targets say which entry it is for.
+list(FILTER de_tidy_sources EXCLUDE REGEX "/tests/fuzz/fuzz_main\\.cpp$")
 
 set(de_llvm_dirs "")
 if(APPLE)

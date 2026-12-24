@@ -1,0 +1,32 @@
+#pragma once
+
+#include "core/base/result.h"
+#include "core/model/document.h"
+#include "io/base/byte_stream.h"
+#include "io/base/cancel_token.h"
+#include "io/base/limits.h"
+#include "io/base/loss_report.h"
+
+namespace de {
+
+// A valid document and what is not in it as it was in the file.
+struct ImportResult {
+    Document document;
+    LossReport report;
+};
+
+// Reads one format. The file is hostile input. Runs on a worker.
+class Importer {
+public:
+    Importer() = default;
+    virtual ~Importer() = default;
+    Importer(const Importer&) = delete;
+    Importer(Importer&&) = delete;
+    Importer& operator=(const Importer&) = delete;
+    Importer& operator=(Importer&&) = delete;
+
+    virtual Result<ImportResult> read(ByteSource& source, const Limits& limits,
+                                      const CancelToken& cancel) = 0;
+};
+
+} // namespace de

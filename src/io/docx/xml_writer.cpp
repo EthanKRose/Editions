@@ -1,0 +1,112 @@
+#include "io/docx/xml_writer.h"
+
+#include "io/base/unicode.h"
+#include "io/docx/xml_text.h"
+
+#include <algorithm>
+#include <cassert>
+#include <utility>
+
+namespace de {
+
+namespace {
+
+constexpr std::string_view declarationOf = "xmlns";
+
+void appendEscaped(std::string& xml, std::string_view text, bool isAttribute) {
+    for (const char c : legalXml(text)) {
+        if (c == '&')
+            xml += "&amp;";
+        else if (c == '<')
+            xml += "&lt;";
+        else if (c == '>') // ]]> is not allowed in text
+            xml += "&gt;";
+        else if (c == '"' && isAttribute)
+            xml += "&quot;";
+        else if (c == '\r' || (isAttribute && (c == '\n' || c == '\t'))) // a reader would change them
+            xml += c == '\r' ? "&#13;" : c == '\n' ? "&#10;" : "&#9;";
+        else
+            xml += c;
+    }
+}
+
+} // namespace
+
+XmlWriter::XmlWriter() : xml_("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n") {}
+
+void XmlWriter::closeTag() {
+    if (isTagOpen_)
+        xml_ += '>';
+    isTagOpen_ = false;
+}
+
+void XmlWriter::start(std::string_view name) {
+    closeTag();
+    xml_ += '<';
+    xml_ += name;
+    open_.emplace_back(name);
+    isTagOpen_ = true;
+}
+
+void XmlWriter::end() {
+    assert(!open_.empty());
+    if (isTagOpen_)
+        xml_ += "/>";
+    else
+        xml_ += "</" + open_.back() + ">";
+    isTagOpen_ = false;
+    while (!declarations_.empty() && declarations_.back().depth == open_.size())
+        declarations_.pop_back();
+    open_.pop_back();
+}
+
+void XmlWriter::attribute(std::string_view name, std::string_view value) {
+    assert(isTagOpen_);
+    xml_ += ' ';
+    xml_ += name;
+    xml_ += "=\"";
+    appendEscaped(xml_, value, true);
+    xml_ += '"';
+    if (!name.starts_with(declarationOf))
+        return;
+    const std::string_view prefix = name.substr(declarationOf.size());
+    if (prefix.empty() || prefix.front() == ':')
+        declarations_.push_back(
+            {open_.size(), {std::string(prefix.substr(prefix.empty() ? 0 : 1)), std::string(value)}});
+}
+
+void XmlWriter::attribute(std::string_view name, std::u16string_view value) {
+    attribute(name, toUtf8(value));
+}
+
+void XmlWriter::text(std::string_view text) {
+    assert(!open_.empty());
+    closeTag();
+    appendEscaped(xml_, text, false);
+}
+
+void XmlWriter::text(std::u16string_view text) { this->text(toUtf8(text)); }
+
+void XmlWriter::raw(std::string_view xml, std::span<const NamespaceBinding> namespaces) {
+    assert(!open_.empty() && xml.starts_with('<'));
+    closeTag();
+    const std::size_t nameEnd = std::min(xml.find_first_of(" \t\r\n/>"), xml.size());
+    xml_ += xml.substr(0, nameEnd);
+    for (const NamespaceBinding& binding : namespaces) {
+        const auto inForce = std::find_if(declarations_.rbegin(), declarations_.rend(),
+                                          [&](const auto& d) { return d.binding.prefix == binding.prefix; });
+        if (inForce != declarations_.rend() && inForce->binding.uri == binding.uri)
+            continue;
+        xml_ += binding.prefix.empty() ? " xmlns=\"" : " xmlns:" + binding.prefix + "=\"";
+        appendEscaped(xml_, binding.uri, true);
+        xml_ += '"';
+    }
+    xml_ += xml.substr(nameEnd);
+}
+
+std::string XmlWriter::finish() {
+    assert(open_.empty());
+    return std::exchange(xml_, {});
+}
+
+} // namespace de

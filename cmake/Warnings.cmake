@@ -27,3 +27,14 @@ if(DE_SANITIZE_THREADS)
     add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
     add_link_options(-fsanitize=thread)
 endif()
+
+# libFuzzer, which comes with LLVM but not with Apple's Clang: configure with CC and CXX of an LLVM, best with
+# DE_SANITIZE too. Global for the same reason, as it needs to see which code an input reaches. Then
+#   build/<dir>/fuzz_seeds <folder>, and build/<dir>/fuzz_xml -max_total_time=60 -rss_limit_mb=1024 <folder>/xml
+option(DE_FUZZ "Build the fuzz targets" OFF)
+if(DE_FUZZ)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        message(FATAL_ERROR "DE_FUZZ needs Clang from LLVM")
+    endif()
+    add_compile_options(-fsanitize=fuzzer-no-link)
+endif()

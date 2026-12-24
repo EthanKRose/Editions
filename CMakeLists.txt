@@ -20,6 +20,11 @@ target_link_libraries(de_platform PUBLIC de_layout PRIVATE Qt6::Gui)
 de_add_library(de_app DIR src/app ALLOWED de_platform Qt6::Widgets QT_ALLOWED)
 target_link_libraries(de_app PRIVATE de_platform Qt6::Widgets)
 
+de_add_library(de_io_base DIR src/io/base ALLOWED de_core)
+target_link_libraries(de_io_base PUBLIC de_core)
+de_add_library(de_io_docx DIR src/io/docx ALLOWED de_io_base pugixml miniz)
+target_link_libraries(de_io_docx PUBLIC de_io_base PRIVATE pugixml miniz)
+
 qt_add_executable(editions WIN32 MACOSX_BUNDLE src/app/main.cpp)
 target_link_libraries(editions PRIVATE de_app Qt6::Widgets)
 de_set_warnings(editions)
@@ -143,9 +148,9 @@ if(BUILD_TESTING)
         tests/platform/image_painter_test.cpp tests/platform/lines_test.cpp tests/platform/main.cpp tests/platform/page_painter_test.cpp
         tests/platform/table_painter_test.cpp
         tests/platform/shaping_hostile_test.cpp tests/platform/shaping_paths_test.cpp
-        tests/platform/shaping_test.cpp tests/support/golden.cpp)
+        tests/platform/shaping_test.cpp tests/platform/shared_limits_test.cpp tests/support/golden.cpp)
     target_include_directories(de_platform_tests PRIVATE tests)
-    target_link_libraries(de_platform_tests PRIVATE de_platform Qt6::Gui Catch2::Catch2)
+    target_link_libraries(de_platform_tests PRIVATE de_platform de_io_base Qt6::Gui Catch2::Catch2)
     target_compile_definitions(de_platform_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures"
         DE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
     de_set_warnings(de_platform_tests)
@@ -172,6 +177,39 @@ if(BUILD_TESTING)
             set_tests_properties(platform_directwrite_${part} PROPERTIES
                 ENVIRONMENT QT_QPA_PLATFORM=windows TIMEOUT 600)
         endforeach()
+    endif()
+
+    add_executable(de_io_tests
+        tests/fuzz/fuzz_entries.cpp
+        tests/fuzz/seeds.cpp
+        tests/unit/io/byte_stream_test.cpp
+        tests/unit/io/file_format_test.cpp
+        tests/unit/io/loss_report_test.cpp
+        tests/unit/io/mutation_test.cpp
+        tests/unit/io/opc_package_test.cpp
+        tests/unit/io/part_name_test.cpp
+        tests/unit/io/unicode_test.cpp
+        tests/unit/io/xml_test.cpp
+        tests/unit/io/xml_writer_test.cpp
+        tests/unit/io/zip_test.cpp)
+    target_include_directories(de_io_tests PRIVATE tests)
+    target_link_libraries(de_io_tests PRIVATE de_io_docx Catch2::Catch2WithMain)
+    de_set_warnings(de_io_tests)
+    catch_discover_tests(de_io_tests TEST_PREFIX "io: " EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
+
+    if(DE_FUZZ)
+        foreach(target IN ITEMS zip description xml)
+            add_executable(fuzz_${target} tests/fuzz/fuzz_main.cpp tests/fuzz/fuzz_entries.cpp)
+            target_include_directories(fuzz_${target} PRIVATE tests)
+            target_compile_definitions(fuzz_${target} PRIVATE DE_FUZZ_ENTRY=${target})
+            target_link_libraries(fuzz_${target} PRIVATE de_io_docx)
+            target_link_options(fuzz_${target} PRIVATE -fsanitize=fuzzer)
+            de_set_warnings(fuzz_${target})
+        endforeach()
+        add_executable(fuzz_seeds tests/fuzz/write_seeds.cpp tests/fuzz/seeds.cpp)
+        target_include_directories(fuzz_seeds PRIVATE tests)
+        target_link_libraries(fuzz_seeds PRIVATE de_io_docx)
+        de_set_warnings(fuzz_seeds)
     endif()
 
     # Random edits. The sequences are shared out among several test cases, so that CTest runs them in parallel.
