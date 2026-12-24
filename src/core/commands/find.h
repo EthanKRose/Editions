@@ -47,6 +47,9 @@ enum class FindDirection : std::uint8_t { Forward, Backward };
 // start.
 std::optional<TextMatch> findText(const Document& document, const TextQuery& query, Position from,
                                   FindDirection direction);
+// The same among the matches that findAll() has given for this document.
+std::optional<TextMatch> findText(const Document& document, const std::vector<TextMatch>& all, Position from,
+                                  FindDirection direction);
 
 // Puts text in the place of all matches that can be replaced, as one undo step. It looks like the first
 // character that it replaces and is in the same link if that has all of them. What was passed over stays,

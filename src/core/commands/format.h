@@ -1,11 +1,14 @@
 #pragma once
 
 #include "core/base/result.h"
+#include "core/commands/list.h"
 #include "core/commands/props_patch.h"
 #include "core/edit/editor.h"
 #include "core/model/properties.h"
 
 #include <cstdint>
+#include <functional>
+#include <optional>
 
 namespace de {
 
@@ -44,8 +47,12 @@ SelectionLook lookOf(const EditContext& context);
 struct TextLook {
     RunProps text;
     ParagraphProps paragraph;
+    bool isUnderlined = false;         // all of the text, in whatever way
+    std::optional<ListKind> list = {}; // that all of the paragraphs are in, if it is the same
 };
 TextLook textLookOf(const EditContext& context);
+// The same, but asks at each piece of text and each paragraph whether to go on, and gives nothing if not.
+std::optional<TextLook> textLookOf(const EditContext& context, const std::function<bool()>& goesOn);
 
 // Gives those paragraphs a paragraph style in the place of all their direct formatting, lists included; what
 // Editions does not know about them is kept. A character style goes to the selected text as in

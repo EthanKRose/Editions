@@ -4,6 +4,7 @@
 #include "core/commands/draft.h"
 #include "core/commands/fields.h"
 #include "core/commands/format.h"
+#include "core/commands/format_copy.h"
 #include "core/commands/list.h"
 #include "core/commands/slice.h"
 #include "core/commands/tables.h"
@@ -369,11 +370,39 @@ void startNewList(Session& session, const Choices& choices) {
     session.run(startList(session.editor.context(), isNumbered ? ListKind::Numbered : ListKind::Bulleted));
 }
 
+void startMultilevelList(Session& session, const Choices& /*choices*/) {
+    session.run(startList(session.editor.context(), ListKind::Multilevel));
+}
+
 void changeLevel(Session& session, const Choices& choices) {
     constexpr std::array changes{1, -1, 2, 100, -100};
     const int by = changes.at(choices.pick(0, changes.size()));
     session.note("by " + std::to_string(by));
     session.run(changeListLevel(session.editor.context(), by));
+}
+
+void moveIndent(Session& session, const Choices& choices) {
+    constexpr std::array changes{1, -1, 3, -100};
+    const int by = changes.at(choices.pick(0, changes.size()));
+    session.note("by " + std::to_string(by));
+    session.run(changeIndent(session.editor.context(), by));
+}
+
+// The format of some other place in the document, or none.
+void giveFormat(Session& session, const Choices& choices) {
+    const std::size_t source = choices.pick(0, 4);
+    const Selection chosen = session.editor.selection();
+    if (source == 0) {
+        session.note("none");
+        session.run(clearFormat(session.editor.context()));
+        return;
+    }
+    selectNearby(session, choices);
+    const CopiedFormat format = copyFormat(session.editor.context());
+    session.select(chosen);
+    if (source != 1) // else it may be for the next typed text
+        selectIfNothingIs(session, choices);
+    session.run(pasteFormat(session.editor.context(), format));
 }
 
 // --- Copy and paste
@@ -716,6 +745,9 @@ const std::vector<EditCommand>& editCommands() {
             {"set list", 3, list},
             {"start list", 3, startNewList},
             {"list level", 7, changeLevel},
+            {"start a multilevel list", 3, startMultilevelList},
+            {"indent", 4, moveIndent},
+            {"give a format", 4, giveFormat},
             {"copy", 5, copy},
             {"paste", 6, pasteHere},
             {"copy from another document", 5, copyElsewhere},

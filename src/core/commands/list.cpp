@@ -44,6 +44,8 @@ AbstractNumbering defaultDefinition(AbstractNumId id, ListKind kind) {
     constexpr NumberFormat formats[] = {NumberFormat::Decimal, NumberFormat::LowerLetter,
                                         NumberFormat::LowerRoman};
     constexpr char16_t bullets[] = {u'\u2022', u'\u25E6', u'\u25AA'};
+    constexpr int startTwips[] = {360, 792, 1224, 1728, 2232, 2736, 3240, 3744, 4320};
+    constexpr int hangingTwips[] = {360, 432, 504, 648, 792, 936, 1080, 1224, 1440};
     AbstractNumbering result;
     result.id = id;
     for (std::uint32_t i = 0; i <= maxListLevel; ++i) {
@@ -52,13 +54,20 @@ AbstractNumbering defaultDefinition(AbstractNumId id, ListKind kind) {
         if (kind == ListKind::Bulleted) {
             level.format = NumberFormat::Bullet;
             level.text = bullets[i % 3];
-        } else {
+        } else if (kind == ListKind::Numbered) {
             level.format = formats[i % 3];
             level.text = {u'%', static_cast<char16_t>(u'1' + i), u'.'};
+        } else {
+            for (std::uint32_t each = 0; each <= i; ++each)
+                level.text += {u'%', static_cast<char16_t>(u'1' + each), u'.'};
         }
         ParagraphProps indents;
         indents.indentStart = fromPoints(36) * (static_cast<Emu>(i) + 1);
         indents.indentFirstLine = -fromPoints(18);
+        if (kind == ListKind::Multilevel) { // room for its numbers
+            indents.indentStart = fromTwips(startTwips[i]);
+            indents.indentFirstLine = -fromTwips(hangingTwips[i]);
+        }
         level.paragraph = std::make_shared<const ParagraphProps>(std::move(indents));
         result.levels.push_back(std::move(level));
     }
@@ -120,12 +129,12 @@ Transaction startList(const EditContext& context, ListKind kind) {
     if (!range)
         return {};
     StyleResolver resolver;
-    const StyleIndex styles(*document.styles);
-    ListLevels levels(*document.numbering, styles);
+    ListKinds kinds(document);
     const auto isOfKind = [&](const ListPlace& place) {
-        const ListLevel* found = levels.find(place.list, place.level);
-        return found && found->level &&
-               (found->level->format == NumberFormat::Bullet) == (kind == ListKind::Bulleted);
+        ParagraphProps props;
+        props.numbering = place.list;
+        props.numberingLevel = place.level;
+        return kinds.of(props) == kind;
     };
 
     ListPlace target = placeOf(resolver, document, findParagraph(document, range->from.block)->props);
@@ -169,6 +178,53 @@ Transaction changeListLevel(const EditContext& context, int by) {
                 return {};
             return inList(paragraph, {now.list, static_cast<std::uint32_t>(level)});
         });
+}
+
+Transaction changeIndent(const EditContext& context, int by) {
+    constexpr Emu widest = fromPoints(22.0 * 72); // of a page in Word
+    StyleResolver resolver;
+    return changeParagraphs(
+        context, UndoLabel::ParagraphFormat,
+        [&](const Paragraph& paragraph, const TablePlace& place) -> std::optional<ParagraphProps> {
+            const Ref<ParagraphProps> now = resolver.paragraph(context.document, paragraph.props, place);
+            const Emu start = now->indentStart.value_or(0);
+            if (const NumId list = now->numbering.value_or(NumId{}); list != NumId{}) {
+                const std::uint32_t level = now->numberingLevel.value_or(0);
+                const auto next = static_cast<std::uint32_t>(
+                    std::clamp<std::int64_t>(std::int64_t{level} + by, 0, std::int64_t{maxListLevel}));
+                return next == level ? std::nullopt : std::optional(inList(paragraph, {list, next}));
+            }
+            ParagraphProps moved = *paragraph.props;
+            // One that stands outside of the text or the page already goes no farther.
+            moved.indentStart =
+                std::clamp(start + by * fromPoints(36), std::min<Emu>(start, 0), std::max(start, widest));
+            return moved.indentStart == start ? std::nullopt : std::optional(moved);
+        });
+}
+
+bool startsListItem(const Document& document, const Selection& selection) {
+    const std::optional<Range> range = rangeBetween(document, selection.anchor, selection.head);
+    if (!range)
+        return false;
+    const Ref<Paragraph> paragraph = findParagraph(document, range->from.block);
+    for (std::uint32_t offset = 0; offset < range->from.offset; ++offset)
+        if (markerAt(*paragraph, offset) == MarkerRole::None)
+            return false;
+    StyleResolver resolver;
+    return placeOf(resolver, document, paragraph->props).list != NumId{};
+}
+
+std::optional<ListKind> ListKinds::of(const ParagraphProps& props) {
+    const NumId list = props.numbering.value_or(NumId{});
+    const ListLevel* found = levels_.find(list, props.numberingLevel.value_or(0));
+    if (!found || !found->level)
+        return {};
+    if (found->level->format == NumberFormat::Bullet)
+        return ListKind::Bulleted;
+    const ListLevel* second = levels_.find(list, 1);
+    const bool showsFirst =
+        second && second->level && second->level->text.find(u"%1") != std::u16string::npos;
+    return showsFirst ? ListKind::Multilevel : ListKind::Numbered;
 }
 
 } // namespace de

@@ -70,6 +70,12 @@ template <class Into, class From> void keep(Into base, From other) {
     }(std::make_index_sequence<std::tuple_size_v<Into>>{});
 }
 
+template <class Into, class From> void drop(Into base, From other) {
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+        ((std::get<I>(base) == std::get<I>(other) ? std::get<I>(base).reset() : void()), ...);
+    }(std::make_index_sequence<std::tuple_size_v<Into>>{});
+}
+
 void mergeTabs(std::optional<std::vector<TabStop>>& base, const std::optional<std::vector<TabStop>>& top) {
     if (!top)
         return;
@@ -104,6 +110,7 @@ void overlay(RowProps& base, const RowProps& top) { take(rowMembers(base), rowMe
 void overlay(CellProps& base, const CellProps& top) { take(cellMembers(base), cellMembers(top)); }
 
 void keepCommon(RunProps& base, const RunProps& other) { keep(runMembers(base), runMembers(other)); }
+void keepDifferent(RunProps& base, const RunProps& other) { drop(runMembers(base), runMembers(other)); }
 void keepCommon(ParagraphProps& base, const ParagraphProps& other) {
     keep(paragraphMembers(base), paragraphMembers(other));
     if (base.tabs != other.tabs)

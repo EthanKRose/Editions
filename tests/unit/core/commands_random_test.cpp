@@ -1,4 +1,5 @@
 #include "core/commands/format.h"
+#include "core/commands/format_copy.h"
 #include "core/commands/list.h"
 #include "core/commands/text.h"
 #include "core/edit/editor.h"
@@ -226,10 +227,12 @@ TEST_CASE("any command at any selection gives a valid document and can be undone
         {"no list", [](const EditContext& c) { return setList(c, NumId{}).value(); }},
         {"numbers", [](const EditContext& c) { return startList(c, ListKind::Numbered); }},
         {"bullets", [](const EditContext& c) { return startList(c, ListKind::Bulleted); }},
-        {"deeper", [](const EditContext& c) { return changeListLevel(c, 1); }}};
+        {"deeper", [](const EditContext& c) { return changeListLevel(c, 1); }},
+        {"indent", [](const EditContext& c) { return changeIndent(c, 1); }},
+        {"clear the format", clearFormat}};
 
     std::map<std::string, int> edits;
-    for (std::uint32_t seed = firstSeed; seed < firstSeed + 30; ++seed) {
+    for (std::uint32_t seed = firstSeed; seed < firstSeed + 35; ++seed) {
         INFO("seed " << seed);
         Random random(seed);
         const Document start = random.document(random.body(), seed);

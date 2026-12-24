@@ -251,7 +251,11 @@ std::vector<TextMatch> findAll(const Document& document, const TextQuery& query)
 
 std::optional<TextMatch> findText(const Document& document, const TextQuery& query, Position from,
                                   FindDirection direction) {
-    const std::vector<TextMatch> all = findAll(document, query);
+    return findText(document, findAll(document, query), from, direction);
+}
+
+std::optional<TextMatch> findText(const Document& document, const std::vector<TextMatch>& all, Position from,
+                                  FindDirection direction) {
     if (all.empty())
         return {};
     // The paragraphs by their place in the order, as far as the one that is asked for.

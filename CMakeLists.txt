@@ -44,6 +44,7 @@ if(BUILD_TESTING)
         tests/unit/core/field_values_test.cpp
         tests/unit/core/fields_test.cpp
         tests/unit/core/format_commands_test.cpp
+        tests/unit/core/format_copy_test.cpp
         tests/unit/core/graphemes_test.cpp
         tests/unit/core/find_test.cpp
         tests/unit/core/images_test.cpp

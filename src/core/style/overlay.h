@@ -18,4 +18,7 @@ void keepCommon(RowProps& base, const RowProps& other);
 void keepCommon(CellProps& base, const CellProps& other);
 void keepCommon(SectionProps& base, const SectionProps& other); // but not headers, footers, notes
 
+// Empties every value of `base` that `other` has as well. `unknown` is left alone.
+void keepDifferent(RunProps& base, const RunProps& other);
+
 } // namespace de
