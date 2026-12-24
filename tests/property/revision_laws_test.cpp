@@ -281,6 +281,37 @@ bool isTableOnly(const Slice& slice) {
     return body && body->blocks.size() == 1 && std::holds_alternative<Ref<Table>>(body->blocks.at(0));
 }
 
+// As tracked_edits::unwrapped(). But what stands beside a table makes a paste one of blocks, also if it is
+// left out then (SPEC 5.5). So where only a table is left, a block stays behind it.
+Slice unwrappedAsCopied(Slice slice, bool inLine) {
+    const bool hasMore = !isTableOnly(slice);
+    slice = tracked_edits::unwrapped(std::move(slice), inLine);
+    if (!hasMore || !isTableOnly(slice))
+        return slice;
+    Story body = *slice.content.stories->body();
+    OpaqueBlock beside;
+    beside.id = {1'000'000'000};
+    body.blocks = BlockList(std::vector<Block>{body.blocks.at(0), ref(std::move(beside))});
+    slice.content = withStory(std::move(slice.content), std::move(body));
+    return slice;
+}
+
+// Takes away the block that unwrappedAsCopied() has put behind a table, if the paste has kept it.
+Transaction withoutBeside(const Document& now, const Document& before, BlockId caret) {
+    Transaction result;
+    const std::optional<BlockPath> place = findNode(now, caret);
+    if (!place)
+        return result;
+    walk(place->story->blocks, [&](BlockId id, const Paragraph* /*paragraph*/) {
+        const std::optional<BlockPath> path = findNode(now, id);
+        if (path && std::holds_alternative<Ref<OpaqueBlock>>(path->levels.front().node) &&
+            !findNode(before, id))
+            result.steps.emplace_back(
+                ReplaceChildren{parentOf(*path), path->levels.front().index, 1, std::vector<Block>{}});
+    });
+    return result;
+}
+
 // Runs a command on a new editor with this document, and accepts it if it is tracked. Null if something is
 // wrong.
 std::optional<Edited> editedBy(const EditCommand& command, Session& session, const Choices& choices,
@@ -306,20 +337,16 @@ std::optional<Edited> editedBy(const EditCommand& command, Session& session, con
     own.copiedElsewhere = session.copiedElsewhere;
     if (!isTracking) {
         const bool inLine = pastesInLine(session.editor);
-        // Something beside a table makes a paste one of blocks. If that is what cannot be marked, the two
-        // pastes are not the same.
-        const Slice& pasted = command.name == "paste" ? own.copied : own.copiedElsewhere;
-        if (command.name.starts_with("paste") &&
-            isTableOnly(pasted) != isTableOnly(tracked_edits::unwrapped(pasted, inLine)))
-            return {};
-        own.copied = tracked_edits::unwrapped(std::move(own.copied), inLine);
-        own.copiedElsewhere = tracked_edits::unwrapped(std::move(own.copiedElsewhere), inLine);
+        own.copied = unwrappedAsCopied(std::move(own.copied), inLine);
+        own.copiedElsewhere = unwrappedAsCopied(std::move(own.copiedElsewhere), inLine);
     }
     command.act(own, Choices(choices));
     if (own.problem())
         session.fail((isTracking ? "tracked: " : "untracked: ") + *own.problem());
     else if (isTracking)
         own.run(resolveRevisions(editor.context(), {}, Resolution::Accept));
+    else if (command.name.starts_with("paste"))
+        own.run(withoutBeside(editor.document(), before, editor.selection().head.block));
     const Document result = editor.document();
     own.unwind();
     if (own.problem()) {
