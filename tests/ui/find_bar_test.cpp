@@ -355,6 +355,25 @@ private slots:
         QCOMPARE(note(window), QString());
     }
 
+    // Two pages of 3000 matches each.
+    void aPageHasALimitOfMarks() {
+        std::vector<Block> lines;
+        for (std::uint64_t id = 1; id <= 60; ++id) {
+            Paragraph line = p(std::u16string(100, u'a'));
+            line.id = {id};
+            lines.push_back(block(std::move(line)));
+        }
+        Document document = withBody(pages(p()), BlockList(lines));
+        document.finalSection = ref(section(500, 300));
+        MainWindow window(document, fakeTools());
+        QVERIFY(isReady(window));
+        QCOMPARE(window.session().layout().pages().size(), std::size_t{2});
+        window.canvas().setZoom(PageCanvas::minZoom); // both are visible
+        open(window);
+        look(window, "a", "6000 matches");
+        QCOMPARE(window.canvas().markedCount(), std::size_t{2 * 2000});
+    }
+
     void aMatchInAHeaderIsShown() {
         Document document = manyPages(3);
         Paragraph inHeader = p(u"cat");

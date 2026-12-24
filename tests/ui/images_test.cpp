@@ -1,4 +1,5 @@
 #include "app/image_dialog.h"
+#include "app/new_images.h"
 #include "core/commands/text.h"
 #include "platform/background_job.h"
 #include "platform/placed_images.h"
@@ -573,6 +574,22 @@ private slots:
         QVERIFY(status(window).contains("and 17 more"));
         insert(window, QStringList(4, files.add("50%2.txt", bytesOf("text"))));
         QVERIFY(status(window).contains("50%2.txt, 50%2.txt, 50%2.txt and 1 more"));
+    }
+
+    void oneInsertionHasALimit() {
+        QCOMPARE(mostInsertedBytes, std::size_t{1} << 30); // SPEC 10
+        Files files;
+        const Bytes small = bytesOf(quarters(20, 20), "png"), large = bytesOf(quarters(300, 200), "bmp");
+        const std::size_t most = small.size() * 2;
+        QVERIFY(large.size() > most);
+        const QStringList paths{files.add("a.png", small), files.add("large.bmp", large),
+                                files.add("b.png", small), files.add("c.png", small)};
+        const NewImages all = readImages(paths, true, {});
+        QCOMPARE(all.images.size(), std::size_t{4});
+        const NewImages some = readImages(paths, true, {}, most);
+        QCOMPARE(some.images.size(), std::size_t{2}); // exactly what there is room for
+        QCOMPARE(some.refused, (QStringList{"large.bmp", "c.png"}));
+        QCOMPARE(readImages(paths, true, {}, most - 1).images.size(), std::size_t{1});
     }
 
     void theWindowWorksWhileFilesAreRead() {

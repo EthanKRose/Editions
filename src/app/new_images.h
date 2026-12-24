@@ -16,6 +16,9 @@ class QMimeData;
 
 namespace de {
 
+// So that very many photos at once cannot take all the memory. As much as a document may have.
+inline constexpr std::size_t mostInsertedBytes = std::size_t{1024} * 1024 * 1024;
+
 // The most that a picture may take when it comes into the document.
 struct ImageRoom {
     Emu width = 0, height = 0;
@@ -29,7 +32,9 @@ struct NewImages {
 };
 // Both can take seconds and are for a worker. What they give after a stop is requested is of no use.
 // Links that lead to a network share are refused, unless the user has chosen the files in a dialog.
-NewImages readImages(const QStringList& files, bool areChosen, const std::stop_token& stop);
+// A file that is more than what is left of `mostBytes` for all of them is refused too.
+NewImages readImages(const QStringList& files, bool areChosen, const std::stop_token& stop,
+                     std::size_t mostBytes = mostInsertedBytes);
 NewImages imageFrom(std::vector<std::byte> bytes, const QString& name);
 
 // Makes it smaller if there is no room for it.

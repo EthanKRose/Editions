@@ -31,9 +31,9 @@ QStringList pictureFormats(const QMimeData& data) {
 
 } // namespace
 
-NewImages readImages(const QStringList& files, bool areChosen, const std::stop_token& stop) {
-    // So that very many photos at once cannot take all the memory. As much as a document may have.
-    std::size_t left = std::size_t{1024} * 1024 * 1024;
+NewImages readImages(const QStringList& files, bool areChosen, const std::stop_token& stop,
+                     std::size_t mostBytes) {
+    std::size_t left = mostBytes;
     NewImages result;
     for (const QString& path : files) {
         if (stop.stop_requested())
