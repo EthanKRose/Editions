@@ -55,9 +55,13 @@ private:
     // The entry is valid until the next one is added.
     Entry& add(const char* id, const QString& menu, const QString& text, const QList<QKeySequence>& keys,
                const std::function<void()>& run, std::function<bool()> isEnabled = {});
-    void addText();       // the menu Format: characters,
+    void addDialogs();    // the menu Format: dialogs,
+    void addText();       // characters,
     void addParagraphs(); // paragraphs and lists,
     void addPictures();   // and a picture
+    void askForFont();
+    void askForParagraph();
+    void askForStyles();
     // An entry whose menu has choices. By key it opens at the caret.
     QMenu* addMenu(const char* id, const QString& text, const QKeySequence& keys);
     QAction* addChoice(QMenu* menu, const QString& text, std::function<bool(const TextLook&)> isChecked,

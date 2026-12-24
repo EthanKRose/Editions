@@ -12,6 +12,7 @@
 #include <QRegularExpression>
 #include <QString>
 #include <QTest>
+#include <QtEnvironmentVariables>
 
 #include <chrono>
 #include <cstddef>
@@ -24,20 +25,27 @@ namespace de::test {
 
 inline QtMessageHandler qtestHandler = nullptr;
 
-// The offscreen platform prints these whenever a window has a minimum size and when a menu opens. Everything
-// else passes through.
+// The offscreen platform prints these whenever a window has a minimum size and when a menu opens, and macOS
+// when a font is not installed. Everything else passes through.
 inline void dropPlatformNotice(QtMsgType type, const QMessageLogContext& context, const QString& message) {
     if (message != QLatin1String("This plugin does not support propagateSizeHints()") &&
         message != QLatin1String("This plugin does not support raise()") &&
-        message != QLatin1String("This plugin does not support grabbing the keyboard"))
+        message != QLatin1String("This plugin does not support grabbing the keyboard") &&
+        !message.startsWith(QLatin1String("Populating font family aliases took")))
         qtestHandler(type, context, message);
 }
 
 class WindowTest : public QObject {
     Q_OBJECT
 
+public:
+    // Qt calls it before there is an application, however the program is started: a test never opens windows
+    // on the screen of the person at this computer, nor uses the clipboard there.
+    static void initMain() { qputenv("QT_QPA_PLATFORM", "offscreen"); }
+
 private slots:
     void initTestCase() {
+        QCOMPARE(QGuiApplication::platformName(), QString("offscreen"));
         qtestHandler = qInstallMessageHandler(dropPlatformNotice);
 #ifdef Q_OS_MACOS
         // The offscreen theme asks for "Sans Serif", which macOS lacks, and Qt warns about the lookup.

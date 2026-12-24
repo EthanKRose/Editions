@@ -34,8 +34,9 @@ RunPropsPatch fontPatch(const std::u16string& name);
 RunPropsPatch sizePatch(Emu size);
 RunPropsPatch boldPatch(bool isOn);
 RunPropsPatch italicPatch(bool isOn);
-std::optional<Emu> sizeFrom(const QString& text); // of a font, in the half points that files know
-QString sizeRule();                               // says what sizeFrom() takes
+// Of a font, in points, as in Word.
+inline constexpr int leastFontSize = 1, mostFontSize = 1638;
+Emu fontSize(double points); // in the half points that files know
 
 // How a color is painted; not valid if it is automatic.
 QColor toQColor(const Color& color);

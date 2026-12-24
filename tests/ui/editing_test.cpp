@@ -125,7 +125,7 @@ private slots:
         QCOMPARE(textOf(window), QString("\t"));
         QVERIFY(window.canvas().hasFocus());
         for (const Qt::KeyboardModifier modifier : {Qt::ControlModifier, Qt::MetaModifier}) {
-            QKeyEvent event(QEvent::KeyPress, Qt::Key_D, modifier, "d");
+            QKeyEvent event(QEvent::KeyPress, Qt::Key_Semicolon, modifier, ";"); // which is no shortcut
             QCoreApplication::sendEvent(&window.canvas(), &event);
         }
         for (const Qt::Key key : {Qt::Key_Escape, Qt::Key_F5, Qt::Key_Insert, Qt::Key_Backtab})

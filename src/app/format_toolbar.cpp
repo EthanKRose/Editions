@@ -187,12 +187,13 @@ void FormatToolbar::applyFont() {
 }
 
 void FormatToolbar::applySize() {
-    const std::optional<Emu> size = sizeFrom(size_->currentText());
-    if (!size) {
-        Q_EMIT message(sizeRule());
+    const std::optional<double> points = numberFrom(size_->currentText());
+    if (!points || *points < leastFontSize || *points > mostFontSize) {
+        Q_EMIT message(tr("The size must be a number from %1 to %2.").arg(leastFontSize).arg(mostFontSize));
         return;
     }
-    canvas_.run([&size](const EditContext& context) { return applyRunProps(context, sizePatch(*size)); },
+    const Emu size = fontSize(*points);
+    canvas_.run([size](const EditContext& context) { return applyRunProps(context, sizePatch(size)); },
                 canvas_.caret().affinity);
     leave();
 }

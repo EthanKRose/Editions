@@ -8,14 +8,18 @@
 #include "core/style/resolver.h"
 #include "ui/editing.h"
 
+#include <QAbstractButton>
 #include <QAccessible>
 #include <QAction>
+#include <QApplication>
 #include <QComboBox>
 #include <QLineEdit>
 #include <QMenu>
 #include <QTest>
+#include <QTimer>
 #include <QToolButton>
 
+#include <algorithm>
 #include <initializer_list>
 #include <string>
 #include <utility>
@@ -87,6 +91,58 @@ inline RunProps lookAt(MainWindow& window, std::size_t index, std::uint32_t offs
 }
 inline ParagraphProps propsAt(MainWindow& window, std::size_t index) {
     return *StyleResolver().paragraph(window.session().editor().document(), paragraph(window, index)->props);
+}
+
+// The control of a dialog or bar with this accessible name.
+template <class Widget> Widget& field(QWidget& parent, const char* name) {
+    const QList<Widget*> all = parent.findChildren<Widget*>();
+    const auto found = std::ranges::find(all, QString::fromUtf8(name), &Widget::accessibleName);
+    if (found == all.end())
+        qFatal("no control %s", name);
+    return **found;
+}
+// A button or a box to check, by what stands on it.
+inline void click(QWidget& parent, const char* text) {
+    const QList<QAbstractButton*> all = parent.findChildren<QAbstractButton*>();
+    const auto found = std::ranges::find(all, QString::fromUtf8(text), [](const QAbstractButton* each) {
+        return each->text().remove(QChar('&'));
+    });
+    QVERIFY2(found != all.end() && (*found)->isEnabled(), text);
+    (*found)->click();
+}
+// New text for the old, as a person types it.
+inline void fill(QWidget& parent, const char* name, const QString& text) {
+    auto& line = field<QLineEdit>(parent, name);
+    line.setFocus();
+    line.selectAll();
+    QTest::keyClick(&line, Qt::Key_Delete);
+    QTest::keyClicks(&line, text);
+}
+inline void choose(QWidget& parent, const char* name, const QString& choice) {
+    auto& box = field<QComboBox>(parent, name);
+    const int index = box.findText(choice);
+    QVERIFY2(index >= 0, qPrintable(choice));
+    box.setCurrentIndex(index);
+    Q_EMIT box.activated(index);
+}
+// Does something with the dialog that the action opens, by its key. False if none came.
+template <class Dialog, class Act> bool inDialog(MainWindow& window, const char* action, const Act& act) {
+    bool wasThere = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<Dialog*>(QApplication::activeModalWidget());
+        wasThere = dialog != nullptr;
+        if (dialog) {
+            dialog->activateWindow();
+            wasThere = QTest::qWaitFor([&] { return dialog->isActiveWindow(); });
+            act(*dialog);
+        }
+        if (QWidget* open = QApplication::activeModalWidget()) // a check has failed
+            open->close();
+    });
+    press(window, action);
+    // A desktop gives the focus back to the window behind a dialog; the offscreen platform does not.
+    window.activateWindow();
+    return QTest::qWaitForWindowActive(&window) && wasThere;
 }
 
 } // namespace de::test

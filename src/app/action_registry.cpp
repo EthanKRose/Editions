@@ -87,6 +87,7 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QOb
             canvas.insertImages(files);
     });
 
+    addDialogs();
     addText();
     addParagraphs();
     addPictures();

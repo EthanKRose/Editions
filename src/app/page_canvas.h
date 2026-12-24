@@ -110,6 +110,7 @@ public:
     Caret caret() const { return {session_.editor().selection().head, affinity_}; }
     // Whether an input method has text that is not in the document yet.
     bool isComposing() const { return composition_.has_value(); }
+    void endComposition(); // its text goes into the document
     QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 
 Q_SIGNALS:
@@ -203,7 +204,6 @@ private:
     // the selection or the focus. Then its text is committed.
     void compose(const QInputMethodEvent& event, std::optional<TextRange> replaced);
     void commit(const QString& text, std::optional<TextRange> replaced);
-    void endComposition();
     void dropComposition(); // and show the document
     void resetInputMethod();
     TextRange rangeOf(const QInputMethodEvent& event) const; // that it replaces

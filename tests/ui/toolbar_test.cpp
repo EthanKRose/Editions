@@ -505,10 +505,5 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
-    qputenv("QT_QPA_PLATFORM", "offscreen"); // never the clipboard of the person at this computer
-    const QApplication app(argc, argv);
-    ToolbarTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+QTEST_MAIN(ToolbarTest)
 #include "toolbar_test.moc"

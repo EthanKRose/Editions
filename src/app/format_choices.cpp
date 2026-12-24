@@ -1,7 +1,5 @@
 #include "app/format_choices.h"
 
-#include "app/number_text.h"
-
 #include <QColorDialog>
 #include <QCoreApplication>
 #include <QPainter>
@@ -14,8 +12,6 @@
 namespace de {
 
 namespace {
-
-constexpr int leastSize = 1, mostSize = 1638; // of a font in points, as in Word
 
 QString tr(const char* text) { return QCoreApplication::translate("FormatChoices", text); }
 
@@ -87,14 +83,7 @@ RunPropsPatch italicPatch(bool isOn) {
     return RunPropsPatch().set(&RunProps::italic, isOn).set(&RunProps::italicComplex, isOn);
 }
 
-std::optional<Emu> sizeFrom(const QString& text) {
-    const std::optional<double> points = numberFrom(text);
-    if (!points || *points < leastSize || *points > mostSize)
-        return {};
-    return fromPoints(std::round(*points * 2) / 2);
-}
-
-QString sizeRule() { return tr("The size must be a number from %1 to %2.").arg(leastSize).arg(mostSize); }
+Emu fontSize(double points) { return fromPoints(std::round(points * 2) / 2); }
 
 QColor toQColor(const Color& color) { return color.automatic ? QColor() : QColor::fromRgb(color.rgb); }
 
