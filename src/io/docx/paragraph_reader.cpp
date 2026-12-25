@@ -1,4 +1,6 @@
+#include "io/docx/comments_reader.h"
 #include "io/docx/drawing_reader.h"
+#include "io/docx/notes_reader.h"
 #include "io/docx/property_rules.h"
 #include "io/docx/revision_reader.h"
 #include "io/docx/story_reader.h"
@@ -43,6 +45,8 @@ char16_t characterOf(const XmlElement& element) {
 Ref<Paragraph> StoryReader::readParagraph(const XmlElement& element, Place place) {
     Paragraph result;
     result.id = paragraph_ = document_.newBlock();
+    if (firstParagraph_ == BlockId{})
+        firstParagraph_ = paragraph_;
     markers_.startParagraph(paragraph_);
     moves_.startParagraph();
     reportAttributes(element, document_);
@@ -197,10 +201,38 @@ void StoryReader::readRun(const XmlElement& element) {
         } else if (const Ref<Image> image =
                        child.is(wordUri, "drawing") ? readPicture(child, part_) : nullptr) {
             content_.add(image, look);
-        } else if (!isPassing(child)) {
+        } else if (!isPassing(child) && !readMention(child, look)) {
             addOpaque(child, look);
         }
     }
+}
+
+bool StoryReader::readMention(const XmlElement& element, const Run& look) {
+    const bool isNote = element.is(wordUri, "footnoteReference");
+    if (isNote && kind_ == StoryKind::Body && document_.notes != nullptr) {
+        reportLeaf(element, document_, {"id", "customMarkFollows"});
+        NoteRef note;
+        note.customMark =
+            flagOf(element.attribute(wordUri, "customMarkFollows").value_or("0")).value_or(false);
+        note.story = document_.notes->find(element);
+        content_.add(std::make_shared<const NoteRef>(note), look);
+        return true;
+    }
+    if (element.is(wordUri, "commentReference") && document_.comments != nullptr) {
+        reportLeaf(element, document_, {"id"});
+        if (const auto comment = document_.comments->find(element, document_))
+            markers_.addReference(*comment, here());
+        reportUnknown(look.props->unknown, document_);
+        return true;
+    }
+    // The mark of the note or comment itself, which stands in front of its text.
+    const bool isMark = (kind_ == StoryKind::Footnote && element.is(wordUri, "footnoteRef")) ||
+                        (kind_ == StoryKind::Comment && element.is(wordUri, "annotationRef"));
+    if (!isMark || paragraph_ != firstParagraph_ || content_.size() != 0)
+        return false;
+    reportLeaf(element, document_);
+    reportUnknown(look.props->unknown, document_);
+    return true;
 }
 
 void StoryReader::readBreak(const XmlElement& element, const Run& look) {

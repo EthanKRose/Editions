@@ -20,7 +20,8 @@ bool canBeLast(const Block& block) {
 } // namespace
 
 BlockList StoryReader::read(const XmlElement& story) {
-    reportAttributes(story, document_);
+    if (kind_ == StoryKind::Body || kind_ == StoryKind::Header || kind_ == StoryKind::Footer)
+        reportAttributes(story, document_);
     std::vector<XmlElement> elements = childrenOf(story);
     if (kind_ == StoryKind::Body && !elements.empty() && elements.back().is(wordUri, "sectPr"))
         elements.pop_back();

@@ -35,6 +35,9 @@ struct ReadingStopped : std::exception {
     Error error;
 };
 
+class NotesReader;
+class CommentsReader;
+
 // Internal to the .docx importer: one file while it is read, shared by the readers of its parts.
 struct DocxReading {
     const OpcPackage& package;
@@ -59,6 +62,10 @@ struct DocxReading {
     std::unordered_map<std::string, MoveId> moves{};                // by the name of their ranges
     MoveId lastMove{};
     PairId lastPair{};
+
+    // Null while their part is damaged: what refers to them is then kept as it is.
+    NotesReader* notes = nullptr;
+    CommentsReader* comments = nullptr;
 
     ThemeFonts theme{};
     std::unordered_map<std::string, StyleKind> styles{};
@@ -119,6 +126,12 @@ struct PartReading {
     const Relationship* find(std::string_view id) const; // null if there is none
     // The part that an internal relationship leads to. Null if there is none.
     const Part* target(const Relationship& relationship) const;
+};
+
+// A part beside the main one that stays open while others are read.
+struct OpenPart {
+    XmlDocument xml;
+    PartReading reading;
 };
 
 } // namespace de

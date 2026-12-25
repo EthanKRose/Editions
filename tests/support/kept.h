@@ -140,6 +140,8 @@ private:
             add(document.anchors->payload(i)->xml);
             add(document.anchors->payload(i)->unknown);
         }
+        for (const Comment& comment : document.comments->all())
+            add(comment.unknown);
         add(document.settings);
         add(document.finalSection);
         add(document.styles);

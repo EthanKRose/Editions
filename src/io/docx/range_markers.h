@@ -5,6 +5,7 @@
 #include "io/docx/xml.h"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -12,9 +13,12 @@
 namespace de {
 
 // Internal to the .docx importer: the ranges of one story whose start and end are elements of their own, such
-// as w:permStart and w:permEnd, which belong together by their w:id. Each becomes an OpaqueRange: `xml` is
-// the start, and the end is in `unknown`. One that lost its partner is a range without length that holds what
-// there is.
+// as w:bookmarkStart and w:bookmarkEnd, which belong together by their w:id. They become
+//
+// - a Bookmark, if it has a name and an end,
+// - a CommentRange, if there is such a comment and it is no reply. Without one the range is dropped,
+// - otherwise an OpaqueRange: `xml` is the start, and the end is in `unknown`. One that lost its partner is a
+//   range without length that holds what there is.
 class RangeMarkers {
 public:
     static bool isMarker(const XmlElement& element);
@@ -22,24 +26,32 @@ public:
     void add(const XmlElement& marker, PartReading& part, Position at);
     // For a marker between blocks, rows or cells: it goes to the start of the next paragraph.
     void addBetween(const XmlElement& marker, PartReading& part);
+    // A comment is mentioned here. That is its place, if it has no range.
+    void addReference(std::size_t comment, Position at);
     void startParagraph(BlockId paragraph);
     // The end of the last paragraph is the place of all that are still waiting for the next one.
     void finish(Position end, DocxReading& document);
 
 private:
-    std::size_t open(const XmlElement& marker, PartReading& part); // the range that it starts or ends
-    void place(std::size_t range, bool isEnd, Position at);
-
+    struct Range {
+        Anchor anchor;
+        AnchorPayload payload;
+        bool hasStart = false, hasEnd = false;
+        std::optional<std::size_t> comment = {};
+    };
     struct Waiting {
         std::size_t range = 0;
         bool isEnd = false;
     };
 
-    std::vector<Anchor> ranges_;
-    std::vector<AnchorPayload> payloads_;
-    std::vector<bool> hasEnd_;
+    std::optional<std::size_t> open(const XmlElement& marker, PartReading& part); // what it starts or ends
+    void place(std::size_t range, bool isEnd, Position at);
+    void finishComment(const Range& range, DocxReading& document);
+
+    std::vector<Range> ranges_;
     std::unordered_map<std::string, std::size_t> open_; // by kind and w:id
     std::vector<Waiting> waiting_;
+    std::unordered_map<std::size_t, Position> references_; // by comment
 };
 
 } // namespace de

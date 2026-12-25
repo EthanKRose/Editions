@@ -29,8 +29,10 @@ inline std::string relationshipsPart(const std::vector<std::string>& relationshi
     return xml + "</Relationships>";
 }
 
+// The type is one of Office, or a whole address.
 inline std::string relationshipTo(std::string_view id, std::string_view type, std::string_view target) {
-    return "Id=\"" + std::string(id) + "\" Type=\"" + std::string(officeRelationships) + std::string(type) +
+    const std::string_view start = type.starts_with("http") ? "" : officeRelationships;
+    return "Id=\"" + std::string(id) + "\" Type=\"" + std::string(start) + std::string(type) +
            "\" Target=\"" + std::string(target) + "\"";
 }
 

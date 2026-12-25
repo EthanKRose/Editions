@@ -57,6 +57,32 @@ inline DocxPart media(const std::string& id, std::string content) {
     return {id, "image", "word/media/" + id + ".png", "image/png", std::move(content)};
 }
 
+inline DocxPart comments(std::string_view inside) {
+    return wordPart("comments", "comments", rootOf("comments", inside));
+}
+inline DocxPart notes(std::string_view inside) {
+    return wordPart("notes", "footnotes", rootOf("footnotes", inside));
+}
+// One of the parts beside the comments, in its own namespace with the prefix c.
+inline DocxPart companion(std::string_view kind, std::string_view year, std::string_view root,
+                          std::string_view uri, std::string_view inside) {
+    return {
+        std::string(kind),
+        "http://schemas.microsoft.com/office/" + std::string(year) + "/relationships/" + std::string(kind),
+        "word/" + std::string(kind) + ".xml", std::string(wordTypes) + std::string(kind) + "+xml",
+        "<c:" + std::string(root) + " xmlns:x=\"urn:x\" xmlns:c=\"http://schemas.microsoft.com/office/word/" +
+            std::string(uri) + "\">" + std::string(inside) + "</c:" + std::string(root) + ">"};
+}
+inline DocxPart extended(std::string_view inside) {
+    return companion("commentsExtended", "2011", "commentsEx", "2012/wordml", inside);
+}
+inline DocxPart ids(std::string_view inside) {
+    return companion("commentsIds", "2016/09", "commentsIds", "2016/wordml/cid", inside);
+}
+inline DocxPart extensible(std::string_view inside) {
+    return companion("commentsExtensible", "2018/08", "commentsExtensible", "2018/wordml/cex", inside);
+}
+
 // `main` is the whole main part. `more` are further relationships of it, as relationshipTo() gives them.
 inline std::vector<RawEntry> entriesOf(std::string main, const std::vector<DocxPart>& parts,
                                        std::vector<std::string> more = {}, std::string_view type = mainType) {

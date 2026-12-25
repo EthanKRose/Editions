@@ -26,6 +26,7 @@ public:
     StoryReader(PartReading& part, StoryKind kind) : part_(part), document_(part.document), kind_(kind) {}
 
     // Of an element such as w:body or w:hdr, without the w:sectPr at the end of a body. Once.
+    // The caller reads the attributes of a note or a comment.
     BlockList read(const XmlElement& story);
 
 private:
@@ -78,6 +79,8 @@ private:
     void readLink(const XmlElement& element, std::size_t depth);
     void readInlineWrapper(const XmlElement& element, std::size_t depth);
     void readRun(const XmlElement& element);
+    // What can be in a run and has a place in the model only in some stories. False: it is kept.
+    bool readMention(const XmlElement& element, const Run& look);
     void readBreak(const XmlElement& element, const Run& look);
     void addOpaque(const XmlElement& element, const Run& look);
     Run lookOf(const RunLook& own) const; // of a run here: with the changes and the link that it is in
@@ -121,6 +124,7 @@ private:
     StoryKind kind_;
     RangeMarkers markers_;
     BlockId paragraph_; // the one that is read, or was read last
+    BlockId firstParagraph_;
     InlineBuilder content_;
     MoveRanges moves_;
     std::optional<ChangeMark> inserted_, deleted_; // around what is read now

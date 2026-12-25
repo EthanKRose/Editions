@@ -80,6 +80,17 @@ inline std::vector<RawEntry> richDocx() {
                                "</w:fldSimple><w:fldSimple w:instr=\"PAGE\"><w:fldData>AA</w:fldData>" +
                                text + "</w:fldSimple></w:p><w:p>" +
                                field("TOC", "", text + "</w:p><w:p>" + text) + "</w:p>";
+    const std::string mentions =
+        "<w:p><w:bookmarkStart w:id=\"5\" w:name=\"n\"/><w:commentRangeStart w:id=\"1\"/>" + text +
+        "<w:commentRangeEnd w:id=\"1\"/><w:bookmarkEnd "
+        "w:id=\"5\"/><w:r><w:rPr><w:b/></w:rPr><w:commentReference "
+        "w:id=\"1\"/></w:r><w:r><w:commentReference w:id=\"2\"/><w:footnoteReference "
+        "w:id=\"2\"/></w:r></w:p>";
+    const auto comment = [&](const std::string& id) {
+        return "<w:comment w:id=\"" + id +
+               "\" w:author=\"A\" w:initials=\"A\" w:date=\"d\"><w:p w14:paraId=\"" + id +
+               "\"><w:r><w:rPr><w:b/></w:rPr><w:annotationRef/></w:r>" + text + "</w:p></w:comment>";
+    };
     const std::string document =
         "<w:background w:color=\"FFFFFF\"/><w:body><w:p>" + look +
         "<w:rPr><w:ins w:id=\"2\"/><w:moveFrom w:id=\"3\"/><w:b/>" + change("rPr", "<w:i/>") +
@@ -93,7 +104,8 @@ inline std::vector<RawEntry> richDocx() {
         "w:anchor=\"b\"><w:r><w:t>l</w:t></w:r></w:hyperlink><w:sdt><w:sdtPr/><w:sdtContent>"
         "<w:r><w:t>s</w:t></w:r></w:sdtContent></w:sdt><w:permStart w:id=\"1\"/><w:permEnd w:id=\"1\"/>"
         "<w:del w:id=\"5\"><w:r><w:rPr>" +
-        change("rPr", "<w:b/>") + "</w:rPr><w:delText>d</w:delText></w:r></w:del></w:p>" + fields + table +
+        change("rPr", "<w:b/>") + "</w:rPr><w:delText>d</w:delText></w:r></w:del></w:p>" + fields + mentions +
+        table +
         "<w:moveToRangeStart w:id=\"8\" w:name=\"m\"/><w:moveToRangeEnd w:id=\"8\"/><w:bookmarkEnd "
         "w:id=\"1\"/><w:sdt><w:sdtPr><w:alias w:val=\"a\"/></w:sdtPr><w:sdtContent><w:p/>"
         "</w:sdtContent></w:sdt><w:altChunk r:id=\"none\"/><w:p/><w:sectPr>" +
@@ -126,7 +138,14 @@ inline std::vector<RawEntry> richDocx() {
         "w:ilvl=\"0\"><w:startOverride w:val=\"5\"/><w:lvl w:ilvl=\"0\"/></w:lvlOverride></w:num>";
     return entriesOf(rootOf("document", document),
                      {styles(sheet), numbering(lists), headerPart("h1", "<w:p><w:r><w:t>h</w:t></w:r></w:p>"),
-                      footerPart("f1", "<w:p/>"), settings("<w:evenAndOddHeaders/>"), media("i1", "PNG")});
+                      footerPart("f1", "<w:p/>"), settings("<w:evenAndOddHeaders/>"), media("i1", "PNG"),
+                      notes("<w:footnote w:id=\"2\"><w:p><w:r><w:rPr><w:b/></w:rPr><w:footnoteRef/></w:r>" +
+                            text + "</w:p></w:footnote>"),
+                      comments(comment("1") + comment("2")),
+                      extended("<c:commentEx c:paraId=\"1\" c:done=\"1\"/><c:commentEx c:paraId=\"2\" "
+                               "c:paraIdParent=\"1\"/>"),
+                      ids("<c:commentId c:paraId=\"1\" c:durableId=\"7\"/>"),
+                      extensible("<c:commentExtensible c:durableId=\"7\" c:dateUtc=\"u\"/>")});
 }
 
 } // namespace de::test

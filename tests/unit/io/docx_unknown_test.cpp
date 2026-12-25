@@ -11,10 +11,6 @@ using namespace de::test;
 
 namespace {
 
-const OpaqueXml& opaqueAt(const Paragraph& paragraph, std::size_t index) {
-    return *std::get<Ref<OpaqueInline>>(paragraph.objects.at(index))->xml;
-}
-
 std::string xmlOf(const AnchorRecord& record) { return record.payload->xml->xml; }
 
 Lines reportOf(std::string_view body) { return linesOf(read(docx(body)).report); }
@@ -107,7 +103,7 @@ TEST_CASE("docx: wrappers in a paragraph keep what is in them editable") {
 TEST_CASE("docx: unknown pairs of markers are ranges that keep both") {
     const ImportResult result =
         read(docx("<w:permStart w:id=\"1\" w:edGrp=\"everyone\"/><w:p><w:r><w:t>ab</w:t></w:r>"
-                  "<w:bookmarkStart w:id=\"1\" w:name=\"n\"/><w:permEnd w:id=\"1\"/></w:p><w:p/>"
+                  "<w:bookmarkStart w:id=\"1\"/><w:permEnd w:id=\"1\"/></w:p><w:p/>"
                   "<w:bookmarkEnd w:id=\"1\"/>"));
     REQUIRE(result.document.anchors->size() == 2);
     const BlockId first = paragraphAt(result, 0).id;
@@ -118,6 +114,22 @@ TEST_CASE("docx: unknown pairs of markers are ranges that keep both") {
     const AnchorRecord bookmark = result.document.anchors->at(1);
     CHECK(bookmark.anchor.start == Position{first, 2});
     CHECK(bookmark.anchor.end == Position{paragraphAt(result, 1).id, 0});
+}
+
+TEST_CASE("docx: bookmarks have a name and a range, and keep what we do not know") {
+    const ImportResult result = read(
+        docx("<w:p><w:r><w:t>a</w:t></w:r><w:bookmarkStart w:id=\"3\" w:name=\"_Toc1\" w:colFirst=\"1\"/>"
+             "<w:r><w:t>b</w:t></w:r></w:p><w:p><w:bookmarkEnd w:id=\"3\" x:e=\"2\"/>"
+             "<w:bookmarkStart w:id=\"4\" w:name=\"open\"/></w:p>"));
+    REQUIRE(result.document.anchors->size() == 2);
+    const AnchorRecord bookmark = result.document.anchors->at(0);
+    CHECK(bookmark.anchor ==
+          Anchor{{1}, AnchorKind::Bookmark, {paragraphAt(result, 0).id, 1}, {paragraphAt(result, 1).id, 0}});
+    CHECK(bookmark.payload->name == u"_Toc1");
+    CHECK(bookmark.payload->xml == nullptr);
+    CHECK(keptIn(bookmark.payload->unknown) == Lines{" w:colFirst=1", "w:bookmarkEnd x:e=2"});
+    CHECK(result.document.anchors->at(1).anchor.kind == AnchorKind::OpaqueRange); // it has no end
+    CHECK(result.report.items.empty());
 }
 
 TEST_CASE("docx: a marker without its partner stays at its place") {

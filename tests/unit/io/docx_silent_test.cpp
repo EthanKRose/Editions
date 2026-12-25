@@ -52,7 +52,9 @@ TEST_CASE("docx: an unknown element or attribute is kept or reported, wherever i
     const std::vector<RawEntry> entries = richDocx();
     std::size_t places = 0;
     for (const std::string_view name :
-         {"word/document.xml", "word/styles.xml", "word/numbering.xml", "word/h1.xml", "word/f1.xml"}) {
+         {"word/document.xml", "word/styles.xml", "word/numbering.xml", "word/h1.xml", "word/f1.xml",
+          "word/notes.xml", "word/comments.xml", "word/commentsExtended.xml", "word/commentsIds.xml",
+          "word/commentsExtensible.xml"}) {
         std::vector<RawEntry> changed = entries;
         std::string& part = entryNamed(changed, name).packed;
         const std::string xml = part;

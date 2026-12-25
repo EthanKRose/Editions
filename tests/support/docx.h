@@ -111,4 +111,8 @@ inline Lines keptIn(const UnknownProps& unknown) {
     return lines;
 }
 
+inline const OpaqueXml& opaqueAt(const Paragraph& paragraph, std::size_t index) {
+    return *std::get<Ref<OpaqueInline>>(paragraph.objects.at(index))->xml;
+}
+
 } // namespace de::test

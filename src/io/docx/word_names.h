@@ -22,6 +22,10 @@ inline constexpr std::string_view drawingUri = "http://schemas.openxmlformats.or
 inline constexpr std::string_view word2010Uri = "http://schemas.microsoft.com/office/word/2010/wordml";
 inline constexpr std::string_view dateUtcUri =
     "http://schemas.microsoft.com/office/word/2023/wordml/word16du";
+inline constexpr std::string_view word2012Uri = "http://schemas.microsoft.com/office/word/2012/wordml";
+inline constexpr std::string_view commentIdsUri = "http://schemas.microsoft.com/office/word/2016/wordml/cid";
+inline constexpr std::string_view commentsExtensibleUri =
+    "http://schemas.microsoft.com/office/word/2018/wordml/cex";
 inline constexpr std::string_view compatibilityNamespace =
     "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
