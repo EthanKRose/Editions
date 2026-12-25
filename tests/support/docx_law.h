@@ -423,6 +423,7 @@ private:
 // file. Stories that nothing refers to are left out.
 class Canonical {
 public:
+    explicit Canonical(bool keepsIds) : keepsIds_(keepsIds) {}
     Document of(const Document& document) {
         Changes changes;
         changes.id = [this](BlockId old) {
@@ -469,7 +470,8 @@ public:
             const StoryId flow = each.story;
             each.story = storyId(flow);
             add(flow);
-            each.docxId = each.docxParagraphId = each.docxDurableId = {};
+            if (!keepsIds_)
+                each.docxId = each.docxParagraphId = each.docxDurableId = {};
             std::erase_if(each.unknown.attributes, isDate);
         }
         result.comments = ref(CommentTable(std::move(comments)));
@@ -521,7 +523,8 @@ private:
         Ref<OpaqueXml>& known = xml_[old.get()];
         if (!known) {
             kept_.push_back(old);
-            known = ref(OpaqueXml{old->xml, {}, {}, {}, {}});
+            known = ref(OpaqueXml{
+                old->xml, {}, keepsIds_ ? old->relationships : std::vector<RelationshipRef>(), {}, {}});
         }
         return known;
     }
@@ -614,6 +617,7 @@ private:
         }
     }
 
+    bool keepsIds_;
     std::map<BlockId, BlockId> blocks_;
     std::map<StoryId, StoryId> stories_;
     std::vector<StoryId> found_;
@@ -629,6 +633,9 @@ private:
 inline Document savable(Document document, bool keepsMarkers = false) {
     return Savable(keepsMarkers).of(std::move(document));
 }
-inline Document canonical(const Document& document) { return Canonical().of(document); }
+// `keepsIds`: for a document that came from a file, whose comments and kept XML keep the IDs of that.
+inline Document canonical(const Document& document, bool keepsIds = false) {
+    return Canonical(keepsIds).of(document);
+}
 
 } // namespace de::test::docx_law

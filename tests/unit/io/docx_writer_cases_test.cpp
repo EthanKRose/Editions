@@ -4,9 +4,11 @@
 #include "support/docx.h"
 #include "support/docx_law.h"
 #include "support/docx_out.h"
+#include "support/full_docx.h"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -137,4 +139,118 @@ TEST_CASE("docx writer: the margins of a page have all that the format requires"
               "<w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"200\" w:header=\"720\" "
               "w:footer=\"720\" w:gutter=\"0\"/>"));
     CHECK_FALSE(has(saved("<w:type w:val=\"nextPage\"/>"), "w:pgMar"));
+}
+
+TEST_CASE("docx: the check before a save compares headers, footers, notes and comments") {
+    const Document document = read(zipOf(fullDocx())).document;
+    const std::string file = write(document).file;
+    CHECK(verified(document, file) == "");
+    for (const std::string name :
+         {"word/header1.xml", "word/footer1.xml", "word/notes.xml", "word/comments.xml"}) {
+        CAPTURE(name);
+        OpcPackage package = packageOf(file);
+        std::string xml = partOf(package, name);
+        xml.insert(xml.rfind("</w:p>"), "<w:r><w:t>more</w:t></w:r>");
+        const auto bytes = bytesOf(xml);
+        const std::string type = package.find(name)->contentType;
+        REQUIRE(package.setPart(name, type, {bytes.begin(), bytes.end()}).ok());
+        MemorySink sink;
+        REQUIRE(package.write(sink).ok());
+        std::string other;
+        for (const std::byte each : sink.bytes())
+            other += static_cast<char>(each);
+        CHECK(verified(document, other) == "the file that was written is wrong: its text is another one: ");
+    }
+}
+
+TEST_CASE("docx writer: copies of drawings and controls get IDs of their own") {
+    const std::string wp = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+    const std::string shape =
+        "<w:r><w:drawing><wp:inline xmlns:wp=\"" + wp +
+        "\"><wp:extent cx=\"9\" cy=\"9\"/><wp:docPr id=\"5\" name=\"A\"/></wp:inline></w:drawing></w:r>";
+    const auto control = [](const std::string& inside) {
+        return "<w:sdt><w:sdtPr><w:id w:val=\"7\"/></w:sdtPr><w:sdtContent>" + inside +
+               "</w:sdtContent></w:sdt>";
+    };
+    const std::string line = "<w:p>" + shape + control("<w:r><w:t>x</w:t></w:r>") + "</w:p>";
+    const std::string all = line + line + control("<w:p/>") + control("<w:p/>");
+    const std::string xml = partOf(write(read(docx(all)).document).file, "word/document.xml");
+    const auto idsAfter = [&](std::string_view start) {
+        std::vector<std::string> found;
+        for (std::size_t at = xml.find(start); at != std::string::npos; at = xml.find(start, at + 1))
+            found.push_back(
+                xml.substr(at + start.size(), xml.find('"', at + start.size()) - at - start.size()));
+        return found;
+    };
+    const std::vector<std::string> drawings = idsAfter("<wp:docPr id=\"");
+    REQUIRE(drawings.size() == 2);
+    CHECK(drawings[0] == "5"); // the first one keeps its own
+    CHECK(drawings[1] != "5");
+    const std::vector<std::string> controls = idsAfter("<w:sdtPr><w:id w:val=\"");
+    REQUIRE(controls.size() == 4);
+    CHECK(controls[0] == "7");
+    CHECK(std::set<std::string>(controls.begin(), controls.end()).size() == 4);
+}
+
+TEST_CASE("docx writer: comments keep the IDs and times that newer versions of Word gave them") {
+    const auto comment = [](const std::string& id) {
+        return "<w:comment w:id=\"" + id +
+               "\" w:author=\"A\" w:date=\"2026-01-02T03:04:05Z\"><w:p w14:paraId=\"0000000" + id +
+               "\"><w:r><w:t>c</w:t></w:r></w:p></w:comment>";
+    };
+    const std::string line =
+        "<w:p><w:r><w:t>x</w:t></w:r><w:r><w:commentReference w:id=\"1\"/></w:r><w:r><w:commentReference "
+        "w:id=\"2\"/></w:r></w:p>";
+    const Document opened =
+        read(docx(line, {comments(comment("1") + comment("2")),
+                         ids("<c:commentId c:paraId=\"00000001\" c:durableId=\"2C9A0001\"/><c:commentId "
+                             "c:paraId=\"00000002\" c:durableId=\"2C9A0002\"/>"),
+                         extensible("<c:commentExtensible c:durableId=\"2C9A0001\" "
+                                    "c:dateUtc=\"2026-01-02T01:04:05Z\"/>")}))
+            .document;
+    const Written written = write(opened);
+    const std::string known = partOf(written.file, "word/commentsIds.xml");
+    CHECK(has(known, "paraId=\"00000001\" w16cid:durableId=\"2C9A0001\"/>"));
+    CHECK(has(known, "paraId=\"00000002\" w16cid:durableId=\"2C9A0002\"/>"));
+    const std::string times = partOf(written.file, "word/commentsExtensible.xml");
+    CHECK(has(times, "durableId=\"2C9A0001\" w16cex:dateUtc=\"2026-01-02T01:04:05Z\"/>"));
+    CHECK(has(times, "durableId=\"2C9A0002\"/>")); // no time in UTC is known of it
+    const Document again = read(written.file).document;
+    REQUIRE(again.comments->all().size() == 2);
+    CHECK(again.comments->all()[0].docxDurableId == "2C9A0001");
+    CHECK(again.comments->all()[0].dateText == "2026-01-02T01:04:05Z");
+    CHECK(again.comments->all()[1].docxDurableId == "2C9A0002");
+}
+
+TEST_CASE("docx writer: a move of whole paragraphs ends behind the last of them") {
+    const auto range = [](const std::string& kind, const std::string& id) {
+        return "<w:" + kind + "RangeStart w:id=\"" + id +
+               "\" w:author=\"A\" w:date=\"2026-01-02T03:04:05Z\" w:name=\"m\"/>";
+    };
+    const auto lines = [](const std::string& kind, const std::string& start) {
+        const std::string change = " w:id=\"9\" w:author=\"A\" w:date=\"2026-01-02T03:04:05Z\"";
+        const auto one = [&](const std::string& before, const std::string& text) {
+            return "<w:p><w:pPr><w:rPr><w:" + kind + change + "/></w:rPr></w:pPr>" + before + "<w:" + kind +
+                   change + "><w:r><w:t>" + text + "</w:t></w:r></w:" + kind + "></w:p>";
+        };
+        return one(start, "one") + one("", "two");
+    };
+    const std::string between = "<w:p><w:r><w:t>stays</w:t></w:r></w:p>";
+    const Document opened =
+        read(docx(lines("moveFrom", range("moveFrom", "1")) + "<w:moveFromRangeEnd w:id=\"1\"/>" + between +
+                  lines("moveTo", range("moveTo", "2")) + "<w:moveToRangeEnd w:id=\"2\"/>" + between))
+            .document;
+    const std::string xml = partOf(write(opened).file, "word/document.xml");
+    for (const std::string kind : {"moveFrom", "moveTo"}) {
+        CAPTURE(kind);
+        const std::size_t start = xml.find("<w:" + kind + "RangeStart ");
+        const std::size_t end = xml.find("<w:" + kind + "RangeEnd ");
+        REQUIRE(end != std::string::npos);
+        CHECK(xml.find("<w:" + kind + "RangeStart ", start + 1) == std::string::npos); // one for all
+        CHECK(start < xml.find("one", start));
+        CHECK(xml.find("two", start) < end);
+        CHECK(xml.find("</w:p>", xml.find("two", start)) < end);
+        CHECK(end < xml.find("stays", start));
+    }
+    CHECK(differenceOf(canonical(read(write(opened).file).document), canonical(opened)) == "");
 }

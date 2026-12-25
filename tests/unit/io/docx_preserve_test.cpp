@@ -82,7 +82,7 @@ TEST_CASE("docx writer: a file with one word changed keeps all of the rest") {
                                 "word/numbering.xml", "word/styles.xml"});
     const Document again = read(written.file).document;
     CHECK(KeptText::of(again) == KeptText::of(opened));
-    CHECK(differenceOf(canonical(again), canonical(editor.document())) == "");
+    CHECK(differenceOf(canonical(again, true), canonical(editor.document(), true)) == "");
     const auto endOf = [](const OpcPackage& package, std::string_view name) {
         const auto all = package.relationships(name);
         return std::vector<Relationship>(all.begin(), all.end());
@@ -105,7 +105,7 @@ TEST_CASE("docx writer: tracked changes of several authors stay when text beside
     replace(editor, u"stays", u"remains");
     replace(editor, u"added", u"put in");
     const Document again = read(write(editor.document()).file).document;
-    CHECK(differenceOf(canonical(again), canonical(editor.document())) == "");
+    CHECK(differenceOf(canonical(again, true), canonical(editor.document(), true)) == "");
     const auto changes = [](const Document& document) {
         const std::string xml = partOf(write(document).file, "word/document.xml");
         Lines result;
