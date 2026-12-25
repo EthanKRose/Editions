@@ -2,7 +2,7 @@
 include(FetchContent)
 
 # Qt is installed, not fetched: Homebrew on macOS (on CMake's default search path), CMAKE_PREFIX_PATH elsewhere.
-find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets PrintSupport)
 
 if(BUILD_TESTING)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Test)

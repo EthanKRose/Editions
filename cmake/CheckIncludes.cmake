@@ -20,7 +20,7 @@ set(own_io/rtf io/rtf io/base core)
 set(own_io/text io/text io/base core)
 set(own_io/pdf io/pdf io/base core layout platform)
 set(qt_io/pdf Core Gui)
-set(own_platform platform core layout)
+set(own_platform platform core layout io/base)
 set(extern_platform hunspell/hunspell.hxx hunspell.hxx
     sanitizer/lsan_interface.h)  # of the compiler, only in the asan build: see toPng()
 set(qt_platform Core Gui)

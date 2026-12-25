@@ -15,17 +15,17 @@ de_add_library(de_core DIR src/core ALLOWED utf8proc)
 target_link_libraries(de_core PRIVATE utf8proc)
 de_add_library(de_layout DIR src/layout ALLOWED de_core)
 target_link_libraries(de_layout PUBLIC de_core)
-de_add_library(de_platform DIR src/platform ALLOWED de_core de_layout Qt6::Gui QT_ALLOWED)
-target_link_libraries(de_platform PUBLIC de_layout PRIVATE Qt6::Gui)
-de_add_library(de_app DIR src/app ALLOWED de_platform Qt6::Widgets QT_ALLOWED)
-target_link_libraries(de_app PRIVATE de_platform Qt6::Widgets)
-
 de_add_library(de_io_base DIR src/io/base ALLOWED de_core)
 target_link_libraries(de_io_base PUBLIC de_core)
+de_add_library(de_platform DIR src/platform ALLOWED de_core de_layout de_io_base Qt6::Gui QT_ALLOWED)
+target_link_libraries(de_platform PUBLIC de_layout de_io_base PRIVATE Qt6::Gui)
 de_add_library(de_io_docx DIR src/io/docx ALLOWED de_io_base pugixml miniz)
 target_link_libraries(de_io_docx PUBLIC de_io_base PRIVATE pugixml miniz)
 de_add_library(de_io_pdf DIR src/io/pdf ALLOWED de_io_base de_layout de_platform Qt6::Gui QT_ALLOWED)
 target_link_libraries(de_io_pdf PUBLIC de_io_base de_layout PRIVATE de_platform Qt6::Gui)
+de_add_library(de_app DIR src/app ALLOWED de_platform de_io_base de_io_docx de_io_pdf Qt6::Widgets Qt6::PrintSupport
+    QT_ALLOWED)
+target_link_libraries(de_app PRIVATE de_platform de_io_base de_io_docx de_io_pdf Qt6::Widgets Qt6::PrintSupport)
 
 qt_add_executable(editions WIN32 MACOSX_BUNDLE src/app/main.cpp)
 target_link_libraries(editions PRIVATE de_app Qt6::Widgets)
@@ -145,7 +145,7 @@ if(BUILD_TESTING)
     # 300: with a sanitizer, the random documents of one test take about two minutes.
     catch_discover_tests(de_layout_tests TEST_PREFIX "layout: " PROPERTIES TIMEOUT 300)
 
-    add_executable(de_platform_tests tests/platform/background_job_test.cpp
+    add_executable(de_platform_tests tests/platform/background_job_test.cpp tests/platform/file_service_test.cpp
         tests/platform/geometry_test.cpp tests/platform/image_decoder_test.cpp tests/platform/image_parts_test.cpp
         tests/platform/image_painter_test.cpp tests/platform/lines_test.cpp tests/platform/main.cpp tests/platform/page_painter_test.cpp
         tests/platform/table_painter_test.cpp
