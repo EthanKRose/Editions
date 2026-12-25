@@ -66,16 +66,16 @@ void StoryWriter::writeParagraph(const Paragraph& paragraph, const Block* next) 
     if (paragraph.id == named_.first && !named_.second.empty())
         out_.attribute("w14:paraId", named_.second);
     writeLook(paragraph);
-    for (const FieldSpec* const each : std::exchange(begins_, {})) {
-        writeFieldChar("begin", {}, each);
-        writeCode(*each, {});
-        writeFieldChar("separate", {});
-    }
     if (!ownMark_.empty()) {
         out_.start("w:r");
         out_.start(std::exchange(ownMark_, {}));
         out_.end();
         out_.end();
+    }
+    for (const FieldSpec* const each : std::exchange(begins_, {})) {
+        writeFieldChar("begin", {}, each);
+        writeCode(*each, {});
+        writeFieldChar("separate", {});
     }
     writeContent({paragraph.text, paragraph.runs, paragraph.objects, paragraph.id});
     closeMarks();

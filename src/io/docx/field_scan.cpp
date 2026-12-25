@@ -6,6 +6,7 @@
 #include "io/docx/unknown_content.h"
 #include "io/docx/word_names.h"
 
+#include <algorithm>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -226,7 +227,8 @@ void FieldScan::readRun(const XmlElement& element) {
             readPart(child);
         else if (child.is(wordUri, "instrText") || child.is(wordUri, "delInstrText"))
             readCode(child);
-        else if (child.is(wordUri, "commentReference") || child.is(wordUri, "annotationRef"))
+        else if (child.is(wordUri, "commentReference") || child.is(wordUri, "annotationRef") ||
+                 child.is(wordUri, "footnoteRef"))
             ++now_.notes;
         else if (!child.is(wordUri, "rPr") && !isPassing(child)) {
             meetContent();
@@ -308,7 +310,9 @@ void FieldScan::readPart(const XmlElement& element) {
 
 void FieldScan::finish(const OpenField& field, const Spot& end) {
     FieldPlan& plan = plans_.fields[field.field];
-    if (field.isPlain && specOf(plan.instruction).kind == FieldKind::Toc) {
+    // In the instruction of another field it is a part of that, piece by piece.
+    const bool isInCode = std::ranges::any_of(open_, [](const OpenField& each) { return !each.isSeparate; });
+    if (!isInCode && field.isPlain && specOf(plan.instruction).kind == FieldKind::Toc) {
         contents_.push_back({field, end, before_, sectionsBefore_});
         return;
     }

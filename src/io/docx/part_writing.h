@@ -28,7 +28,7 @@ public:
                                std::string_view preferred = {});
     // Kept content as it is right here: with the relationships of this part, and with IDs of its own.
     std::string xmlOf(const OpaqueXml& kept);
-    void raw(const OpaqueXml& kept) { out.raw(xmlOf(kept), kept.namespaces); }
+    void raw(const OpaqueXml& kept);
     // The same for something else that names relationships in it.
     void repair(const XmlElement& root, const std::vector<RelationshipRef>& relationships);
 

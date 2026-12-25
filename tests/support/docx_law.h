@@ -96,20 +96,35 @@ inline Document changed(Document document, const Changes& changes) {
 // some, and what SPEC 8.2 says that a save changes already changed.
 class Savable {
 public:
+    // Fields in pieces can be read as others than they were, for example if all of one is in a paragraph.
+    explicit Savable(bool keepsMarkers) : keepsMarkers_(keepsMarkers) {}
+
     Document of(Document document) {
         for (const Ref<Story>& story : *document.stories)
             (void)test::docx_law::changed(story->blocks, [this] {
                 Changes find;
+                find.contents = [this](FieldBlock& block) { // its paragraphs come next
+                    const PairId pair{1'000'000 + block.id.value};
+                    add(pair, MarkerRole::FieldBegin);
+                    ends_.emplace_back(lastIn(block.children), pair);
+                };
                 find.paragraph = [this](Paragraph& paragraph) {
                     note(paragraph.mark.marks);
                     for (const Run& run : paragraph.runs)
                         note(run.marks);
+                    for (const InlineObject& object : paragraph.objects)
+                        if (const auto* marker = std::get_if<Ref<OpaqueInline>>(&object);
+                            marker && keepsMarkers_)
+                            add((*marker)->pair, (*marker)->role);
+                    for (; !ends_.empty() && ends_.back().first == paragraph.id; ends_.pop_back())
+                        add(ends_.back().second, MarkerRole::FieldEnd);
                 };
                 return find;
             }());
         for (const Anchor& each : document.anchors->anchors())
             if (each.kind == AnchorKind::InlineWrapper && each.start != each.end)
                 controlsIn_[each.start.block].push_back(each);
+        findPairs();
         Changes changes;
         changes.list = [this](std::vector<Block>& list) { arrange(list); };
         changes.paragraph = [this](Paragraph& paragraph) { change(paragraph); };
@@ -193,6 +208,46 @@ private:
         return ref(std::move(result));
     }
 
+    static bool isList(PairId pair) { return pair.value >= 1'000'000; }
+    void add(PairId pair, MarkerRole role) { markers_.emplace_back(pair, role); }
+
+    static BlockId lastIn(const BlockList& blocks) {
+        const Block last = blocks.at(blocks.size() - 1);
+        if (const auto* wrapper = std::get_if<Ref<Wrapper>>(&last))
+            return lastIn((*wrapper)->children);
+        if (const auto* contents = std::get_if<Ref<FieldBlock>>(&last))
+            return lastIn((*contents)->children);
+        return blockId(last);
+    }
+
+    // The fields that are whole and do not cross each other or a contents list: no file says the others.
+    void findPairs() {
+        for (bool isDone = false; !isDone;) {
+            isDone = true;
+            std::vector<PairId> open;
+            wholePairs_.clear();
+            std::set<PairId> bad;
+            for (const auto& [pair, role] : markers_) {
+                if (role == MarkerRole::FieldBegin)
+                    open.push_back(pair);
+                else if (const auto begin = std::ranges::find(open, pair); begin == open.end())
+                    bad.insert(pair);
+                else if (open.back() != pair) // not the other one: that can be a contents list, which stays
+                    bad.insert(isList(pair) ? open.back() : pair);
+                else if (role == MarkerRole::FieldEnd) {
+                    open.pop_back();
+                    wholePairs_.insert(pair);
+                }
+            }
+            std::ranges::copy_if(open, std::inserter(bad, bad.end()),
+                                 [](PairId each) { return !isList(each); });
+            if (!bad.empty()) {
+                isDone = false;
+                std::erase_if(markers_, [&](const auto& each) { return bad.contains(each.first); });
+            }
+        }
+    }
+
     static Paragraph empty() {
         Paragraph result;
         result.id = {nextId()++};
@@ -246,7 +301,8 @@ private:
         return ref(std::move(result));
     }
 
-    void change(std::vector<Run>& runs, std::vector<InlineObject>& objects, const std::u16string& text) {
+    void change(std::vector<Run>& runs, std::vector<InlineObject>& objects, const std::u16string& text,
+                bool isResult = false) {
         for (Run& run : runs)
             run.marks = plain(run.marks);
         for (std::size_t i = 1; i < runs.size();) // some are the same now
@@ -268,14 +324,21 @@ private:
                 picture.blob = Blob(png());
                 picture.pixelWidth = picture.pixelHeight = 0; // the importer does not decode it
                 held = ref(std::move(picture));
-            } else if (std::holds_alternative<Ref<OpaqueInline>>(held)) {
+            } else if (const auto* marker = std::get_if<Ref<OpaqueInline>>(&held);
+                       marker && !isResult && wholePairs_.contains((*marker)->pair)) {
+                const std::string type = (*marker)->role == MarkerRole::FieldBegin      ? "begin"
+                                         : (*marker)->role == MarkerRole::FieldSeparate ? "separate"
+                                                                                        : "end";
+                held = ref(OpaqueInline{xmlOf("<w:fldChar w:fldCharType=\"" + type + "\"/>"), (*marker)->role,
+                                        (*marker)->pair});
+            } else if (marker) {
                 held = ref(OpaqueInline{xmlOf("<w:sym w:font=\"Symbol\" w:char=\"F0B7\"/>"), {}, {}});
             } else if (const auto* old = std::get_if<Ref<Field>>(&held)) {
                 Field field = **old;
                 field.props = runs[run].props;
                 if (field.spec.instruction == u"FIELD")
                     field.spec.instruction = u"REF a";
-                change(field.cached.runs, field.cached.objects, field.cached.text);
+                change(field.cached.runs, field.cached.objects, field.cached.text, true);
                 held = ref(std::move(field));
             }
         }
@@ -343,6 +406,10 @@ public:
     }
 
 private:
+    bool keepsMarkers_;
+    std::vector<std::pair<BlockId, PairId>> ends_;       // of contents lists, by their last paragraph
+    std::vector<std::pair<PairId, MarkerRole>> markers_; // in the order of reading
+    std::set<PairId> wholePairs_;
     std::map<BlockId, std::vector<Anchor>> controlsIn_;
     std::set<MoveId> to_, from_;
     std::map<const OpaqueXml*, Ref<OpaqueXml>> controls_;
@@ -531,7 +598,9 @@ private:
     std::vector<Ref<OpaqueXml>> kept_; // so that no address comes twice
 };
 
-inline Document savable(Document document) { return Savable().of(std::move(document)); }
+inline Document savable(Document document, bool keepsMarkers = false) {
+    return Savable(keepsMarkers).of(std::move(document));
+}
 inline Document canonical(const Document& document) { return Canonical().of(document); }
 
 } // namespace de::test::docx_law

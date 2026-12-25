@@ -38,3 +38,20 @@ TEST_CASE("docx law: a random document that is written and read again is the sam
         REQUIRE(differenceOf(docx_law::canonical(document), docx_law::canonical(again.document)) == "");
     }
 }
+
+TEST_CASE("docx law: a document with fields in pieces passes the check, and settles") {
+    const auto [first, last] = seeds();
+    for (std::uint32_t seed = first; seed < last; ++seed) {
+        CAPTURE(seed);
+        const Document document = docx_law::savable(property::startDocument(seed), true);
+        const Written once = write(document);
+        CHECK(verified(document, once.file) == "");
+        const Document again = read(once.file).document;
+        const Written twice = write(again);
+        CHECK(verified(again, twice.file) == "");
+        const Document third = read(twice.file).document;
+        // Not the second one: that can have half of a move whose other half is in what is only kept now.
+        const Document fourth = read(write(third).file).document;
+        REQUIRE(differenceOf(docx_law::canonical(third), docx_law::canonical(fourth)) == "");
+    }
+}

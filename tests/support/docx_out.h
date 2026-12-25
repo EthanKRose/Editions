@@ -1,6 +1,7 @@
 #pragma once
 
 #include "io/docx/docx_exporter.h"
+#include "io/docx/docx_verifier.h"
 #include "support/docx.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -27,6 +28,13 @@ inline Written write(const Document& document, const ExportContext& context = {}
     for (const std::byte each : sink.bytes())
         file += static_cast<char>(each);
     return {std::move(file), std::move(result).value()};
+}
+
+// What the check before a save finds wrong. Empty: nothing.
+inline std::string verified(const Document& document, std::string_view file) {
+    MemorySource source(bytesOf(file));
+    const auto result = verifyDocx(document, source, {});
+    return result.ok() ? "" : result.error().message + ": " + result.error().context;
 }
 
 inline OpcPackage packageOf(std::string_view file) {

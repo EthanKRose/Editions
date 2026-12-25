@@ -145,6 +145,13 @@ std::string PartWriting::xmlOf(const OpaqueXml& kept) {
     return xml->root().xml();
 }
 
+void PartWriting::raw(const OpaqueXml& kept) {
+    if (kept.xml.starts_with('<'))
+        out.raw(xmlOf(kept), kept.namespaces);
+    else // the importer never gives that
+        document.add(LossSeverity::Lost, LossCode::UnknownElement, kept.xml);
+}
+
 // ---- Shells ----
 
 PartWriting::Shell PartWriting::shellOf(const OpaqueXml& kept) {
