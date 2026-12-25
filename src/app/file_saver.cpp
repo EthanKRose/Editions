@@ -109,6 +109,21 @@ QString FileSaver::askForPlace(Kind kind) {
     if (ask(dialog) != QDialog::Accepted || dialog.selectedFiles().isEmpty())
         return {};
     QString target = QFileInfo(dialog.selectedFiles().constFirst()).absoluteFilePath();
+    if (const QString ending = QChar('.') + end; !target.endsWith(ending, Qt::CaseInsensitive)) {
+        target += ending;                // the dialog takes the 2 of "Chapter 1.2" for one
+        if (QFileInfo::exists(target)) { // which the dialog has not asked about
+            QMessageBox box(QMessageBox::Warning, tr("Editions"),
+                            tr("“%1” is there already.").arg(shownName(target)), QMessageBox::Cancel,
+                            window_);
+            box.setTextFormat(Qt::PlainText);
+            box.setInformativeText(tr("If you replace it, what is in it now is lost."));
+            const QPushButton* replacing = box.addButton(tr("Replace"), QMessageBox::AcceptRole);
+            box.setDefaultButton(QMessageBox::Cancel);
+            ask(box);
+            if (box.clickedButton() != replacing)
+                return {};
+        }
+    }
     const MainWindow* other = MainWindow::showing(target);
     if (!other || (other == window_ && kind != Kind::Pdf))
         return target;

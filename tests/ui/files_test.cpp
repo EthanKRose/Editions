@@ -539,6 +539,33 @@ private slots:
         QVERIFY(answers.areDone());
     }
 
+    void aNameWithADotStillGetsTheEnding() {
+        const FakeFiles files;
+        MainWindow window(text({u"mine"}), fakeTools(), files.tools());
+        QVERIFY(isReady(window));
+        files.put("Chapter 1.2.docx", "theirs");
+        Answers answers;
+        answers.choose(files.path("Chapter 1.2")).press("Cancel"); // that one is there
+        use(window, "saveAs");
+        QVERIFY(waitForSave(window));
+        QVERIFY(answers.areDone());
+        QVERIFY(answers.said.constFirst().startsWith("“Chapter 1.2.docx” is there already."));
+        QCOMPARE(files.contentOf("Chapter 1.2.docx"), QByteArray("theirs"));
+
+        answers.choose(files.path("Chapter 1.2")).press("Replace");
+        use(window, "saveAs");
+        QVERIFY(waitForSave(window));
+        answers.choose(files.path("Chapter 1.2"));
+        use(window, "exportPdf");
+        QVERIFY(waitForSave(window));
+        answers.choose(files.path("B.DOCX"));
+        use(window, "saveCopy");
+        QVERIFY(waitForSave(window));
+        QVERIFY(answers.areDone());
+        QCOMPARE(files.contentOf("Chapter 1.2.docx"), QByteArray("TEST\nmine"));
+        QCOMPARE(files.names(), (QStringList{"B.DOCX", "Chapter 1.2.docx", "Chapter 1.2.pdf"}));
+    }
+
     void filesAreTheSameByTheirPlaceAlsoIfTheyAreGone() {
         const FakeFiles files;
         QVERIFY(QDir().mkpath(files.path("sub")));
