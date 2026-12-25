@@ -37,7 +37,17 @@ std::string changed(std::string input, Random& random) {
                                                  "<a><a><a>",
                                                  "../",
                                                  "\"",
-                                                 "mc:"};
+                                                 "mc:",
+                                                 "**",
+                                                 "_",
+                                                 "`",
+                                                 "\n",
+                                                 "\n\n",
+                                                 "    ",
+                                                 "- ",
+                                                 "|",
+                                                 "](",
+                                                 "\\"};
     for (std::size_t round = 0; round <= random() % 4; ++round) {
         const std::size_t at = below(random, input.size());
         const std::size_t length = below(random, std::min<std::size_t>(input.size() - at, 40) + 1);
@@ -164,4 +174,12 @@ TEMPLATE_TEST_CASE_SIG("randomly changed parts of a .docx file are refused or gi
 TEMPLATE_TEST_CASE_SIG("a .docx file with elements and values in wrong places gives a valid document", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
     tryChanges(fuzz::docxSeeds(), fuzz::docx, rearranged, part, docxParts);
+}
+
+TEST_CASE("randomly changed text files are refused or stay the same") {
+    tryChanges(fuzz::textSeeds(), fuzz::text, changed);
+}
+
+TEST_CASE("randomly changed Markdown files stay the same once they are written") {
+    tryChanges(fuzz::markdownSeeds(), fuzz::markdown, changed);
 }

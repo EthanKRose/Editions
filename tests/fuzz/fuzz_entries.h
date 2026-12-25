@@ -16,4 +16,8 @@ void xml(std::span<const std::byte> part);
 // accepts it, the document keeps the rules of the model.
 void docx(std::span<const std::byte> parts);
 
+// Files. What a document that was read is written as stays the same when it is read and written again.
+void text(std::span<const std::byte> file);
+void markdown(std::span<const std::byte> file);
+
 } // namespace fuzz

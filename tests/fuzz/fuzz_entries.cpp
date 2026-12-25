@@ -8,6 +8,10 @@
 #include "io/docx/opc_package.h"
 #include "io/docx/part_name.h"
 #include "io/docx/xml_writer.h"
+#include "io/markdown/markdown_exporter.h"
+#include "io/markdown/markdown_importer.h"
+#include "io/text/text_exporter.h"
+#include "io/text/text_importer.h"
 #include "support/package.h"
 #include "support/rich_docx.h"
 #include "support/xml.h"
@@ -110,6 +114,35 @@ void checkElement(const de::XmlElement& element, const de::Limits& limits) {
             "kept XML has changed at another place");
 }
 
+std::vector<std::byte> written(de::Exporter&& exporter, const de::ImportResult& content) {
+    de::ExportContext context;
+    context.form = content.form;
+    de::MemorySink sink;
+    require(exporter.write(content.document, context, sink, {}).ok(), "a document cannot be written");
+    return sink.bytes();
+}
+
+// Nothing if the file is refused; `verify` gets what was written of it.
+template <class NewImporter, class Exporter, class Verify>
+void checkFile(std::span<const std::byte> file, NewImporter newImporter, Exporter /*type*/, Verify verify) {
+    de::MemorySource source(file);
+    const auto read = newImporter().read(source, smallLimits(), {});
+    if (!read) {
+        require(read.error().message != de::invalidDocument, "the importer broke a rule");
+        return;
+    }
+    require(de::validate(read.value().document).empty(), "an invalid document");
+    const std::vector<std::byte> once = written(Exporter(), read.value());
+    de::MemorySource first(once);
+    const de::Result<void> check = verify(read.value(), first);
+    require(check.ok(), check.ok() ? "" : check.error().message.c_str());
+    de::MemorySource second(once);
+    const auto again = newImporter().read(second, {}, {});
+    require(again.ok(), "a written file cannot be read");
+    require(std::ranges::equal(written(Exporter(), again.value()), once),
+            "a file is another one after it was read and written again");
+}
+
 } // namespace
 
 void zip(std::span<const std::byte> file) { checkPackage(file); }
@@ -170,6 +203,24 @@ void docx(std::span<const std::byte> parts) {
     de::MemorySource written(sink.bytes());
     const auto check = de::verifyDocx(document, written, {});
     require(check.ok(), check.ok() ? "" : check.error().message.c_str());
+}
+
+void text(std::span<const std::byte> file) {
+    checkFile(
+        file, [] { return de::TextImporter(); }, de::TextExporter(),
+        [](const de::ImportResult& content, de::ByteSource& written) {
+            return de::verifyText(content.document, written, {});
+        });
+}
+
+void markdown(std::span<const std::byte> file) {
+    checkFile(
+        file, [] { return de::MarkdownImporter(); }, de::MarkdownExporter(),
+        [](const de::ImportResult& content, de::ByteSource& written) {
+            de::ExportContext context;
+            context.form = content.form;
+            return de::verifyMarkdown(content.document, context, written, {});
+        });
 }
 
 } // namespace fuzz

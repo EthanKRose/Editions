@@ -23,6 +23,8 @@ int main(int argc, char** argv) try {
     write("description", fuzz::descriptionSeeds());
     write("xml", fuzz::xmlSeeds());
     write("docx", fuzz::docxSeeds());
+    write("text", fuzz::textSeeds());
+    write("markdown", fuzz::markdownSeeds());
     return 0;
 } catch (const std::exception& error) {
     std::puts(error.what());

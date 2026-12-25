@@ -44,4 +44,26 @@ std::vector<std::string> xmlSeeds() {
         "<a b='1' c=\"2\">text&#13;<b xmlns='urn:b'/>\r\n</a>"};
 }
 
+std::vector<std::string> textSeeds() {
+    using namespace std::string_literals;
+    return {"One\r\n\ttwo\x0C\xC3\xA9 \xF0\x9F\x98\x80\r\n\r\n",
+            "\xEF\xBB\xBF"
+            "a\nb\rc",
+            "caf\xE9 \x80\n",
+            "\xFF\xFE"
+            "a\0=\xD8\x00\xDE\n\0"s,
+            "\xFE\xFF\0a\0\r\0b"s};
+}
+
+std::vector<std::string> markdownSeeds() {
+    return {
+        "# A *title* #\n\nText with **bold**, _it~~al~~ic_, `` co`de `` &amp; <b>html</b>\\\nline.  \nNext "
+        "\\* [link](<a b> \"t\") ![p](q.png)\n\n---\n\n> quote\n>> - in it\n",
+        "- a\n  1. b\n\n     more\n  2. [ ] c\n- d\n\n      code\n\n7) x\n8)\n\n```c++\nint "
+        "a;\n\n\tb``\n```\n",
+        "| a | b |\n|:-:|--:|\n| **c** | `d\\|e` |\n\n[ref]: http://x.example/ 'T'\n[ref] "
+        "<http://y.example>\n"
+        "Setext\n===\n\n1\\. &#124; &#x1F600;"};
+}
+
 } // namespace fuzz
