@@ -86,27 +86,34 @@ PartWriting::PartWriting(DocxWriting& whole, std::string partName)
     : document(whole), name(std::move(partName)) {
     const auto old = document.package.relationships(name);
     relationships_.assign(old.begin(), old.end());
-    for (const Relationship& each : relationships_)
+    for (const Relationship& each : relationships_) {
         ids_.insert(each.id);
+        const auto part = each.external ? std::nullopt : resolveTarget(name, each.target);
+        idsByTarget_[keyOf(each.type, part ? *part : each.target, each.external)].push_back(each.id);
+    }
+}
+
+std::string PartWriting::keyOf(std::string_view type, std::string_view target, bool isExternal) {
+    std::string key(type);
+    key += isExternal ? " to " : " in ";
+    return key += isExternal ? std::string(target) : partKey(target).value_or(std::string(target));
+}
+
+bool PartWriting::hasRoomForLink(std::string_view address) const {
+    constexpr std::size_t others = 1000; // pictures and the like that may still come
+    const std::string type = std::string(relationshipUri) + "/hyperlink";
+    return document.relationships + others < Limits().relationships ||
+           idsByTarget_.contains(keyOf(type, address, true)) ||
+           idsByTarget_.contains(keyOf(type, addressInFile(address), true));
 }
 
 std::string PartWriting::relationshipTo(std::string_view type, std::string_view target, bool isExternal,
                                         std::string_view preferred) {
-    const auto isIt = [&](const Relationship& each) {
-        if (each.type != type || each.external != isExternal)
-            return false;
-        if (isExternal || each.target == target)
-            return each.target == target;
-        const auto part = resolveTarget(name, each.target);
-        return part && partKey(*part) == partKey(target);
-    };
-    const Relationship* found = nullptr;
-    for (const Relationship& each : relationships_)
-        if (isIt(each) && (found == nullptr || each.id == preferred))
-            found = &each;
-    if (found != nullptr) {
-        used_.insert(found->id);
-        return found->id;
+    const std::string key = keyOf(type, target, isExternal);
+    if (const auto known = idsByTarget_.find(key); known != idsByTarget_.end()) {
+        const std::vector<std::string>& ids = known->second;
+        const auto same = std::ranges::find(ids, preferred);
+        return *used_.insert(same == ids.end() ? ids.front() : *same).first;
     }
     if (isExternal)
         if (const std::string legal = addressInFile(target); legal != target)
@@ -116,6 +123,8 @@ std::string PartWriting::relationshipTo(std::string_view type, std::string_view 
         id = "rId" + std::to_string(lastId_++);
     ids_.insert(id);
     used_.insert(id);
+    idsByTarget_[key].push_back(id);
+    ++document.relationships;
     // A name with a slash in front is right from every part.
     relationships_.push_back(
         {id, std::string(type), (isExternal ? "" : "/") + std::string(target), isExternal});

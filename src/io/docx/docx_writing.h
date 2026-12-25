@@ -36,6 +36,7 @@ public:
     OpcPackage
         package; // what becomes the file: the original one, or a new one, with the parts written so far
     bool isNew;  // there is no original
+    std::size_t relationships = 0; // of all parts; those that go at the end count, too
     PropWriting props;
 
     void add(LossSeverity severity, LossCode code, std::string_view detail);

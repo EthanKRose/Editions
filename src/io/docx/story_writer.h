@@ -62,6 +62,7 @@ private:
     std::vector<Container> containersOf(const Content& content) const;
     void openContainer(const Container& container);
     void closeContainer(const Container& container);
+    std::u16string codeOf(const Link& link); // of the field that is written in the place of w:hyperlink
     void writeRangeEnd(const DocxWriting::AnchorEnd& end);
     void writePiece(const Content& content, const Run& run, std::uint32_t from, std::uint32_t to,
                     std::size_t object);
@@ -89,6 +90,7 @@ private:
     std::pair<BlockId, std::string> named_;
     std::vector<const FieldSpec*> begins_;  // of contents lists, for the next paragraph
     std::unordered_map<BlockId, int> ends_; // of them, by the paragraph that has them behind its text
+    std::vector<const Link*> linkFields_;   // those open now that are written as fields
     bool isRunOpen_ = false;
     std::optional<ChangeMark> inserted_, deleted_; // open around the runs
     struct OpenMove {

@@ -150,6 +150,15 @@ void StoryWriter::openContainer(const Container& container) {
         return;
     }
     const Link& link = *container.link;
+    if (!link.url.empty() && !part_.hasRoomForLink(toUtf8(link.url))) {
+        linkFields_.push_back(&link);
+        FieldSpec spec;
+        spec.instruction = codeOf(link);
+        writeFieldChar("begin", {});
+        writeCode(spec, {});
+        writeFieldChar("separate", {});
+        return;
+    }
     out_.start("w:hyperlink");
     if (!link.url.empty())
         out_.attribute("r:id", part_.relationshipTo(std::string(relationshipUri) + "/hyperlink",
@@ -164,10 +173,35 @@ void StoryWriter::openContainer(const Container& container) {
 
 void StoryWriter::closeContainer(const Container& container) {
     closeMarks();
-    if (container.link == nullptr)
+    if (container.link == nullptr) {
         part_.endShell();
-    else
+    } else if (!linkFields_.empty() && linkFields_.back() == container.link) {
+        linkFields_.pop_back();
+        writeFieldChar("end", {});
+    } else {
         out_.end();
+    }
+}
+
+std::u16string StoryWriter::codeOf(const Link& link) {
+    std::u16string code = u" HYPERLINK";
+    const auto add = [&](std::u16string_view name, std::u16string_view value) {
+        code.append(name).append(u" \"");
+        for (const char16_t each : value)
+            (each == u'"' || each == u'\\' ? code += u'\\' : code) += each;
+        code += u'"';
+    };
+    add(u"", link.url);
+    if (!link.anchor.empty())
+        add(u" \\l", link.anchor);
+    if (!link.tooltip.empty())
+        add(u" \\o", link.tooltip);
+    for (const UnknownAttribute& each : link.unknown.attributes)
+        if (each.name == "w:tgtFrame")
+            add(u" \\t", toUtf16(each.value));
+        else
+            document_.add(LossSeverity::Lost, LossCode::UnknownElement, "w:hyperlink " + each.name);
+    return code += u' ';
 }
 
 void StoryWriter::writeRangeEnd(const DocxWriting::AnchorEnd& end) {

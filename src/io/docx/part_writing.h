@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -26,6 +27,8 @@ public:
     // target is the name of a part. `preferred` is taken if it is right or free.
     std::string relationshipTo(std::string_view type, std::string_view target, bool isExternal,
                                std::string_view preferred = {});
+    // Whether a link can still have a relationship: a file may only have so many.
+    bool hasRoomForLink(std::string_view address) const;
     // Kept content as it is right here: with the relationships of this part, and with IDs of its own.
     std::string xmlOf(const OpaqueXml& kept);
     void raw(const OpaqueXml& kept);
@@ -88,10 +91,13 @@ private:
     };
 
     Shell shellOf(const OpaqueXml& kept);
+    // The same for all ways to write one target.
+    static std::string keyOf(std::string_view type, std::string_view target, bool isExternal);
 
     std::vector<Relationship> relationships_;
-    std::unordered_set<std::string> ids_;  // of all
-    std::unordered_set<std::string> used_; // that something names
+    std::unordered_map<std::string, std::vector<std::string>> idsByTarget_; // by keyOf()
+    std::unordered_set<std::string> ids_;                                   // of all
+    std::unordered_set<std::string> used_;                                  // that something names
     std::uint64_t lastId_ = 1;
     std::vector<Shell> shells_;
 };

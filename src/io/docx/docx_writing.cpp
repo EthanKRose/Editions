@@ -87,9 +87,12 @@ DocxWriting::DocxWriting(const Document& written, const ExportContext& around, c
     indexMentions();
     indexMoves();
     indexComments();
-    for (const auto& [key, part] : package.parts())
+    relationships = package.relationships("").size();
+    for (const auto& [key, part] : package.parts()) {
+        relationships += package.relationships(part.entry.name).size();
         if (!part.isDamaged && part.contentType.starts_with("image/"))
             media_[{part.entry.size, part.entry.crc}].push_back(part.entry.name);
+    }
 }
 
 void DocxWriting::add(LossSeverity severity, LossCode code, std::string_view detail) {

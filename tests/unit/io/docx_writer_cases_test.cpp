@@ -1,4 +1,5 @@
 #include "core/style/default_document.h"
+#include "io/base/unicode.h"
 #include "io/docx/word_names.h"
 #include "support/docx.h"
 #include "support/docx_law.h"
@@ -86,4 +87,39 @@ TEST_CASE("docx writer: the addresses of files are written as Word does") {
         CHECK(differenceOf(canonical(again), canonical(document)) == "");
         CHECK(write(again).file == written.file);
     }
+}
+
+TEST_CASE("docx writer: links that are more than a file may have relationships are fields") {
+    const std::size_t count = Limits().relationships + 100;
+    std::vector<Block> list;
+    for (std::size_t i = 0; i < count; ++i) {
+        Paragraph line = p(u"x");
+        line.id = {i + 1};
+        Link link{u"https://e.org/" + toUtf16(std::to_string(i)), {}, {}};
+        if (i + 1 == count) {
+            link = {u"\\\\server\\a \"b\".docx", u"place", u"a \"tip\""};
+            link.unknown.attributes = {{"", "w:tgtFrame", "_blank", std::string(wordUri)},
+                                       {"", "w:history", "1", std::string(wordUri)}};
+        }
+        line.runs.front().link = ref(std::move(link));
+        list.push_back(ref(std::move(line)));
+    }
+    const Document document = withBody(defaultDocument(PageSize::Letter), BlockList(list));
+    const Written written = write(document);
+    CHECK(linesOf(written.report) == Lines{"Lost UnknownElement w:hyperlink w:history"});
+    CHECK(verified(document, written.file) == "");
+    const Document again = read(written.file).document;
+    std::size_t same = 0;
+    for (std::size_t i = 0; i + 1 < count; ++i)
+        same += get<Paragraph>(body(again), i).runs.front().link->url ==
+                        get<Paragraph>(body(document), i).runs.front().link->url
+                    ? 1
+                    : 0;
+    CHECK(same == count - 1);
+    const Link& last = *get<Paragraph>(body(again), count - 1).runs.front().link;
+    CHECK(last.url == u"\\\\server\\a \"b\".docx");
+    CHECK(last.anchor == u"place");
+    CHECK(last.tooltip == u"a \"tip\"");
+    CHECK(last.unknown.attributes ==
+          std::vector<UnknownAttribute>{{"", "w:tgtFrame", "_blank", std::string(wordUri)}});
 }
