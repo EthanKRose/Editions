@@ -73,9 +73,9 @@ public:
     FileTools tools() const {
         FileTools result;
         result.ownFolder = path("own");
-        result.import = [fate = fate](FileFormat, ByteSource& source, const Limits& limits,
-                                      const CancelToken& cancel) -> Result<ImportResult> {
-            wait(*fate, cancel);
+        result.import = [chosen = fate](FileFormat, ByteSource& source, const Limits& limits,
+                                        const CancelToken& cancel) -> Result<ImportResult> {
+            wait(*chosen, cancel);
             const auto bytes = readAll(source, limits.docxFile, cancel);
             if (!bytes)
                 return bytes.error();
@@ -89,27 +89,27 @@ public:
                 made.id = {list.size() + 1};
                 list.push_back(block(std::move(made)));
             }
-            ImportResult content{withBody(pages(p()), BlockList(list)), fate->report};
-            content.isPartial = fate->isPartial;
-            content.isTemplate = fate->isTemplate;
+            ImportResult content{withBody(pages(p()), BlockList(list)), chosen->report};
+            content.isPartial = chosen->isPartial;
+            content.isTemplate = chosen->isTemplate;
             return content;
         };
-        result.write = [fate = fate](const Document& document, const ExportContext&, ByteSink& sink,
-                                     const CancelToken& cancel) -> Result<LossReport> {
-            wait(*fate, cancel);
+        result.write = [chosen = fate](const Document& document, const ExportContext&, ByteSink& sink,
+                                       const CancelToken& cancel) -> Result<LossReport> {
+            wait(*chosen, cancel);
             QByteArray text = "TEST";
             for (const Leaf& leaf : Leaves(document).all)
                 if (leaf.paragraph)
                     text += '\n' + QString::fromStdU16String((*leaf.paragraph)->text).toUtf8();
             if (const auto done = sink.write(std::as_bytes(std::span(text))); !done)
                 return done.error();
-            if (fate->failure)
-                return *fate->failure;
-            return fate->report;
+            if (chosen->failure)
+                return *chosen->failure;
+            return chosen->report;
         };
-        result.verify = [fate = fate](const Document&, ByteSource&, const CancelToken&) -> Result<void> {
-            if (fate->badlyWritten)
-                return *fate->badlyWritten;
+        result.verify = [chosen = fate](const Document&, ByteSource&, const CancelToken&) -> Result<void> {
+            if (chosen->badlyWritten)
+                return *chosen->badlyWritten;
             return {};
         };
         // Nothing is printed: the pages go to a file.

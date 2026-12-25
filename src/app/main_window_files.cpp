@@ -239,10 +239,9 @@ void MainWindow::tellWritten(const QString& text, const LossReport& missing) {
     if (lost.empty())
         return;
     QString more = tr("%1 It does not have everything: %2 missing.").arg(text, thingsIn(lost));
-    notice_->say(more,
-                 {{tr("Details…"),
-                   [this, more, missing = missing] { showItems(tr("Missing in the File"), more, missing); }},
-                  {tr("Close"), [this] { notice_->hide(); }}});
+    notice_->say(more, {{tr("Details…"),
+                         [this, more, all = missing] { showItems(tr("Missing in the File"), more, all); }},
+                        {tr("Close"), [this] { notice_->hide(); }}});
 }
 
 // ---- Files that are dropped beside the pages ----
