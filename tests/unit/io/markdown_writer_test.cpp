@@ -98,6 +98,8 @@ TEST_CASE("markdown writer: characters that would be markup are escaped") {
 TEST_CASE("markdown writer: formatting that touches letters or spaces") {
     CHECK(line(p({r(u"a"), r(u"b", bold()), r(u"c")})) == "a**b**c");
     CHECK(line(p({r(u"a"), r(u"b", italic()), r(u"c")})) == "&#97;_b_&#99;");
+    CHECK(line(p({r(u"\u007F"), r(u"b", italic())})) ==
+          "&#127;_b_"); // no punctuation, unlike the rest of ASCII
     CHECK(line(p({r(u"a"), r(u"(b)", bold()), r(u"c")})) == "&#97;**(b)**&#99;");
     CHECK(line(p({r(u"a"), r(u" b ", bold()), r(u"c")})) == "a **b** c");
     CHECK(line(p({r(u"a "), r(u"  ", bold()), r(u"c")})) == "a   c");

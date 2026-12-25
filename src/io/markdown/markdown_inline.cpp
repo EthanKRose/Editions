@@ -36,7 +36,7 @@ Kind kindOf(std::u16string_view character) {
     if (isSpace(unit))
         return Kind::Space;
     if (unit < 0x80)
-        return isAsciiLetterOrDigit(unit) ? Kind::Word : Kind::Punctuation;
+        return isAsciiLetterOrDigit(unit) || unit == 0x7F ? Kind::Word : Kind::Punctuation;
     return wordAt(std::u16string(character) + u'a', 0).end == character.size() + 1 ? Kind::Word : Kind::Other;
 }
 std::u16string_view firstOf(std::u16string_view text) {
