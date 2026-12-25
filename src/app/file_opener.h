@@ -21,6 +21,7 @@ struct OpenedFile {
     QString path; // absolute
     ImportResult content;
     FileStamp stamp;
+    FileFormat format = FileFormat::Docx;
 };
 
 // Reads files on a worker, one after the other. For the thread of the user interface. Destroying it stops

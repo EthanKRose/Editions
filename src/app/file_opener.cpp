@@ -1,5 +1,6 @@
 #include "app/file_opener.h"
 
+#include "app/linked_pictures.h"
 #include "platform/image_decoder.h"
 
 #include <QFileInfo>
@@ -15,14 +16,15 @@ Result<OpenedFile> readOnce(const FileTools& tools, const QString& path, FileSou
     const auto format = recognizeFormat(source, QFileInfo(path).suffix().toStdString());
     if (!format)
         return format.error();
-    // An unknown one goes to the reader for text, which says that there is none yet.
-    auto content = tools.import(format.value().value_or(FileFormat::Text), source, tools.limits, cancel);
+    // An unknown one goes to the reader for text, which refuses what is none.
+    const FileFormat known = format.value().value_or(FileFormat::Text);
+    auto content = tools.import(known, source, tools.limits, cancel, picturesBeside(path, cancel));
     if (!content)
         return content.error();
     auto stamp = source.stamp(cancel);
     if (!stamp)
         return stamp.error();
-    return OpenedFile{path, std::move(content).value(), std::move(stamp).value()};
+    return OpenedFile{path, std::move(content).value(), std::move(stamp).value(), known};
 }
 
 Result<OpenedFile> readFile(const FileTools& tools, const QString& path, bool isChosen,

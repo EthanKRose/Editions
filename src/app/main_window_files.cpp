@@ -228,7 +228,7 @@ void MainWindow::askForFiles() {
                                ? QFileInfo(recent.constFirst()).absolutePath()
                                : QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     for (const QString& path : QFileDialog::getOpenFileNames(
-             this, tr("Open"), folder, tr("Word documents (*.docx *.dotx);;All files (*)")))
+             this, tr("Open"), folder, tr("Documents (*.docx *.dotx *.txt *.md *.markdown);;All files (*)")))
         open(path, true);
 }
 
@@ -256,6 +256,8 @@ void MainWindow::present(const OpenedFile& file) {
     FileState state;
     if (!file.content.isTemplate)
         state = {file.path, file.stamp, file.content.isPartial, {}, {}};
+    state.format = file.format;
+    state.form = file.content.form;
     MainWindow& window = openWindow(file.content.document, std::move(state));
     addRecentFile(file.path);
     window.actions_->readRecent();

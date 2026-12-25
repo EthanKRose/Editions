@@ -295,7 +295,9 @@ private slots:
                                   << "protected with a password";
         QTest::addRow("damaged") << "a.docx" << QByteArray("PK\x03\x04half") << "damaged or not complete";
         QTest::addRow("no document") << "a.docx" << QByteArray("hello") << "not a Word document";
-        QTest::addRow("unknown") << "a.xyz" << QByteArray("hello") << "opens .docx files only";
+        QTest::addRow("unknown") << "a.xyz" << QByteArray("hel\0lo", 6) << "it is not a text file";
+        QTest::addRow("not yet") << "a.rtf" << QByteArray("{\\rtf1 hello}")
+                                 << "opens .docx, .txt and .md files only";
         QTest::addRow("too large") << "a.docx" << QByteArray(200, 'x') << "larger than Editions can open";
         QTest::addRow("gone") << "" << QByteArray() << "does not exist";
     }

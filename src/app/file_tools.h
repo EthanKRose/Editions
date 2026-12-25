@@ -7,6 +7,7 @@
 #include "io/base/file_format.h"
 #include "io/base/importer.h"
 #include "io/base/limits.h"
+#include "io/markdown/markdown_importer.h"
 
 #include <QString>
 #include <QStringList>
@@ -24,13 +25,16 @@ namespace de {
 struct FileTools {
     FileTools(); // all formats that Editions has
 
-    // Both run on a worker.
-    std::function<Result<ImportResult>(FileFormat, ByteSource&, const Limits&, const CancelToken&)> import;
-    // Writes a .docx file, and looks whether what was written is this document. While `write` is empty, the
-    // app cannot save, and shows nothing that has to do with it.
+    // All three run on a worker. The last argument gives the pictures that a Markdown file names.
+    std::function<Result<ImportResult>(FileFormat, ByteSource&, const Limits&, const CancelToken&,
+                                       const PictureLoader&)>
+        import;
+    // Writes a file of the format in the context, and looks whether what was written is this document. While
+    // `write` is empty, the app cannot save, and shows nothing that has to do with it.
     std::function<Result<LossReport>(const Document&, const ExportContext&, ByteSink&, const CancelToken&)>
         write;
-    std::function<Result<void>(const Document&, ByteSource&, const CancelToken&)> verify;
+    std::function<Result<void>(const Document&, const ExportContext&, ByteSource&, const CancelToken&)>
+        verify;
     // Lets the user choose a printer, and which of so many pages. False: the user does not want to print.
     std::function<bool(QPrinter&, int pages, QWidget*)> askForPrinter;
     Limits limits;
@@ -43,6 +47,9 @@ struct FileTools {
 
     bool canSave() const { return write != nullptr; }
 };
+
+// The format to write a file of this name in: .docx if the ending is none of those that Editions writes.
+FileFormat formatOf(const QString& path);
 
 QString shownName(const QString& path); // without the folder
 bool isSameFile(const QString& a, const QString& b);

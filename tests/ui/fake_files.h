@@ -96,7 +96,8 @@ public:
         result.ownFolder = path("own");
         result.recoveryFolder = path("recovery");
         result.import = [chosen = fate](FileFormat, ByteSource& source, const Limits& limits,
-                                        const CancelToken& cancel) -> Result<ImportResult> {
+                                        const CancelToken& cancel,
+                                        const PictureLoader&) -> Result<ImportResult> {
             wait(*chosen, cancel);
             const auto bytes = readAll(source, limits.docxFile, cancel);
             if (!bytes)
@@ -131,7 +132,8 @@ public:
                 return *chosen->failure;
             return chosen->report;
         };
-        result.verify = [chosen = fate](const Document&, ByteSource&, const CancelToken&) -> Result<void> {
+        result.verify = [chosen = fate](const Document&, const ExportContext&, ByteSource&,
+                                        const CancelToken&) -> Result<void> {
             if (chosen->badlyWritten)
                 return *chosen->badlyWritten;
             return {};

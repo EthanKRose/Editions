@@ -3,7 +3,9 @@
 #include "app/layout_controller.h"
 #include "core/edit/editor.h"
 #include "core/model/document.h"
+#include "io/base/file_format.h"
 #include "io/base/loss_report.h"
+#include "io/base/text_form.h"
 #include "platform/file_service.h"
 
 #include <QString>
@@ -26,6 +28,8 @@ struct FileState {
     // What the file has and the document does not, because the copy for recovery could not hold it. No writer
     // knows of it, so it is told with what the writer reports.
     std::vector<LossItem> missing;
+    std::optional<FileFormat> format = {}; // empty: by the ending of the name
+    TextForm form = {};                    // of a text file, which saving keeps
 };
 
 // One open document: owns its editor and its pages, which follow every change, and knows its file. For the

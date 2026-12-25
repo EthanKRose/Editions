@@ -1,0 +1,262 @@
+#include "app/file_opener.h"
+#include "app/linked_pictures.h"
+#include "support/pictures.h"
+#include "ui/controls.h"
+#include "ui/fake_files.h"
+
+#include <QFileDialog>
+#include <QListWidget>
+
+#include <functional>
+#include <variant>
+
+using namespace de;
+using namespace de::test;
+
+// Text and Markdown files with the real readers and writers.
+
+namespace {
+
+constexpr int patience = 20'000;
+
+MainWindow* newest(const MainWindow& window) {
+    for (MainWindow* each : MainWindow::all())
+        if (each != &window)
+            return each;
+    return nullptr;
+}
+void use(MainWindow& window, const char* id) {
+    window.activateWindow();
+    QCoreApplication::processEvents();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+    press(window, id);
+    QVERIFY(QTest::qWaitFor([&] { return actionOf(window, "exportPdf")->isEnabled(); }, patience));
+}
+QStringList linesIn(QDialog& dialog) {
+    const auto& list = field<QListWidget>(dialog, "What the File Will Not Have");
+    QStringList lines;
+    for (int i = 0; i < list.count(); ++i)
+        lines += list.item(i)->text();
+    return lines;
+}
+
+// One file, open in a window.
+struct Opened {
+    FakeFiles files;
+    MainWindow start{newDocument(), fakeTools(), tools()};
+    MainWindow* window = nullptr;
+
+    FileTools tools() const {
+        FileTools result;
+        result.ownFolder = files.path("own");
+        return result;
+    }
+    bool open(const QString& name, const QByteArray& bytes) {
+        start.show();
+        start.open(files.put(name, bytes), true);
+        if (!QTest::qWaitFor([&] { return newest(start) != nullptr; }, patience))
+            return false;
+        window = newest(start);
+        window->activateWindow();
+        return isReady(*window) && QTest::qWaitFor([&] { return !start.isVisible(); }, patience);
+    }
+    bool isModified() const { return window->session().editor().isModified(); }
+};
+
+int picturesIn(MainWindow& window) {
+    int count = 0;
+    for (const Leaf& leaf : Leaves(window.session().editor().document()).all)
+        if (leaf.paragraph)
+            for (const InlineObject& each : (*leaf.paragraph)->objects)
+                count += std::holds_alternative<Ref<Image>>(each) ? 1 : 0;
+    return count;
+}
+
+} // namespace
+
+class TextFilesTest : public WindowTest {
+    Q_OBJECT
+
+private slots:
+    void cleanup() {
+        closeOthers();
+        for (const QString& each : recentFiles())
+            removeRecentFile(each);
+    }
+
+    void aTextFileIsSavedAsTheSameKindOfText() {
+        Opened it;
+        QVERIFY(it.open("notes.txt", "\xEF\xBB\xBFone\r\ntwo\r\n"));
+        type(*it.window, "X");
+        use(*it.window, "save"); // which has nothing to ask
+        QVERIFY(!it.isModified());
+        QCOMPARE(it.files.contentOf("notes.txt"), QByteArray("\xEF\xBB\xBFXone\r\ntwo\r\n"));
+        type(*it.window, "Y"); // and the second time
+        use(*it.window, "save");
+        QCOMPARE(it.files.contentOf("notes.txt"), QByteArray("\xEF\xBB\xBFXYone\r\ntwo\r\n"));
+    }
+
+    void aFileWithAnUnknownEndingStaysText() {
+        Opened it;
+        QVERIFY(it.open("server.log", "one\n"));
+        type(*it.window, "X");
+        use(*it.window, "save");
+        QCOMPARE(it.files.contentOf("server.log"), QByteArray("Xone\n"));
+    }
+
+    void aMarkdownFileIsSavedAsMarkdown() {
+        Opened it;
+        QVERIFY(it.open("a.MD", "# Title\n\nA **bold** word.\n"));
+        type(*it.window, "X");
+        use(*it.window, "save");
+        QCOMPARE(it.files.contentOf("a.MD"), QByteArray("# XTitle\n\nA **bold** word.\n"));
+    }
+
+    void whatTheKindOfFileCannotHoldIsAskedAbout() {
+        Opened it;
+        QVERIFY(it.open("a.md", "# Title\n\nA **bold** word.\n"));
+        Answers answers;
+        answers.choose(it.files.path("a.txt")).then([&](QDialog& dialog) {
+            // Of the heading, and of the bold word.
+            QCOMPARE(linesIn(dialog),
+                     QStringList({"Missing: Not possible in this kind of file (formatting of paragraphs)",
+                                  "Missing: Not possible in this kind of file (formatting of text)"}));
+            QVERIFY(!it.files.names().contains("a.txt"));
+            click(dialog, "Save");
+        });
+        use(*it.window, "saveAs");
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.contentOf("a.txt"), QByteArray("Title\nA bold word."));
+        QCOMPARE(it.window->session().file().path, it.files.path("a.txt"));
+        // From now on it is a text file.
+        type(*it.window, "X");
+        answers.press("Save");
+        use(*it.window, "save");
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.contentOf("a.txt"), QByteArray("XTitle\nA bold word."));
+        QCOMPARE(it.files.contentOf("a.md"), QByteArray("# Title\n\nA **bold** word.\n"));
+    }
+
+    void aCopyInAnotherFormatIsWrittenAnew() {
+        Opened it;
+        QVERIFY(it.open("a.txt", "one\n"));
+        use(*it.window, "selectAll");
+        use(*it.window, "bold");
+        Answers answers;
+        answers.press("Save a Copy…").choose(it.files.path("a.docx"));
+        use(*it.window, "save");
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.contentOf("a.txt"), QByteArray("one\n"));
+        QVERIFY(it.files.contentOf("a.docx").startsWith("PK\x03\x04"));
+        QCOMPARE(it.window->session().file().path, it.files.path("a.txt"));
+        QVERIFY(it.isModified());
+    }
+
+    void theDialogOffersTheFormats() {
+        Opened it;
+        QVERIFY(it.open("a.md", "one\n"));
+        Answers answers;
+        const auto chooseWith = [&](const QString& name, const QString& ending) {
+            answers.then([path = it.files.path(name), ending](QDialog& dialog) {
+                auto& files = dynamic_cast<QFileDialog&>(dialog);
+                QCOMPARE(files.nameFilters().size(), 3);
+                QVERIFY(files.selectedNameFilter().contains("*.md")); // its own first
+                for (const QString& filter : files.nameFilters())
+                    if (filter.contains(ending)) {
+                        files.selectNameFilter(filter);
+                        Q_EMIT files.filterSelected(filter);
+                    }
+                dialog.findChild<QLineEdit*>()->setText(path);
+                QMetaObject::invokeMethod(&dialog, "accept");
+            });
+        };
+        chooseWith("copy 1.2", "*.txt");
+        use(*it.window, "saveCopy");
+        chooseWith("copy", "*.docx");
+        use(*it.window, "saveCopy");
+        chooseWith("other.markdown", "*.docx"); // what is typed counts
+        use(*it.window, "saveCopy");
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.names(), QStringList({"a.md", "copy 1.2.txt", "copy.docx", "other.markdown"}));
+        QCOMPARE(it.files.contentOf("copy 1.2.txt"), QByteArray("one"));
+        QVERIFY(it.files.contentOf("copy.docx").startsWith("PK"));
+        QCOMPARE(it.files.contentOf("other.markdown"), QByteArray("one\n"));
+    }
+
+    void aRecoveredTextFileIsNotSavedAsADocx() {
+        Opened it;
+        QVERIFY(it.open("a.txt", "one\n"));
+        it.window->session().file().format.reset(); // as if nobody had kept it
+        type(*it.window, "X");
+        use(*it.window, "save");
+        QCOMPARE(it.files.contentOf("a.txt"), QByteArray("Xone\n"));
+    }
+
+    void picturesComeFromTheFolderOfTheFileOnly() {
+        const FakeFiles files;
+        QVERIFY(QDir(files.directory.path()).mkpath("in/deep"));
+        const Bytes picture = bytesOf(quarters(20, 10), "PNG");
+        const QByteArray bytes(reinterpret_cast<const char*>(picture.data()),
+                               static_cast<qsizetype>(picture.size()));
+        for (const char* name : {"outside.png", "in/a b.png", "in/deep/c.png"})
+            files.put(name, bytes);
+        files.put("in/text.png", "no picture");
+        QVERIFY(QDir(files.directory.path()).mkpath("in2"));
+        files.put("in2/d.png", bytes);
+        const PictureLoader load = picturesBeside(files.path("in/a.md"), {});
+        for (const char* good : {"a%20b.png", "a b.png", "deep/c.png", "./deep/../deep/c.png"})
+            QVERIFY2(load(good).ok(), good);
+        QCOMPARE(load("deep/c.png").value().pixelWidth, 20U);
+        const QByteArray whole = files.path("in/a b.png").toUtf8();
+        for (const char* bad :
+             {"", ".", "deep", "none.png", "text.png", "../outside.png", "%2e%2e/outside.png",
+              "deep/../../outside.png", "../in2/d.png", "..\\outside.png", "http://x.example/a.png",
+              "file:a%20b.png", "file%3Aa%20b.png", "//host/share/a.png", "\\\\host\\share\\a.png",
+              "data:image/png;base64,AAAA", "a%00b.png", whole.constData()})
+            QVERIFY2(!load(bad).ok(), bad);
+#ifndef Q_OS_WIN // where only administrators may make them
+        QVERIFY(QFile::link(files.path("outside.png"), files.path("in/link.png")));
+        QVERIFY(QFile::link(files.path("in/deep/c.png"), files.path("in/inner.png")));
+        QVERIFY(QFile::link(files.path("in2"), files.path("in/folder")));
+        QVERIFY(!load("link.png").ok());
+        QVERIFY(!load("folder/d.png").ok());
+        QVERIFY(load("inner.png").ok());
+        // The folder itself may be reached by one.
+        QVERIFY(QFile::link(files.path("in"), files.path("way")));
+        QVERIFY(picturesBeside(files.path("way/a.md"), {})("deep/c.png").ok());
+#endif
+    }
+
+    void picturesKeepTheirAddressInTheirFolder() {
+        Opened it;
+        const Bytes picture = bytesOf(quarters(4000, 1000), "PNG");
+        it.files.put("a.png", QByteArray(reinterpret_cast<const char*>(picture.data()),
+                                         static_cast<qsizetype>(picture.size())));
+        const QByteArray text = "![A tree](a.png)\n\n![Far](https://x.example/b.png)\n";
+        QVERIFY(it.open("a.md", text));
+        QCOMPARE(picturesIn(*it.window), 1);
+        for (const Leaf& leaf : Leaves(it.window->session().editor().document()).all)
+            if (leaf.paragraph && !(*leaf.paragraph)->objects.empty()) {
+                const Image& image = *std::get<Ref<Image>>((*leaf.paragraph)->objects.front());
+                QVERIFY(image.width <= fromPoints(500) &&
+                        image.height * 4 - image.width < 4); // fits the page
+            }
+        Answers answers;
+        answers.choose(it.files.path("b.md"));
+        use(*it.window, "saveCopy");
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.contentOf("b.md"), text);
+        QVERIFY(QDir(it.files.directory.path()).mkpath("other"));
+        answers.choose(it.files.path("other/c.md")).then([](QDialog& dialog) {
+            QCOMPARE(linesIn(dialog).size(), 1);
+            QVERIFY(linesIn(dialog).constFirst().contains("pictures"));
+            click(dialog, "Save");
+        });
+        use(*it.window, "saveCopy");
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.contentOf("other/c.md"), QByteArray("A tree\n\n![Far](https://x.example/b.png)\n"));
+    }
+};
+
+QTEST_MAIN(TextFilesTest)
+#include "text_files_test.moc"

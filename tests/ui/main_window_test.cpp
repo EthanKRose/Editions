@@ -114,8 +114,8 @@ private slots:
         QVERIFY(report.ok());
         QVERIFY(report.value().items.empty());
         de::MemorySource source(sink.bytes());
-        QVERIFY(tools.verify(document, source, {}).ok());
-        QVERIFY(tools.import(de::FileFormat::Docx, source, tools.limits, {}).ok());
+        QVERIFY(tools.verify(document, {}, source, {}).ok());
+        QVERIFY(tools.import(de::FileFormat::Docx, source, tools.limits, {}, {}).ok());
     }
 
     void menusShowTheTableOfActions() {

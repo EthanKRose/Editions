@@ -9,6 +9,7 @@
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -32,6 +33,7 @@ struct FileSaver::Task {
     QString target;
     std::optional<FileStamp> known; // see replaceFile()
     StateId state;
+    ExportContext context; // of a document
     FileWriter write;
     FileCheck check;
     std::shared_ptr<const WrittenFile> written;
@@ -97,7 +99,18 @@ void FileSaver::print() {
 
 QString FileSaver::askForPlace(Kind kind) {
     const QString& own = session_.file().path;
-    const QString end = kind == Kind::Pdf ? QStringLiteral("pdf") : QStringLiteral("docx");
+    struct Choice {
+        FileFormat format;
+        QString end, filter;
+    };
+    const std::vector<Choice> formats{{FileFormat::Docx, "docx", tr("Word documents (*.docx)")},
+                                      {FileFormat::Text, "txt", tr("Plain text (*.txt)")},
+                                      {FileFormat::Markdown, "md", tr("Markdown (*.md)")}};
+    const Choice pdf{{}, "pdf", tr("PDF files (*.pdf)")};
+    const FileFormat ownFormat = contextFor(own).format;
+    const Choice* chosen = &pdf;
+    if (kind != Kind::Pdf)
+        chosen = &*std::ranges::find(formats, ownFormat, &Choice::format);
     QFileDialog dialog(window_,
                        kind == Kind::Pdf    ? tr("Export as PDF")
                        : kind == Kind::Copy ? tr("Save a Copy")
@@ -105,13 +118,31 @@ QString FileSaver::askForPlace(Kind kind) {
                        own.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
                                      : QFileInfo(own).absolutePath());
     dialog.setAcceptMode(QFileDialog::AcceptSave);
-    dialog.setNameFilter(kind == Kind::Pdf ? tr("PDF files (*.pdf)") : tr("Word documents (*.docx)"));
-    dialog.setDefaultSuffix(end);
-    dialog.selectFile((kind == Kind::Copy ? tr("%1 copy").arg(title()) : title()) + QChar('.') + end);
+    if (kind == Kind::Pdf) {
+        dialog.setNameFilter(pdf.filter);
+    } else {
+        QStringList filters;
+        for (const Choice& each : formats)
+            filters += each.filter;
+        dialog.setNameFilters(filters);
+        dialog.selectNameFilter(chosen->filter);
+        connect(&dialog, &QFileDialog::filterSelected, &dialog, [&](const QString& filter) {
+            if (const auto found = std::ranges::find(formats, filter, &Choice::filter);
+                found != formats.end())
+                chosen = &*found;
+            dialog.setDefaultSuffix(chosen->end);
+        });
+    }
+    dialog.setDefaultSuffix(chosen->end);
+    dialog.selectFile((kind == Kind::Copy ? tr("%1 copy").arg(title()) : title()) + QChar('.') + chosen->end);
     if (ask(dialog) != QDialog::Accepted || dialog.selectedFiles().isEmpty())
         return {};
     QString target = QFileInfo(dialog.selectedFiles().constFirst()).absoluteFilePath();
-    if (const QString ending = QChar('.') + end; !target.endsWith(ending, Qt::CaseInsensitive)) {
+    const QString ending = QChar('.') + chosen->end;
+    // The end of another format that was typed counts.
+    if (!target.endsWith(ending, Qt::CaseInsensitive) &&
+        (kind == Kind::Pdf || (formatOf(target) == FileFormat::Docx &&
+                               !target.endsWith(QLatin1String(".docx"), Qt::CaseInsensitive)))) {
         target += ending;                // the dialog takes the 2 of "Chapter 1.2" for one
         if (QFileInfo::exists(target)) { // which the dialog has not asked about
             QMessageBox box(QMessageBox::Warning, tr("Editions"),
@@ -166,14 +197,17 @@ void FileSaver::begin(Kind kind, const QString& target) {
         const SaveSnapshot snapshot = session_.editor().takeSaveSnapshot();
         task->state = snapshot.state;
         Q_EMIT snapshotTaken();
+        task->context = contextFor(target);
         task->write = [document = snapshot.document, write = tools_.write,
-                       name = title()](ByteSink& sink, const CancelToken& cancel) {
-            return write(document, {computeFieldValues(document), name.toStdU16String()}, sink, cancel);
+                       context = task->context](ByteSink& sink, const CancelToken& cancel) {
+            ExportContext now = context;
+            now.fields = computeFieldValues(document);
+            return write(document, now, sink, cancel);
         };
         if (tools_.verify)
-            task->check = [document = snapshot.document, verify = tools_.verify](ByteSource& source,
-                                                                                 const CancelToken& cancel) {
-                return verify(document, source, cancel);
+            task->check = [document = snapshot.document, verify = tools_.verify,
+                           context = task->context](ByteSource& source, const CancelToken& cancel) {
+                return verify(document, context, source, cancel);
             };
     }
     task_ = std::move(task);
@@ -217,7 +251,29 @@ void FileSaver::afterWriting() {
         end();
 }
 
+ExportContext FileSaver::contextFor(const QString& target) const {
+    const FileState& file = session_.file();
+    ExportContext context;
+    context.title = title().toStdU16String();
+    context.format = isSameFile(target, file.path) && file.format ? *file.format : formatOf(target);
+    context.form = file.form;
+    // Elsewhere the addresses of the pictures would lead nowhere.
+    if (QFileInfo(target).absoluteDir() != QFileInfo(file.path).absoluteDir())
+        context.form.pictures.clear();
+    return context;
+}
+
 void FileSaver::replace() {
+    if (task_->kind != Kind::Pdf) {
+        // A copy may have got another format than what was written, or lie in another folder.
+        const ExportContext wanted = contextFor(task_->target);
+        if (wanted.format != task_->context.format ||
+            wanted.form.pictures.size() != task_->context.form.pictures.size()) {
+            const std::shared_ptr<const Task> before = task_;
+            begin(before->kind, before->target);
+            return;
+        }
+    }
     task_->error.reset();
     task_->replaced.reset();
     work(
@@ -256,6 +312,8 @@ void FileSaver::afterReplacing() {
         file.stamp = task->replaced->now;
         file.isPartial = false;
         file.missing.clear();
+        file.format = task->context.format;
+        file.form = task->context.form;
         session_.editor().markSaved(task->state);
         addRecentFile(file.path);
         Q_EMIT saved();
