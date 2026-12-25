@@ -176,8 +176,16 @@ Result<ImportResult> DocxImporter::read(ByteSource& source, const Limits& limits
         auto package = OpcPackage::read(source, limits, cancel);
         if (!package)
             return package.error();
-        ImportResult result =
-            readDocument(std::make_shared<const OpcPackage>(std::move(package).value()), limits, cancel);
+        return read(std::make_shared<const OpcPackage>(std::move(package).value()), limits, cancel);
+    } catch (const std::bad_alloc&) {
+        return Error{ErrorCode::OutOfMemory, "out of memory", "open a document"};
+    }
+}
+
+Result<ImportResult> DocxImporter::read(const std::shared_ptr<const OpcPackage>& package,
+                                        const Limits& limits, const CancelToken& cancel) {
+    try {
+        ImportResult result = readDocument(package, limits, cancel);
         // Whatever the file, nobody gets a document that breaks the rules of the model.
         const std::vector<Violation> violations = validate(result.document);
         if (!violations.empty())

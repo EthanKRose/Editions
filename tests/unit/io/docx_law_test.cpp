@@ -3,7 +3,7 @@
 #include "support/docx_law.h"
 #include "support/docx_out.h"
 
-#include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_template_test_macros.hpp>
 
 #include <cstdint>
 #include <cstdlib>
@@ -14,17 +14,21 @@ using namespace de::test;
 
 namespace {
 
-// One seed alone, from the message of a failing test: DE_SEED=17.
-std::pair<std::uint32_t, std::uint32_t> seeds() {
+constexpr std::uint32_t parts = 8; // the seeds are shared out among so many test cases, which run in parallel
+
+// Those of one part. One seed alone, from the message of a failing test: DE_SEED=17.
+std::pair<std::uint32_t, std::uint32_t> seedsOf(std::uint32_t part) {
+    constexpr std::uint32_t size = DE_PROPERTY_SEQUENCES / parts;
     const char* const one = std::getenv("DE_SEED"); // NOLINT(concurrency-mt-unsafe): one thread
     const auto seed = one == nullptr ? 0U : static_cast<std::uint32_t>(std::stoul(one));
-    return one == nullptr ? std::pair(0U, std::uint32_t{DE_PROPERTY_SEQUENCES}) : std::pair(seed, seed + 1);
+    return one == nullptr ? std::pair(part * size, (part + 1) * size) : std::pair(seed, seed + 1);
 }
 
 } // namespace
 
-TEST_CASE("docx law: a random document that is written and read again is the same") {
-    const auto [first, last] = seeds();
+TEMPLATE_TEST_CASE_SIG("docx law: a random document that is written and read again is the same", "",
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
+    const auto [first, last] = seedsOf(part);
     for (std::uint32_t seed = first; seed < last; ++seed) {
         CAPTURE(seed);
         const Document document = docx_law::savable(
@@ -39,8 +43,9 @@ TEST_CASE("docx law: a random document that is written and read again is the sam
     }
 }
 
-TEST_CASE("docx law: a document with fields in pieces passes the check, and settles") {
-    const auto [first, last] = seeds();
+TEMPLATE_TEST_CASE_SIG("docx law: a document with fields in pieces passes the check, and settles", "",
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
+    const auto [first, last] = seedsOf(part);
     for (std::uint32_t seed = first; seed < last; ++seed) {
         CAPTURE(seed);
         const Document document = docx_law::savable(property::startDocument(seed), true);

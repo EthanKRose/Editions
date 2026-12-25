@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <new>
 #include <optional>
 #include <set>
@@ -302,14 +303,13 @@ std::vector<std::u16string> summariesOf(const Document& document) {
 
 Result<void> verifyDocx(const Document& document, ByteSource& file, const CancelToken& cancel) {
     try {
-        {
-            const auto package = OpcPackage::read(file, Limits(), cancel);
-            if (!package)
-                return package.error();
-            if (const auto parts = checkParts(package.value(), document.original.get(), cancel); !parts)
-                return parts;
-        }
-        const auto again = DocxImporter().read(file, Limits(), cancel);
+        auto read = OpcPackage::read(file, Limits(), cancel);
+        if (!read)
+            return read.error();
+        const auto package = std::make_shared<const OpcPackage>(std::move(read).value());
+        if (const auto parts = checkParts(*package, document.original.get(), cancel); !parts)
+            return parts;
+        const auto again = DocxImporter::read(package, Limits(), cancel);
         if (!again)
             return again.error();
         if (summariesOf(document) != summariesOf(again.value().document))

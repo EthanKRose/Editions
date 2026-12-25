@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <memory>
 #include <new>
 #include <optional>
 #include <utility>
@@ -129,7 +130,9 @@ Result<void> unpackTo(const ZipEntry& entry, std::uint64_t most, std::uint64_t& 
     } else if (entry.method == deflated) {
         tinfl_decompressor inflator{};
         tinfl_init(&inflator);
-        std::vector<std::byte> window(TINFL_LZ_DICT_SIZE); // the last bytes, to which the packed ones refer
+        // The last bytes, to which the packed ones refer. No vector: that takes most of the time in debug.
+        const auto held = std::make_unique<std::array<std::byte, TINFL_LZ_DICT_SIZE>>();
+        const std::span<std::byte> window(*held);
         std::size_t at = 0;
         for (tinfl_status status = TINFL_STATUS_HAS_MORE_OUTPUT; status != TINFL_STATUS_DONE;) {
             if (cancel.stop_requested())
@@ -138,7 +141,7 @@ Result<void> unpackTo(const ZipEntry& entry, std::uint64_t most, std::uint64_t& 
             auto* const out = reinterpret_cast<mz_uint8*>(window.data());
             status = tinfl_decompress(&inflator, pointerTo(packed), &inLength, out, out + at, &outLength, 0);
             packed = packed.subspan(inLength);
-            if (!accept(std::span(window).subspan(at, outLength)))
+            if (!accept(window.subspan(at, outLength)))
                 return tooLarge(entry.name, most);
             at = (at + outLength) % window.size();
             // All the input is there from the beginning, so a wish for more is an error too.

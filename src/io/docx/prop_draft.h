@@ -24,12 +24,12 @@ struct ChildPlace {
 };
 
 template <auto Rules> ChildPlace placeIn(std::string_view name) {
-    const auto rules = Rules();
-    for (std::size_t i = 0; i < rules.size(); ++i)
-        if (rules[i].name == name)
-            return {2 * i, rules[i].access.read != nullptr, rules[i].mayRepeat};
-    const bool hasChange = !rules.empty() && rules.back().name.ends_with("Change"); // which is the last one
-    return {2 * (rules.size() - (hasChange ? 1 : 0)) - 1, false, true};
+    const auto all = Rules();
+    for (std::size_t i = 0; i < all.size(); ++i)
+        if (all[i].name == name)
+            return {2 * i, all[i].access.read != nullptr, all[i].mayRepeat};
+    const bool hasChange = !all.empty() && all.back().name.ends_with("Change"); // which is the last one
+    return {2 * (all.size() - (hasChange ? 1 : 0)) - 1, false, true};
 }
 
 // Gives the XML of kept content for the part that is written: its relationship IDs are other ones there.

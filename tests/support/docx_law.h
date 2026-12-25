@@ -41,8 +41,8 @@ struct Changes {
 inline BlockList changed(const BlockList& old, const Changes& changes) {
     std::vector<Block> all(old.begin(), old.end());
     changes.list(all);
-    for (Block& block : all)
-        block = std::visit(
+    for (Block& item : all)
+        item = std::visit(
             [&](const auto& held) -> Block {
                 auto node = *held;
                 using Node = decltype(node);
@@ -52,21 +52,21 @@ inline BlockList changed(const BlockList& old, const Changes& changes) {
                 } else if constexpr (std::is_same_v<Node, Table>) {
                     changes.table(node);
                     for (Ref<Row>& each : node.rows) {
-                        Row row = *each;
-                        row.id = changes.id(row.id);
-                        changes.row(row);
-                        for (Ref<OpaqueXml>& shell : row.shells)
+                        Row line = *each;
+                        line.id = changes.id(line.id);
+                        changes.row(line);
+                        for (Ref<OpaqueXml>& shell : line.shells)
                             changes.xml(shell);
-                        for (Ref<Cell>& inside : row.cells) {
-                            Cell cell = *inside;
-                            cell.id = changes.id(cell.id);
-                            changes.cell(cell);
-                            for (Ref<OpaqueXml>& shell : cell.shells)
+                        for (Ref<Cell>& inside : line.cells) {
+                            Cell box = *inside;
+                            box.id = changes.id(box.id);
+                            changes.cell(box);
+                            for (Ref<OpaqueXml>& shell : box.shells)
                                 changes.xml(shell);
-                            cell.children = changed(cell.children, changes);
-                            inside = ref(std::move(cell));
+                            box.children = changed(box.children, changes);
+                            inside = ref(std::move(box));
                         }
-                        each = ref(std::move(row));
+                        each = ref(std::move(line));
                     }
                 } else if constexpr (std::is_same_v<Node, OpaqueBlock>) {
                     changes.xml(node.xml);
@@ -79,16 +79,16 @@ inline BlockList changed(const BlockList& old, const Changes& changes) {
                 }
                 return ref(std::move(node));
             },
-            block);
+            item);
     return BlockList(all);
 }
 
 inline Document changed(Document document, const Changes& changes) {
     std::vector<Ref<Story>> stories;
     for (const Ref<Story>& each : *document.stories) {
-        Story story = *each;
-        story.blocks = changed(story.blocks, changes);
-        stories.push_back(ref(std::move(story)));
+        Story flow = *each;
+        flow.blocks = changed(flow.blocks, changes);
+        stories.push_back(ref(std::move(flow)));
     }
     document.stories = ref(StoryMap(std::move(stories)));
     return document;
@@ -104,13 +104,13 @@ public:
     explicit Savable(bool keepsMarkers) : keepsMarkers_(keepsMarkers) {}
 
     Document of(Document document) {
-        for (const Ref<Story>& story : *document.stories)
-            (void)test::docx_law::changed(story->blocks, [this] {
+        for (const Ref<Story>& flow : *document.stories)
+            (void)test::docx_law::changed(flow->blocks, [this] {
                 Changes find;
-                find.contents = [this](FieldBlock& block) { // its paragraphs come next
-                    const PairId pair{1'000'000 + block.id.value};
+                find.contents = [this](FieldBlock& item) { // its paragraphs come next
+                    const PairId pair{1'000'000 + item.id.value};
                     add(pair, MarkerRole::FieldBegin);
-                    ends_.emplace_back(lastIn(block.children), pair);
+                    ends_.emplace_back(lastIn(item.children), pair);
                 };
                 find.paragraph = [this](Paragraph& paragraph) {
                     note(paragraph.mark.marks);
@@ -132,24 +132,24 @@ public:
         Changes changes;
         changes.list = [this](std::vector<Block>& list) { arrange(list); };
         changes.paragraph = [this](Paragraph& paragraph) { change(paragraph); };
-        changes.row = [this](Row& row) {
-            row.marks = plain(row.marks, false);
-            if (row.propsChange) {
-                RowProps old = *row.propsChange->old;
-                old.gridBefore = row.props->gridBefore;
-                old.gridAfter = row.props->gridAfter;
-                row.propsChange = ref(PropsChange<RowProps>{row.propsChange->info, ref(old)});
+        changes.row = [this](Row& line) {
+            line.marks = plain(line.marks, false);
+            if (line.propsChange) {
+                RowProps old = *line.propsChange->old;
+                old.gridBefore = line.props->gridBefore;
+                old.gridAfter = line.props->gridAfter;
+                line.propsChange = ref(PropsChange<RowProps>{line.propsChange->info, ref(old)});
             }
         };
-        changes.cell = [this](Cell& cell) {
-            cell.marks = plain(cell.marks, false);
-            if (cell.marks && cell.marks->deleted && cell.marks->inserted)
-                cell.marks = ref(RevisionMarks{{}, cell.marks->deleted, {}});
-            if (cell.propsChange) {
-                CellProps old = *cell.propsChange->old;
-                old.gridSpan = cell.props->gridSpan;
-                old.verticalMerge = cell.props->verticalMerge;
-                cell.propsChange = ref(PropsChange<CellProps>{cell.propsChange->info, ref(old)});
+        changes.cell = [this](Cell& box) {
+            box.marks = plain(box.marks, false);
+            if (box.marks && box.marks->deleted && box.marks->inserted)
+                box.marks = ref(RevisionMarks{{}, box.marks->deleted, {}});
+            if (box.propsChange) {
+                CellProps old = *box.propsChange->old;
+                old.gridSpan = box.props->gridSpan;
+                old.verticalMerge = box.props->verticalMerge;
+                box.propsChange = ref(PropsChange<CellProps>{box.propsChange->info, ref(old)});
             }
         };
         changes.xml = [this](Ref<OpaqueXml>& xml) { xml = control(xml); };
@@ -225,8 +225,8 @@ private:
     static bool isList(PairId pair) { return pair.value >= 1'000'000; }
     void add(PairId pair, MarkerRole role) { markers_.emplace_back(pair, role); }
 
-    static BlockId lastIn(const BlockList& blocks) {
-        const Block& last = blocks.at(blocks.size() - 1);
+    static BlockId lastIn(const BlockList& list) {
+        const Block& last = list.at(list.size() - 1);
         if (const auto* wrapper = std::get_if<Ref<Wrapper>>(&last))
             return lastIn((*wrapper)->children);
         if (const auto* contents = std::get_if<Ref<FieldBlock>>(&last))
@@ -274,13 +274,13 @@ private:
 
     void arrange(std::vector<Block>& list) {
         std::vector<Block> result;
-        for (Block& block : list) {
-            const auto* const table = std::get_if<Ref<Table>>(&block);
-            if (table && (*table)->rows.empty())
+        for (Block& item : list) {
+            const auto* const grid = std::get_if<Ref<Table>>(&item);
+            if (grid && (*grid)->rows.empty())
                 continue;
-            if (table && !result.empty() && std::holds_alternative<Ref<Table>>(result.back()))
+            if (grid && !result.empty() && std::holds_alternative<Ref<Table>>(result.back()))
                 result.emplace_back(ref(empty()));
-            if (const auto* const contents = std::get_if<Ref<FieldBlock>>(&block)) {
+            if (const auto* const contents = std::get_if<Ref<FieldBlock>>(&item)) {
                 // The field starts and ends in a paragraph that is directly in it.
                 FieldBlock node = **contents;
                 std::vector<Block> inside(node.children.begin(), node.children.end());
@@ -294,11 +294,11 @@ private:
                     inside.emplace_back(ref(empty()));
                 }
                 node.children = BlockList(inside);
-                block = ref(std::move(node));
+                item = ref(std::move(node));
             }
-            if (std::holds_alternative<Ref<OpaqueBlock>>(block))
-                block = ref(OpaqueBlock{blockId(block), xmlOf("<w:altChunk w:x=\"1\"/>")});
-            result.push_back(std::move(block));
+            if (std::holds_alternative<Ref<OpaqueBlock>>(item))
+                item = ref(OpaqueBlock{blockId(item), xmlOf("<w:altChunk w:x=\"1\"/>")});
+            result.push_back(std::move(item));
         }
         list = std::move(result);
     }
@@ -429,15 +429,15 @@ public:
             return blocks_.try_emplace(old, BlockId{blocks_.size() + 1}).first->second;
         };
         changes.xml = [this](Ref<OpaqueXml>& xml) { xml = plain(xml); };
-        changes.row = [this](Row& row) {
-            clean(row.marks);
-            clean(row.propsChange);
+        changes.row = [this](Row& line) {
+            clean(line.marks);
+            clean(line.propsChange);
         };
-        changes.cell = [this](Cell& cell) {
-            clean(cell.marks);
-            clean(cell.propsChange);
+        changes.cell = [this](Cell& box) {
+            clean(box.marks);
+            clean(box.propsChange);
         };
-        changes.table = [this](Table& table) { clean(table.propsChange); };
+        changes.table = [this](Table& grid) { clean(grid.propsChange); };
         changes.paragraph = [this](Paragraph& paragraph) {
             clean(paragraph.propsChange);
             clean(paragraph.mark.marks);
@@ -448,11 +448,11 @@ public:
         std::vector<Ref<Story>> stories;
         const auto add = [&](StoryId id) {
             const Ref<Story> old = document.stories->find(id);
-            Story story = *old;
-            story.id = storyId(id);
-            story.docxId.clear();
-            story.blocks = changed(story.blocks, changes);
-            stories.push_back(ref(std::move(story)));
+            Story flow = *old;
+            flow.id = storyId(id);
+            flow.docxId.clear();
+            flow.blocks = changed(flow.blocks, changes);
+            stories.push_back(ref(std::move(flow)));
         };
         add(document.stories->body()->id);
         clean(result.finalSection);
@@ -466,9 +466,9 @@ public:
             each.id = commentIds.at(each.id);
             if (each.parent)
                 each.parent = commentIds.at(*each.parent);
-            const StoryId story = each.story;
-            each.story = storyId(story);
-            add(story);
+            const StoryId flow = each.story;
+            each.story = storyId(flow);
+            add(flow);
             each.docxId = each.docxParagraphId = each.docxDurableId = {};
             std::erase_if(each.unknown.attributes, isDate);
         }

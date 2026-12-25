@@ -2,7 +2,7 @@
 #include "fuzz/seeds.h"
 #include "support/xml.h"
 
-#include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_template_test_macros.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -126,12 +126,13 @@ std::string rearranged(std::string input, Random& random) {
 }
 
 template <class Entry, class Change>
-void tryChanges(const std::vector<std::string>& fixtures, Entry entry, Change change) {
+void tryChanges(const std::vector<std::string>& fixtures, Entry entry, Change change, std::uint32_t part = 0,
+                int parts = 1) {
     constexpr std::uint32_t seed = 20261224;
-    Random random(seed); // NOLINT(bugprone-random-generator-seed): tests are deterministic
+    Random random(seed + part); // NOLINT(bugprone-random-generator-seed): tests are deterministic
     for (const std::string& fixture : fixtures)
         entry(bytesOf(fixture));
-    for (int i = 0; i < 2000; ++i) {
+    for (int i = 0; i < 2000 / parts; ++i) {
         const std::string input = change(fixtures[static_cast<std::size_t>(i) % fixtures.size()], random);
         CAPTURE(i);
         REQUIRE_NOTHROW(entry(bytesOf(input)));
@@ -152,10 +153,15 @@ TEST_CASE("randomly changed XML is refused or comes back whole") {
     tryChanges(fuzz::xmlSeeds(), fuzz::xml, changed);
 }
 
-TEST_CASE("randomly changed parts of a .docx file are refused or give a valid document") {
-    tryChanges(fuzz::docxSeeds(), fuzz::docx, changed);
+// Each of these is written and read again too, so they are shared out among test cases that run in parallel.
+constexpr int docxParts = 8;
+
+TEMPLATE_TEST_CASE_SIG("randomly changed parts of a .docx file are refused or give a valid document", "",
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
+    tryChanges(fuzz::docxSeeds(), fuzz::docx, changed, part, docxParts);
 }
 
-TEST_CASE("a .docx file with elements and values in wrong places gives a valid document") {
-    tryChanges(fuzz::docxSeeds(), fuzz::docx, rearranged);
+TEMPLATE_TEST_CASE_SIG("a .docx file with elements and values in wrong places gives a valid document", "",
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
+    tryChanges(fuzz::docxSeeds(), fuzz::docx, rearranged, part, docxParts);
 }

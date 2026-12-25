@@ -12,11 +12,11 @@ namespace de::test {
 // The parts of a .docx file as Word could have saved it: valid by the schema, with each kind of content once
 // at least, also what Editions only keeps, such as a chart, an equation, controls and custom XML.
 inline std::vector<RawEntry> fullDocx() {
-    const auto r = [](const std::string& text, const std::string& look = "") {
+    const auto runOf = [](const std::string& text, const std::string& look = "") {
         return "<w:r>" + (look.empty() ? "" : "<w:rPr>" + look + "</w:rPr>") +
                "<w:t xml:space=\"preserve\">" + text + "</w:t></w:r>";
     };
-    const auto p = [](const std::string& inside, const std::string& look = "") {
+    const auto lineOf = [](const std::string& inside, const std::string& look = "") {
         return "<w:p>" + (look.empty() ? "" : "<w:pPr>" + look + "</w:pPr>") + inside + "</w:p>";
     };
     auto by = [id = 100](const std::string& name, const std::string& author,
@@ -38,10 +38,10 @@ inline std::vector<RawEntry> fullDocx() {
                "uri=\"" +
                uri + "\">" + inside + "</a:graphicData></a:graphic>";
     };
-    const std::string pictureUri = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+    const std::string pictureName = "http://schemas.openxmlformats.org/drawingml/2006/picture";
     const std::string picture = graphic(
-        pictureUri,
-        "<pic:pic xmlns:pic=\"" + pictureUri +
+        pictureName,
+        "<pic:pic xmlns:pic=\"" + pictureName +
             "\"><pic:nvPicPr><pic:cNvPr id=\"5\" name=\"Dot\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>"
             "<a:blip "
             "r:embed=\"image1\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm>"
@@ -78,21 +78,21 @@ inline std::vector<RawEntry> fullDocx() {
         return "<w:sdt><w:sdtPr><w:alias w:val=\"Control " + id + "\"/><w:id w:val=\"" + id + "\"/>" + more +
                "</w:sdtPr><w:sdtContent>" + inside + "</w:sdtContent></w:sdt>";
     };
-    const auto cell = [&](const std::string& look, const std::string& text) {
-        return "<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/>" + look + "</w:tcPr>" + p(r(text)) +
-               "</w:tc>";
+    const auto boxOf = [&](const std::string& look, const std::string& text) {
+        return "<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/>" + look + "</w:tcPr>" +
+               lineOf(runOf(text)) + "</w:tc>";
     };
     const std::string table =
         "<w:tbl><w:tblPr><w:tblStyle w:val=\"Grid\"/><w:tblW w:w=\"6000\" w:type=\"dxa\"/><w:tblLook "
         "w:val=\"04A0\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/><w:gridCol "
         "w:w=\"2000\"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>" +
-        cell("<w:gridSpan w:val=\"2\"/>", "wide") + cell("<w:vMerge w:val=\"restart\"/>", "tall") +
+        boxOf("<w:gridSpan w:val=\"2\"/>", "wide") + boxOf("<w:vMerge w:val=\"restart\"/>", "tall") +
         "</w:tr>" +
         control("41", "",
-                "<w:tr><w:trPr>" + by("ins", "Ann", "") + "</w:trPr>" + cell("", "one") +
+                "<w:tr><w:trPr>" + by("ins", "Ann", "") + "</w:trPr>" + boxOf("", "one") +
                     control("42", "",
-                            cell("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"FFEE00\"/>", "two")) +
-                    cell("<w:vMerge/>", "") + "</w:tr>") +
+                            boxOf("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"FFEE00\"/>", "two")) +
+                    boxOf("<w:vMerge/>", "") + "</w:tr>") +
         "</w:tbl>";
     const std::string size = "<w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" "
                              "w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" "
@@ -102,45 +102,48 @@ inline std::vector<RawEntry> fullDocx() {
                "\" w:author=\"Bo\" w:date=\"2026-01-02T03:04:05Z\" w:name=\"" + name + "\"/>";
     };
     const std::string body =
-        p("<w:bookmarkStart w:id=\"1\" w:name=\"_Toc1\"/>" + r("Heading here") +
-              "<w:bookmarkEnd w:id=\"1\"/>",
-          "<w:pStyle w:val=\"Heading1\"/><w:keepNext/>") +
-        p(fieldChar("begin") +
-          "<w:r><w:instrText xml:space=\"preserve\"> TOC \\o \"1-3\" \\h </w:instrText></w:r>" +
-          fieldChar("separate") + "<w:hyperlink w:anchor=\"_Toc1\">" + r("Heading here") +
-          "<w:r><w:tab/></w:r>" + field("PAGEREF _Toc1 \\h", r("1")) + "</w:hyperlink>") +
-        p(fieldChar("end")) +
-        p(r("Plain ") + r("bold", "<w:b/><w:bCs/>") +
-              r(" glow", "<w14:glow w14:rad=\"63500\"><w14:srgbClr w14:val=\"FF0000\"/></w14:glow>") +
-              r(" themed", "<w:rFonts w:asciiTheme=\"minorHAnsi\"/><w:color w:val=\"4472C4\" "
-                           "w:themeColor=\"accent1\"/><w:sz w:val=\"28\"/>") +
-              " <w:hyperlink r:id=\"link1\" w:tooltip=\"tip\" w:history=\"1\">" + r("a link") +
-              "</w:hyperlink>" + r(" note") + "<w:r><w:footnoteReference w:id=\"2\"/></w:r>" + r(" end") +
-              "<w:r><w:endnoteReference w:id=\"2\"/></w:r>",
-          "<w:tabs><w:tab w:val=\"left\" w:pos=\"720\"/></w:tabs><w:spacing w:before=\"120\" "
-          "w:beforeLines=\"50\"/><w:textAlignment w:val=\"center\"/>") +
-        p(equation + r(" after the equation ") + chart + inLine + floating + box) +
-        p(r("item one"), "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>") +
-        p(r("item two"), "<w:numPr><w:ilvl w:val=\"1\"/><w:numId w:val=\"1\"/></w:numPr>") +
-        p("<w:commentRangeStart w:id=\"3\"/>" + r("commented") +
-          "<w:commentRangeEnd w:id=\"3\"/><w:r><w:commentReference w:id=\"3\"/></w:r>"
-          "<w:r><w:commentReference w:id=\"4\"/></w:r>") +
-        p(by("ins", "Ann", r("added ")) + by("del", "Bo", "<w:r><w:delText>removed</w:delText></w:r>") +
-              by("ins", "Ann", by("del", "Bo", "<w:r><w:delText>both</w:delText></w:r>")) +
-              "<w:r><w:rPr><w:i/>" + by("rPrChange", "Cy", "<w:rPr><w:b/></w:rPr>") +
-              "</w:rPr><w:t>formatted</w:t></w:r>",
-          "<w:jc w:val=\"center\"/>" + by("pPrChange", "Cy", "<w:pPr><w:jc w:val=\"left\"/></w:pPr>")) +
-        p(range("moveFrom", "201", "move1") + by("moveFrom", "Bo", r("moved text")) +
-          "<w:moveFromRangeEnd w:id=\"201\"/>" + r("stays ") + range("moveTo", "202", "move1") +
-          by("moveTo", "Bo", r("moved text")) + "<w:moveToRangeEnd w:id=\"202\"/>") +
-        table + control("43", "<w:text/>", p(r("in a control"))) +
-        p(r("one ") + control("44", "<w:dropDownList><w:listItem w:value=\"a\"/></w:dropDownList>", r("a")) +
-              field("DATE \\@ \"yyyy\"", r("2026")),
-          "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"header1\"/><w:footerReference "
-          "w:type=\"default\" r:id=\"footer1\"/>" +
-              size + "<w:cols w:num=\"2\" w:space=\"708\"/></w:sectPr>") +
-        p(r("last") + "<w:r><w:br/></w:r>" + r(" line") +
-          "<w:r><w:noBreakHyphen/><w:br w:type=\"page\"/></w:r>") +
+        lineOf("<w:bookmarkStart w:id=\"1\" w:name=\"_Toc1\"/>" + runOf("Heading here") +
+                   "<w:bookmarkEnd w:id=\"1\"/>",
+               "<w:pStyle w:val=\"Heading1\"/><w:keepNext/>") +
+        lineOf(fieldChar("begin") +
+               "<w:r><w:instrText xml:space=\"preserve\"> TOC \\o \"1-3\" \\h </w:instrText></w:r>" +
+               fieldChar("separate") + "<w:hyperlink w:anchor=\"_Toc1\">" + runOf("Heading here") +
+               "<w:r><w:tab/></w:r>" + field("PAGEREF _Toc1 \\h", runOf("1")) + "</w:hyperlink>") +
+        lineOf(fieldChar("end")) +
+        lineOf(
+            runOf("Plain ") + runOf("bold", "<w:b/><w:bCs/>") +
+                runOf(" glow", "<w14:glow w14:rad=\"63500\"><w14:srgbClr w14:val=\"FF0000\"/></w14:glow>") +
+                runOf(" themed", "<w:rFonts w:asciiTheme=\"minorHAnsi\"/><w:color w:val=\"4472C4\" "
+                                 "w:themeColor=\"accent1\"/><w:sz w:val=\"28\"/>") +
+                " <w:hyperlink r:id=\"link1\" w:tooltip=\"tip\" w:history=\"1\">" + runOf("a link") +
+                "</w:hyperlink>" + runOf(" note") + "<w:r><w:footnoteReference w:id=\"2\"/></w:r>" +
+                runOf(" end") + "<w:r><w:endnoteReference w:id=\"2\"/></w:r>",
+            "<w:tabs><w:tab w:val=\"left\" w:pos=\"720\"/></w:tabs><w:spacing w:before=\"120\" "
+            "w:beforeLines=\"50\"/><w:textAlignment w:val=\"center\"/>") +
+        lineOf(equation + runOf(" after the equation ") + chart + inLine + floating + box) +
+        lineOf(runOf("item one"), "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>") +
+        lineOf(runOf("item two"), "<w:numPr><w:ilvl w:val=\"1\"/><w:numId w:val=\"1\"/></w:numPr>") +
+        lineOf("<w:commentRangeStart w:id=\"3\"/>" + runOf("commented") +
+               "<w:commentRangeEnd w:id=\"3\"/><w:r><w:commentReference w:id=\"3\"/></w:r>"
+               "<w:r><w:commentReference w:id=\"4\"/></w:r>") +
+        lineOf(by("ins", "Ann", runOf("added ")) +
+                   by("del", "Bo", "<w:r><w:delText>removed</w:delText></w:r>") +
+                   by("ins", "Ann", by("del", "Bo", "<w:r><w:delText>both</w:delText></w:r>")) +
+                   "<w:r><w:rPr><w:i/>" + by("rPrChange", "Cy", "<w:rPr><w:b/></w:rPr>") +
+                   "</w:rPr><w:t>formatted</w:t></w:r>",
+               "<w:jc w:val=\"center\"/>" + by("pPrChange", "Cy", "<w:pPr><w:jc w:val=\"left\"/></w:pPr>")) +
+        lineOf(range("moveFrom", "201", "move1") + by("moveFrom", "Bo", runOf("moved text")) +
+               "<w:moveFromRangeEnd w:id=\"201\"/>" + runOf("stays ") + range("moveTo", "202", "move1") +
+               by("moveTo", "Bo", runOf("moved text")) + "<w:moveToRangeEnd w:id=\"202\"/>") +
+        table + control("43", "<w:text/>", lineOf(runOf("in a control"))) +
+        lineOf(runOf("one ") +
+                   control("44", "<w:dropDownList><w:listItem w:value=\"a\"/></w:dropDownList>", runOf("a")) +
+                   field("DATE \\@ \"yyyy\"", runOf("2026")),
+               "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"header1\"/><w:footerReference "
+               "w:type=\"default\" r:id=\"footer1\"/>" +
+                   size + "<w:cols w:num=\"2\" w:space=\"708\"/></w:sectPr>") +
+        lineOf(runOf("last") + "<w:r><w:br/></w:r>" + runOf(" line") +
+               "<w:r><w:noBreakHyphen/><w:br w:type=\"page\"/></w:r>") +
         "<w:sectPr>" + size +
         "<w:cols w:space=\"708\"/><w:titlePg/><w:docGrid w:linePitch=\"360\"/></w:sectPr>";
 
@@ -183,15 +186,16 @@ inline std::vector<RawEntry> fullDocx() {
     const auto comment = [&](const std::string& id, const std::string& author, const std::string& text) {
         return "<w:comment w:id=\"" + id + "\" w:author=\"" + author +
                "\" w:date=\"2026-01-02T03:04:05Z\" w:initials=\"" + author.substr(0, 1) +
-               "\"><w:p w14:paraId=\"0000000" + id + "\"><w:r><w:annotationRef/></w:r>" + r(text) +
+               "\"><w:p w14:paraId=\"0000000" + id + "\"><w:r><w:annotationRef/></w:r>" + runOf(text) +
                "</w:p></w:comment>";
     };
     std::vector<RawEntry> entries = entriesOf(
         rootOf("document", "<w:body>" + body + "</w:body>"),
         {styles(stylesInside), numbering(lists),
-         headerPart("header1", p(r("Head ") + field("PAGE", r("1")) + "<w:hyperlink r:id=\"link1\">" +
-                                 r("other link") + "</w:hyperlink>")),
-         footerPart("footer1", p(r("Foot"))),
+         headerPart("header1",
+                    lineOf(runOf("Head ") + field("PAGE", runOf("1")) + "<w:hyperlink r:id=\"link1\">" +
+                           runOf("other link") + "</w:hyperlink>")),
+         footerPart("footer1", lineOf(runOf("Foot"))),
          settings(
              "<w:zoom w:percent=\"100\"/><w:trackRevisions/><w:defaultTabStop w:val=\"708\"/>"
              "<w:characterSpacingControl w:val=\"doNotCompress\"/><w:footnotePr><w:footnote w:id=\"-1\"/>"
@@ -201,11 +205,11 @@ inline std::vector<RawEntry> fullDocx() {
              "w:val=\"00AB12CD\"/></w:rsids>"),
          media("image1", pngFile()),
          notes(separators("footnote") + "<w:footnote w:id=\"2\"><w:p><w:r><w:footnoteRef/></w:r>" +
-               r(" The note") + "</w:p></w:footnote>"),
+               runOf(" The note") + "</w:p></w:footnote>"),
          wordPart("endnotes", "endnotes",
                   rootOf("endnotes", separators("endnote") +
                                          "<w:endnote w:id=\"2\"><w:p><w:r><w:endnoteRef/></w:r>" +
-                                         r(" The endnote") + "</w:p></w:endnote>")),
+                                         runOf(" The endnote") + "</w:p></w:endnote>")),
          comments(comment("3", "Ann", "What is this") + comment("4", "Bo", "A reply")),
          extended("<c:commentEx c:paraId=\"00000003\" c:done=\"0\"/><c:commentEx c:paraId=\"00000004\" "
                   "c:paraIdParent=\"00000003\" c:done=\"0\"/>"),
