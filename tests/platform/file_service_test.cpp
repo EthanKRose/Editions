@@ -68,6 +68,16 @@ FileWriter writerOf(const QByteArray& bytes) {
         return report;
     };
 }
+// Always, where Qt knows no permissions of others.
+bool isPrivate(const QString& path) {
+#ifdef Q_OS_UNIX
+    constexpr auto others = QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ExeGroup |
+                            QFileDevice::ReadOther | QFileDevice::WriteOther | QFileDevice::ExeOther;
+    return (QFile::permissions(path) & others) == 0;
+#else
+    return !path.isEmpty();
+#endif
+}
 Error broken() { return {ErrorCode::InvalidArgument, "broken on purpose", {}}; }
 
 // A folder with an old file, and one for what is being written.
@@ -435,3 +445,41 @@ TEST_CASE("files: the tags of the Finder and the like stay") {
     CHECK(getxattr(path, "org.example.empty", nullptr, 0, 0, 0) == 0);
 }
 #endif
+
+TEST_CASE("files: a private file is written all at once, and nobody else may read it") {
+    const Place place;
+    const QString target = place.ours + "/deep/kept.docx";
+    const auto first = writePrivateFile(target, writerOf("first"), {});
+    REQUIRE(first.ok());
+    CHECK(first.value().hash == QCryptographicHash::hash("first", QCryptographicHash::Sha256));
+    CHECK(first.value().report.items.size() == 1);
+    CHECK(isPrivate(target));
+    CHECK(isPrivate(place.ours + "/deep"));
+    const auto look = [&] {
+        CHECK(contentOf(target) == "first");
+        for (const QString& each : namesIn(place.ours + "/deep")) // the unfinished one too
+            CHECK(isPrivate(place.ours + "/deep/" + each));
+    };
+    CHECK(writePrivateFile(target, writerOf("second"), {}, look).ok());
+    CHECK(contentOf(target) == "second");
+
+    CHECK_FALSE(writePrivateFile(target,
+                                 [](ByteSink& sink, const CancelToken&) -> Result<LossReport> {
+                                     CHECK(sink.write(std::as_bytes(std::span("half", 4))).ok());
+                                     return broken();
+                                 },
+                                 {})
+                    .ok());
+    std::stop_source stop;
+    CHECK_FALSE(
+        writePrivateFile(target, writerOf("third"), stop.get_token(), [&] { stop.request_stop(); }).ok());
+#ifdef Q_OS_UNIX
+    {
+        const FullDisk full(1'000);
+        const auto done = writePrivateFile(target, writerOf(place.after), {});
+        CHECK_FALSE(done.ok());
+    }
+#endif
+    CHECK(contentOf(target) == "second");
+    CHECK(namesIn(place.ours + "/deep") == QStringList("kept.docx"));
+}

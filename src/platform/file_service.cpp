@@ -37,7 +37,7 @@ Error notWritten(const QFileDevice& file) {
 
 class FileSink : public ByteSink {
 public:
-    explicit FileSink(QFile& file) : file_(file) {}
+    explicit FileSink(QFileDevice& file) : file_(file) {}
     Result<void> write(std::span<const std::byte> bytes) override {
         const auto* first = reinterpret_cast<const char*>(bytes.data());
         const auto length = static_cast<qint64>(bytes.size());
@@ -50,7 +50,7 @@ public:
     QCryptographicHash hash{QCryptographicHash::Sha256};
 
 private:
-    QFile& file_;
+    QFileDevice& file_;
 };
 
 // In UTC, as the time zones of the C library are not for several threads.
@@ -260,6 +260,30 @@ Result<Replaced> replaceFile(const WrittenFile& written, const QString& target,
     kept.setOn(target);
 #endif
     return Replaced{true, {size, changeTime(target), written.hash}};
+}
+
+Result<PrivateFile> writePrivateFile(const QString& target, const FileWriter& write,
+                                     const CancelToken& cancel, const std::function<void()>& beforeCommit) {
+    constexpr auto forUs = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
+    const QString folder = QFileInfo(target).absolutePath();
+    QDir().mkpath(folder); // if that fails, so does the next step
+    QFile::setPermissions(folder, forUs | QFileDevice::ExeOwner);
+    QSaveFile file(target);
+    if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(forUs))
+        return notWritten(file);
+    FileSink sink(file);
+    auto report = write(sink, cancel);
+    if (!report)
+        return report.error();
+    if (!file.flush())
+        return notWritten(file);
+    if (beforeCommit)
+        beforeCommit();
+    if (cancel.stop_requested())
+        return cancelledError();
+    if (!file.commit())
+        return notWritten(file);
+    return PrivateFile{sink.hash.result(), std::move(report).value()};
 }
 
 } // namespace de

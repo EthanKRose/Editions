@@ -91,4 +91,15 @@ Result<Replaced> replaceFile(const WrittenFile& written, const QString& target,
                              const std::optional<FileStamp>& known, const CancelToken& cancel,
                              const std::function<void()>& beforeCommit = {});
 
+struct PrivateFile {
+    QByteArray hash;
+    LossReport report; // of the writer
+};
+
+// Writes a file of ours that only this user may read, and makes its folder if need be. The target gets it all
+// at once, or on failure and after a stop stays as it was. `beforeCommit` as above.
+Result<PrivateFile> writePrivateFile(const QString& target, const FileWriter& write,
+                                     const CancelToken& cancel,
+                                     const std::function<void()>& beforeCommit = {});
+
 } // namespace de
