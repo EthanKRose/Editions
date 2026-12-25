@@ -211,6 +211,10 @@ Ref<Image> readPicture(const XmlElement& drawing, PartReading& part) {
         image.layout = reader.layout(place);
     if (const XmlElement about = place.child(placeUri, "docPr"))
         image.altText = legalUtf16(about.attribute("", "descr").value_or(""));
+    const XmlElement shape = inside(inside(picture, pictureUri, "spPr"), drawingUri, "xfrm");
+    if (shape && (reader.number(shape, "rot", INT32_MIN, INT32_MAX, 0) != 0 ||
+                  reader.flag(shape, "flipH", false) || reader.flag(shape, "flipV", false)))
+        part.document.add(LossSeverity::Preserved, LossCode::NotShown, shape.name());
     const XmlElement crop = fill.child(drawingUri, "srcRect");
     image.crop = {reader.cut(crop, "l"), reader.cut(crop, "t"), reader.cut(crop, "r"), reader.cut(crop, "b")};
     image.blob = reader.bytes(blip);

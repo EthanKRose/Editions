@@ -107,17 +107,17 @@ constexpr std::array rulesOfSection{
     SectionRule{"pgSz", &readPageSize},
     SectionRule{"pgMar", &readMargins},
     SectionRule{"paperSrc"},
-    SectionRule{"pgBorders"},
-    SectionRule{"lnNumType"},
+    SectionRule{"pgBorders", nullptr, false, true},
+    SectionRule{"lnNumType", nullptr, false, true},
     SectionRule{"pgNumType", &readPageNumbers},
     SectionRule{"cols", &readColumns},
     SectionRule{"formProt"},
-    SectionRule{"vAlign"},
+    SectionRule{"vAlign", nullptr, false, true},
     SectionRule{"noEndnote"},
     SectionRule{"titlePg", &readFlag<SectionProps, &SectionProps::differentFirstPage>},
-    SectionRule{"textDirection"},
-    SectionRule{"bidi"},
-    SectionRule{"rtlGutter"},
+    SectionRule{"textDirection", nullptr, false, true},
+    SectionRule{"bidi", nullptr, false, true},
+    SectionRule{"rtlGutter", nullptr, false, true},
     SectionRule{"docGrid"},
     SectionRule{"printerSettings"},
     SectionRule{"sectPrChange"}};
@@ -158,6 +158,8 @@ DocSettings readSettings(const XmlElement& root, PartReading& part) {
             result.trackChanges = element.takeOnOff().value_or(false);
         else if (child.is(wordUri, "footnotePr"))
             element.children(noteRules(), result.footnotes);
+        else if (child.is(wordUri, "mirrorMargins") && !isOff(child))
+            part.document.add(LossSeverity::Preserved, LossCode::NotShown, child.name());
     }
     return result;
 }

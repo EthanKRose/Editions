@@ -26,6 +26,7 @@ enum class LossCode : std::uint8_t {
     Repaired,          // a broken rule of the format; the detail is the name of the element
     MissingTarget,     // a style, list or part that does not exist; the detail says where and which
     LinkedPicture,     // not in the file and not fetched; the detail is where it is
+    NotShown,          // kept, but the document looks another way than it should; the detail is its name
     More,              // more kinds of things than a report lists
 };
 

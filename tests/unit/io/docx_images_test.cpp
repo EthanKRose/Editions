@@ -152,3 +152,15 @@ TEST_CASE("docx: a place of a picture that has an alternative for older programs
         "</wp:posOffset></wp:positionH></mc:Fallback></mc:AlternateContent>");
     CHECK(image.layout.value_or(FloatLayout{}).horizontal == FloatPosition{FloatOrigin::Page, 5, {}});
 }
+
+TEST_CASE("docx: a picture that is turned or mirrored in the file is reported") {
+    const auto reportWith = [](std::string_view shape) {
+        std::string drawing = inlineDrawing("r:embed=\"i1\"");
+        drawing.insert(drawing.find("</pic:pic>"),
+                       "<pic:spPr><a:xfrm " + std::string(shape) + "/></pic:spPr>");
+        return linesOf(readDrawing(drawing).report);
+    };
+    CHECK(reportWith("rot=\"5400000\"") == Lines{"Preserved NotShown a:xfrm"});
+    CHECK(reportWith("flipH=\"1\"") == Lines{"Preserved NotShown a:xfrm"});
+    CHECK(reportWith("rot=\"0\" flipV=\"0\"").empty());
+}

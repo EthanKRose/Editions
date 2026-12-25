@@ -163,6 +163,7 @@ void StoryReader::readRow(const XmlElement& element, TableParts& table) {
     if (const XmlElement exception = element.child(wordUri, "tblPrEx")) {
         RowProps props = *row.props;
         props.unknown.elements.push_back(opaqueOf(exception, part_));
+        document_.add(LossSeverity::Preserved, LossCode::NotShown, exception.name());
         row.props = std::make_shared<const RowProps>(std::move(props));
     }
     RowParts parts{table.inCell, {}, {}, false};

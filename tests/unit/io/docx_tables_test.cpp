@@ -97,7 +97,9 @@ TEST_CASE("docx: every property of tables, rows and cells is read") {
     cell.unknown = propsAt(table, 0, 0).unknown;
     CHECK(propsAt(table, 0, 0) == cell);
     CHECK(keptIn(cell.unknown) == Lines{"<w:tcBorders><w:tl2br w:val=\"single\"/></w:tcBorders>"});
-    CHECK(linesOf(result.report) == Lines{"Approximated MissingTarget w:tblStyle Gone"});
+    CHECK(linesOf(result.report) == Lines{"Approximated MissingTarget w:tblStyle Gone",
+                                          "Preserved NotShown w:tblpPr", "Preserved NotShown w:hidden",
+                                          "Preserved NotShown w:tblPrEx", "Preserved NotShown w:tl2br"});
 }
 
 TEST_CASE("docx: the look of a table is read from attributes too, which win") {

@@ -61,7 +61,7 @@ constexpr std::array rulesOfLevel{
     LevelRule{"isLgl", &readLegal},
     LevelRule{"suff", &readSuffix},
     LevelRule{"lvlText", &readLabel},
-    LevelRule{"lvlPicBulletId"},
+    LevelRule{"lvlPicBulletId", nullptr, false, true},
     LevelRule{"legacy"},
     LevelRule{"lvlJc", &readAlignment},
     LevelRule{"pPr", &readParagraph},

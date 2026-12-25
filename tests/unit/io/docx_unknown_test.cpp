@@ -158,3 +158,28 @@ TEST_CASE("docx: attributes that have no place are reported") {
     CHECK(reportOf("<w:p><w:r><w:br w:clear=\"all\"/></w:r></w:p>") ==
           Lines{"Lost UnsupportedValue w:br all"});
 }
+
+TEST_CASE("docx: what is kept but does not show as it should is reported, what is harmless is not") {
+    const auto run = [](std::string_view props) {
+        return reportOf("<w:p><w:r><w:rPr>" + std::string(props) + "</w:rPr><w:t>a</w:t></w:r></w:p>");
+    };
+    const auto shown = [](std::string_view name) { return "Preserved NotShown w:" + std::string(name); };
+    CHECK(run("<w:outline/><w:em w:val=\"dot\"/><w:bdr w:val=\"single\"/><w:effect w:val=\"lights\"/>") ==
+          Lines{shown("outline"), shown("em"), shown("bdr"), shown("effect")});
+    CHECK(run("<w:outline w:val=\"0\"/><w:em w:val=\"none\"/><w:bdr w:val=\"nil\"/><w:webHidden/>").empty());
+    CHECK(reportOf(
+              "<w:p><w:pPr><w:framePr/><w:textDirection w:val=\"tbRl\"/><w:divId w:val=\"1\"/><w:cnfStyle/>"
+              "</w:pPr></w:p>") == Lines{shown("framePr"), shown("textDirection")});
+    CHECK(
+        reportOf(
+            "<w:tbl><w:tblPr><w:tblpPr/></w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tblPrEx/><w:tc>"
+            "<w:tcPr><w:tcBorders><w:tl2br w:val=\"single\"/><w:tr2bl w:val=\"nil\"/></w:tcBorders>"
+            "<w:textDirection w:val=\"btLr\"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/><w:sectPr>"
+            "<w:pgBorders/><w:lnNumType/><w:vAlign w:val=\"center\"/></w:sectPr>") ==
+        Lines{shown("tblpPr"), shown("tblPrEx"), shown("tl2br"), shown("textDirection"), shown("pgBorders"),
+              shown("lnNumType"), shown("vAlign")});
+    CHECK(linesOf(read(docx("<w:p/>", {settings("<w:mirrorMargins/>"),
+                                       numbering("<w:abstractNum w:abstractNumId=\"1\"><w:lvl w:ilvl=\"0\">"
+                                                 "<w:lvlPicBulletId w:val=\"0\"/></w:lvl></w:abstractNum>")}))
+                      .report) == Lines{shown("lvlPicBulletId"), shown("mirrorMargins")});
+}

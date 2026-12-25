@@ -106,6 +106,14 @@ std::optional<bool> flagOf(std::string_view text) {
     return {};
 }
 
+bool isOff(const XmlElement& element) {
+    static constexpr std::array<std::string_view, 9> off{"0",    "false", "off",   "none", "nil",
+                                                         "lrTb", "lr",    "lr-tb", "top"};
+    const auto value = element.attribute(wordUri, "val");
+    return value && element.localName() != "lvlPicBulletId" && // whose 0 is an ID
+           std::ranges::find(off, *value) != off.end();
+}
+
 std::optional<NumberInRange> numberOf(std::string_view text, std::int64_t least, std::int64_t most,
                                       std::int64_t scale) {
     const std::optional<Measure> measure = measureOf(text);

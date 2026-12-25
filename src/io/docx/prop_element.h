@@ -46,7 +46,11 @@ template <class P> struct ChildRule {
     // none, or another reader takes care of it.
     void (*read)(PropElement& element, P& props) = nullptr;
     bool mayRepeat = false;
+    bool isMissed = false; // it changes how the document looks, and we do not show that: it is reported
 };
+
+// Whether the value of the element says that there is nothing, such as w:val="none".
+bool isOff(const XmlElement& element);
 
 // Internal to the .docx importer: an element with properties, one of its children, and so on. A reader takes
 // out what it understands. What nobody took is kept in `unknown` (SPEC 8.4):
@@ -161,6 +165,9 @@ void PropElement::children(std::span<const ChildRule<P>> rules, P& props,
         std::vector<XmlElement> older = alternativeOf(child);
         std::erase_if(older, [&](const XmlElement& each) { return !isRead(each); });
         if (older.empty()) {
+            const auto rule = ruleOf(child);
+            if (rule != rules.end() && rule->isMissed && !isOff(child))
+                part_->document.add(LossSeverity::Preserved, LossCode::NotShown, child.name());
             keepChild(child);
             continue;
         }

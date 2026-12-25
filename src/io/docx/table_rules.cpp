@@ -95,7 +95,7 @@ constexpr std::array rulesOfGrid{ChildRule<std::vector<Emu>>{"gridCol", &readGri
 
 constexpr std::array rulesOfTable{
     TableRule{"tblStyle", &readStyleName<TableProps, &TableProps::style, StyleKind::Table>},
-    TableRule{"tblpPr"},
+    TableRule{"tblpPr", nullptr, false, true},
     TableRule{"tblOverlap"},
     TableRule{"bidiVisual", &readFlag<TableProps, &TableProps::rightToLeft>},
     TableRule{"tblStyleRowBandSize", &readCount<TableProps, &TableProps::rowBandSize, 0, 1000>},
@@ -141,9 +141,9 @@ constexpr std::array rulesOfRow{
     RowRule{"cantSplit", &readFlag<RowProps, &RowProps::cantSplit>},
     RowRule{"trHeight", &readHeight},
     RowRule{"tblHeader", &readFlag<RowProps, &RowProps::repeatAsHeader>},
-    RowRule{"tblCellSpacing"},
+    RowRule{"tblCellSpacing", nullptr, false, true},
     RowRule{"jc", &readName<RowProps, Alignment, &RowProps::alignment, alignmentNames>},
-    RowRule{"hidden"},
+    RowRule{"hidden", nullptr, false, true},
     RowRule{"ins"},
     RowRule{"del"},
     RowRule{"trPrChange"}};
@@ -158,8 +158,8 @@ constexpr std::array rulesOfCell{
     CellRule{"shd", &readShading<CellProps, &CellProps::shading>},
     CellRule{"noWrap", &readFlag<CellProps, &CellProps::noWrap>},
     CellRule{"tcMar", &readInside<CellProps, &cellMarginRules>},
-    CellRule{"textDirection"},
-    CellRule{"tcFitText"},
+    CellRule{"textDirection", nullptr, false, true},
+    CellRule{"tcFitText", nullptr, false, true},
     CellRule{"vAlign",
              &readName<CellProps, VerticalAlignment, &CellProps::verticalAlignment, verticalAlignmentNames>},
     CellRule{"hideMark"},
@@ -177,8 +177,8 @@ constexpr std::array rulesOfCellBorders{CellRule{"top", cellBorder<&CellProps::b
                                         CellRule{"end", cellBorder<&CellProps::borderEnd>},
                                         CellRule{"insideH", cellBorder<&CellProps::borderInsideH>},
                                         CellRule{"insideV", cellBorder<&CellProps::borderInsideV>},
-                                        CellRule{"tl2br"},
-                                        CellRule{"tr2bl"}};
+                                        CellRule{"tl2br", nullptr, false, true},
+                                        CellRule{"tr2bl", nullptr, false, true}};
 
 constexpr std::array rulesOfCellMargins{CellRule{"top", cellMargin<&CellProps::marginTop>},
                                         CellRule{"left", cellMargin<&CellProps::marginStart>},
