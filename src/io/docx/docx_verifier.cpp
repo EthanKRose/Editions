@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <exception>
 #include <map>
 #include <memory>
 #include <new>
@@ -299,6 +300,25 @@ std::vector<std::u16string> summariesOf(const Document& document) {
     return all;
 }
 
+// The first thing that the reader of the file cannot keep. Empty if there is none, or if the reader of the
+// original file could not keep it either.
+std::u16string lostIn(const LossReport& report, const Document& document, const CancelToken& cancel) {
+    const auto isLost = [](const LossItem& each) { return each.severity == LossSeverity::Lost; };
+    if (std::ranges::none_of(report.items, isLost))
+        return {};
+    LossReport before;
+    if (document.original)
+        if (auto old = DocxImporter::read(document.original, Limits(), cancel))
+            before = std::move(old).value().report;
+    for (const LossItem& each : report.items)
+        if (isLost(each) && std::ranges::none_of(before.items, [&](const LossItem& known) {
+                return isLost(known) && (known.code == LossCode::More ||
+                                         (known.code == each.code && known.detail == each.detail));
+            }))
+            return each.detail.empty() ? u"more" : each.detail;
+    return {};
+}
+
 } // namespace
 
 Result<void> verifyDocx(const Document& document, ByteSource& file, const CancelToken& cancel) {
@@ -314,9 +334,13 @@ Result<void> verifyDocx(const Document& document, ByteSource& file, const Cancel
             return again.error();
         if (summariesOf(document) != summariesOf(again.value().document))
             return failed("its text is another one", "");
+        if (const std::u16string lost = lostIn(again.value().report, document, cancel); !lost.empty())
+            return failed("something in it is lost when it is opened", toUtf8(lost));
         return {};
     } catch (const std::bad_alloc&) {
         return Error{ErrorCode::OutOfMemory, "out of memory", "check a document"};
+    } catch (const std::exception& other) { // such as one of the source
+        return Error{ErrorCode::InvalidArgument, other.what(), "check a document"};
     }
 }
 

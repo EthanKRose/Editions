@@ -54,6 +54,8 @@ void StoryWriter::setMove(bool isFrom, const std::optional<ChangeMark>& mark) {
     open = OpenMove{*wanted, document_.newId()};
     out_.start(name + "Start");
     part_.writeInfo(open->id, mark->info->author, mark->info->dateText, {});
+    if (mark->info->dateText.empty()) // required here, unlike at the change, which says that nobody knows
+        out_.attribute("w:date", "1970-01-01T00:00:00Z");
     out_.attribute("w:name", "move" + std::to_string(wanted->value));
     out_.end();
 }

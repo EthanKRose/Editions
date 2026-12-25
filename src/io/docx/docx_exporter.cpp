@@ -3,6 +3,7 @@
 #include "io/docx/side_parts.h"
 #include "io/docx/story_writer.h"
 
+#include <exception>
 #include <new>
 #include <utility>
 
@@ -59,6 +60,8 @@ Result<LossReport> DocxExporter::write(const Document& document, const ExportCon
         return stopped.error;
     } catch (const std::bad_alloc&) {
         return Error{ErrorCode::OutOfMemory, "out of memory", "write a document"};
+    } catch (const std::exception& other) { // such as one of the sink
+        return Error{ErrorCode::InvalidArgument, other.what(), "write a document"};
     }
 }
 

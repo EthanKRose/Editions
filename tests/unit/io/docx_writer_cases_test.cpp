@@ -8,7 +8,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <set>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,6 +29,23 @@ const std::string reference =
     "<w:p><w:r><w:t>x</w:t></w:r><w:r><w:footnoteReference w:id=\"1\"/></w:r></w:p>";
 std::string noteOf(const std::string& runs) {
     return "<w:footnote w:id=\"1\"><w:p>" + runs + "</w:p></w:footnote>";
+}
+
+// The file with something put in front of the last place where this stands in a part.
+std::string withInserted(const std::string& file, const std::string& name, std::string_view place,
+                         std::string_view added) {
+    OpcPackage package = packageOf(file);
+    std::string xml = partOf(package, name);
+    xml.insert(xml.rfind(place), added);
+    const auto bytes = bytesOf(xml);
+    const std::string type = package.find(name)->contentType;
+    REQUIRE(package.setPart(name, type, {bytes.begin(), bytes.end()}).ok());
+    MemorySink sink;
+    REQUIRE(package.write(sink).ok());
+    std::string result;
+    for (const std::byte each : sink.bytes())
+        result += static_cast<char>(each);
+    return result;
 }
 
 } // namespace
@@ -215,6 +236,10 @@ TEST_CASE("docx writer: comments keep the IDs and times that newer versions of W
     const std::string times = partOf(written.file, "word/commentsExtensible.xml");
     CHECK(has(times, "durableId=\"2C9A0001\" w16cex:dateUtc=\"2026-01-02T01:04:05Z\"/>"));
     CHECK(has(times, "durableId=\"2C9A0002\"/>")); // no time in UTC is known of it
+    // A new file gets these parts, too.
+    const std::string other = write(withoutPackage(opened)).file;
+    CHECK(has(partOf(other, "word/commentsIds.xml"), "durableId=\"2C9A0002\"/>"));
+    CHECK(has(partOf(other, "word/commentsExtensible.xml"), "dateUtc=\"2026-01-02T01:04:05Z\"/>"));
     const Document again = read(written.file).document;
     REQUIRE(again.comments->all().size() == 2);
     CHECK(again.comments->all()[0].docxDurableId == "2C9A0001");
@@ -253,4 +278,65 @@ TEST_CASE("docx writer: a move of whole paragraphs ends behind the last of them"
         CHECK(end < xml.find("stays", start));
     }
     CHECK(differenceOf(canonical(read(write(opened).file).document), canonical(opened)) == "");
+}
+
+TEST_CASE("docx: whatever a sink or a source throws is an error, not the end of the program") {
+    struct Broken : ByteSink, ByteSource {
+        Result<void> write(std::span<const std::byte> /*bytes*/) override {
+            throw std::runtime_error("no disk");
+        }
+        Result<std::size_t> read(std::uint64_t /*offset*/, std::span<std::byte> /*into*/) override {
+            throw std::runtime_error("no disk");
+        }
+    } broken;
+    const Document document = defaultDocument(PageSize::Letter);
+    const auto written = DocxExporter().write(document, {}, broken, {});
+    REQUIRE_FALSE(written.ok());
+    CHECK(written.error().message == "no disk");
+    const auto checked = verifyDocx(document, broken, {});
+    REQUIRE_FALSE(checked.ok());
+    CHECK(checked.error().message == "no disk");
+}
+
+TEST_CASE("docx writer: the range of a move without a date has one, as the format requires") {
+    const auto half = [](const std::string& kind, const std::string& id) {
+        return "<w:" + kind + "RangeStart w:id=\"" + id + "\" w:author=\"A\" w:name=\"m\"/><w:" + kind +
+               " w:id=\"9\" w:author=\"A\"><w:r><w:t>x</w:t></w:r></w:" + kind + "><w:" + kind +
+               "RangeEnd w:id=\"" + id + "\"/>";
+    };
+    const Document opened =
+        read(docx("<w:p>" + half("moveFrom", "1") + half("moveTo", "2") + "</w:p>")).document;
+    const std::string xml = partOf(write(opened).file, "word/document.xml");
+    for (const std::string kind : {"moveFrom", "moveTo"}) {
+        CAPTURE(xml, kind);
+        const std::size_t start = xml.find("<w:" + kind + "RangeStart ");
+        REQUIRE(start != std::string::npos);
+        CHECK(has(xml.substr(start, xml.find('>', start) - start), "w:date=\"1970-01-01T00:00:00Z\""));
+        const std::size_t change = xml.find("<w:" + kind + " ");
+        CHECK_FALSE(has(xml.substr(change, xml.find('>', change) - change), "w:date")); // may be missing here
+    }
+}
+
+TEST_CASE("docx writer: new IDs of changes are above those in content that is only kept") {
+    const std::string kept =
+        "<w:p><w:r><w:pict><w:txbxContent><w:p><w:ins w:id=\"41\" w:author=\"A\"/><w:sdt><w:sdtPr><w:id "
+        "w:val=\"3\"/></w:sdtPr></w:sdt></w:p></w:txbxContent></w:pict></w:r></w:p>";
+    const std::string bookmark =
+        "<w:p><w:bookmarkStart w:id=\"0\" w:name=\"b\"/><w:bookmarkEnd w:id=\"0\"/></w:p>";
+    const std::string xml = partOf(write(read(docx(bookmark + kept)).document).file, "word/document.xml");
+    CHECK(has(xml, "<w:bookmarkStart w:id=\"42\""));
+}
+
+TEST_CASE("docx: the check before a save finds that something would be lost when the file is opened") {
+    const std::string unused = "<w:footnote w:id=\"77\"><w:p/></w:footnote>";
+    const Document whole = read(docx(reference, {notes(noteOf("<w:r><w:t>a</w:t></w:r>"))})).document;
+    const std::string file = write(whole).file;
+    const std::string other = withInserted(file, "word/notes.xml", "</w:footnotes>", unused);
+    CHECK(verified(whole, file) == "");
+    CHECK(verified(whole, other) ==
+          "the file that was written is wrong: something in it is lost when it is opened: w:footnote 77");
+    CHECK(verified(withoutPackage(whole), other) != "");
+    // That was so before, too.
+    const Document old = read(docx(reference, {notes(noteOf("<w:r><w:t>a</w:t></w:r>") + unused)})).document;
+    CHECK(verified(old, withInserted(write(old).file, "word/notes.xml", "</w:footnotes>", unused)) == "");
 }

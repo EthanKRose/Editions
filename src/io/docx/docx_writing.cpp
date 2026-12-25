@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <limits>
 
 namespace de {
@@ -60,6 +61,22 @@ std::optional<std::string> rootTagOf(std::string_view xml) {
     if (result.ends_with('/'))
         result.pop_back();
     return result + "/>";
+}
+
+// The highest w:id in XML, or 0. Those of content controls, which are other ones, are mostly far above.
+std::uint64_t lastIdIn(std::string_view xml) {
+    constexpr std::string_view start = ":id=\"";
+    constexpr std::uint64_t most = 1U << 30U; // so that enough of the 31 bits are left
+    std::uint64_t last = 0;
+    for (std::size_t at = xml.find(start); at != std::string_view::npos; at = xml.find(start, at)) {
+        at += start.size();
+        std::uint64_t id = 0;
+        const char* const end = xml.data() + xml.size();
+        const auto [stop, problem] = std::from_chars(xml.data() + at, end, id);
+        if (problem == std::errc() && stop != end && *stop == '"' && id < most)
+            last = std::max(last, id);
+    }
+    return last;
 }
 
 std::optional<XmlDocument> rootOf(const Part& part, const CancelToken& cancel) {
@@ -209,6 +226,7 @@ const std::string& DocxWriting::idOf(std::size_t anchor) {
 
 void DocxWriting::indexMentions() {
     forEachKept(document, [&](const OpaqueXml& kept) {
+        nextId_ = std::max(nextId_, lastIdIn(kept.xml) + 1);
         // Most have none, and are not parsed for it.
         if (kept.xml.find("footnoteReference") == std::string::npos &&
             kept.xml.find("commentReference") == std::string::npos)
