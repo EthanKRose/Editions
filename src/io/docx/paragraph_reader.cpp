@@ -111,6 +111,8 @@ void StoryReader::readInline(const XmlElement& element, std::size_t depth) {
         readChanged(element, depth);
     else if (element.is(wordUri, "hyperlink"))
         readLink(element, depth);
+    else if (element.is(wordUri, "fldSimple"))
+        readSimpleField(element, depth);
     else if (isWrapper(element, true))
         readInlineWrapper(element, depth);
     else if (isMarker(element))
@@ -123,8 +125,13 @@ Run StoryReader::lookOf(const RunLook& own) const {
     Run result;
     result.props = own.props;
     result.link = link_;
-    if (inserted_ || deleted_ || own.change)
-        result.marks = std::make_shared<const RevisionMarks>(RevisionMarks{inserted_, deleted_, own.change});
+    RevisionMarks marks{{}, {}, own.change};
+    if (!isInField()) { // the field as a whole has the marks of what is in it
+        marks.inserted = inserted_;
+        marks.deleted = deleted_;
+    }
+    if (marks.inserted || marks.deleted || marks.formatted)
+        result.marks = std::make_shared<const RevisionMarks>(std::move(marks));
     return result;
 }
 
@@ -170,12 +177,15 @@ void StoryReader::readInlineWrapper(const XmlElement& element, std::size_t depth
 
 void StoryReader::readRun(const XmlElement& element) {
     reportAttributes(element, document_);
-    const Run look = lookOf(readRunLook(element.child(wordUri, "rPr"), part_));
+    const RunLook own = readRunLook(element.child(wordUri, "rPr"), part_);
+    const Run look = lookOf(own);
     bool isFirst = true;
     for (XmlElement child = element.firstChild(); child; child = child.next()) {
         if (child.is(wordUri, "rPr")) {
             if (!std::exchange(isFirst, false))
                 document_.add(LossSeverity::Approximated, LossCode::Repeated, child.name());
+        } else if (!isPassing(child) && readFieldPart(element, child, own)) {
+            continue;
         } else if (child.is(wordUri, "t") || child.is(wordUri, "delText")) {
             reportLeaf(child, document_);
             content_.add(textOf(child), look);

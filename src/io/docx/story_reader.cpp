@@ -24,6 +24,7 @@ BlockList StoryReader::read(const XmlElement& story) {
     std::vector<XmlElement> elements = childrenOf(story);
     if (kind_ == StoryKind::Body && !elements.empty() && elements.back().is(wordUri, "sectPr"))
         elements.pop_back();
+    plans_ = planFields(story, kind_ == StoryKind::Body, document_);
     BlockList result(readBlocks(elements, {0, kind_ == StoryKind::Body}, story));
     markers_.finish({paragraph_, lastSize_}, document_);
     return result;
@@ -32,9 +33,17 @@ BlockList StoryReader::read(const XmlElement& story) {
 std::vector<Block> StoryReader::readBlocks(const std::vector<XmlElement>& elements, Place place,
                                            const XmlElement& owner) {
     std::vector<Block> blocks;
-    for (const XmlElement& element : elements) {
+    for (std::size_t i = 0; i < elements.size(); ++i) {
+        const XmlElement& element = elements[i];
         document_.checkStop();
-        if (element.is(wordUri, "p"))
+        if (const auto contents = plans_.blocks.extract(element.id())) {
+            const auto start = elements.begin() + static_cast<std::ptrdiff_t>(i);
+            const auto last =
+                std::ranges::find(start, elements.end(), contents.mapped().last, &XmlElement::id);
+            const std::vector<XmlElement> inside(start, last + 1); // it is there: see FieldPlans
+            blocks.push_back(readFieldBlock(inside, plans_.fields[contents.mapped().field], place, owner));
+            i += inside.size() - 1;
+        } else if (element.is(wordUri, "p"))
             blocks.emplace_back(readParagraph(element, place));
         else if (element.is(wordUri, "tbl"))
             blocks.push_back(readTable(element, place));
@@ -94,7 +103,18 @@ void StoryReader::readMarker(const XmlElement& marker, bool isBetween) {
     else if (isBetween)
         markers_.addBetween(marker, part_);
     else
-        markers_.add(marker, part_, here());
+        markers_.add(marker, part_, placeOf(marker));
+}
+
+// Nothing can start or end in the result of a Field, so the range is made to have the field in it.
+Position StoryReader::placeOf(const XmlElement& marker) {
+    Position result = here();
+    if (isInField()) {
+        document_.add(LossSeverity::Approximated, LossCode::Repaired, marker.name());
+        if (marker.localName().ends_with("End"))
+            ++result.offset;
+    }
+    return result;
 }
 
 std::optional<StoryId> readHeader(PartReading& main, std::string_view relationship, StoryKind kind) {

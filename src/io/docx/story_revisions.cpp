@@ -15,12 +15,6 @@ bool isDeletion(std::string_view name) { return name == "del" || name == "moveFr
 
 } // namespace
 
-bool StoryReader::isChange(const XmlElement& element) {
-    const std::string_view name = element.localName();
-    return element.namespaceUri() == wordUri &&
-           (name == "ins" || name == "del" || name == "moveFrom" || name == "moveTo");
-}
-
 ChangeMark StoryReader::readChangeMark(const XmlElement& element, bool isParagraphEnd) {
     ChangeMark result;
     result.info = isParagraphEnd ? readRevisionLeaf(element, part_) : readRevision(element, part_);

@@ -32,6 +32,7 @@ class XmlElement {
 public:
     XmlElement() = default; // none
     explicit operator bool() const { return node_ != nullptr; }
+    const void* id() const { return node_; } // of this one in its document, as long as it is not removed
 
     std::string_view name() const; // as written, such as w:p
     std::string_view localName() const;

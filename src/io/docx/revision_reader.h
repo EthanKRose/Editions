@@ -20,6 +20,9 @@ namespace de {
 
 // Internal to the .docx importer: tracked changes (SPEC 6.3).
 
+// Whether it is w:ins, w:del, w:moveFrom or w:moveTo.
+bool isChange(const XmlElement& element);
+
 // Who made the change that the element is, and when. Its w:id says nothing. Changes with the same author and
 // time share an object. The element's children are not looked at.
 Ref<RevisionInfo> readRevision(const XmlElement& element, PartReading& part);

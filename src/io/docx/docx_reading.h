@@ -58,6 +58,7 @@ struct DocxReading {
     std::unordered_map<std::string, Ref<RevisionInfo>> revisions{}; // one for each author and time
     std::unordered_map<std::string, MoveId> moves{};                // by the name of their ranges
     MoveId lastMove{};
+    PairId lastPair{};
 
     ThemeFonts theme{};
     std::unordered_map<std::string, StyleKind> styles{};

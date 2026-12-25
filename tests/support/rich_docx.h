@@ -65,6 +65,21 @@ inline std::vector<RawEntry> richDocx() {
         "w:val=\"restart\"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW "
         "w:w=\"5\"/><w:hMerge/></w:tcPr><w:p><w:pPr><w:keepNext/></w:pPr></w:p></w:tc></w:tr></"
         "w:sdtContent></w:sdt></w:tbl>";
+    // The forms that a field can take: Field, link, one object, markers, a block, and w:fldSimple.
+    const auto field = [](const std::string& code, const std::string& data, const std::string& result) {
+        return "<w:r><w:rPr><w:b/></w:rPr><w:fldChar w:fldCharType=\"begin\">" + data +
+               "</w:fldChar><w:instrText>" + code +
+               "</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>" + result +
+               "<w:r><w:rPr><w:i/></w:rPr><w:fldChar w:fldCharType=\"end\"/></w:r>";
+    };
+    const std::string text = "<w:r><w:t>f</w:t></w:r>";
+    const std::string fields = "<w:p>" + field("PAGE", "", text) + field("HYPERLINK a", "", text) +
+                               field("FORMCHECKBOX", "<w:ffData><w:checkBox/></w:ffData>", "") +
+                               field("FORMTEXT", "<w:ffData/>", text) + "<w:fldSimple w:instr=\"SEQ a\">" +
+                               text + "</w:fldSimple><w:fldSimple w:instr=\"HYPERLINK b\">" + text +
+                               "</w:fldSimple><w:fldSimple w:instr=\"PAGE\"><w:fldData>AA</w:fldData>" +
+                               text + "</w:fldSimple></w:p><w:p>" +
+                               field("TOC", "", text + "</w:p><w:p>" + text) + "</w:p>";
     const std::string document =
         "<w:background w:color=\"FFFFFF\"/><w:body><w:p>" + look +
         "<w:rPr><w:ins w:id=\"2\"/><w:moveFrom w:id=\"3\"/><w:b/>" + change("rPr", "<w:i/>") +
@@ -78,7 +93,7 @@ inline std::vector<RawEntry> richDocx() {
         "w:anchor=\"b\"><w:r><w:t>l</w:t></w:r></w:hyperlink><w:sdt><w:sdtPr/><w:sdtContent>"
         "<w:r><w:t>s</w:t></w:r></w:sdtContent></w:sdt><w:permStart w:id=\"1\"/><w:permEnd w:id=\"1\"/>"
         "<w:del w:id=\"5\"><w:r><w:rPr>" +
-        change("rPr", "<w:b/>") + "</w:rPr><w:delText>d</w:delText></w:r></w:del></w:p>" + table +
+        change("rPr", "<w:b/>") + "</w:rPr><w:delText>d</w:delText></w:r></w:del></w:p>" + fields + table +
         "<w:moveToRangeStart w:id=\"8\" w:name=\"m\"/><w:moveToRangeEnd w:id=\"8\"/><w:bookmarkEnd "
         "w:id=\"1\"/><w:sdt><w:sdtPr><w:alias w:val=\"a\"/></w:sdtPr><w:sdtContent><w:p/>"
         "</w:sdtContent></w:sdt><w:altChunk r:id=\"none\"/><w:p/><w:sectPr>" +

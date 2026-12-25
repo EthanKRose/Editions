@@ -2,15 +2,18 @@
 
 #include "core/model/nodes.h"
 #include "io/docx/docx_reading.h"
+#include "io/docx/field_scan.h"
 #include "io/docx/inline_builder.h"
 #include "io/docx/range_markers.h"
 #include "io/docx/revision_reader.h"
+#include "io/docx/unknown_content.h"
 #include "io/docx/xml.h"
 
 #include <cstddef>
 #include <initializer_list>
 #include <optional>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace de {
@@ -41,6 +44,7 @@ private:
     void checkDepth(std::size_t depth) const; // before something is put at this depth
 
     static bool isMarker(const XmlElement& element);
+    Position placeOf(const XmlElement& marker);                // which is in a paragraph
     void readMarker(const XmlElement& marker, bool isBetween); // blocks, rows or cells
 
     // table_reader.cpp
@@ -77,10 +81,34 @@ private:
     void readBreak(const XmlElement& element, const Run& look);
     void addOpaque(const XmlElement& element, const Run& look);
     Run lookOf(const RunLook& own) const; // of a run here: with the changes and the link that it is in
-    Position here() const { return {paragraph_, content_.size()}; }
+
+    // field_reader.cpp: the forms of FieldPlan
+    struct ActiveField { // a Field or a Link that is read now
+        const FieldPlan* plan = nullptr;
+        InlineBuilder outer; // what is before a Field
+        Run look;            // of its begin
+        Ref<Link> link;      // around it
+    };
+    struct KeptCode { // of a field that is kept, up to now
+        const FieldPlan* plan = nullptr;
+        std::vector<RunParts> runs;
+        Run look;
+    };
+    FieldSpec readSpec(const FieldPlan& plan);
+    void startField(const FieldPlan& plan, const Run& look);
+    void finishField();
+    void readSimpleField(const XmlElement& element, std::size_t depth);
+    // Whether the child of the run belongs to a field and was read as such.
+    bool readFieldPart(const XmlElement& run, const XmlElement& child, const RunLook& own);
+    void reportCode(const XmlElement& part, const RunLook& look);
+    void keepCode(const XmlElement& run, const XmlElement& child);
+    void addMarker(OpaqueXml xml, MarkerRole role, const FieldPlan& plan, const Run& look);
+    Block readFieldBlock(const std::vector<XmlElement>& elements, const FieldPlan& plan, Place place,
+                         const XmlElement& owner);
+    Position here() const; // in the paragraph: at a Field, if this is in its result
+    bool isInField() const;
 
     // story_revisions.cpp
-    static bool isChange(const XmlElement& element); // w:ins and its like
     ChangeMark readChangeMark(const XmlElement& element, bool isParagraphEnd);
     void readChanged(const XmlElement& element, std::size_t depth); // what w:ins and its like are around
     // The marks that two children of the element are. Null if it has neither, or is none.
@@ -97,6 +125,11 @@ private:
     MoveRanges moves_;
     std::optional<ChangeMark> inserted_, deleted_; // around what is read now
     Ref<Link> link_;
+    FieldPlans plans_;
+    std::vector<ActiveField> fields_; // the innermost last
+    std::optional<KeptCode> code_;
+    bool isInCode_ = false; // in an instruction that the model has as text
+    std::unordered_map<const FieldPlan*, PairId> pairs_;
     std::uint32_t lastSize_ = 0; // of the paragraph read last
 };
 

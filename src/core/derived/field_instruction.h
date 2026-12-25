@@ -9,8 +9,8 @@
 
 namespace de {
 
-// Internal to src/core: reading the instruction of a field (SPEC 4.6), such as ` TOC \o "1-3" \h `. It may
-// come from a hostile file: each function takes time in proportion to the text, and none fails.
+// For src/core and the importers: reading the instruction of a field (SPEC 4.6), such as ` TOC \o "1-3" \h `.
+// It may come from a hostile file: each function takes time in proportion to the text, and none fails.
 
 struct FieldSwitch {
     char16_t letter = 0; // in lower case

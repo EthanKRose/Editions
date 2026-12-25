@@ -52,11 +52,15 @@ TEST_CASE("docx: a file that LibreOffice wrote") {
     }
     CHECK(pictures == 1);
     CHECK(sections == 2);
+    for (const Ref<Story>& story : *result.document.stories)
+        if (story->kind == StoryKind::Footer) { // which has the number of the page
+            const auto& objects = get<Paragraph>(story->blocks, 0).objects;
+            REQUIRE(objects.size() == 1);
+            CHECK(std::get<Ref<Field>>(objects[0])->spec.kind == FieldKind::Page);
+        }
     // Nothing is approximated: what we do not have yet, or do not show, is kept.
     CHECK(linesOf(result.report) == Lines{"Preserved UnknownElement mc:AlternateContent",
-                                          "Preserved UnknownElement w:footnoteReference",
-                                          "Preserved UnknownElement w:fldChar (3)",
-                                          "Preserved UnknownElement w:instrText"});
+                                          "Preserved UnknownElement w:footnoteReference"});
 }
 
 TEST_CASE("docx: a file that textutil of macOS wrote") {

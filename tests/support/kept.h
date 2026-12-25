@@ -65,17 +65,26 @@ private:
         add(paragraph.propsChange);
         add(paragraph.mark.sectionBreak);
         add(paragraph.mark.marks);
-        for (const Run& run : paragraph.runs) {
+        addContent(paragraph.runs, paragraph.objects);
+    }
+
+    void addContent(const std::vector<Run>& runs, const std::vector<InlineObject>& objects) {
+        for (const Run& run : runs) {
             add(run.props);
             add(run.marks);
             if (run.link)
                 add(run.link->unknown);
         }
-        for (const InlineObject& object : paragraph.objects) {
+        for (const InlineObject& object : objects) {
             if (const auto* image = std::get_if<Ref<Image>>(&object))
                 add((*image)->original);
             else if (const auto* opaque = std::get_if<Ref<OpaqueInline>>(&object))
                 add((*opaque)->xml);
+            else if (const auto* field = std::get_if<Ref<Field>>(&object)) {
+                add((*field)->spec.unknown);
+                add((*field)->props);
+                addContent((*field)->cached.runs, (*field)->cached.objects);
+            }
         }
     }
 
@@ -86,6 +95,9 @@ private:
             } else if (const auto* wrapper = std::get_if<Ref<Wrapper>>(&block)) {
                 add((*wrapper)->shell);
                 addBlocks((*wrapper)->children);
+            } else if (const auto* contents = std::get_if<Ref<FieldBlock>>(&block)) {
+                add((*contents)->field->unknown);
+                addBlocks((*contents)->children);
             } else if (const auto* opaque = std::get_if<Ref<OpaqueBlock>>(&block)) {
                 add((*opaque)->xml);
             } else if (const auto* table = std::get_if<Ref<Table>>(&block)) {

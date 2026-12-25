@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <utility>
 
 namespace de {
@@ -68,6 +69,26 @@ std::u16string_view labelOf(const XmlElement& element) {
     return found == labels.end() ? std::u16string_view{} : found->label;
 }
 
+// As the value of an attribute.
+std::string escaped(std::string_view text) {
+    std::string result;
+    for (const char c : text)
+        switch (c) {
+        case '&':
+            result += "&amp;";
+            break;
+        case '<':
+            result += "&lt;";
+            break;
+        case '"':
+            result += "&quot;";
+            break;
+        default:
+            result += c;
+        }
+    return result;
+}
+
 } // namespace
 
 std::string legalUtf8(std::string_view text) {
@@ -108,6 +129,42 @@ OpaqueXml opaqueOf(const XmlElement& element, const PartReading& part) {
     });
     part.document.countKept(2 * (result.label.size() + text.size()));
     result.plainText = legalUtf16(text);
+    return result;
+}
+
+OpaqueXml opaqueOfRuns(std::span<const RunParts> runs, const PartReading& part) {
+    OpaqueXml result;
+    result.namespaces.push_back({"w", std::string(wordUri)});
+    const auto add = [&](const XmlElement& element) {
+        OpaqueXml kept = opaqueOf(element, part);
+        std::string own; // what a prefix means here, if it means something else in another part of the field
+        for (NamespaceBinding& each : kept.namespaces) {
+            const auto known = std::ranges::find(result.namespaces, each.prefix, &NamespaceBinding::prefix);
+            if (known == result.namespaces.end())
+                result.namespaces.push_back(std::move(each));
+            else if (known->uri != each.uri)
+                own.append(each.prefix.empty() ? " xmlns" : " xmlns:" + each.prefix)
+                    .append("=\"")
+                    .append(escaped(each.uri))
+                    .append("\"");
+        }
+        kept.xml.insert(1 + element.name().size(), own);
+        result.xml += kept.xml;
+        std::ranges::move(kept.relationships, std::back_inserter(result.relationships));
+        if (result.label.empty())
+            result.label = std::move(kept.label);
+        result.plainText += kept.plainText;
+    };
+    result.xml = "<w:p>";
+    for (const RunParts& each : runs) {
+        result.xml += "<w:r>";
+        if (const XmlElement look = each.run.child(wordUri, "rPr"))
+            add(look);
+        for (const XmlElement& child : each.children)
+            add(child);
+        result.xml += "</w:r>";
+    }
+    result.xml += "</w:p>";
     return result;
 }
 

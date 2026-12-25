@@ -5,6 +5,12 @@
 
 namespace de {
 
+bool isChange(const XmlElement& element) {
+    const std::string_view name = element.localName();
+    return element.namespaceUri() == wordUri &&
+           (name == "ins" || name == "del" || name == "moveFrom" || name == "moveTo");
+}
+
 Ref<RevisionInfo> readRevision(const XmlElement& element, PartReading& part) {
     RevisionInfo info;
     PropElement all(element, part, info.unknown);

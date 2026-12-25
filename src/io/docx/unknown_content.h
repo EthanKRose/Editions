@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace de {
 
@@ -19,6 +20,14 @@ std::u16string legalUtf16(std::string_view text);
 // The whole element with the relationships that it names. The target of an internal one is the name of the
 // part with a slash in front, which is right from every part.
 OpaqueXml opaqueOf(const XmlElement& element, const PartReading& part);
+
+// The same for these children of runs, and with them the w:rPr of each run. The runs are in one w:p, which
+// stands for nothing but its content: such an object is in a paragraph itself.
+struct RunParts {
+    XmlElement run;
+    std::vector<XmlElement> children;
+};
+OpaqueXml opaqueOfRuns(std::span<const RunParts> runs, const PartReading& part);
 
 // The same for a wrapper around these children, which are taken out of it and must not be used afterwards.
 // Their place is behind all that is left of `holder`, which is the wrapper or its w:sdtContent.
