@@ -48,10 +48,17 @@ FieldSpec specOf(std::u16string_view instruction) {
     return result;
 }
 
+void enterDocument(Link& link) {
+    if (!link.url.starts_with(u'#') || !link.anchor.empty())
+        return;
+    link.anchor = link.url.substr(1);
+    link.url.clear();
+}
+
 std::optional<Link> linkOf(std::u16string_view instruction) {
     if (nameOf(instruction) != u"hyperlink")
         return {};
-    const FieldInstruction read = parseInstruction(instruction, u"lot");
+    const FieldInstruction read = parseInstruction(instruction, u"lot*");
     Link link;
     if (read.words.size() > 2)
         return {};
@@ -68,9 +75,10 @@ std::optional<Link> linkOf(std::u16string_view instruction) {
             frame = toUtf8(value);
         else if (each.letter == u'n') // in a new window
             frame = "_blank";
-        else
+        else if (each.letter != u'h' && each.letter != u'*') // which say nothing about a link
             return {};
     }
+    enterDocument(link);
     if (!frame.empty())
         link.unknown.attributes.push_back({"", "w:tgtFrame", std::move(frame), std::string(wordUri)});
     return link;

@@ -1,5 +1,6 @@
 #include "io/docx/comments_reader.h"
 #include "io/docx/drawing_reader.h"
+#include "io/docx/field_code.h"
 #include "io/docx/notes_reader.h"
 #include "io/docx/property_rules.h"
 #include "io/docx/revision_reader.h"
@@ -157,6 +158,7 @@ void StoryReader::readLink(const XmlElement& element, std::size_t depth) {
         }
     }
     link.anchor = all.takeText("anchor").value_or(u"");
+    enterDocument(link);
     link.tooltip = all.takeText("tooltip").value_or(u"");
     all.finish();
     const Ref<Link> outer = std::exchange(link_, std::make_shared<const Link>(std::move(link)));

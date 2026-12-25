@@ -16,4 +16,7 @@ FieldSpec specOf(std::u16string_view instruction);
 // no place for.
 std::optional<Link> linkOf(std::u16string_view instruction);
 
+// A target such as "#place" is a place in this document.
+void enterDocument(Link& link);
+
 } // namespace de

@@ -44,3 +44,26 @@ TEST_CASE("docx: links without a target or without content are reported") {
     CHECK(linesOf(result.report) ==
           Lines{"Lost MissingTarget w:hyperlink gone", "Lost UnknownElement w:hyperlink"});
 }
+
+TEST_CASE("docx: a HYPERLINK field with a switch that changes nothing is a link") {
+    const auto linkOf = [](std::string_view code) {
+        const ImportResult result = read(docx("<w:p><w:fldSimple w:instr=\"HYPERLINK " + std::string(code) +
+                                              "\"><w:r><w:t>a</w:t></w:r></w:fldSimple></w:p>"));
+        CHECK(result.report.items.empty());
+        const Ref<Link> link = paragraphAt(result, 0).runs.at(0).link;
+        return link ? toUtf8(link->url + u" " + link->anchor) : "none";
+    };
+    CHECK(linkOf("&quot;http://e.org&quot; \\h") == "http://e.org ");
+    CHECK(linkOf("&quot;http://e.org&quot; \\* MERGEFORMAT") == "http://e.org ");
+    CHECK(linkOf("\\l &quot;place&quot; \\h \\* MERGEFORMAT") == " place");
+    CHECK(linkOf("&quot;#place&quot;") == " place");
+}
+
+TEST_CASE("docx: an external link that is only a place leads into the document") {
+    const ImportResult result =
+        read(docx("<w:p><w:hyperlink r:id=\"l\"><w:r><w:t>a</w:t></w:r></w:hyperlink></w:p>", {},
+                  {relationshipTo("l", "hyperlink", "#bm") + " TargetMode=\"External\""}));
+    const Link& link = *paragraphAt(result, 0).runs.at(0).link;
+    CHECK(link.url.empty());
+    CHECK(link.anchor == u"bm");
+}
