@@ -9,7 +9,13 @@
 #include <QTemporaryFile>
 #include <QTimeZone>
 
+#ifdef Q_OS_MACOS
+#include <sys/xattr.h>
+#endif
+
+#include <algorithm>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace de {
@@ -71,6 +77,40 @@ Result<std::optional<FileStamp>> otherStamp(const QString& target, const FileSta
         return std::optional<FileStamp>();
     return std::optional(std::move(now).value());
 }
+
+#ifdef Q_OS_MACOS
+// What the system keeps beside the content of a file, such as the tags of the Finder. A file that takes the
+// place of another would lose it. What cannot be read or set is left out.
+class ExtendedAttributes {
+public:
+    explicit ExtendedAttributes(const QString& path) {
+        const QByteArray file = QFile::encodeName(path);
+        constexpr ssize_t most = 1'048'576; // of each
+        const ssize_t length = listxattr(file, nullptr, 0, 0);
+        if (length <= 0 || length > most)
+            return;
+        QByteArray names(length, '\0');
+        names.resize(
+            std::max<ssize_t>(listxattr(file, names.data(), static_cast<std::size_t>(length), 0), 0));
+        for (const QByteArray& name : names.split('\0')) {
+            const ssize_t size = name.isEmpty() ? -1 : getxattr(file, name, nullptr, 0, 0, 0);
+            if (size < 0 || size > most)
+                continue;
+            QByteArray value(size, '\0');
+            if (getxattr(file, name, value.data(), static_cast<std::size_t>(size), 0, 0) == size)
+                all_.emplace_back(name, value);
+        }
+    }
+    void setOn(const QString& path) const {
+        const QByteArray file = QFile::encodeName(path);
+        for (const auto& [name, value] : all_)
+            setxattr(file, name, value.data(), static_cast<std::size_t>(value.size()), 0, 0);
+    }
+
+private:
+    std::vector<std::pair<QByteArray, QByteArray>> all_; // name and value
+};
+#endif
 
 } // namespace
 
@@ -210,8 +250,14 @@ Result<Replaced> replaceFile(const WrittenFile& written, const QString& target,
         beforeCommit();
     if (cancel.stop_requested())
         return cancelledError();
+#ifdef Q_OS_MACOS
+    const ExtendedAttributes kept(target);
+#endif
     if (!to.commit())
         return notWritten(to);
+#ifdef Q_OS_MACOS
+    kept.setOn(target);
+#endif
     return Replaced{true, {size, changeTime(target), written.hash}};
 }
 

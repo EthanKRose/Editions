@@ -12,6 +12,10 @@
 #include <sys/resource.h>
 #endif
 
+#ifdef Q_OS_MACOS
+#include <sys/xattr.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -412,5 +416,22 @@ TEST_CASE("files: permissions of the old file stay") {
     const auto before = QFile::permissions(place.target);
     REQUIRE(place.save(writerOf(place.after)).value().isDone);
     CHECK(QFile::permissions(place.target) == before);
+}
+#endif
+
+#ifdef Q_OS_MACOS
+TEST_CASE("files: the tags of the Finder and the like stay") {
+    const Place place;
+    const QByteArray path = QFile::encodeName(place.target);
+    const std::string tags("tags\0Red", 8);
+    REQUIRE(setxattr(path, "com.apple.metadata:_kMDItemUserTags", tags.data(), tags.size(), 0, 0) == 0);
+    REQUIRE(setxattr(path, "org.example.empty", "", 0, 0, 0) == 0);
+    REQUIRE(place.save(writerOf(place.after)).value().isDone);
+    std::string now(100, 'x');
+    const ssize_t size = getxattr(path, "com.apple.metadata:_kMDItemUserTags", now.data(), now.size(), 0, 0);
+    REQUIRE(size == 8);
+    now.resize(8);
+    CHECK(now == tags);
+    CHECK(getxattr(path, "org.example.empty", nullptr, 0, 0, 0) == 0);
 }
 #endif
