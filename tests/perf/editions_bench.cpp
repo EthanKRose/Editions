@@ -312,7 +312,7 @@ public:
 // A window of the size of a laptop's screen.
 class View {
 public:
-    explicit View(Document document) : window_(std::move(document)) {
+    explicit View(Document document) : window_(std::move(document), {}, withoutCopies()) {
         window_.setAttribute(Qt::WA_ShowWithoutActivating);
         window_.resize(1440, 850);
         canvas().viewport()->installEventFilter(&paints_);
@@ -491,6 +491,12 @@ public:
     }
 
 private:
+    // Nothing goes into the folder of the person at this computer.
+    static FileTools withoutCopies() {
+        FileTools result;
+        result.recoveryFolder.clear();
+        return result;
+    }
     void put(const Position& place) {
         if (!window_.session().editor().setSelection({place, place}).ok())
             fail("no such place");

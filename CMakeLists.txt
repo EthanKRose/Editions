@@ -299,7 +299,7 @@ if(BUILD_TESTING)
     catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
 
     foreach(name IN ITEMS main_window page_canvas editing input_method clipboard images toolbar
-                          format_dialogs lists find_bar tables headers files recovery actions)
+                          format_dialogs lists find_bar tables headers files recovery crash actions)
         add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h tests/ui/editing.h tests/ui/controls.h)
         target_include_directories(${name}_test PRIVATE tests)
         # PrintSupport: they set a printer that writes files.
@@ -313,6 +313,14 @@ if(BUILD_TESTING)
     endforeach()
     target_sources(actions_test PRIVATE tests/ui/action_cases.h)
     target_compile_definitions(files_test PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
+    # The app itself, which works in a folder of the test and is killed there.
+    add_executable(crash_app tests/ui/crash_app.cpp tests/ui/window_test.h)
+    target_include_directories(crash_app PRIVATE tests)
+    target_link_libraries(crash_app PRIVATE de_app de_platform Qt6::Widgets Qt6::PrintSupport Qt6::Test)
+    de_set_warnings(crash_app)
+    list(APPEND ui_autogen crash_app_autogen)
+    target_compile_definitions(crash_test PRIVATE DE_CRASH_APP="$<TARGET_FILE:crash_app>")
+    add_dependencies(crash_test crash_app)
     if(TARGET Qt6::GuiPrivate)  # to stand in for an input method, and for other desktops
         foreach(name IN ITEMS input_method main_window)
             target_link_libraries(${name}_test PRIVATE Qt6::GuiPrivate)

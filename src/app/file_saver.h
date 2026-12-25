@@ -53,7 +53,7 @@ public:
     bool finish();
 
 Q_SIGNALS:
-    void changed();                                                // isBusy(), or the state of the file
+    void changed();       // isBusy(), or the state of the file
     void snapshotTaken(); // of the document, to write it into a .docx file
     void saved();         // that snapshot is in the file of the document now
     void done(const QString& text, const de::LossReport& missing); // what to tell; missing is of a PDF file
