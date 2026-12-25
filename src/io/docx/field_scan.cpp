@@ -331,7 +331,9 @@ FieldForm FieldScan::formOf(const OpenField& field, const Spot& end) {
     if (field.isSeparate && isStraight(field.begin, field.separate) &&
         field.begin.notes == field.separate.notes && field.begin.simple == end.simple)
         return FieldForm::Markers;
-    return FieldForm::Pieces;
+    const bool isInOne =
+        field.begin.simple == end.simple && (!field.isSeparate || field.separate.simple == end.simple);
+    return isInOne ? FieldForm::Loose : FieldForm::Pieces;
 }
 
 void FieldScan::finishContents(const Finished& contents) {

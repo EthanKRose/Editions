@@ -51,8 +51,7 @@ public:
             if (isFirst)
                 order_.push_back(marker.pair);
             Group& group = found->second;
-            group.isComplete = group.isComplete && marker.role > group.last &&
-                               isFirst == (marker.role == MarkerRole::FieldBegin);
+            group.isComplete = group.isComplete && mayFollow(group.last, marker.role);
             group.last = marker.role;
         }
     }
@@ -72,7 +71,7 @@ public:
 private:
     struct Group {
         MarkerRole last = MarkerRole::None;
-        bool isComplete = true; // so far: begin, perhaps separate, and end, in this order (SPEC 4.6)
+        bool isComplete = true; // so far, as mayFollow() says
     };
     bool isSame_;
     std::unordered_map<PairId, Group> groups_;

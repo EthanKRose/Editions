@@ -270,7 +270,8 @@ void Validator::checkCrossings(const BlockIds* only) {
     }
 }
 
-// Each pair is begin, perhaps separate, and end, in this order and in one story (SPEC 4.6).
+// Each pair is begin, perhaps pieces of code and separate, and end, in this order and in one story
+// (SPEC 4.6).
 void Validator::checkMarkers() {
     struct Group {
         std::size_t story;
@@ -293,11 +294,11 @@ void Validator::checkMarkers() {
                         checker_.report(2, id, "a field marker has no pair, or a pair no field marker");
                         continue;
                     }
-                    const auto [found, isFirst] =
-                        groups.try_emplace(marker.pair, Group{story, MarkerRole::None, id, true});
+                    const auto found =
+                        groups.try_emplace(marker.pair, Group{story, MarkerRole::None, id, true}).first;
                     Group& group = found->second;
-                    group.inOrder = group.inOrder && group.story == story && marker.role > group.last &&
-                                    isFirst == (marker.role == MarkerRole::FieldBegin);
+                    group.inOrder =
+                        group.inOrder && group.story == story && mayFollow(group.last, marker.role);
                     group.last = marker.role;
                 }
             });

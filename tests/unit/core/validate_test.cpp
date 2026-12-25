@@ -347,6 +347,12 @@ TEST_CASE("rule 2: field markers come in complete, ordered groups within one sto
     CHECK(inOneParagraph({marker(FieldBegin, 1)}) == Rules{2});
     CHECK(inOneParagraph({marker(FieldEnd, 1)}) == Rules{2});
     CHECK(inOneParagraph({marker(FieldBegin, 1), marker(FieldSeparate, 1)}) == Rules{2});
+    CHECK(inOneParagraph({marker(FieldBegin, 1), marker(FieldCode, 1), marker(FieldCode, 1),
+                          marker(FieldSeparate, 1), marker(FieldEnd, 1)})
+              .empty());
+    CHECK(inOneParagraph({marker(FieldCode, 1), marker(FieldEnd, 1)}) == Rules{2});
+    CHECK(inOneParagraph({marker(FieldBegin, 1), marker(FieldSeparate, 1), marker(FieldCode, 1),
+                          marker(FieldEnd, 1)}) == Rules{2});
     CHECK(inOneParagraph({marker(FieldEnd, 1), marker(FieldBegin, 1)}) == Rules{2});
     CHECK(inOneParagraph({marker(FieldBegin, 1), marker(FieldBegin, 1), marker(FieldEnd, 1)}) == Rules{2});
     CHECK(inOneParagraph({marker(FieldBegin, 1), marker(FieldEnd, 2)}) == Rules{2});

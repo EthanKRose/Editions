@@ -130,9 +130,10 @@ private:
     std::optional<ChangeMark> inserted_, deleted_; // around what is read now
     Ref<Link> link_;
     FieldPlans plans_;
-    std::vector<ActiveField> fields_; // the innermost last
-    std::unique_ptr<KeptCode> code_;  // null outside of one
-    bool isInCode_ = false;           // in an instruction that the model has as text
+    std::vector<ActiveField> fields_;  // the innermost last
+    std::unique_ptr<KeptCode> code_;   // null outside of one
+    const FieldPlan* loose_ = nullptr; // whose code is read now, each piece of which is kept on its own
+    bool isInCode_ = false;            // in an instruction that the model has as text
     std::unordered_map<const FieldPlan*, PairId> pairs_;
     std::uint32_t lastSize_ = 0; // of the paragraph read last
 };

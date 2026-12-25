@@ -96,6 +96,16 @@ bool StoryReader::readFieldPart(const XmlElement& run, const XmlElement& child, 
         if (!isLast || isWhole)
             return true;
     }
+    if (loose_ != nullptr) {
+        const FieldPlan& plan = *loose_;
+        if (child.id() != (plan.separate ? plan.separate : plan.end).id()) {
+            if (child.is(wordUri, "commentReference"))
+                return false;
+            addMarker(opaqueOf(child, part_), MarkerRole::FieldCode, plan, lookOf(own));
+            return true;
+        }
+        loose_ = nullptr;
+    }
     if (child.is(wordUri, "instrText") || child.is(wordUri, "delInstrText")) {
         if (isInCode_)
             reportLeaf(child, document_); // but not the look of the run, which shows nothing
@@ -106,6 +116,15 @@ bool StoryReader::readFieldPart(const XmlElement& run, const XmlElement& child, 
         return false;
     const bool isBegin = child.id() == plan->begin.id();
     const bool isEnd = child.id() == plan->end.id();
+    if (plan->form == FieldForm::Loose) {
+        addMarker(opaqueOf(child, part_),
+                  isBegin ? MarkerRole::FieldBegin
+                  : isEnd ? MarkerRole::FieldEnd
+                          : MarkerRole::FieldSeparate,
+                  *plan, lookOf(own));
+        loose_ = isBegin ? plan : nullptr;
+        return true;
+    }
     if (plan->form == FieldForm::Whole || plan->form == FieldForm::Markers) {
         if (isBegin) {
             code_ = std::make_unique<KeptCode>(KeptCode{plan, {}, lookOf(own)});

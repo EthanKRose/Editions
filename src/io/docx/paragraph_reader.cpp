@@ -116,9 +116,9 @@ void StoryReader::readInline(const XmlElement& element, std::size_t depth) {
         readChanged(element, depth);
     else if (element.is(wordUri, "hyperlink"))
         readLink(element, depth);
-    else if (element.is(wordUri, "fldSimple"))
+    else if (element.is(wordUri, "fldSimple") && loose_ == nullptr)
         readSimpleField(element, depth);
-    else if (isWrapper(element, true))
+    else if (isWrapper(element, true) && !element.is(wordUri, "fldSimple"))
         readInlineWrapper(element, depth);
     else if (isMarker(element))
         readMarker(element, false);
@@ -255,6 +255,10 @@ void StoryReader::readBreak(const XmlElement& element, const Run& look) {
 }
 
 void StoryReader::addOpaque(const XmlElement& element, const Run& look) {
+    if (loose_ != nullptr) {
+        addMarker(opaqueOf(element, part_), MarkerRole::FieldCode, *loose_, look);
+        return;
+    }
     OpaqueInline object;
     object.xml = std::make_shared<const OpaqueXml>(opaqueOf(element, part_));
     document_.add(LossSeverity::Preserved, LossCode::UnknownElement, element.name(), here());

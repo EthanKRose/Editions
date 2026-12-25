@@ -185,7 +185,8 @@ TEST_CASE("docx: parts of fields that do not belong together stay where they are
         p(run(part("odd") + part("begin") + code("DATE"))))); // unfinished
     for (std::size_t i = 0; i < 5; ++i)
         for (const MarkerRole role : rolesIn(paragraphAt(result, i)))
-            CHECK(role == None);
+            CHECK((role == None || i == 3));
+    CHECK(rolesIn(paragraphAt(result, 3)) == Roles{FieldBegin, FieldCode, FieldEnd}); // around a control
     CHECK(paragraphAt(result, 0).text.size() == 3);
     CHECK(paragraphAt(result, 1).text.size() == 2);
     CHECK(paragraphAt(result, 2).text.size() == 1);
@@ -211,7 +212,35 @@ TEST_CASE("docx: a field with one tracked change around all of it has that mark,
     const Paragraph& changed = paragraphAt(result, 2);
     CHECK(rolesIn(changed) == Roles{FieldBegin, FieldSeparate, FieldEnd});
     CHECK(changed.text == u"\uFFFC\uFFFC12\uFFFC");
-    CHECK(rolesIn(paragraphAt(result, 3)) == Roles{None, None, None, None});
+    CHECK(rolesIn(paragraphAt(result, 3)) == Roles{FieldBegin, FieldCode, FieldSeparate, FieldEnd});
+}
+
+TEST_CASE("docx: a code that goes over paragraphs or has changes in it is kept in pieces") {
+    const ImportResult result =
+        read(docx(p(text("a") + run(part("begin")) + run(code("IF ")) + ins(run(code("x "))) +
+                    field("PAGE", text("9"))) +
+                  p(run(code(" = 1") + "<w:tab/>") + "<w:fldSimple w:instr=\"DATE\">" + text("8") +
+                    "</w:fldSimple>" + run(part("separate")) + text("yes") + run(part("end")) + text("b"))));
+    const Paragraph& first = paragraphAt(result, 0);
+    const Paragraph& second = paragraphAt(result, 1);
+    // What the fields in the code show is no text of the document.
+    CHECK(first.text == u"a" + std::u16string(8, objectCharacter));
+    CHECK(rolesIn(first) ==
+          Roles{FieldBegin, FieldCode, FieldCode, FieldCode, FieldCode, FieldCode, FieldCode, FieldCode});
+    CHECK(second.text == std::u16string(4, objectCharacter) + u"yes" + objectCharacter + u"b");
+    CHECK(rolesIn(second) == Roles{FieldCode, FieldCode, FieldCode, FieldSeparate, FieldEnd});
+    CHECK(opaque(first, 2).xml->xml == code("x "));
+    REQUIRE(first.runs.size() == 3);
+    CHECK(first.runs[1].marks->inserted.has_value());
+    for (const InlineObject& object : second.objects)
+        CHECK(std::get<Ref<OpaqueInline>>(object)->pair == opaque(first, 0).pair);
+    CHECK(linesOf(result.report) == Lines{"Preserved UnknownElement w:fldChar"});
+
+    // Without a result there is no separate.
+    const ImportResult none =
+        read(docx(p(run(part("begin")) + ins(run(code("x")))) + p(run(part("end")) + text("b"))));
+    CHECK(rolesIn(paragraphAt(none, 0)) == Roles{FieldBegin, FieldCode});
+    CHECK(rolesIn(paragraphAt(none, 1)) == Roles{FieldEnd});
 }
 
 TEST_CASE("docx: a contents list is a block") {

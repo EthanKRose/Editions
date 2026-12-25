@@ -120,7 +120,16 @@ struct Break {
     friend bool operator==(const Break&, const Break&) = default;
 };
 
-enum class MarkerRole : std::uint8_t { None, FieldBegin, FieldSeparate, FieldEnd };
+// FieldCode is a piece of an instruction that is kept in pieces, because it goes over paragraphs or has a
+// tracked change in it. There can be any number of them; the others are there once.
+enum class MarkerRole : std::uint8_t { None, FieldBegin, FieldCode, FieldSeparate, FieldEnd };
+
+// Whether a marker can be the next one of its field after one with the role `last`, which is None before the
+// first (SPEC 4.6).
+constexpr bool mayFollow(MarkerRole last, MarkerRole next) {
+    return last == MarkerRole::None ? next == MarkerRole::FieldBegin
+                                    : next > last || (next == last && next == MarkerRole::FieldCode);
+}
 
 struct OpaqueInline {
     Ref<OpaqueXml> xml = emptyOf<OpaqueXml>(); // never null

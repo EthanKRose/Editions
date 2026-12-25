@@ -15,12 +15,13 @@ namespace de {
 // depends on how the field ends, so the story is gone through once before it is read.
 
 enum class FieldForm : std::uint8_t {
-    Pieces,   // unfinished or crossing something: each part is an opaque object of its own
+    Pieces,   // unfinished or crossing a w:fldSimple: each part is an opaque object of its own
     Field,    // a Field
     Link,     // the result with a link
     Contents, // a FieldBlock
     Whole,    // one opaque object
     Markers,  // three opaque objects that belong together, with the result between them
+    Loose,    // the same, and each piece of the code between begin and separate is one too
 };
 
 struct FieldPlan {
