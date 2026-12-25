@@ -391,6 +391,9 @@ private slots:
         QTRY_VERIFY(MainWindow::showing(files.path("a.docx")));
         drop(window, {files.put("b.docx", before)});
         QTRY_VERIFY(MainWindow::showing(files.path("b.docx")));
+        drop(window, {files.put("c.txt", before), files.put("d.MD", before)});
+        QTRY_VERIFY(MainWindow::showing(files.path("c.txt")));
+        QTRY_VERIFY(MainWindow::showing(files.path("d.MD")));
         QCOMPARE(textOf(window), QString("mine"));
         QVERIFY(!isModified(window));
     }

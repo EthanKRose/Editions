@@ -1043,13 +1043,13 @@ private slots:
         MainWindow window(paper(p(u"one")), fakeTools());
         QVERIFY(isReady(window));
         select(window, at(1, 0), at(1, 2));
-        const std::unique_ptr<QMimeData> data(filesAsMime({files.add("a.txt", bytesOf("text"))}));
+        const std::unique_ptr<QMimeData> data(filesAsMime({files.add("a.csv", bytesOf("text"))}));
         const QPoint place = pointAt(window, at(1, 2));
         QVERIFY(dragTo(window, *data, place));
         drop(window, *data, place);
         QVERIFY(isInserted(window));
         QCOMPARE(selection(window), (Selection{at(1, 0), at(1, 2)}));
-        QVERIFY(status(window).startsWith("Not inserted: a.txt."));
+        QVERIFY(status(window).startsWith("Not inserted: a.csv."));
         QVERIFY(!showsCaret(window));
     }
 
