@@ -42,10 +42,13 @@ bool waitForAnother(const MainWindow& window) {
     return QTest::qWaitFor([&] { return newest(window) != nullptr; }, patience);
 }
 MessageBar& barOf(MainWindow& window, const char* name) {
+    MessageBar* bar = nullptr;
     for (MessageBar* each : window.findChildren<MessageBar*>())
         if (each->accessibleName() == name)
-            return *each;
-    qFatal("no bar");
+            bar = each;
+    if (!bar)
+        qFatal("no bar");
+    return *bar;
 }
 QString noticeOf(MainWindow& window) {
     const MessageBar& bar = barOf(window, "About this file");

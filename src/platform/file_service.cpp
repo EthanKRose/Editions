@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QTemporaryFile>
+#include <QTimeZone>
 
 #include <cstdint>
 #include <vector>
@@ -46,7 +47,10 @@ private:
     QFile& file_;
 };
 
-std::int64_t changeTime(const QString& path) { return QFileInfo(path).lastModified().toMSecsSinceEpoch(); }
+// In UTC, as the time zones of the C library are not for several threads.
+std::int64_t changeTime(const QString& path) {
+    return QFileInfo(path).lastModified(QTimeZone::UTC).toMSecsSinceEpoch();
+}
 
 // What the target is now, if that is something else than what is known.
 Result<std::optional<FileStamp>> otherStamp(const QString& target, const FileStamp& known,

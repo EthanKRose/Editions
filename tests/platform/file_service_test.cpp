@@ -271,18 +271,21 @@ TEST_CASE("files: a save that fails at any step leaves the old file") {
         place.checkUntouched();
         REQUIRE(QFile::setPermissions(place.target, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
     }
-    SECTION("the folder is read-only") {
-        const auto restore = [&] {
-            return QFile::setPermissions(place.folder, QFileDevice::ReadOwner | QFileDevice::WriteOwner |
-                                                           QFileDevice::ExeOwner);
-        };
+    const auto restoreFolder = [&] {
+        return QFile::setPermissions(place.folder, QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                                       QFileDevice::ExeOwner);
+    };
+    const auto protectFolder = [&] {
         REQUIRE(QFile::setPermissions(place.folder, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
         if (canWriteIn(place.folder)) {
-            restore();
+            restoreFolder();
             SKIP("permissions do not count here");
         }
+    };
+    SECTION("the folder is read-only") {
+        protectFolder();
         CHECK(place.save(good).error().message == "Editions cannot write in this folder");
-        REQUIRE(restore());
+        REQUIRE(restoreFolder());
     }
 #ifdef Q_OS_WIN
     SECTION("another program holds the file") {
@@ -294,10 +297,14 @@ TEST_CASE("files: a save that fails at any step leaves the old file") {
 #else
     SECTION("the last step") {
         const auto done = place.save(good, {}, {}, [&] {
-            for (const QString& name : namesIn(place.folder)) // what is about to take the place
+            const QStringList names = namesIn(place.folder);
+            for (const QString& name : names) // what is about to take the place
                 if (name != "old.docx")
                     REQUIRE(QFile::remove(place.folder + "/" + name));
+            if (names.size() == 1) // on Linux it can have no name until then
+                protectFolder();
         });
+        REQUIRE(restoreFolder());
         CHECK_FALSE(done.ok());
     }
     SECTION("the disk is full while our own file is written") {
