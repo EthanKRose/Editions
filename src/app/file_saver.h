@@ -45,8 +45,10 @@ public:
     void cancel() { stop_.request_stop(); }
     bool isBusy() const { return task_ != nullptr; }
     QString doing() const; // for the user, while it is busy
-    // Before the window closes: waits for what it does, and asks about changes that are not saved. False if
-    // the window has to stay.
+    // Whether finish() would ask or wait.
+    bool hasToFinish() const;
+    // Before the window closes, but not inside its event: waits for what it does, and asks about changes that
+    // are not saved. False if the window has to stay.
     bool finish();
 
 Q_SIGNALS:

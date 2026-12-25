@@ -5,8 +5,9 @@
 
 namespace de {
 
-// Opens the files that the system hands to the app: from the command line, or on macOS from the Finder.
-// Create it before the first window. For the thread of the user interface.
+// What the system wants from the app as a whole. Opens the files that it hands over: from the command line,
+// or on macOS from the Finder. Lets no Quit pass before all windows have agreed. Create it before the first
+// window. For the thread of the user interface.
 class SystemFiles : public QObject {
     Q_OBJECT
 

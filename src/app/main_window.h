@@ -53,6 +53,9 @@ public:
     // The window with this file. Null: none has it.
     static MainWindow* showing(const QString& path);
     static QList<MainWindow*> all();
+    // Whether the app can end now. If not, the windows ask one after the other, and Quit comes again when all
+    // have agreed.
+    static bool canQuit();
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -67,7 +70,8 @@ private:
     void showWork(); // that a file is read or written, if it takes long
     void act(FileAction what);
     MainWindow& openWindow(Document document, FileState file = {});
-    bool isBlank(); // a new document without a change
+    bool isBlank();        // a new document without a change
+    void finishAndClose(); // stays if the user wants that
     void openMany(const QStringList& files);
     void askForFiles();
     void present(const OpenedFile& file);
@@ -88,6 +92,8 @@ private:
     MessageBar *work_ = nullptr, *notice_ = nullptr;
     QTimer patience_;              // until work_ shows
     bool hasOpenedOthers_ = false; // files, in other windows
+    bool isClosing_ = false;       // it asks or waits before that
+    bool hasAgreedToClose_ = false;
     QLabel* page_ = nullptr;
     QLabel* zoom_ = nullptr;
 };

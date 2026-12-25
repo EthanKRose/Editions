@@ -25,6 +25,10 @@ void SystemFiles::open(const QStringList& files) {
 }
 
 bool SystemFiles::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == qApp && event->type() == QEvent::Quit && !MainWindow::canQuit()) {
+        event->ignore();
+        return true;
+    }
     if (watched != qApp || event->type() != QEvent::FileOpen)
         return QObject::eventFilter(watched, event);
     if (const QString path = static_cast<const QFileOpenEvent*>(event)->file(); !path.isEmpty())

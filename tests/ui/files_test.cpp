@@ -12,6 +12,7 @@
 #include <QAccessible>
 #include <QCheckBox>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QFileDialog>
 #include <QFileOpenEvent>
 #include <QListWidget>
@@ -23,6 +24,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <functional>
 #include <initializer_list>
 
 using namespace de;
@@ -109,6 +111,35 @@ struct Edited {
     }
     QByteArray content() const { return files.contentOf("a.docx"); }
 };
+// Closes it, whatever it has to ask or wait for first.
+bool closes(MainWindow& window) {
+    const QPointer<MainWindow> closing = &window; // it deletes itself
+    window.close();
+    return QTest::qWaitFor([&] { return !closing || !closing->isVisible(); }, patience);
+}
+// Whether Quit was not refused.
+bool sendQuit() {
+    QEvent quit(QEvent::Quit);
+    QCoreApplication::sendEvent(qApp, &quit);
+    return quit.isAccepted();
+}
+// Runs the app as main() does, with this in it. True if it ended by itself then, or while `isOver` was false.
+bool quitsAfter(
+    const std::function<void()>& act, const std::function<bool()>& isOver = [] { return false; }) {
+    constexpr int stillRunning = 1;
+    const SystemFiles system;
+    QTimer::singleShot(0, qApp, act);
+    QTimer guard;
+    QElapsedTimer time;
+    time.start();
+    QObject::connect(&guard, &QTimer::timeout, qApp, [&] {
+        if (isOver() || time.hasExpired(patience))
+            QCoreApplication::exit(stillRunning);
+    });
+    guard.start(20);
+    return QApplication::exec() != stillRunning;
+}
+
 constexpr const char* before = "TEST\none two three";
 constexpr const char* after = "TEST\nXYone two three";
 
@@ -640,18 +671,23 @@ private slots:
         QVERIFY(it.open());
         Answers answers;
         answers.press("Cancel");
-        QVERIFY(!it.window->close());
+        QVERIFY(!it.window->close()); // it asks later
+        QTRY_VERIFY(answers.areEmpty());
+        QTRY_VERIFY(isIdle(*it.window));
         QVERIFY(it.window->isVisible());
         QVERIFY(answers.said.constFirst().startsWith("Do you want to save the changes in “a.docx”?"));
 
         it.files.fate->badlyWritten = Error{ErrorCode::InvalidArgument, "a mistake", {}};
         answers.press("Save").press("Close"); // it stays if that fails
         QVERIFY(!it.window->close());
+        QTRY_VERIFY(answers.areEmpty());
+        QTRY_VERIFY(isIdle(*it.window));
+        QVERIFY(it.window->isVisible());
         QCOMPARE(it.content(), QByteArray(before));
 
         it.files.fate->badlyWritten.reset();
         answers.press("Save");
-        QVERIFY(it.window->close());
+        QVERIFY(closes(*it.window));
         QCOMPARE(it.content(), QByteArray(after));
         QVERIFY(answers.areDone());
     }
@@ -664,7 +700,7 @@ private slots:
                           .button(QMessageBox::Discard)
                           ->text()
                           .remove(QChar('&')));
-        QVERIFY(it.window->close());
+        QVERIFY(closes(*it.window));
         QCOMPARE(it.content(), QByteArray(before));
         QVERIFY(answers.areDone());
     }
@@ -676,9 +712,70 @@ private slots:
         use(*it.window, "save");
         QTimer::singleShot(50, this, [&] { it.files.fate->isHeld = false; });
         Answers none;
-        QVERIFY(it.window->close());
+        QVERIFY(closes(*it.window));
         QCOMPARE(it.content(), QByteArray(after));
         QVERIFY(none.areDone());
+    }
+
+    void quitDuringTheQuestionOfAWindowWaitsForTheAnswer() {
+        Edited it;
+        QVERIFY(it.open());
+        Answers answers;
+        const auto quitTwice = [&](const char* button) {
+            answers.then([button](QDialog& question) {
+                QVERIFY(!sendQuit());
+                QVERIFY(!sendQuit());
+                QVERIFY(question.isVisible());
+                clickOn(question, button);
+            });
+        };
+        quitTwice("Cancel");
+        QVERIFY(!quitsAfter([&] { it.window->close(); }, [&] { return answers.areEmpty(); }));
+        QVERIFY(it.window->isVisible());
+        QVERIFY(isModified(*it.window));
+
+        quitTwice("Save");
+        QVERIFY(quitsAfter([&] { it.window->close(); }));
+        QCOMPARE(it.content(), QByteArray(after));
+        QVERIFY(answers.areDone());
+    }
+
+    void quitDuringASaveWaitsForIt() {
+        Edited it;
+        QVERIFY(it.open());
+        it.files.fate->isHeld = true;
+        Answers none;
+        QVERIFY(quitsAfter([&] {
+            use(*it.window, "save");
+            QVERIFY(!sendQuit());
+            QTimer::singleShot(20, &it.start, [&] { // it waits now
+                QVERIFY(!sendQuit());
+                it.files.fate->isHeld = false;
+            });
+        }));
+        QCOMPARE(it.content(), QByteArray(after));
+        QVERIFY(none.areDone());
+    }
+
+    void quitEndsOnlyWhenAllWindowsHaveAgreed() {
+        Edited it;
+        QVERIFY(it.open());
+        MainWindow other(text({u"one two three"}), fakeTools(), it.files.tools());
+        QVERIFY(isReady(other));
+        other.session().file().path = it.files.put("b.docx", before);
+        type(other, "XY");
+        Answers answers;
+        answers.press("Save").press("Cancel");
+        QVERIFY(!quitsAfter([] { QVERIFY(!sendQuit()); }, [&] { return answers.areEmpty(); }));
+        QCOMPARE(MainWindow::all().size(), 1); // the other one is saved, whichever it was
+        QVERIFY(isModified(*MainWindow::all().constFirst()));
+        QVERIFY((it.content() == after) != (it.files.contentOf("b.docx") == after));
+
+        answers.press("Save");
+        QVERIFY(quitsAfter([] { QVERIFY(!sendQuit()); }));
+        QCOMPARE(it.content(), QByteArray(after));
+        QCOMPARE(it.files.contentOf("b.docx"), QByteArray(after));
+        QVERIFY(answers.areDone());
     }
 
     // ---- PDF and paper ----

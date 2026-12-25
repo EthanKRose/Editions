@@ -343,6 +343,10 @@ bool FileSaver::waitUntilIdle() {
     return !stop_.stop_requested();
 }
 
+bool FileSaver::hasToFinish() const {
+    return isBusy() || isAsking_ || (tools_.canSave() && session_.editor().isModified());
+}
+
 bool FileSaver::finish() {
     if (isAsking_ || !waitUntilIdle())
         return false;

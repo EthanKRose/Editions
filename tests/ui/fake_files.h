@@ -144,6 +144,16 @@ inline void closeOthers(const MainWindow* window = nullptr) {
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 }
 
+// The button with this text. False: there is none.
+inline bool clickOn(const QDialog& dialog, const QString& button) {
+    for (QAbstractButton* each : dialog.findChildren<QAbstractButton*>())
+        if (each->text().remove(QChar('&')) == button) {
+            each->click();
+            return true;
+        }
+    return false;
+}
+
 // Answers the dialogs that come up, in this order, whoever opens them. One that nobody expects is closed.
 class Answers : public QObject {
 public:
@@ -160,12 +170,8 @@ public:
     // Presses the button with this text.
     Answers& press(const QString& button) {
         return then([this, button](QDialog& dialog) {
-            for (QAbstractButton* each : dialog.findChildren<QAbstractButton*>())
-                if (each->text().remove(QChar('&')) == button) {
-                    each->click();
-                    return;
-                }
-            problems += "no button " + button;
+            if (!clickOn(dialog, button))
+                problems += "no button " + button;
         });
     }
     // Types the path into a dialog for files and accepts it.
@@ -178,6 +184,7 @@ public:
 
     QStringList said; // by the message boxes
     QStringList problems;
+    bool areEmpty() const { return waiting_.empty() && !QApplication::activeModalWidget(); }
     bool areDone() {
         if (!waiting_.empty())
             problems += "a dialog did not come";

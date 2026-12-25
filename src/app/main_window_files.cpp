@@ -18,10 +18,21 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 
+#include <algorithm>
 #include <chrono>
 #include <utility>
 
 namespace de {
+
+namespace {
+
+// Quit goes on when the window that asks now has closed.
+bool& isQuitWanted() {
+    static bool isWanted = false;
+    return isWanted;
+}
+
+} // namespace
 
 void MainWindow::connectFiles() {
     connect(actions_, &ActionRegistry::fileWanted, this, &MainWindow::act);
@@ -146,9 +157,45 @@ void MainWindow::act(FileAction what) {
 
 void MainWindow::closeEvent(QCloseEvent* event) {
     canvas_->endComposition();
-    event->setAccepted(saver_->finish());
-    if (event->isAccepted())
+    if (hasAgreedToClose_ || !saver_->hasToFinish()) {
         opener_->cancel();
+        return;
+    }
+    // It asks and waits later: Qt takes a window as closed that is still inside this event, and would let
+    // the app end around the question.
+    event->ignore();
+    if (!std::exchange(isClosing_, true))
+        QMetaObject::invokeMethod(this, &MainWindow::finishAndClose, Qt::QueuedConnection);
+}
+
+void MainWindow::finishAndClose() {
+    hasAgreedToClose_ = saver_->finish();
+    isClosing_ = false;
+    const bool goesOnToQuit = std::exchange(isQuitWanted(), false) && hasAgreedToClose_;
+    if (hasAgreedToClose_)
+        close();
+    hasAgreedToClose_ = false;
+    if (goesOnToQuit)
+        QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
+}
+
+bool MainWindow::canQuit() {
+    const QList<MainWindow*> windows = all();
+    if (std::ranges::any_of(windows, &MainWindow::isClosing_)) {
+        isQuitWanted() = true;
+        return false;
+    }
+    if (QApplication::activeModalWidget()) // it waits for an answer
+        return false;
+    for (MainWindow* each : windows) {
+        each->canvas_->endComposition(); // its text belongs to the document
+        if (each->saver_->hasToFinish()) {
+            isQuitWanted() = true;
+            each->close();
+            return false;
+        }
+    }
+    return true;
 }
 
 void MainWindow::changeEvent(QEvent* event) {
