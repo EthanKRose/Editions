@@ -85,6 +85,8 @@ public:
     // Whether state() is complete and its page numbers are those of its pages, or as close as they get: what
     // paper needs. When that comes about, layoutChanged() says so.
     bool isSettled() const { return isSettled_; }
+    // Whether the last try ended with layoutFailed(). showVersion() tries again.
+    bool hasFailed() const { return hasFailed_; }
     // The last version of which all pages were made. While state() is not complete, pages() behind it are
     // mostly those of this one.
     const LayoutState& lastComplete() const { return complete_; }
@@ -116,6 +118,7 @@ private:
     // `isAnother`: document, whose pages may not stand beside the old ones. `isSettled`: the page numbers are
     // those of the pages, or as close as they get; else that is looked at.
     void publish(bool isAnother = false, bool isSettled = false);
+    void fail();
     void startWorker();
     void takeResult();
     void work(const std::stop_token& stop);
@@ -128,6 +131,7 @@ private:
     std::unique_ptr<LayoutJob> job_; // goes on from state_; null if that is complete
     std::vector<Ref<PageLayout>> pages_;
     bool isSettled_ = false;
+    bool hasFailed_ = false;
     std::size_t visibleEnd_ = 1;
     QTimer delay_;
 

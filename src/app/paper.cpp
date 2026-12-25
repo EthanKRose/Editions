@@ -54,17 +54,28 @@ bool waitForPages(DocumentSession& session, QWidget* window) {
                                 1000); // by our own timer, as that of Qt needs a number of steps
     QTimer::singleShot(std::chrono::milliseconds{300}, &progress, &QWidget::show);
     QEventLoop loop;
-    bool hasFailed = false;
+    bool hasFailed = false, isSecondTry = false;
+    const auto tryAgain = [&] {
+        isSecondTry = true;
+        layout.showVersion(session.editor().document());
+    };
     QObject::connect(&layout, &LayoutController::layoutChanged, &loop, [&] {
         if (isReady())
             loop.quit();
     });
     QObject::connect(&layout, &LayoutController::layoutFailed, &loop, [&] {
+        if (!isSecondTry) {
+            tryAgain();
+            return;
+        }
         hasFailed = true;
         loop.quit();
     });
     QObject::connect(&progress, &QProgressDialog::canceled, &loop, &QEventLoop::quit);
-    loop.exec();
+    if (layout.hasFailed() || layout.state().document != session.editor().document())
+        tryAgain(); // else nothing would come
+    if (!hasFailed && !isReady())
+        loop.exec();
     progress.hide();
     if (hasFailed)
         QMessageBox::warning(

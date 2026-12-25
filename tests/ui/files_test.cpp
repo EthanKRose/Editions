@@ -20,13 +20,16 @@
 #include <QPageRanges>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QStatusBar>
 #include <QUrl>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <initializer_list>
+#include <new>
 #include <thread>
 
 using namespace de;
@@ -880,6 +883,42 @@ private slots:
         QVERIFY(waitForSave(window));
         QVERIFY(answers.areDone());
         QCOMPARE(files.contentOf("a.pdf"), QByteArray("old"));
+    }
+
+    void anExportAfterALayoutThatFailedTriesOnceMore() {
+        const FakeFiles files;
+        std::atomic<bool> isBroken = true;
+        LayoutTools tools = fakeTools();
+        const std::thread::id here = std::this_thread::get_id();
+        tools.makeShaper = [make = tools.makeShaper, here, &isBroken] {
+            if (isBroken && std::this_thread::get_id() != here)
+                throw std::bad_alloc();
+            return make();
+        };
+        MainWindow window(manyPages(400), tools, files.tools());
+        const QSignalSpy failures(&window.session().layout(), &LayoutController::layoutFailed);
+        window.show();
+        QTRY_COMPARE(failures.size(), 1);
+        Answers answers;
+        // Should it wait without an end.
+        QTimer::singleShot(patience / 2, &window, [&] {
+            for (auto* each : window.findChildren<QProgressDialog*>())
+                Q_EMIT each->canceled();
+        });
+        answers.choose(files.path("x.pdf")).press("OK");
+        use(window, "exportPdf");
+        QVERIFY(waitForSave(window));
+        QVERIFY(answers.areDone());
+        QVERIFY(answers.said.constLast().startsWith("Not all pages can be laid out"));
+        QCOMPARE(failures.size(), 2);
+        QVERIFY(files.names().isEmpty());
+
+        isBroken = false;
+        answers.choose(files.path("x.pdf"));
+        use(window, "exportPdf");
+        QVERIFY(waitForSave(window));
+        QVERIFY(answers.areDone());
+        QCOMPARE(files.names(), QStringList("x.pdf"));
     }
 
     void theExportSaysWhatThePdfDoesNotHave() {

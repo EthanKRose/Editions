@@ -80,6 +80,7 @@ void LayoutController::setDocument(Document document) {
 
 void LayoutController::layOut(const Document& document, bool isAnother) try {
     ++generation_; // whatever the worker does is out of date
+    hasFailed_ = false;
     const auto start = tools_.clock();
     auto [job, changed] = startJob(complete_, state_, document, nextDerivedData(document, state_), cache_);
     // New columns change a table from its first row on, but the caret is where the text is new.
@@ -99,7 +100,7 @@ void LayoutController::layOut(const Document& document, bool isAnother) try {
 } catch (...) {
     if (job_) // the pages of the version before
         delay_.start();
-    Q_EMIT layoutFailed();
+    fail();
 }
 
 void LayoutController::ensureLaidOut(const Position& position) {
@@ -133,11 +134,12 @@ void LayoutController::layOutUntil(const std::function<bool(const LayoutState&)>
 } catch (...) {
     job_.reset(); // left half done
     delay_.start();
-    Q_EMIT layoutFailed();
+    fail();
 }
 
 // Takes over what the job has done, and leaves the rest to the worker.
 void LayoutController::publish(bool isAnother, bool isSettled) {
+    hasFailed_ = false;
     if (job_)
         state_ = job_->state();
     if (state_.isComplete()) {
@@ -164,6 +166,11 @@ void LayoutController::publish(bool isAnother, bool isSettled) {
     Q_EMIT layoutChanged(first, last);
 }
 
+void LayoutController::fail() {
+    hasFailed_ = true;
+    Q_EMIT layoutFailed();
+}
+
 void LayoutController::startWorker() {
     {
         const std::scoped_lock lock(mutex_);
@@ -181,7 +188,7 @@ void LayoutController::takeResult() {
     if (!result || result->generation != generation_)
         return;
     if (!result->state) {
-        Q_EMIT layoutFailed();
+        fail();
         return;
     }
     // The pages that were done here stay the same objects, but for those with other page numbers.
