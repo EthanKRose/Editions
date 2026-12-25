@@ -651,6 +651,29 @@ TEST_CASE("only rejecting leaves out a header that a tracked new section has bro
             CHECK(s.headers() == u"h h");
         }
     }
+    SECTION("without tracking also where the end of the next section is marked as deleted") {
+        Session s(u"{a}S {^b}S {c}", u"Ann");
+        const Selection selection = s.editor->selection();
+        const StoryId head = s.edit(0);
+        s.editor->setTracking(false);
+        s.type(u"h");
+        Document document = s.document();
+        SectionProps last = *document.finalSection;
+        last.headerDefault = head;
+        document.finalSection = ref(last);
+        const Ref<RevisionInfo> bo = ref(RevisionInfo{u"Bo", "2026"});
+        const auto mark = [&](std::size_t index, const RevisionMarks& marks) {
+            document =
+                withBody(document, withParagraph(body(document), blockId(body(document).at(index)),
+                                                 [&](Paragraph& each) { each.mark.marks = ref(marks); }));
+        };
+        mark(0, {ChangeMark{bo, {}}, {}, {}});
+        mark(1, {{}, ChangeMark{bo, {}}, {}});
+        s.start(document, selection, {});
+        CHECK(s.headers() == u"h h h");
+        s.run(deleteSelection(s.editor->context(), DeleteUnit::GraphemeBefore));
+        CHECK(s.headers() == u"h h");
+    }
     SECTION("rejecting does not give it to a section that never showed it") {
         // In a list, which has to start with a paragraph, the new break comes before the deleted one.
         Session s(u"W({a[%} {b}S F({c]d} {e}))", u"Ann");

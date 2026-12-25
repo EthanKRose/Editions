@@ -12,4 +12,8 @@ namespace de::test::property {
 // Without revisions, it is the same but for the tracked changes.
 Document startDocument(std::uint32_t seed, bool hasRevisions = true);
 
+// The same with headers and footers of their own for some sections, some of them shared, and with more
+// section breaks that several authors have inserted or deleted.
+Document startDocumentWithSections(std::uint32_t seed);
+
 } // namespace de::test::property

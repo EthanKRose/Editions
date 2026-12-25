@@ -225,8 +225,9 @@ void Draft::keepHeaders(bool isRejecting) {
         next = isBehindNew ? next : number->second + 1;
         pass(wanted, *section.props, false);
 
-        // If the section goes when changes are accepted, only rejecting them can give back its text.
-        const bool isRestored = isRejecting || isEndDeleted(document_, section);
+        // With tracking on, a section that goes when changes are accepted counts as if they were rejected:
+        // only that can give back its text.
+        const bool isRestored = isRejecting || (rejectsOwnMark_ && isEndDeleted(document_, section));
         SectionProps props = *section.props;
         for (std::size_t i = 0; i < storyFields.size(); ++i) {
             std::optional<StoryId>& own = props.*storyFields.at(i);

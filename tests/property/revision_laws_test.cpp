@@ -43,17 +43,21 @@ constexpr std::uint32_t firstSeed = 20261222;
 constexpr std::uint32_t parts = 8;
 
 using Commands = std::vector<EditCommand>;
+using StartFor = std::function<Document(std::uint32_t seed)>;
 using CommandsFor = std::function<Commands(const Document& start)>;
 
+Document withRevisions(std::uint32_t seed) { return startDocument(seed, true); }
+Document withoutRevisions(std::uint32_t seed) { return startDocument(seed, false); }
+
 // Runs the sequences of one part; each has its own commands. Returns how often each command did anything.
-std::map<std::string, std::size_t> runSequences(std::uint32_t part, bool hasRevisions, bool isTracking,
+std::map<std::string, std::size_t> runSequences(std::uint32_t part, const StartFor& startFor, bool isTracking,
                                                 std::size_t length, const CommandsFor& commandsFor) {
     std::map<std::string, std::size_t> effects;
     const SeedRange seeds = chosenSeeds({firstSeed, firstSeed + DE_PROPERTY_SEQUENCES - 1});
     for (std::uint64_t next = std::uint64_t{seeds.first} + part; next <= seeds.second; next += parts) {
         const auto seed = static_cast<std::uint32_t>(next);
         INFO("seed " << seed); // also printed when an assertion or a sanitizer stops the program
-        const Document start = startDocument(seed, hasRevisions);
+        const Document start = startFor(seed);
         RandomEdits edits(seed, commandsFor(start));
         Editor editor(start, edits.clock(), edits.wallClock());
         editor.setTracking(isTracking);
@@ -1014,7 +1018,7 @@ TEST_CASE("the accept law allows a new name when cells are pasted at a caret ove
 
 TEMPLATE_TEST_CASE_SIG("rejecting all tracked edits gives the document from before", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
-    const auto effects = runSequences(part, false, true, 40, [](const Document& start) {
+    const auto effects = runSequences(part, withoutRevisions, true, 40, [](const Document& start) {
         static constexpr std::array<std::string_view, 10> notTracked{
             "table width",    "column widths",  "edit a header",  "link a header",   "even pages",
             "create a style", "change a style", "delete a style", "resize an image", "describe an image"};
@@ -1033,7 +1037,7 @@ TEMPLATE_TEST_CASE_SIG("rejecting all tracked edits gives the document from befo
 
 TEMPLATE_TEST_CASE_SIG("accepting a tracked edit gives what it does without tracking", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
-    runSequences(part, false, false, 20, [](const Document& /*start*/) {
+    runSequences(part, withoutRevisions, false, 20, [](const Document& /*start*/) {
         Commands result;
         // The law does not hold for "input method beside a selection", which is a known problem: the text can
         // come into another paragraph or look differently, because only one of the two edits has already
@@ -1048,7 +1052,7 @@ TEMPLATE_TEST_CASE_SIG("accepting a tracked edit gives what it does without trac
 
 TEMPLATE_TEST_CASE_SIG("resolving in parts ends without revisions and takes only what is meant", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
-    const auto effects = runSequences(part, true, true, 30, [](const Document& /*start*/) {
+    const auto effects = runSequences(part, withRevisions, true, 30, [](const Document& /*start*/) {
         Commands result = editCommands();
         result.push_back({"insert marked blocks", 12, [](Session& session, const Choices& choices) {
                               MarkedBlocks(session, choices).insert();
@@ -1067,7 +1071,7 @@ TEMPLATE_TEST_CASE_SIG("resolving in parts ends without revisions and takes only
 
 TEMPLATE_TEST_CASE_SIG("an anchor stays in its cell or container while that is there", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
-    const auto effects = runSequences(part, true, false, 40, [](const Document& /*start*/) {
+    const auto effects = runSequences(part, withRevisions, false, 40, [](const Document& /*start*/) {
         Commands result = editsWithout({"undo", "redo"}); // these put back what was
         result.push_back({"insert marked blocks", 25, [](Session& session, const Choices& choices) {
                               MarkedBlocks(session, choices).insert();
@@ -1089,9 +1093,13 @@ TEMPLATE_TEST_CASE_SIG("an anchor stays in its cell or container while that is t
         CHECK(effects.contains(command));
 }
 
+// Also in a document from a file that has tracked section breaks, with tracking off.
 TEMPLATE_TEST_CASE_SIG("random edits leave the headers of the text that they do not touch", "",
-                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
-    const auto effects = runSequences(part, true, true, 40, [](const Document& /*start*/) {
+                       ((std::uint32_t part, bool hasTrackedBreaks), part, hasTrackedBreaks), (0, false),
+                       (1, false), (2, false), (3, false), (4, false), (5, false), (6, false), (7, false),
+                       (0, true), (1, true), (2, true), (3, true), (4, true), (5, true), (6, true),
+                       (7, true)) {
+    const auto commandsFor = [](const Document& /*start*/) {
         static constexpr std::array<std::string_view, 3> settingHeaders{"edit a header", "link a header",
                                                                         "format sections"};
         Commands result = editCommands();
@@ -1104,7 +1112,10 @@ TEMPLATE_TEST_CASE_SIG("random edits leave the headers of the text that they do 
             else
                 command.weight = 8; // else there are few that could change
         return result;
-    });
+    };
+    const auto effects = hasTrackedBreaks
+                             ? runSequences(part, startDocumentWithSections, false, 20, commandsFor)
+                             : runSequences(part, withRevisions, true, 40, commandsFor);
     for (const char* command : {"section break", "paste", "accept all"})
         CHECK(effects.contains(command));
 }

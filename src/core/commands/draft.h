@@ -51,9 +51,12 @@ public:
     // them itself. A new section in the place of those shows what they did. Headers of the sections that went
     // are removed if nothing names them any more. finish() does this too. In sections.cpp.
     // Rejecting changes gives back what was there before: what only a tracked insertion that went has named
-    // the others take only if no section names it, which would lose it. The same holds for a section of which
-    // the end is marked as deleted, since only rejecting can give back what is in it.
+    // the others take only if no section names it, which would lose it. The same holds after
+    // rejectsOwnMark() for a section of which the end is marked as deleted, since only rejecting can give
+    // back what is in it.
     void keepHeaders(bool isRejecting = false);
+    // Says that a tracked deletion takes back an insertion of its author.
+    void rejectsOwnMark() { rejectsOwnMark_ = true; }
 
     // For an edit that puts new sections into the document `before`: the text around them shows the headers
     // and footers that it did. The section behind them, number `behind` of `before`, is not changed. So the
@@ -72,6 +75,7 @@ private:
     // For paragraphs that end another section now the one that did before; nothing if none did.
     std::unordered_map<BlockId, std::optional<BlockId>> sectionEnds_;
     bool losesSection_ = false;
+    bool rejectsOwnMark_ = false;
     std::vector<Step> steps_;
     bool touchesMarkers_ = false;
 };

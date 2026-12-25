@@ -432,7 +432,7 @@ The author name is a setting. **(P)** It is asked for when tracking or commentin
 
 **Not tracked:** widths of tables and columns, which headers and footers a section has, whether even pages have their own, styles, and the size and alternative text of pictures. Rejecting the changes of a section keeps its headers and footers.
 
-**When two sections become one,** by deletion, accepting or rejecting, the one that stays names the headers and footers it showed before, its own or inherited. One exception: if only a tracked inserted break named a header and that break goes, the header is kept only if no other section names it; this holds when rejecting, and for a section whose own end is marked as deleted. A story that no section names goes. Commands for a caret in a header that several sections show need the number of the section on that page.
+**When two sections become one,** by deletion, accepting or rejecting, the one that stays names the headers and footers it showed before, its own or inherited. One exception: if only a tracked inserted break named a header and that break goes, the header is kept only if no other section names it; this holds when rejecting, and, when a tracked deletion takes back an insertion of its own author, for a section whose own end is marked as deleted. A story that no section names goes. Commands for a caret in a header that several sections show need the number of the section on that page.
 
 ### 6.5 Accept and reject
 

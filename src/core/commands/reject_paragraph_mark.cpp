@@ -67,6 +67,7 @@ void rejectParagraphMark(Draft& draft, BlockId id) {
     const Ref<Paragraph> paragraph = findParagraph(draft.document(), id);
     if (!path || !paragraph)
         return;
+    draft.rejectsOwnMark();
     const BlockList& siblings = *path->siblings();
     const std::size_t index = path->levels.front().index + 1;
     const auto* next = index < siblings.size() ? std::get_if<Ref<Paragraph>>(&siblings.at(index)) : nullptr;

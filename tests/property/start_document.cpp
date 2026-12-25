@@ -1,12 +1,17 @@
 #include "property/start_document.h"
 
+#include "core/commands/sections.h"
+#include "core/edit/block_path.h"
 #include "core/edit/step.h"
 #include "core/text/legal_text.h"
 #include "support/random_anchors.h"
 #include "support/random_documents.h"
+#include "support/revision_model.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -102,6 +107,35 @@ public:
             }
             return list;
         });
+    }
+
+    // Breaks sections at more paragraphs of the body, tracks half of the breaks, and gives each section some
+    // headers and footers of these, in order of parts.
+    void decorateSections(Document& document, const std::array<StoryId, 6>& stories) {
+        const auto decorated = [&](SectionProps props) {
+            const std::array fields{&SectionProps::headerDefault, &SectionProps::headerFirst,
+                                    &SectionProps::footerDefault};
+            for (std::size_t i = 0; i < fields.size(); ++i)
+                if (const std::size_t kind = pick(4); kind < 2)
+                    props.*fields.at(i) = stories.at(i * 2 + kind);
+            return ref(std::move(props));
+        };
+        for (const auto& [id, old] : paragraphsOf(document)) {
+            const std::optional<BlockPath> path = findNode(document, id);
+            const bool mayBreak = path && path->story->kind == StoryKind::Body &&
+                                  std::ranges::none_of(path->levels, [](const BlockPath::Level& level) {
+                                      return std::holds_alternative<Ref<Cell>>(level.node) ||
+                                             std::holds_alternative<Ref<FieldBlock>>(level.node);
+                                  });
+            const Ref<SectionProps>& own = old->mark.sectionBreak;
+            if (!own && (!mayBreak || pick(2) == 0))
+                continue;
+            document = withBody(document, withParagraph(body(document), id, [&](Paragraph& paragraph) {
+                                    paragraph.mark.sectionBreak = decorated(own ? *own : SectionProps{});
+                                    paragraph.mark.marks = pick(2) == 0 ? marks() : nullptr;
+                                }));
+        }
+        document.finalSection = decorated(*document.finalSection);
     }
 
     Ref<AnchorPayload> control() const { return ref(AnchorPayload{{}, xml_, {}}); }
@@ -394,6 +428,28 @@ Document startDocument(std::uint32_t seed, bool hasRevisions) {
     for (std::size_t count = 5 + decorator.pick(15); count > 0; --count)
         if (!applyStep(result, anchors.next(result)))
             throw std::logic_error("startDocument: an anchor does not fit");
+    return result;
+}
+
+Document startDocumentWithSections(std::uint32_t seed) {
+    Document result = startDocument(seed);
+    std::array<StoryId, 6> stories; // two for each of three parts, the last of which is a footer
+    for (std::size_t i = 0; i < stories.size(); ++i) {
+        stories.at(i) = {900'000 + i};
+        Paragraph paragraph = p(std::u16string(1, static_cast<char16_t>(u'A' + i)));
+        paragraph.id = {900'000 + i};
+        result = withStory(
+            std::move(result),
+            {stories.at(i), i < 4 ? StoryKind::Header : StoryKind::Footer, blocks(std::move(paragraph)), {}});
+    }
+    Decorator(seed).decorateSections(result, stories);
+    // Nobody may see a story that no section names.
+    for (const StoryId story : stories)
+        if (std::ranges::none_of(sectionsOf(result), [story](const SectionEnd& section) {
+                return revision_model::Model::names(*section.props, story);
+            }))
+            if (!applyStep(result, SetPart{RemoveStory{story}}))
+                throw std::logic_error("startDocumentWithSections: a story does not go");
     return result;
 }
 

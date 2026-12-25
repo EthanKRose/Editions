@@ -119,4 +119,5 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-24 | Our own ZIP writer, about 60 lines | The one of miniz goes back in the file, which a `ByteSink` cannot |
 | 2026-12-24 | miniz reads a file through a function of ours | Its own reading from memory has undefined behaviour on damaged files |
 | 2026-12-24 | An XML part holds at most 5 million nodes, attributes included, not 10 million elements | A tiny file could take 2.5 GB. Now about 0.5 GB by estimate, and real files reach the 128 MB of a part first |
+| 2026-12-24 | With tracking off, and when changes are accepted, a section always keeps the header it showed. Narrows the decision of 2026-12-23 to tracked deletions | Files with tracked changes can be opened from M4 on, and an ordinary Backspace lost a header. Only a tracked deletion must stay exact for rejecting. Accepting some changes and rejecting the rest can therefore keep a header that rejecting all gives up |
 | 2026-12-24 | The thread check leaves out what QtCore copies itself (`tests/tsan.supp`) | Qt is not built for it, so it reports Qt's locked event queue |
