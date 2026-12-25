@@ -11,6 +11,7 @@
 
 #include <QAccessible>
 #include <QCheckBox>
+#include <QDateTime>
 #include <QDropEvent>
 #include <QElapsedTimer>
 #include <QFileDialog>
@@ -22,6 +23,7 @@
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStatusBar>
+#include <QTimeZone>
 #include <QUrl>
 
 #include <algorithm>
@@ -315,6 +317,38 @@ private slots:
         QVERIFY(window.isVisible());
         QCOMPARE(MainWindow::all().size(), 1);
         QVERIFY(name.isEmpty() || files.contentOf(name) == content);
+    }
+
+    void aFileThatChangesWhileItOpensIsReadAgain() {
+        Edited it;
+        std::atomic<int> reads = 0;
+        const auto change = [&] { // as long as before
+            QFile file(it.path);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QCOMPARE(file.write("TEST\nnew"), 8);
+            QVERIFY(file.setFileTime(QDateTime::fromMSecsSinceEpoch(1'000'000 * ++reads, QTimeZone::UTC),
+                                     QFileDevice::FileModificationTime));
+        };
+        it.files.fate->afterReading = [&] {
+            if (reads < 2)
+                change();
+        };
+        QVERIFY(it.open());
+        QCOMPARE(textOf(*it.window), u"XYnew two three");
+        Answers answers;
+        use(*it.window, "save"); // without a question
+        QVERIFY(waitForSave(*it.window));
+        QCOMPARE(it.content(), QByteArray("TEST\nXYnew two three"));
+
+        it.path = it.files.put("b.docx", before);
+        reads = 0;
+        it.files.fate->afterReading = change;
+        answers.press("OK");
+        it.window->open(it.path, true);
+        QTRY_COMPARE(answers.said.size(), 1);
+        QVERIFY(answers.areDone());
+        QVERIFY(answers.said.constFirst().contains("another program keeps changing it"));
+        QCOMPARE(reads.load(), 3);
     }
 
     void recentFilesAreInTheMenu() {

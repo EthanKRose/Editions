@@ -10,27 +10,36 @@ namespace de {
 
 namespace {
 
+Result<OpenedFile> readOnce(const FileTools& tools, const QString& path, FileSource& source,
+                            const CancelToken& cancel) {
+    const auto format = recognizeFormat(source, QFileInfo(path).suffix().toStdString());
+    if (!format)
+        return format.error();
+    // An unknown one goes to the reader for text, which says that there is none yet.
+    auto content = tools.import(format.value().value_or(FileFormat::Text), source, tools.limits, cancel);
+    if (!content)
+        return content.error();
+    auto stamp = source.stamp(cancel);
+    if (!stamp)
+        return stamp.error();
+    return OpenedFile{path, std::move(content).value(), std::move(stamp).value()};
+}
+
 Result<OpenedFile> readFile(const FileTools& tools, const QString& path, bool isChosen,
                             const CancelToken& cancel) {
     if (!isChosen && leadsToShare(path))
         return Error{ErrorCode::InvalidArgument,
                      "it is on a network share; open it with the menu File instead of dropping it",
                      {}};
-    auto source = FileSource::open(path, tools.limits.docxFile);
-    if (!source)
-        return source.error();
-    const auto format = recognizeFormat(*source.value(), QFileInfo(path).suffix().toStdString());
-    if (!format)
-        return format.error();
-    // An unknown one goes to the reader for text, which says that there is none yet.
-    auto content =
-        tools.import(format.value().value_or(FileFormat::Text), *source.value(), tools.limits, cancel);
-    if (!content)
-        return content.error();
-    auto stamp = source.value()->stamp(cancel);
-    if (!stamp)
-        return stamp.error();
-    return OpenedFile{path, std::move(content).value(), std::move(stamp).value()};
+    for (int i = 0; i < 3; ++i) {
+        const auto source = FileSource::open(path, tools.limits.docxFile);
+        if (!source)
+            return source.error();
+        auto file = readOnce(tools, path, *source.value(), cancel);
+        if (cancel.stop_requested() || !source.value()->hasChanged())
+            return file; // else also an error may come from the change
+    }
+    return Error{ErrorCode::InvalidArgument, "another program keeps changing it", {}};
 }
 
 // None: the memory did not suffice even for an error.

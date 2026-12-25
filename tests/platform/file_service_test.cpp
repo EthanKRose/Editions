@@ -147,6 +147,24 @@ TEST_CASE("files: a file is read in any order, and its stamp is of all of it") {
     CHECK(std::optional(stamp) == place.known);
 }
 
+TEST_CASE("files: a file that changes after it was opened is noticed") {
+    const Place place;
+    const auto source = FileSource::open(place.target, plenty);
+    REQUIRE(source.ok());
+    CHECK_FALSE(source.value()->hasChanged());
+    SECTION("the length") { put(place.target, "longer than the old content"); }
+    SECTION("only the time") {
+        QFile file(place.target);
+        REQUIRE(file.open(QIODevice::ReadWrite));
+        REQUIRE(file.setFileTime(QFileInfo(place.target).lastModified().addSecs(60),
+                                 QFileDevice::FileModificationTime));
+    }
+#ifdef Q_OS_UNIX // Windows keeps the name of an open file
+    SECTION("it is gone") { REQUIRE(QFile::remove(place.target)); }
+#endif
+    CHECK(source.value()->hasChanged());
+}
+
 TEST_CASE("files: what cannot be read says why") {
     const Place place;
     const auto messageOf = [](const QString& path, std::uint64_t most) {

@@ -65,6 +65,8 @@ Result<std::optional<FileStamp>> otherStamp(const QString& target, const FileSta
     auto now = source.value()->stamp(cancel);
     if (!now)
         return now.error();
+    if (source.value()->hasChanged())
+        return failed("another program is changing it");
     if (now.value().hash == known.hash)
         return std::optional<FileStamp>();
     return std::optional(std::move(now).value());
@@ -81,13 +83,14 @@ Result<std::unique_ptr<FileSource>> FileSource::open(const QString& path, std::u
     if (!info.isFile()) // opening a pipe would wait
         return failed("it is not a file");
     std::unique_ptr<FileSource> result(new FileSource(path, mostBytes));
+    result->modified_ = changeTime(path); // before it is opened, so that no change is missed
     if (!result->file_.open(QIODevice::ReadOnly | QIODevice::Unbuffered))
         return failed(info.isReadable() ? "the file cannot be read"
                                         : "Editions is not allowed to read the file",
                       result->file_.errorString());
-    if (static_cast<std::uint64_t>(result->file_.size()) > mostBytes)
+    result->size_ = static_cast<std::uint64_t>(result->file_.size());
+    if (result->size_ > mostBytes)
         return tooLarge("the file", mostBytes);
-    result->modified_ = changeTime(path);
     return result;
 }
 
@@ -121,6 +124,12 @@ Result<FileStamp> FileSource::stamp(const CancelToken& cancel) {
         if (length.value() == 0)
             return FileStamp{hashed_, modified_, hash_.result()};
     }
+}
+
+bool FileSource::hasChanged() const {
+    const QFileInfo now(file_.fileName());
+    return !now.exists() || static_cast<std::uint64_t>(now.size()) != size_ ||
+           changeTime(file_.fileName()) != modified_;
 }
 
 // ---- Writing ----

@@ -42,6 +42,7 @@ struct FileFate {
     std::atomic<bool> hasBegun = false;
     LossReport report;                          // of either
     bool isPartial = false, isTemplate = false; // of the reader
+    std::function<void()> afterReading;         // by the reader, on its worker
     std::optional<Error> failure, badlyWritten; // of the writer, and of the check after it
 };
 
@@ -79,6 +80,8 @@ public:
             const auto bytes = readAll(source, limits.docxFile, cancel);
             if (!bytes)
                 return bytes.error();
+            if (chosen->afterReading)
+                chosen->afterReading();
             const QString all = QString::fromUtf8(reinterpret_cast<const char*>(bytes.value().data()),
                                                   static_cast<qsizetype>(bytes.value().size()));
             if (!all.startsWith("TEST"))

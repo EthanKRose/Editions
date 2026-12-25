@@ -40,12 +40,16 @@ public:
     Result<std::size_t> read(std::uint64_t offset, std::span<std::byte> into) override;
     // Of what was read. Reads what nobody has read yet.
     Result<FileStamp> stamp(const CancelToken& cancel);
+    // Whether there is another file or content in this place since it was opened: then what was read may be
+    // of both, and no stamp fits it.
+    bool hasChanged() const;
 
 private:
     FileSource(const QString& path, std::uint64_t mostBytes) : file_(path), most_(mostBytes) {}
 
     QFile file_;
     std::uint64_t most_;
+    std::uint64_t size_ = 0; // both as it was opened
     std::int64_t modified_ = 0;
     std::uint64_t hashed_ = 0; // so many bytes from the beginning are in hash_
     QCryptographicHash hash_{QCryptographicHash::Sha256};
