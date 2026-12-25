@@ -134,3 +134,6 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-24 | One budget for all that the reader makes for kept content | One long name in a file can belong to any number of things: a few KB took all memory |
 | 2026-12-24 | The form of a field is decided before the story is read; one with changes inside becomes markers | It depends on how the field ends, and a `Field` has one mark |
 | 2026-12-24 | Widow control is on if nothing sets it | So says the format, and Word writes nothing |
+| 2026-12-25 | The time and the last author of a file come from the caller of the writer | The same input gives the same file |
+| 2026-12-25 | Every object but a page or column break gets a run of its own | LibreOffice takes a note reference that shares a run with text for a custom mark |
+| 2026-12-25 | A picture is matched with an original part by size and CRC; PNG and JPEG are not packed again | Unchanged pictures keep part, name and bytes. Packing 100 pages with photos took 2.1 s, now 0.33 s |

@@ -204,7 +204,7 @@ class FieldValues {                       // derived, immutable, replaced as a w
 | Not a contents field, plain-text instruction, no form data (`w:ffData`), within one paragraph | `Field` |
 | Contents field with a plain-text instruction whose begin is the first content of its first paragraph and whose end is the last content of its last paragraph, all under one parent, and that satisfies 4.3 | `FieldBlock` |
 | The same, but the end marker stands alone in the next paragraph | `FieldBlock` without that paragraph, which stays after the block as an empty paragraph with any section break it has |
-| No visible result (for example `FORMCHECKBOX`) | One `OpaqueInline` holding the whole field |
+| No visible result (for example `FORMCHECKBOX`) | One `OpaqueInline` holding the whole field, its runs in `<w:kept>`, an element of ours that is never written |
 | Everything else: nested fields in the instruction, form data, other fields across paragraphs, contents fields that share a paragraph with other text | Paired `OpaqueInline` markers: begin, separate, end |
 
 - The begin marker stores everything from begin up to separate, nested fields included. The result between the markers is ordinary editable content. Such a field is never updated by us, and "Update contents" is not offered for it.
@@ -703,14 +703,14 @@ The report comes from the real write, so it cannot disagree with it. The save se
 
 | Part | On save |
 |---|---|
-| `document`, headers, footers, `footnotes`, `comments` and its companion parts, `numbering`, `styles` | Written from the model, unknown pieces included |
-| `settings` | Original XML with only the settings we own changed (tracking, odd and even headers, note settings) |
+| `document`, headers, footers, `footnotes`, `comments` and its companion parts, `numbering`, `styles` | Written from the model, unknown pieces included. A damaged original stays, unless the document has content for the part (`Lost`) |
+| `settings` | Original bytes, unless one of the settings we own changed (tracking, odd and even headers, note settings): then only that |
 | `docProps/core` | Original, with modified date and last author changed. `docProps/app` unchanged |
 | Media | Original bytes for unchanged images; new parts for new images; unreferenced images dropped |
 | Everything else (theme, fonts, custom XML, charts, embedded files, endnotes, glossary) | Copied byte for byte, with its relationships |
 | Digital signatures | Removed, because any change breaks them. Reported as `Lost` |
 
-Style IDs, numbering IDs, note IDs and comment IDs from the file are kept, and relationship IDs where the content stays in its part (8.4). New ones get unused values. `w:rsid*`, `w14:paraId`, `w14:textId`, `w:lastRenderedPageBreak`, `w:proofErr`, the `w:id` of changes and ranges, and the ranges of replies to comments are dropped without a report. The `w14:paraId` of the last paragraph of a comment is kept in `docxParagraphId`. Drawing and content control IDs are renumbered when duplicated.
+Style IDs, numbering IDs, note IDs and comment IDs from the file are kept, and relationship IDs where the content stays in its part (8.4). New ones get unused values. `w:rsid*`, `w14:paraId`, `w14:textId`, `w:lastRenderedPageBreak`, `w:proofErr` and the `w:id` of changes and ranges are dropped without a report. The look of runs that show nothing, such as those with the code of a field or the mark of a note, is not reported. The `w14:paraId` of the last paragraph of a comment is kept in `docxParagraphId`. Drawing and content control IDs are renumbered when duplicated.
 
 Not opened, with a clear message: encrypted files and `.doc` (both start with the OLE signature), `.docm`, and Strict Open XML. **(P)** Macros are out of scope, and Strict uses other namespaces throughout, so opaque content would be mixed. Files with a DOCTYPE are rejected. Templates (`.dotx`) open.
 
@@ -736,7 +736,7 @@ A package is unpacked once when it is opened, to check every CRC and the limits 
 | `w:ins` containing `w:del` | both marks on the run |
 | `w:pPr/w:rPr/w:ins`, `w:del` | marks on the paragraph mark |
 | `w:rPrChange`, `w:pPrChange` | `marks.formatted`, `Paragraph.propsChange`; unknown old properties kept |
-| `w:trPr/w:ins`, `w:del`; `w:tcPr/w:cellIns`, `w:cellDel` | `Row.marks`; `Cell.marks` |
+| `w:trPr/w:ins`, `w:del`; `w:tcPr/w:cellIns`, `w:cellDel` | `Row.marks`; `Cell.marks`. The schema has a place for one mark of a cell: of both, the deletion is written (`Approximated`) |
 | `w:tblPrChange`, `w:trPrChange`, `w:tcPrChange`, `w:sectPrChange` | `propsChange` on the owner (inside `SectionProps` for sections) |
 | `w:moveFrom`, `w:moveTo`, with range markers paired by `w:name` | `deleted` and `inserted` with a shared `MoveId`. The exporter writes new range markers around each contiguous half |
 | `w:cellMerge`, `w:numberingChange`, `w:tblGridChange` | unknown property, kept |
@@ -792,7 +792,7 @@ A property that is kept but makes the document look different (`w:framePr`, page
 | Path in `UnknownProps` | Meaning |
 |---|---|
 | Attribute, `""` | On the element of the owner itself |
-| Attribute, `w:pBdr/w:top` or `w:tabs/w:tab[2]` | On that child; counted from 1 where names may repeat |
+| Attribute, `w:pBdr/w:top` or `w:tabs/w:tab[2 of 3]` | On that child; position and number where names may repeat, and written only while there are as many |
 | Element | A child of the owner's element; deeper content comes in its known parents, to be merged into them |
 | Attribute that the model also has a value for | Written only while the reader would still make the model's value from it |
 
@@ -837,6 +837,7 @@ All are constants in one `Limits` struct (which contains core's `DocumentLimits`
 | Relationships per package | 20,000 |
 | Field nesting; style chain depth | 32; 64 |
 | Blocks in all stories (paragraphs, tables, rows, cells, wrappers, opaque blocks) | 1 million |
+| Runs, breaks, objects and marks of changes in all stories | 5 million |
 | What the reader copies or makes for kept content | 256 MB |
 | Table columns | 1,024 |
 | RTF group depth | 256 |
@@ -854,7 +855,7 @@ All are constants in one `Limits` struct (which contains core's `DocumentLimits`
 
 1. Take a save snapshot (5.3).
 2. Export it into **our own** temporary file in the app data folder.
-3. For docx, verify the temporary file: check the ZIP directory and every CRC; scan each XML part we wrote for characters and character references that XML 1.0 forbids; check that every `r:*` attribute in those parts resolves to a relationship of the expected type, except references that were broken on import; run our importer. It must succeed with the same block count and text hash. **(P)** This costs about the time of an open, on the I/O worker, and catches writer bugs before they reach the user's file.
+3. For docx, verify the temporary file: check the ZIP directory and every CRC; scan each XML part we wrote for characters and character references that XML 1.0 forbids; check that every `r:*` attribute in those parts resolves to a relationship of the expected type, except references that were broken on import; text inside fields is not compared, since a save updates it; run our importer. It must succeed with the same block count and text hash. **(P)** This costs about the time of an open, on the I/O worker, and catches writer bugs before they reach the user's file.
 4. If the report has a `Lost` item the user has not accepted for this document, ask: Save, Save a copy, Cancel.
 5. Stream the verified bytes into a `QSaveFile` for the target, with direct-write fallback off, and compare the hash of what was written with the verified one.
 6. If the target changed on disk since it was opened or last saved (size, time, then hash), ask before replacing it.

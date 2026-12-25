@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, is finished and tagged `m3`. Next is M4, files, planned in `docs/plans/M4.md`.
-**Current task:** M4.2, reading `.docx`, second part. Done: M4.1 packages and limits; the first part of M4.2; PDF export, printing, opening files. Saving is built (M4.5) and hidden until M4.3 can write.
+**Current task:** M4.6, autosave and recovery. Done: M4.1 to M4.3, M4.5 and M4.7: the app opens, saves, exports PDF and prints. No real Word has opened a file of ours yet (MANUAL_CHECKS).
 **Last verified commit:** 539fc71 (CI run 51695337529, all seven jobs)
-**Next action:** M4.2 on the branch `m4-files`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`.
+**Next action:** the review of the writer, then M4.6 on the branch `m4-files`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`.
 
 ## M3: everyday formatting
 
@@ -12,7 +12,7 @@
 - [x] M3.8 Tables, M3.9 headers and page setup in the window
 - [x] M3.10 Close M3
 
-**What works now:** fonts, colours, styles, lists, borders and shading, pictures, tables, headers, footers, page numbers, page setup, find and replace, each with undo. The app still cannot open or save.
+**What works now:** fonts, colours, styles, lists, borders and shading, pictures, tables, headers, footers, page numbers, page setup, find and replace, each with undo; opening and saving `.docx`, PDF, printing.
 
 **How to try it:** `cmake --workflow --preset release`, then `open build/release/Editions.app`.
 
