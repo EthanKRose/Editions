@@ -710,7 +710,7 @@ The report comes from the real write, so it cannot disagree with it. The save se
 | Everything else (theme, fonts, custom XML, charts, embedded files, endnotes, glossary) | Copied byte for byte, with its relationships |
 | Digital signatures | Removed, because any change breaks them. Reported as `Lost` |
 
-Style IDs, numbering IDs, note IDs and comment IDs from the file are kept, and relationship IDs where the content stays in its part (8.4). New ones get unused values. `w:rsid*` attributes and `w:lastRenderedPageBreak` are dropped without a report. Drawing and content control IDs are renumbered when duplicated.
+Style IDs, numbering IDs, note IDs and comment IDs from the file are kept, and relationship IDs where the content stays in its part (8.4). New ones get unused values. `w:rsid*`, `w14:paraId`, `w14:textId`, `w:lastRenderedPageBreak`, `w:proofErr`, the `w:id` of changes and ranges, and the ranges of replies to comments are dropped without a report. The `w14:paraId` of the last paragraph of a comment is kept in `docxParagraphId`. Drawing and content control IDs are renumbered when duplicated.
 
 Not opened, with a clear message: encrypted files and `.doc` (both start with the OLE signature), `.docm`, and Strict Open XML. **(P)** Macros are out of scope, and Strict uses other namespaces throughout, so opaque content would be mixed. Files with a DOCTYPE are rejected. Templates (`.dotx`) open.
 
@@ -754,6 +754,15 @@ A package is unpacked once when it is opened, to check every CRC and the limits 
 | `w:pStyle`, `w:rStyle` or `w:tblStyle` naming an unknown style | Default style; the ID is kept and written back |
 | Two styles with one ID | The first is kept |
 | Note reference without a note; comment range without a comment | An empty note; the range is dropped |
+| A row without cells; `w:hMerge`; a table without rows | Left out; the cells become one with a span; an opaque block |
+| A circle of `w:basedOn` or of replies | Cut at one place |
+| Two elements, IDs or relationships with one name where one is allowed | The first counts |
+| A number out of range; a value that we do not have | Brought into the range; shown as the nearest one and kept |
+| A range that starts or ends in the result of a field | Moved to its edge |
+| `w:moveTo` without a range; `w:ins` in `w:ins` | An insertion; the outer one counts |
+| Replies to replies | One level |
+
+`w:date` is the local time as Word writes it; `w16du:dateUtc` wins if it is there. Widow control is on if nothing sets it. A field with one change around all of it is a `Field` with that mark; with changes, wrappers, links or notes inside it becomes markers.
 
 An element that no rule of this section consumed is reported as `Lost`, so a gap in the importer cannot stay silent.
 
@@ -777,6 +786,15 @@ struct OpaqueXml { std::string xml; std::vector<NamespaceBinding> namespaces;
 ```
 
 Relationship IDs belong to one part, so an ID alone means nothing after content moves from the body to a header. For each `r:*` attribute the writer looks for the same relationship (type, target, mode) in the part it is writing, adds it if missing, and rewrites the attribute. This also applies to the original drawing of an `Image`. A reference that was already broken in the opened file is kept as it was. The writer keeps the root's original namespace declarations and `mc:Ignorable`.
+
+A property that is kept but makes the document look different (`w:framePr`, page borders, a turned picture) is reported as `NotShown`. `mc:AlternateContent` around a property is read from its Fallback by the same rules and kept inside the known child.
+
+| Path in `UnknownProps` | Meaning |
+|---|---|
+| Attribute, `""` | On the element of the owner itself |
+| Attribute, `w:pBdr/w:top` or `w:tabs/w:tab[2]` | On that child; counted from 1 where names may repeat |
+| Element | A child of the owner's element; deeper content comes in its known parents, to be merged into them |
+| Attribute that the model also has a value for | Written only while the reader would still make the model's value from it |
 
 An opaque item is drawn as a grey box with its label and size when known, or its fallback picture when that is PNG or JPEG. It can be selected, copied within the document, and deleted, not edited.
 
@@ -818,6 +836,8 @@ All are constants in one `Limits` struct (which contains core's `DocumentLimits`
 | Block nesting (tables, wrappers) | 32 |
 | Relationships per package | 20,000 |
 | Field nesting; style chain depth | 32; 64 |
+| Blocks in all stories (paragraphs, tables, rows, cells, wrappers, opaque blocks) | 1 million |
+| What the reader copies or makes for kept content | 256 MB |
 | Table columns | 1,024 |
 | RTF group depth | 256 |
 | Image dimensions for decoding | 100 megapixels, checked from the header first |

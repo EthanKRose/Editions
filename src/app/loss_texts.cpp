@@ -31,6 +31,8 @@ QString nameOf(LossCode code) {
         return ListDialog::tr("Something that the file refers to and does not have");
     case LossCode::LinkedPicture:
         return ListDialog::tr("A picture that is not in the file");
+    case LossCode::NotShown:
+        return ListDialog::tr("Formatting that is not shown yet");
     case LossCode::More:
         return ListDialog::tr("More of this kind");
     default: // a code that is newer than this list
