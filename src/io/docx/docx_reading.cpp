@@ -11,7 +11,16 @@ void DocxReading::add(LossSeverity severity, LossCode code, std::string_view det
                       std::optional<Position> first) {
     ++reported;
     // A character has four bytes at most, and a report cuts its details anyway.
+    const std::size_t before = report.items.size();
     report.add(severity, code, toUtf16(detail.substr(0, 4 * LossReport::longestDetail)), first);
+    if (report.items.size() != before) // which a report limits by itself
+        countKept(2 * report.items.back().detail.size());
+}
+
+void DocxReading::countKept(std::size_t bytes) {
+    if (bytes > limits.keptBytes - std::min(kept, limits.keptBytes))
+        throw ReadingStopped(tooLarge("kept content", limits.keptBytes));
+    kept += bytes;
 }
 
 void DocxReading::checkStop() const {

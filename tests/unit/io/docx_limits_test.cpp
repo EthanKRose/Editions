@@ -32,8 +32,8 @@ std::string controls(std::size_t depth) {
     return nested("<w:sdt><w:sdtContent>", "<w:p/>", "</w:sdtContent></w:sdt>", depth);
 }
 
-bool names(const std::string& error, std::string_view what, std::size_t most) {
-    return error.find(what) != std::string::npos && error.ends_with("at most " + std::to_string(most));
+bool names(const std::string& error, std::string_view what, std::size_t most, const std::string& unit = "") {
+    return error.find(what) != std::string::npos && error.ends_with("at most " + std::to_string(most) + unit);
 }
 
 std::string tableWith(std::string_view rowProps, std::string_view cellProps, std::size_t columns = 0) {
@@ -137,6 +137,53 @@ TEST_CASE("docx: small tables that ask for many columns cannot take all memory")
     CHECK(errorOf(docx(repeated(tableWith("", "<w:gridSpan w:val=\"1000\"/>"), 5)), limits).empty());
     CHECK(names(errorOf(docx(repeated(tableWith("", "<w:gridSpan w:val=\"1000\"/>"), 6)), limits),
                 "columns of all tables", 5000));
+}
+
+// How many of these a file may keep: one long string and very many short uses of it.
+TEST_CASE("docx: a long string that is used very often cannot take all memory") {
+    constexpr std::size_t count = 300;
+    const std::string longText(10'000, 'u');
+    Limits limits;
+    limits.keptBytes = 1'000'000; // 100 of them
+    const auto isRefused = [&](const std::string& file) {
+        return names(errorOf(file, limits), "kept content", limits.keptBytes, " bytes") &&
+               errorOf(file).empty();
+    };
+    const auto withLongName = [&](std::string_view inside) {
+        std::string main = rootOf("document", "<w:body>" + std::string(inside) + "</w:body>");
+        main.insert(main.find(" xmlns:w="), " xmlns:y=\"" + longText + "\"");
+        return zipOf(entriesOf(main, {}));
+    };
+    CHECK(isRefused(withLongName(repeated("<y:a/>", count) + "<w:p/>")));
+    std::string attributes;
+    for (std::size_t i = 0; i < count; ++i)
+        attributes.append(" y:a").append(std::to_string(i)).append("=\"\"");
+    CHECK(isRefused(withLongName("<w:p><w:pPr><w:ind" + attributes + "/></w:pPr></w:p>")));
+    CHECK(
+        isRefused(docx(repeated("<x:a r:id=\"q\"/>", count) + "<w:p/>", {},
+                       {relationshipTo("q", "t", "http://e.org/" + longText) + " TargetMode=\"External\""})));
+
+    const DocxPart theme{"theme", "theme", "word/theme/theme1.xml",
+                         "application/vnd.openxmlformats-officedocument.theme+xml",
+                         "<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">"
+                         "<a:themeElements><a:fontScheme><a:minorFont><a:latin typeface=\"" +
+                             longText + "\"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>"};
+    std::string runs;
+    for (std::size_t i = 0; i < count; ++i)
+        runs.append("<w:r><w:rPr><w:rFonts w:asciiTheme=\"minorHAnsi\"/><w:sz w:val=\"")
+            .append(std::to_string(i + 2))
+            .append("\"/></w:rPr><w:t>a</w:t></w:r>");
+    CHECK(isRefused(docx("<w:p>" + runs + "</w:p>", {theme})));
+}
+
+TEST_CASE("docx: kept content may be as large as the limit and no larger") {
+    // <x:a/> with its prefix and the name urn:x, and x:a in the report, in UTF-16.
+    constexpr std::size_t bytes = 6 + 1 + 5 + 6;
+    Limits limits;
+    limits.keptBytes = bytes;
+    CHECK(errorOf(docx("<x:a/><w:p/>"), limits).empty());
+    limits.keptBytes = bytes - 1;
+    CHECK(names(errorOf(docx("<x:a/><w:p/>"), limits), "kept content", bytes - 1, " bytes"));
 }
 
 TEST_CASE("docx: limits of the package hold for the parts that are read late") {

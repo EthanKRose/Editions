@@ -41,6 +41,7 @@ struct DocxReading {
     const CancelToken& cancel;
 
     LossReport report{};
+    std::size_t kept = 0;                         // see countKept()
     std::size_t reported = 0;                     // how often something was added to the report
     std::set<std::string, std::less<>> damaged{}; // parts that would have been read; the import is partial
 
@@ -60,6 +61,10 @@ struct DocxReading {
 
     void add(LossSeverity severity, LossCode code, std::string_view detail,
              std::optional<Position> first = {});
+    // To be called before text is copied for something that can stand in the file very often while the text
+    // is there once: kept content and all with the name of a namespace, a relationship or a font of the
+    // theme. Ends the reading above Limits::keptBytes.
+    void countKept(std::size_t bytes);
     // Throws ReadingStopped if the user cancelled. Called for each block.
     void checkStop() const;
     [[noreturn]] void refuse(const std::string& what, std::uint64_t most) const; // above a limit

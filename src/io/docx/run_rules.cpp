@@ -23,8 +23,10 @@ void readFonts(PropElement& element, RunProps& props) {
         font = element.takeText(name);
         const std::u16string_view ofTheme =
             element.part().document.theme.find(element.peek(themeName).value_or(""));
-        if (!ofTheme.empty())
+        if (!ofTheme.empty()) {
+            element.part().document.countKept(2 * ofTheme.size());
             font = ofTheme;
+        }
     };
     read(props.fontAscii, "ascii", "asciiTheme");
     read(props.fontHighAnsi, "hAnsi", "hAnsiTheme");

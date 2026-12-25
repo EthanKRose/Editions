@@ -240,6 +240,7 @@ std::string PropElement::pathOf(std::string_view child, std::size_t position) co
 }
 
 void PropElement::addKept(const XmlElement& element, std::string_view path) {
+    part_->document.countKept(2 * path.size() + (path.empty() ? 0 : wordUri.size())); // see inside()
     OpaqueXml kept = opaqueOf(element, *part_);
     unknown_->elements.push_back(path.empty() ? std::move(kept) : inside(path, std::move(kept)));
 }
@@ -269,9 +270,12 @@ void PropElement::finish() {
         for (XmlElement child = element_.firstChild(); child; child = child.next())
             keepChild(child);
     for (const Attribute& each : attributes_)
-        if (!each.isTaken && !isPassing(each.xml))
+        if (!each.isTaken && !isPassing(each.xml)) {
+            part_->document.countKept(path_.size() + each.xml.name.size() + each.xml.value.size() +
+                                      each.xml.namespaceUri.size());
             unknown_->attributes.push_back({path_, std::string(each.xml.name), legalUtf8(each.xml.value),
                                             std::string(each.xml.namespaceUri)});
+        }
 }
 
 } // namespace de

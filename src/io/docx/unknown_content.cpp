@@ -32,8 +32,11 @@ template <class Visit> void forEachElement(const XmlElement& top, const Visit& v
 }
 
 RelationshipRef resolved(const XmlAttribute& attribute, const PartReading& part) {
+    const Relationship* const found = part.find(attribute.value);
+    part.document.countKept(attribute.name.size() + attribute.value.size() +
+                            (found == nullptr ? 0 : found->type.size() + found->target.size()));
     RelationshipRef result{std::string(attribute.name), std::string(attribute.value), {}, {}, false};
-    if (const Relationship* const found = part.find(attribute.value)) {
+    if (found != nullptr) {
         result.type = found->type;
         result.external = found->external;
         const auto name = found->external ? std::nullopt : resolveTarget(part.name, found->target);
@@ -81,6 +84,10 @@ OpaqueXml opaqueOf(const XmlElement& element, const PartReading& part) {
     OpaqueXml result;
     result.xml = legalUtf8(element.xml());
     result.namespaces = element.namespaces();
+    std::size_t size = result.xml.size();
+    for (const NamespaceBinding& each : result.namespaces)
+        size += each.prefix.size() + each.uri.size();
+    part.document.countKept(size); // one copy too late, of what is in the file once
     forEachElement(element, [&](const XmlElement& each) {
         for (const XmlAttribute& attribute : each.attributes())
             if (attribute.namespaceUri == relationshipUri)
@@ -99,6 +106,7 @@ OpaqueXml opaqueOf(const XmlElement& element, const PartReading& part) {
             text += ' ';
         return true;
     });
+    part.document.countKept(2 * (result.label.size() + text.size()));
     result.plainText = legalUtf16(text);
     return result;
 }

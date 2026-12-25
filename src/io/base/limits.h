@@ -30,6 +30,9 @@ struct Limits {
     std::size_t xmlNamespaces = 256;
     std::size_t relationships = 20'000; // of the package
     std::size_t rtfDepth = 256;
+    // Text that the reader copies for content that it keeps without understanding it: one long name in the
+    // file can belong to any number of things.
+    std::size_t keptBytes = 256 * megabyte;
 };
 
 // The errors that name a limit, such as "ZIP entries: at most 10000" and "the file: at most 512 MB".
