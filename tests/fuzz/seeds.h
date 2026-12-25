@@ -14,7 +14,8 @@ std::vector<std::string> xmlSeeds();
 std::vector<std::string> docxSeeds();
 
 // The parts that an input of fuzz::docx() has, in this order.
-inline constexpr std::array<std::string_view, 4> docxParts{"word/document.xml", "word/styles.xml",
-                                                           "word/numbering.xml", "word/h1.xml"};
+inline constexpr std::array<std::string_view, 7> docxParts{
+    "word/document.xml", "word/notes.xml",     "word/comments.xml", "word/commentsExtended.xml",
+    "word/styles.xml",   "word/numbering.xml", "word/h1.xml"};
 
 } // namespace fuzz

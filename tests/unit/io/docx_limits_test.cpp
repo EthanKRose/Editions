@@ -178,7 +178,7 @@ TEST_CASE("docx: a long string that is used very often cannot take all memory") 
 
 TEST_CASE("docx: kept content may be as large as the limit and no larger") {
     // <x:a/> with its prefix and the name urn:x, and x:a in the report, in UTF-16.
-    constexpr std::size_t bytes = 6 + 1 + 5 + 6;
+    constexpr std::size_t bytes = sizeof(OpaqueXml) + 6 + sizeof(NamespaceBinding) + 1 + 5 + 6;
     Limits limits;
     limits.keptBytes = bytes;
     CHECK(errorOf(docx("<x:a/><w:p/>"), limits).empty());

@@ -61,6 +61,7 @@ std::optional<std::size_t> RangeMarkers::open(const XmlElement& marker, PartRead
         }
     }
     const std::size_t number = ranges_.size();
+    document.countKept(sizeof(Range));
     Range range;
     range.anchor.id = document.newAnchor();
     range.anchor.kind = AnchorKind::OpaqueRange;

@@ -44,6 +44,6 @@ struct FieldPlans {
 };
 
 // Of the blocks in a story. `isBody`: sections can end in it. Refuses fields that are nested too deeply.
-FieldPlans planFields(const XmlElement& story, bool isBody, const DocxReading& document);
+FieldPlans planFields(const XmlElement& story, bool isBody, DocxReading& document);
 
 } // namespace de

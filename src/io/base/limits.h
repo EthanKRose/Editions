@@ -30,8 +30,8 @@ struct Limits {
     std::size_t xmlNamespaces = 256;
     std::size_t relationships = 20'000; // of the package
     std::size_t rtfDepth = 256;
-    // Text that the reader copies for content that it keeps without understanding it: one long name in the
-    // file can belong to any number of things.
+    // What the reader makes for content that it keeps without understanding it: a few bytes in the file can
+    // stand for a whole object, and one long name can belong to any number of them.
     std::size_t keptBytes = 256 * megabyte;
 };
 

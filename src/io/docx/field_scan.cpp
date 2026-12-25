@@ -54,7 +54,7 @@ bool isBlank(std::u16string_view text) { return text.find_first_not_of(u" \t\n")
 // file has more levels than Limits::xmlDepth.
 class FieldScan {
 public:
-    explicit FieldScan(const DocxReading& document) : document_(document) {}
+    explicit FieldScan(DocxReading& document) : document_(document) {}
 
     void readBlocks(const std::vector<XmlElement>& elements, const void* list, bool maySectionEnd);
     FieldPlans take() { return std::move(plans_); }
@@ -77,12 +77,14 @@ private:
     void finishContents(const Finished& contents); // at the end of the paragraph with the end of the list
     static FieldForm formOf(const OpenField& field, const Spot& end);
 
-    const DocxReading& document_;
+    DocxReading& document_;
     FieldPlans plans_;
     std::vector<OpenField> open_;    // the innermost last
     std::vector<Finished> contents_; // that ended in this paragraph
     Spot now_;
-    std::string change_, lastChange_;              // around what is read now, and around the last thing
+    // Around what is read now, and around the last thing. A number for each, since names can be long.
+    std::size_t change_ = 0, lastChange_ = 0;
+    std::unordered_map<std::string, std::size_t> changes_;
     std::vector<const void*> paragraphs_{nullptr}; // the first ones of contents lists, by number
     const void* before_ = nullptr;                 // see Finished
     std::size_t sectionsBefore_ = 0;
@@ -166,14 +168,15 @@ void FieldScan::readInline(const XmlElement& element) {
 
 // A field that is inside one, or has the same one in several elements around it, still is one field.
 void FieldScan::readChange(const XmlElement& element) {
-    std::string change = change_;
-    change.append(element.localName());
+    std::string change = std::to_string(change_);
+    change.append(" ").append(element.localName());
     for (const std::string_view name : {"author", "date"})
         change.append("\n").append(element.attribute(wordUri, name).value_or(""));
-    std::swap(change_, change);
+    const std::size_t outer = change_;
+    change_ = changes_.emplace(std::move(change), changes_.size() + 1).first->second;
     for (XmlElement child = element.firstChild(); child; child = child.next())
         readInline(child);
-    std::swap(change_, change);
+    change_ = outer;
 }
 
 void FieldScan::readInside(const XmlElement& element, const std::vector<XmlElement>& children) {
@@ -189,6 +192,7 @@ void FieldScan::readSimple(const XmlElement& element) {
     meetContent();
     const std::size_t number = plans_.fields.size();
     plans_.parts.emplace(element.id(), number);
+    document_.countKept(sizeof(FieldPlan) + sizeof(Field)); // as below
     FieldPlan plan;
     plan.begin = element;
     plan.instruction = legalUtf16(element.attribute(wordUri, "instr").value_or(""));
@@ -238,7 +242,7 @@ void FieldScan::meet() {
         ++now_.changes;
         lastChange_ = change_;
     }
-    now_.isChanged = !change_.empty();
+    now_.isChanged = change_ != 0;
 }
 
 void FieldScan::meetContent() {
@@ -272,6 +276,7 @@ void FieldScan::readPart(const XmlElement& element) {
         if (open_.size() > most)
             document_.refuse("nesting of fields", most);
         plans_.parts.emplace(element.id(), field.field);
+        document_.countKept(sizeof(FieldPlan) + sizeof(Field)); // a few bytes in the file make one
         FieldPlan plan;
         plan.begin = element;
         plans_.fields.push_back(std::move(plan));
@@ -357,7 +362,7 @@ const FieldPlan* FieldPlans::find(const XmlElement& part) const {
     return found == parts.end() ? nullptr : &fields[found->second];
 }
 
-FieldPlans planFields(const XmlElement& story, bool isBody, const DocxReading& document) {
+FieldPlans planFields(const XmlElement& story, bool isBody, DocxReading& document) {
     FieldScan scan(document);
     scan.readBlocks(childrenOf(story), story.id(), isBody);
     return scan.take();

@@ -74,9 +74,9 @@ struct DocxReading {
 
     void add(LossSeverity severity, LossCode code, std::string_view detail,
              std::optional<Position> first = {});
-    // To be called before text is copied for something that can stand in the file very often while the text
-    // is there once: kept content and all with the name of a namespace, a relationship or a font of the
-    // theme. Ends the reading above Limits::keptBytes.
+    // To be called with the size of what is kept, and before text is copied for something that can stand in
+    // the file very often while the text is there once: kept content and all with the name of a namespace, a
+    // relationship or a font of the theme. Ends the reading above Limits::keptBytes.
     void countKept(std::size_t bytes);
     // Throws ReadingStopped if the user cancelled. Called for each block.
     void checkStop() const;

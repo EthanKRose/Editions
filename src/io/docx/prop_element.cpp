@@ -279,8 +279,8 @@ void PropElement::finish() {
             keepChild(child);
     for (const Attribute& each : attributes_)
         if (!each.isTaken && !isPassing(each.xml)) {
-            part_->document.countKept(path_.size() + each.xml.name.size() + each.xml.value.size() +
-                                      each.xml.namespaceUri.size());
+            part_->document.countKept(sizeof(UnknownAttribute) + path_.size() + each.xml.name.size() +
+                                      each.xml.value.size() + each.xml.namespaceUri.size());
             unknown_->attributes.push_back({path_, std::string(each.xml.name), legalUtf8(each.xml.value),
                                             std::string(each.xml.namespaceUri)});
         }
