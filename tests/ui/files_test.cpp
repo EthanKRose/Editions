@@ -327,7 +327,7 @@ private slots:
             QVERIFY(file.open(QIODevice::ReadWrite));
             QCOMPARE(file.write("TEST\nnew"), 8);
             QVERIFY(file.flush()); // else closing it sets the time
-            QVERIFY(file.setFileTime(QDateTime::fromMSecsSinceEpoch(1'000'000 * ++reads, QTimeZone::UTC),
+            QVERIFY(file.setFileTime(QDateTime::fromSecsSinceEpoch(1000 + ++reads, QTimeZone::UTC),
                                      QFileDevice::FileModificationTime));
         };
         it.files.fate->afterReading = [&] {

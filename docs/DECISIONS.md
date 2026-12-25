@@ -129,3 +129,5 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-24 | A second start does not hand its files to the app that runs, except on macOS, where the system does it | It needs QtNetwork or code for each system |
 | 2026-12-24 | A `.docx` above a limit is refused, not cut short | A document that is cut looks whole |
 | 2026-12-24 | The .docx reader takes what it understands out of an element; what is left is kept or reported | So a gap in the reader cannot be silent |
+| 2026-12-25 | Quit closes the changed windows one by one as they agree; Cancel at one keeps it and those not asked yet | Asking inside the close event let the app end around the question and lose text |
+| 2026-12-25 | A file that changes while it is opened is read again, at most three times | What was read could be of two versions, and a later save would replace the other one without a question |
