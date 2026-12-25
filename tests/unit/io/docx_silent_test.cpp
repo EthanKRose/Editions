@@ -33,18 +33,18 @@ std::string nameAt(std::string_view xml, std::size_t end) {
     return std::string(xml.substr(start, end - start));
 }
 
-// Whether the tag is in the w:rPr of a run that has only code of a field, or the mark of a note or comment. Such
-// a run shows nothing, so its look is the one thing that is left out without a word (SPEC 8.2).
+// Whether the tag is in the w:rPr of a run that has only code of a field, or the mark of a note or comment.
+// Such a run shows nothing, so its look is the one thing that is left out without a word (SPEC 8.2).
 bool isLookOfNothing(std::string_view xml, std::size_t end) {
     const std::size_t start = xml.rfind("<w:r>", end);
     const std::size_t lookEnd = start == std::string_view::npos ? start : xml.find("</w:rPr>", start);
     if (lookEnd == std::string_view::npos || lookEnd < end || !xml.substr(start).starts_with("<w:r><w:rPr"))
         return false;
     const std::string_view inside = xml.substr(lookEnd + std::string_view("</w:rPr>").size());
-    return std::ranges::any_of(
-        std::array<std::string_view, 5>{"<w:fldChar", "<w:instrText", "<w:commentReference",
-                                        "<w:annotationRef", "<w:footnoteRef/"},
-        [&](std::string_view name) { return inside.starts_with(name); });
+    return std::ranges::any_of(std::array<std::string_view, 5>{"<w:fldChar", "<w:instrText",
+                                                               "<w:commentReference", "<w:annotationRef",
+                                                               "<w:footnoteRef/"},
+                               [&](std::string_view name) { return inside.starts_with(name); });
 }
 
 // Whether the result has the word "probe" in something that is kept, or in the report.

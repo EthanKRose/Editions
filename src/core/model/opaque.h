@@ -34,8 +34,8 @@ struct OpaqueXml {
 };
 
 // An unknown attribute of a known element, such as w:asciiTheme on w:rFonts. `element` is the path from the
-// owner's element, with a position and a number where names repeat, such as w:tabs/w:tab[2 of 3]; empty for the
-// owner itself.
+// owner's element, with a position and a number where names repeat, such as w:tabs/w:tab[2 of 3]; empty for
+// the owner itself.
 struct UnknownAttribute {
     std::string element, name, value;
     std::string namespaceUri; // of the attribute's prefix

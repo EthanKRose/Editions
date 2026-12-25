@@ -133,7 +133,8 @@ TEST_CASE("docx writer: tracked changes of several authors stay when text beside
 TEST_CASE("docx writer: notes and comments that only kept content mentions stay in the file") {
     const std::string box =
         "<w:p><w:r><w:pict><w:txbxContent><w:p><w:r><w:footnoteReference w:id=\"7\"/><w:commentReference "
-        "w:id=\"0\"/></w:r></w:p></w:txbxContent></w:pict></w:r><w:r><w:t>text</w:t></w:r></w:p>";
+        "w:id=\"0\"/><w:commentReference "
+        "w:id=\"1\"/></w:r></w:p></w:txbxContent></w:pict></w:r><w:r><w:t>text</w:t></w:r></w:p>";
     const std::string note =
         "<w:footnote w:id=\"7\"><w:p><w:r><w:t>in the box</w:t></w:r></w:p></w:footnote>";
     const ImportResult opened =
@@ -166,7 +167,8 @@ TEST_CASE("docx writer: notes and comments that only kept content mentions stay 
     const std::string noteXml = partOf(written.file, "word/notes.xml");
     CHECK(noteXml.find("in the box") != std::string::npos);
     CHECK(noteXml.find("<w:footnote w:id=\"1\">") != std::string::npos);
-    CHECK(partOf(written.file, "word/comments.xml").find("w:id=\"1\"") != std::string::npos);
+    CHECK(partOf(written.file, "word/comments.xml").find("w:id=\"2\"") != std::string::npos);
+    CHECK(partOf(written.file, "word/comments.xml").find("w:id=\"1\"") == std::string::npos);
     CHECK(partOf(written.file, "word/document.xml").find("<w:footnoteReference w:id=\"1\"/>") !=
           std::string::npos);
 }

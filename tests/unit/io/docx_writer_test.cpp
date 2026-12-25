@@ -305,14 +305,16 @@ TEST_CASE("docx writer: the old properties of a changed cell have the merge of n
     const Document opened =
         read(docx("<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"100\"/><w:gridCol "
                   "w:w=\"100\"/></w:tblGrid><w:tr><w:tc>"
-                  "<w:tcPr><w:gridSpan w:val=\"2\"/><w:noWrap/><w:tcPrChange w:id=\"1\" "
+                  "<w:tcPr><w:gridSpan w:val=\"2\"/><w:vMerge w:val=\"restart\"/><w:noWrap/><w:tcPrChange "
+                  "w:id=\"1\" "
                   "w:author=\"A\"><w:tcPr><w:gridSpan "
                   "w:val=\"1\"/><w:vAlign "
                   "w:val=\"center\"/></w:tcPr></w:tcPrChange></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"
                   "<w:p/>"))
             .document;
     CHECK(elementOf(mainXml(opened), "w:tcPrChange")
-              .find("<w:tcPr><w:gridSpan w:val=\"2\"/><w:vAlign w:val=\"center\"/>") != std::string::npos);
+              .find("<w:tcPr><w:gridSpan w:val=\"2\"/><w:vMerge w:val=\"restart\"/><w:vAlign "
+                    "w:val=\"center\"/>") != std::string::npos);
 }
 
 TEST_CASE("docx writer: a changed setting is written among the others, which stay") {
