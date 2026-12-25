@@ -74,6 +74,7 @@ private:
     int ask(QDialog& dialog);
     // Asks whether to go on as planned, or with a copy in another place. False: neither.
     bool agreesTo(const QString& text, const QString& more, const QString& yes);
+    bool agreesToMissingPart(); // of the own file
     bool agreesToLosses();
     bool turnIntoCopy(); // false if no place was chosen
 

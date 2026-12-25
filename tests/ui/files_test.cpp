@@ -742,6 +742,25 @@ private slots:
         QVERIFY(answers.areDone());
     }
 
+    void aCopyOverTheOwnFileIsASave() {
+        Edited it;
+        it.files.fate->isPartial = true;
+        QVERIFY(it.open());
+        it.files.fate->report = lost({u"shape"});
+        it.files.put("a.docx", "theirs, longer");
+        Answers answers;
+        answers.choose(it.files.path("b.docx")).press("Save a Copy…"); // what the file will not have
+        answers.choose(it.path).press("Yes");                          // over the own file
+        answers.press("Save").press("Save").press("Cancel");           // a part is missing, losses, changed
+        use(*it.window, "saveAs");
+        QVERIFY(waitForSave(*it.window));
+        QVERIFY(answers.areDone());
+        QVERIFY(answers.said.constLast().startsWith("Another program has changed “a.docx”"));
+        QCOMPARE(it.content(), QByteArray("theirs, longer"));
+        QCOMPARE(it.files.names(), QStringList("a.docx"));
+        QVERIFY(isModified(*it.window));
+    }
+
     void closingAsksAboutChanges() {
         Edited it;
         QVERIFY(it.open());

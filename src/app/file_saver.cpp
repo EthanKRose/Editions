@@ -160,11 +160,7 @@ void FileSaver::begin(Kind kind, const QString& target) {
     }
     task_ = std::move(task);
     stop_ = {};
-    if (kind == Kind::Document && isOwn && file.isPartial &&
-        !agreesTo(
-            tr("A part of “%1” was damaged when it was opened, and is missing here.").arg(shownName(target)),
-            tr("If you save, the file has only what you see now. A copy leaves the file as it is."),
-            tr("Save"))) {
+    if (kind == Kind::Document && isOwn && !agreesToMissingPart()) {
         end();
         return;
     }
@@ -255,12 +251,23 @@ bool FileSaver::turnIntoCopy() {
     const QString target = askForPlace(Kind::Copy);
     if (target.isEmpty())
         return false;
-    if (!isSameFile(target, session_.file().path)) {
-        task_->kind = Kind::Copy;
-        task_->known.reset();
-    }
     task_->target = target;
+    if (isSameFile(target, session_.file().path)) { // so it is a save, with the questions of one
+        task_->kind = Kind::Document;
+        task_->known = session_.file().stamp;
+        return agreesToMissingPart();
+    }
+    task_->kind = Kind::Copy;
+    task_->known.reset();
     return true;
+}
+
+bool FileSaver::agreesToMissingPart() {
+    return !session_.file().isPartial ||
+           agreesTo(tr("A part of “%1” was damaged when it was opened, and is missing here.")
+                        .arg(shownName(task_->target)),
+                    tr("If you save, the file has only what you see now. A copy leaves the file as it is."),
+                    tr("Save"));
 }
 
 bool FileSaver::agreesTo(const QString& text, const QString& more, const QString& yes) {
@@ -303,7 +310,7 @@ bool FileSaver::agreesToLosses() {
         return false;
     if (again->isChecked())
         accepted.insert(accepted.end(), lost.begin(), lost.end());
-    return true;
+    return answer != asCopy || task_->kind == Kind::Copy || agreesToLosses();
 }
 
 void FileSaver::tellFailure() {
