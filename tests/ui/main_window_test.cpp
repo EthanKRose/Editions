@@ -1,6 +1,8 @@
 #include "app/action_registry.h"
+#include "app/file_tools.h"
 #include "app/main_window.h"
 #include "app/page_canvas.h"
+#include "core/style/default_document.h"
 #include "ui/fake_files.h"
 #include "ui/window_test.h"
 
@@ -100,7 +102,20 @@ private slots:
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QVERIFY(window.isVisible());
-        QCOMPARE(window.windowTitle(), QString("Untitled[*] – Editions (preview: cannot save)"));
+        QCOMPARE(window.windowTitle(), QString("Untitled[*] – Editions"));
+    }
+
+    void savingWritesAndChecksADocxFile() {
+        const de::FileTools tools;
+        QVERIFY(tools.canSave());
+        const de::Document document = de::defaultDocument(de::PageSize::A4);
+        de::MemorySink sink;
+        const auto report = tools.write(document, {}, sink, {});
+        QVERIFY(report.ok());
+        QVERIFY(report.value().items.empty());
+        de::MemorySource source(sink.bytes());
+        QVERIFY(tools.verify(document, source, {}).ok());
+        QVERIFY(tools.import(de::FileFormat::Docx, source, tools.limits, {}).ok());
     }
 
     void menusShowTheTableOfActions() {
@@ -254,11 +269,13 @@ private slots:
         QStringList ids;
         for (const de::ActionRegistry::Entry& entry : window.registry().entries())
             ids += entry.id;
-        // Saving comes with the writer for .docx.
         QCOMPARE(ids, QStringList({"new",
                                    "open",
                                    "openRecent",
                                    "close",
+                                   "save",
+                                   "saveAs",
+                                   "saveCopy",
                                    "exportPdf",
                                    "print",
                                    "quit",

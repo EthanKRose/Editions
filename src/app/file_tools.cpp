@@ -1,8 +1,11 @@
 #include "app/file_tools.h"
 
 #include "app/new_images.h"
+#include "io/docx/docx_exporter.h"
 #include "io/docx/docx_importer.h"
+#include "io/docx/docx_verifier.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QMimeData>
@@ -42,10 +45,18 @@ bool askTheSystem(QPrinter& printer, int pages, QWidget* parent) {
     return dialog.exec() == QDialog::Accepted;
 }
 
+Result<LossReport> exportDocx(const Document& document, const ExportContext& context, ByteSink& sink,
+                              const CancelToken& cancel) {
+    ExportContext now = context;
+    if (now.time.empty())
+        now.time = QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toStdString();
+    return DocxExporter().write(document, now, sink, cancel);
+}
+
 } // namespace
 
 FileTools::FileTools()
-    : import(importFile), askForPrinter(askTheSystem),
+    : import(importFile), write(exportDocx), verify(verifyDocx), askForPrinter(askTheSystem),
       ownFolder(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
                 QStringLiteral("/writing")) {}
 

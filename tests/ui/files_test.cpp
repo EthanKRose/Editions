@@ -442,7 +442,9 @@ private slots:
     // ---- Saving ----
 
     void theAppOffersNoSavingWithoutAWriter() {
-        MainWindow window(text({u"mine"}), fakeTools());
+        FileTools tools;
+        tools.write = nullptr;
+        MainWindow window(text({u"mine"}), fakeTools(), tools);
         QVERIFY(isReady(window));
         for (const ActionRegistry::Entry& entry : window.registry().entries())
             QVERIFY(!entry.id.startsWith("save"));
