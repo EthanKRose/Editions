@@ -12,6 +12,7 @@ the program on Windows, in `/usr/lib/editions` on Linux. Those of fetched librar
 | [utf8proc](https://github.com/JuliaStrings/utf8proc) | 2.12.0 | MIT, and Unicode data license for its tables (`LICENSE.md`) | Grapheme boundaries and character categories in core | Yes, linked statically |
 | [pugixml](https://github.com/zeux/pugixml) | 1.16 | MIT (`LICENSE.md`) | XML of `.docx` files | Yes, linked statically |
 | [miniz](https://github.com/richgel999/miniz) | 3.1.2 | MIT (`LICENSE`) | ZIP directory, deflate and CRC-32 of `.docx` files | Yes, linked statically |
+| [md4c](https://github.com/mity/md4c) | 0.6.0 | MIT (`LICENSE.md`) | Reading Markdown | Yes, linked statically |
 | [Unicode `GraphemeBreakTest.txt`](https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakTest.txt) | 18.0.0 | Unicode License V3 (`tests/fixtures/unicode/LICENSE.txt`) | Tests only, committed in the repository | No |
 | [Qt](https://www.qt.io) (Core, D-Bus, Gui, Print Support, Widgets, their plugins; on Linux also XcbQpa and WaylandClient) | 6.12.1 | LGPL-3.0-only option, dynamically linked | User interface | Yes |
 | [ICU](https://icu.unicode.org), as Qt's own installer brings it | 73.2 | Unicode license (`icu4c/LICENSE`) | Qt on Linux | On Linux only |
@@ -24,7 +25,7 @@ notices appear with copies and in the documentation: a released app must carry u
 
 pugixml (2006-2026, Arseny Kapoulkine) and miniz (2010-2014, Rich Geldreich and Tenacious Software LLC; 2013-2014,
 RAD Game Tools and Valve Software) ask that their copyright and permission notice appear in all copies: a released
-app must carry both files.
+app must carry both files. So does md4c (2016-2026, Martin Mitáš): its `LICENSE.md`.
 
 Qt contains parts of others. Their notices, and the one that the LGPL asks for, are in `packaging/licenses/Qt.txt`,
 which `packaging/qt_licenses.py` writes from the source of Qt; run it for each new version. None is GPL-only.

@@ -71,5 +71,19 @@ if(NOT MSVC)
     target_compile_options(miniz PRIVATE -w)
 endif()
 
+# SPEC 8.5: CommonMark with tables and strikethrough. Two C files of it: the parser, and the names of the HTML
+# entities. SOURCE_SUBDIR has no CMakeLists.txt, so its own programs and install rules stay out.
+FetchContent_Declare(md4c
+    URL https://github.com/mity/md4c/archive/refs/tags/v0.6.0.tar.gz
+    URL_HASH SHA256=4d151298125a81da3b2efa2e0eed8bdb7a9318569804e4fa4d7a2375ab83ef70
+    SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(md4c)
+add_library(md4c STATIC EXCLUDE_FROM_ALL ${md4c_SOURCE_DIR}/src/md4c.c ${md4c_SOURCE_DIR}/src/entity.c)
+target_include_directories(md4c SYSTEM PUBLIC ${md4c_SOURCE_DIR}/src)
+target_compile_definitions(md4c PRIVATE MD4C_USE_UTF8)
+if(NOT MSVC)
+    target_compile_options(md4c PRIVATE -w)
+endif()
+
 # After the fetched code, so only our targets run moc.
 set(CMAKE_AUTOMOC ON)

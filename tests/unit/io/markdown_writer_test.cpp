@@ -1,0 +1,195 @@
+#include "io/markdown/markdown_exporter.h"
+#include "io/markdown/markdown_importer.h"
+#include "support/text_files.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+using namespace de;
+using namespace de::test;
+
+namespace {
+
+using Lost = std::vector<std::string>;
+
+template <class... Parts> Document plain(Parts... parts) {
+    Document result = doc(std::move(parts)...);
+    const Document blank = readBy(MarkdownImporter(), "`with the style of code`").document;
+    result.styles = blank.styles;
+    result.finalSection = blank.finalSection;
+    return result;
+}
+WrittenText write(const Document& document, const ExportContext& context = {}) {
+    return writtenBy(MarkdownExporter(), document, context);
+}
+// Of a document with only this, without the newline at the end, after checking that it reads as the same.
+std::string line(const Paragraph& paragraph) {
+    const Document document = plain(paragraph);
+    const std::string file = write(document).file;
+    MemorySource source(bytesOf(file));
+    const auto check = verifyMarkdown(document, {}, source, {});
+    CHECK((check.ok() ? "" : check.error().message) == "");
+    CHECK(write(readBy(MarkdownImporter(), file).document).file == file);
+    return file.substr(0, file.empty() ? 0 : file.size() - 1);
+}
+std::string line(std::u16string text) { return line(p(std::move(text))); }
+
+// What a file becomes when it is saved.
+std::string normal(std::string_view file) {
+    const ImportResult result = readBy(MarkdownImporter(), file);
+    ExportContext context;
+    context.form = result.form;
+    const std::string once = write(result.document, context).file;
+    const ImportResult again = readBy(MarkdownImporter(), once);
+    context.form = again.form;
+    CHECK(write(again.document, context).file == once);
+    return once;
+}
+
+RunProps italic() { return only(&RunProps::italic, true); }
+RunProps code() { return only(&RunProps::style, "HTMLCode"); }
+
+} // namespace
+
+TEST_CASE("markdown writer: the normal form stays as it is") {
+    for (const std::string_view file :
+         {"",
+          "# Title\n\nText with **bold**, _italic_, ~~old~~ and `code`.\n\nSecond line\\\nafter a break.\n",
+          "- a\n- b\n  - c\n    1. d\n    2. e\n\n  more of b\n\n  ```sh\n  make\n\n    x\n  ```\n- f\n",
+          "3. a\n4. b\n\n1) c\n2) d\n", "> a\n>\n> > b\n>\n> c\n", "---\n",
+          "| a | b | c |\n| --- | :---: | ---: |\n| 1 |  | x\\|y |\n\nafter\n",
+          "```cpp\nint x;\n```\n\n````\n```\n````\n", "[a **b**](https://e.example/?a=1&b=2 \"tip\")\n",
+          "[a](#place) ![pic](a.png)![](b.png)\n", "[![badge](https://e.example/a.svg)](https://e.example)\n",
+          "- [ ] to do\n- [x] done\n", "**bold _both_** _slanted_**fat**\n"}) {
+        CAPTURE(file);
+        CHECK(normal(file) == file);
+    }
+}
+
+TEST_CASE("markdown writer: other ways to write the same become the normal one") {
+    CHECK(normal("a\nb\n\n* c\n+ d\n\ne\n---\n") == "a b\n\n- c\n- d\n\n## e\n");
+    CHECK(normal("*a* __b__\n") == "_a_ **b**\n");
+    CHECK(normal("<b>x</b> 5 < 6\n") == "\\<b>x\\</b> 5 < 6\n");
+    CHECK(normal("\xEF\xBB\xBF# a\r\n\r\nb") == "\xEF\xBB\xBF# a\r\n\r\nb\r\n");
+}
+
+TEST_CASE("markdown writer: characters that would be markup are escaped") {
+    CHECK(line(u"*a* _b_ `c` ~d~ [e](f) \\ <g> &amp; & AT&T") ==
+          "\\*a\\* \\_b\\_ \\`c\\` \\~d\\~ \\[e\\](f) \\\\ \\<g> \\&amp; & AT&T");
+    CHECK(line(u"# a") == "\\# a");
+    CHECK(line(u"- a") == "\\- a");
+    CHECK(line(u"+") == "\\+");
+    CHECK(line(u"> a") == "\\> a");
+    CHECK(line(u"12. a") == "12\\. a");
+    CHECK(line(u"3) a") == "3\\) a");
+    CHECK(line(u"3.14") == "3.14");
+    CHECK(line(u"| a |") == "\\| a |");
+    CHECK(line(u"a\n===\n---\n1.") == "a\\\n\\===\\\n\\---\\\n1\\.");
+    CHECK(line(u"  a \n\tb ") == "&#32; a&#32;\\\n&#9;b&#32;");
+    CHECK(line(u"\na\n\nb\n") == "&#10;a&#10;&#10;b&#10;");
+    CHECK(line(u"[x]: y") == "\\[x\\]: y");
+    CHECK(line(u"~~~") == "\\~\\~\\~");
+}
+
+TEST_CASE("markdown writer: formatting that touches letters or spaces") {
+    CHECK(line(p({r(u"a"), r(u"b", bold()), r(u"c")})) == "a**b**c");
+    CHECK(line(p({r(u"a"), r(u"b", italic()), r(u"c")})) == "&#97;_b_&#99;");
+    CHECK(line(p({r(u"a"), r(u"(b)", bold()), r(u"c")})) == "&#97;**(b)**&#99;");
+    CHECK(line(p({r(u"a"), r(u" b ", bold()), r(u"c")})) == "a **b** c");
+    CHECK(line(p({r(u"a "), r(u"  ", bold()), r(u"c")})) == "a   c");
+    CHECK(line(p({r(u"\u8FD9\u662F"), r(u"\u91CD\u8981", bold()), r(u"\u7684")})) ==
+          toUtf8(u"\u8FD9\u662F**\u91CD\u8981**\u7684"));
+    RunProps both = bold();
+    both.italic = true;
+    CHECK(line(p({r(u"a", bold()), r(u"b", both), r(u"c", italic())})) == "**&#97;_b_**_c_");
+    CHECK(line(p({r(u"a`b", code()), r(u" "), r(u"`", code())})) == "``a`b`` `` ` ``");
+    CHECK(line(p({r(u"a\nb", code())})) == "`a`\\\n`b`");
+    CHECK(line(p({r(std::u16string(40, u'`'), code())})).starts_with("\\`"));
+}
+
+TEST_CASE("markdown writer: a heading takes no bold of its own, and all of it is in one line") {
+    Paragraph heading = p({r(u"a\nb #", bold())});
+    heading.props = ref(only(&ParagraphProps::style, "Heading2"));
+    CHECK(line(heading) == "## a&#10;b \\#");
+}
+
+TEST_CASE("markdown writer: links and their addresses") {
+    const auto link = [](std::u16string url, std::u16string anchor = {}) {
+        Piece piece = r(u"x");
+        piece.run.link = ref(Link{std::move(url), std::move(anchor), {}});
+        return p({r(u"!"), piece});
+    };
+    CHECK(line(link(u"a b(c)")) == "\\![x](<a b(c)>)");
+    CHECK(line(link(u"a\\<&lt;\n")) == "\\![x](<a\\\\\\<\\&lt;%0A>)");
+    CHECK(line(link(u"https://e.example", u"p")) == "\\![x](https://e.example#p)");
+    CHECK(line(link(u"")) == "!x");
+}
+
+TEST_CASE("markdown writer: a picture has the address it was read from, or else is lost") {
+    Image image;
+    image.blob = Blob({std::byte{7}});
+    image.altText = u"A cat [1]";
+    const Document document = plain(p({r(u"see "), obj(image)}));
+    CHECK(write(document).file == "see A cat \\[1\\]\n");
+    CHECK(write(document).lost == Lost{"pictures"});
+    ExportContext context;
+    context.form.pictures = {{image.blob, "a%20b.png"}};
+    const WrittenText written = write(document, context);
+    CHECK(written.file == "see ![A cat \\[1\\]](a%20b.png)\n");
+    CHECK(written.lost == Lost{});
+    MemorySource source(bytesOf(written.file));
+    CHECK(verifyMarkdown(document, context, source, {}).ok());
+}
+
+TEST_CASE("markdown writer: numbers of lists are those that the document shows") {
+    const Document blank = defaultDocument(PageSize::Letter);
+    const auto listed = [](std::u16string text, std::uint64_t list, std::uint32_t level) {
+        Paragraph result = p(std::move(text));
+        ParagraphProps props;
+        props.numbering = NumId{list};
+        props.numberingLevel = level;
+        result.props = ref(props);
+        return result;
+    };
+    Document document = plain(listed(u"a", 1, 0), p(u"between"), listed(u"b", 1, 0), listed(u"c", 1, 1),
+                              listed(u"d", 2, 1), listed(u"", 1, 0), p(u"end"));
+    Numbering numbering;
+    NumberingLevel first, second, bullet;
+    first.text = u"%1.";
+    second.level = 1;
+    second.format = NumberFormat::LowerLetter;
+    second.text = u"%2)";
+    bullet.level = 1;
+    bullet.format = NumberFormat::Bullet;
+    numbering.abstracts.push_back({AbstractNumId{1}, {first, second}, {}, {}, {}});
+    numbering.abstracts.push_back({AbstractNumId{2}, {bullet}, {}, {}, {}});
+    numbering.instances.push_back({NumId{1}, AbstractNumId{1}, {}});
+    numbering.instances.push_back({NumId{2}, AbstractNumId{2}, {}});
+    document.numbering = ref(numbering);
+    const WrittenText written = write(document);
+    CHECK(written.file == "1. a\n\nbetween\n\n2. b\n   1. c\n\n   - d\n3.\n\nend\n");
+    CHECK(written.lost == Lost{"numbers of lists other than 1, 2, 3"});
+}
+
+TEST_CASE("markdown writer: each kind of thing that is lost is told once") {
+    Paragraph centered = p({r(u"big", only(&RunProps::size, fromPoints(20))), r(u" "),
+                            r(u"red", only(&RunProps::color, Color{false, 0xFF0000}))});
+    centered.props = ref(only(&ParagraphProps::alignment, Alignment::Center));
+    Cell wide = cell(p(u"a"), p(u"b"));
+    wide.props = ref(only(&CellProps::gridSpan, 2));
+    Table merged = table(row(wide), row(cell(table(row(cell(p(u"in")))), p()), cell(p(u"d"))));
+    merged.grid.assign(2, 1000);
+    const WrittenText written = write(plain(centered, merged, p({obj(Break{}), r(u"x")})));
+    CHECK(written.file == "big red\n\n| a&#10;b |  |\n| --- | --- |\n| in | d |\n\nx\n");
+    CHECK(written.lost == Lost{"formatting of text", "formatting of paragraphs", "merged cells",
+                               "blocks inside of cells", "page breaks"});
+}
+
+TEST_CASE("markdown writer: the check finds another text") {
+    MemorySource source(bytesOf("b"));
+    CHECK_FALSE(verifyMarkdown(plain(p(u"a")), {}, source, {}).ok());
+}
