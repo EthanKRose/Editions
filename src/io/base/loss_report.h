@@ -16,9 +16,11 @@ enum class LossSeverity : std::uint8_t { Preserved, Approximated, Lost };
 
 // Which kind of thing. Values are added when a reader or writer needs them.
 enum class LossCode : std::uint8_t {
-    UnknownElement, // no rule consumed it; the detail is its name
-    DamagedPart,    // of the package, kept as bytes; the detail is its name
-    More,           // more kinds of things than a report lists
+    UnknownElement,    // no rule consumed it; the detail is its name
+    DamagedPart,       // of the package, kept as bytes; the detail is its name
+    UnreadablePicture, // a placeholder stands for it
+    Footnote,          // its text, which pages do not show yet
+    More,              // more kinds of things than a report lists
 };
 
 // All things of one kind and name together.

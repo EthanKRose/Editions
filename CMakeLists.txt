@@ -24,6 +24,8 @@ de_add_library(de_io_base DIR src/io/base ALLOWED de_core)
 target_link_libraries(de_io_base PUBLIC de_core)
 de_add_library(de_io_docx DIR src/io/docx ALLOWED de_io_base pugixml miniz)
 target_link_libraries(de_io_docx PUBLIC de_io_base PRIVATE pugixml miniz)
+de_add_library(de_io_pdf DIR src/io/pdf ALLOWED de_io_base de_layout de_platform Qt6::Gui QT_ALLOWED)
+target_link_libraries(de_io_pdf PUBLIC de_io_base de_layout PRIVATE de_platform Qt6::Gui)
 
 qt_add_executable(editions WIN32 MACOSX_BUNDLE src/app/main.cpp)
 target_link_libraries(editions PRIVATE de_app Qt6::Widgets)
@@ -196,6 +198,15 @@ if(BUILD_TESTING)
     target_link_libraries(de_io_tests PRIVATE de_io_docx Catch2::Catch2WithMain)
     de_set_warnings(de_io_tests)
     catch_discover_tests(de_io_tests TEST_PREFIX "io: " EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
+
+    # With a QGuiApplication and the bundled fonts, as the tests of the painter.
+    add_executable(de_io_pdf_tests tests/unit/io/pdf_exporter_test.cpp tests/platform/main.cpp tests/support/golden.cpp)
+    target_include_directories(de_io_pdf_tests PRIVATE tests)
+    target_link_libraries(de_io_pdf_tests PRIVATE de_io_pdf de_platform Qt6::Gui Catch2::Catch2)
+    target_compile_definitions(de_io_pdf_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures"
+        DE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+    de_set_warnings(de_io_pdf_tests)
+    catch_discover_tests(de_io_pdf_tests TEST_PREFIX "io: " PROPERTIES TIMEOUT 120)
 
     if(DE_FUZZ)
         foreach(target IN ITEMS zip description xml)
