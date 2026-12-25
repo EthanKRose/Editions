@@ -238,6 +238,8 @@ void StoryReader::readCell(const XmlElement& element, RowParts& row) {
 
     reportUnknown(cell.props->unknown, document_); // the one before it has its own
     Cell& first = row.cells.back();
+    if (cell.shells != first.shells) // what wraps around one of the two only
+        document_.add(LossSeverity::Lost, LossCode::UnknownElement, "w:hMerge");
     CellProps props = *first.props;
     const std::uint64_t span = spanOf(first) + spanOf(cell);
     if (span > document_.limits.document.tableColumns)

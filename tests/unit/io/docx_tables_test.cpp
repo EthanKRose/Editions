@@ -211,3 +211,17 @@ TEST_CASE("docx: what has no place in a table is reported") {
                   .props->unknown) ==
           Lines{"<w:tblGrid><w:tblGridChange w:id=\"1\"/></w:tblGrid>", "w:tblGrid/w:gridCol[1] x:e=1"});
 }
+
+TEST_CASE("docx: a content control around a cell that older files hide is reported") {
+    const auto cell = [](std::string_view merge) {
+        return "<w:tc><w:tcPr><w:hMerge" + std::string(merge) + "/></w:tcPr><w:p/></w:tc>";
+    };
+    const auto table = [&](const std::string& second) {
+        return linesOf(read(docx("<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid><w:tr>" +
+                                 cell(" w:val=\"restart\"") + "<w:sdt><w:sdtContent>" + second +
+                                 "</w:sdtContent></w:sdt></w:tr></w:tbl><w:p/>"))
+                           .report);
+    };
+    CHECK(table(cell("")) == Lines{"Lost UnknownElement w:hMerge", "Lost UnknownElement w:sdt"});
+    CHECK(table(cell("") + "<w:tc><w:p/></w:tc>") == Lines{"Lost UnknownElement w:hMerge"});
+}
