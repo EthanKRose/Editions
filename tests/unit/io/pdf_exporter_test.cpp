@@ -221,23 +221,21 @@ TEST_CASE("pdf: a sink that fails ends the work with its error") {
 TEST_CASE("pdf: the work can be cancelled") {
     const LayoutState state = laidOut(doc(rows(40)));
     REQUIRE(state.pages.size() > 3);
-    class Stopping : public ByteSink { // as soon as something of the first page is there
+    class Stopping : public MemorySink { // as soon as something of the first page is there
     public:
         Result<void> write(std::span<const std::byte> bytes) override {
-            count += bytes.size();
             source.request_stop();
-            return {};
+            return MemorySink::write(bytes);
         }
         std::stop_source source;
-        std::size_t count = 0;
     } sink;
     const Result<LossReport> result =
         PdfExporter(state).write(state.document, {}, sink, sink.source.get_token());
     REQUIRE_FALSE(result.ok());
     CHECK(result.error().message == cancelledError().message);
-    FullDisk all(100'000'000);
-    REQUIRE(PdfExporter(state).write(state.document, {}, all, {}).ok());
-    CHECK(sink.count < all.taken / 2);
+    const PdfFile file(sink.bytes()); // has neither other pages nor the fonts
+    CHECK_FALSE(file.isWhole());
+    CHECK(file.fonts().empty());
 }
 
 TEST_CASE("pdf: only a complete layout of the document is written") {
