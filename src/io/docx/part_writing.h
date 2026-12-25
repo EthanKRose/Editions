@@ -99,4 +99,8 @@ private:
 // Another text stays as it is.
 std::string localTimeOf(const std::string& utc);
 
+// The target of a link as a file may say it: without characters that Word takes for damage, and as a file:
+// address if it is a path with a drive or a server. Such an address stays as it is.
+std::string addressInFile(std::string_view address);
+
 } // namespace de

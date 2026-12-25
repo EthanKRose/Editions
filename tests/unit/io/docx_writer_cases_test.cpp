@@ -59,3 +59,31 @@ TEST_CASE("docx writer: a note without a number in its text does not get one") {
     CHECK_FALSE(has(partOf(written.file, "word/notes.xml"), "w:footnoteRef/"));
     CHECK(differenceOf(canonical(read(written.file).document), canonical(opened)) == "");
 }
+
+TEST_CASE("docx writer: the addresses of files are written as Word does") {
+    // The one in the document, and the one in the file.
+    const std::vector<std::pair<std::u16string, std::string>> cases{
+        {u"\\\\server\\share\\My File.docx", "file:///\\\\server\\share\\My%20File.docx"},
+        {u"C:\\x\\50% \u00E9.docx", "file:///C:\\x\\50%25%20\xC3\xA9.docx"},
+        {u"d:/x", "file:///d:/x"},
+        {u"file:///\\\\server\\My%20File.docx", "file:///\\\\server\\My%20File.docx"},
+        {u"docs\\a b.docx", "docs\\a%20b.docx"},
+        {u"https://e.org/a b?q={x}", "https://e.org/a%20b?q=%7Bx%7D"}};
+    for (const auto& [url, target] : cases) {
+        CAPTURE(target);
+        Paragraph line = p(u"x");
+        line.id = {1};
+        line.runs.front().link = ref(Link{url, {}, {}});
+        const Document document = withBody(defaultDocument(PageSize::Letter), blocks(line));
+        const Written written = write(document);
+        const OpcPackage package = packageOf(written.file);
+        std::string found;
+        for (const Relationship& each : package.relationships("word/document.xml"))
+            if (each.external)
+                found = each.target;
+        CHECK(found == target);
+        const Document again = read(written.file).document;
+        CHECK(differenceOf(canonical(again), canonical(document)) == "");
+        CHECK(write(again).file == written.file);
+    }
+}

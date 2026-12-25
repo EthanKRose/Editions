@@ -1,6 +1,8 @@
 #pragma once
 
 #include "core/model/document.h"
+#include "io/base/unicode.h"
+#include "io/docx/part_writing.h"
 #include "io/docx/word_names.h"
 #include "support/build.h"
 #include "support/docx_file.h"
@@ -552,6 +554,18 @@ private:
         clean(result.formatted);
         marks = ref(std::move(result));
     }
+    void clean(Ref<Link>& link) { // who shares one counts here, too
+        if (!link)
+            return;
+        Ref<Link>& known = links_[link.get()];
+        if (!known) {
+            Link result = *link;
+            result.url = toUtf16(addressInFile(toUtf8(result.url)));
+            known = ref(std::move(result));
+            keptLinks_.push_back(link);
+        }
+        link = known;
+    }
     void clean(Ref<SectionProps>& section) {
         if (!section)
             return;
@@ -565,8 +579,10 @@ private:
         section = ref(std::move(result));
     }
     void clean(std::vector<Run>& runs, std::vector<InlineObject>& objects) {
-        for (Run& run : runs)
+        for (Run& run : runs) {
             clean(run.marks);
+            clean(run.link);
+        }
         for (InlineObject& object : objects) {
             if (const auto* image = std::get_if<Ref<Image>>(&object)) {
                 Image picture = **image;
@@ -595,6 +611,8 @@ private:
     std::map<PairId, PairId> pairs_;
     std::map<const OpaqueXml*, Ref<OpaqueXml>> xml_;
     std::vector<Ref<RevisionInfo>> infos_;
+    std::map<const Link*, Ref<Link>> links_;
+    std::vector<Ref<Link>> keptLinks_; // so that no address comes twice
     std::vector<Ref<OpaqueXml>> kept_; // so that no address comes twice
 };
 
