@@ -176,12 +176,13 @@ bool FileSource::hasChanged() const {
 
 Result<std::shared_ptr<const WrittenFile>> writeFile(const QString& folder, const FileWriter& write,
                                                      const FileCheck& check, const CancelToken& cancel) {
-    QDir().mkpath(folder); // if that fails, so does the next step
+    QDir().mkpath(folder);               // if that fails, so does the next step
+    std::shared_ptr<WrittenFile> result; // before the file, since Windows removes none that is open
     QTemporaryFile file(folder + QStringLiteral("/writing-XXXXXX"));
     if (!file.open())
         return notWritten(file);
     file.setAutoRemove(false);
-    const auto result = std::make_shared<WrittenFile>(file.fileName());
+    result = std::make_shared<WrittenFile>(file.fileName());
 
     FileSink sink(file);
     auto report = write(sink, cancel);

@@ -1063,6 +1063,9 @@ private slots:
                 return false;
             printer.setOutputFormat(QPrinter::PdfFormat);
             printer.setOutputFileName(files.path("out.pdf"));
+            // Again, as the printer that was set before may not have had paper of this size.
+            printer.setPageLayout(QPageLayout(QPageSize(QSizeF(80, 120), QPageSize::Point),
+                                              QPageLayout::Landscape, QMarginsF()));
             printer.setPageRanges(QPageRanges::fromString("2-4,7"));
             return true;
         };
