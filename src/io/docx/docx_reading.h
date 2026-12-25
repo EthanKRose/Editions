@@ -49,6 +49,7 @@ struct DocxReading {
     std::size_t reported = 0;                     // how often something was added to the report
     std::set<std::string, std::less<>> damaged{}; // parts that would have been read; the import is partial
 
+    std::size_t inlines = 0;
     BlockId lastBlock{}; // IDs count up from 1 in reading order
     AnchorId lastAnchor{};
     StoryId lastStory{};
@@ -83,6 +84,7 @@ struct DocxReading {
     [[noreturn]] void refuse(const std::string& what, std::uint64_t most) const; // above a limit
 
     BlockId newBlock(); // before the block is made: it counts against the limit
+    void countInline(); // before a run, an object in the text or the marks of a change are made
     AnchorId newAnchor() { return {++lastAnchor.value}; }
     StoryId newStory() { return {++lastStory.value}; }
 

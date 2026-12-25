@@ -38,6 +38,11 @@ BlockId DocxReading::newBlock() {
     return {++lastBlock.value};
 }
 
+void DocxReading::countInline() {
+    if (++inlines > limits.document.inlines)
+        refuse("runs, objects and changes", limits.document.inlines);
+}
+
 void DocxReading::addDamaged(std::string_view part) {
     if (damaged.emplace(part).second)
         add(LossSeverity::Lost, LossCode::DamagedPart, part);

@@ -51,6 +51,7 @@ Ref<RevisionMarks> StoryReader::readMarks(const XmlElement& owner, std::string_v
     read(marks.deleted, deleted);
     if (!marks.inserted && !marks.deleted)
         return nullptr;
+    document_.countInline();
     return std::make_shared<const RevisionMarks>(std::move(marks));
 }
 
@@ -72,6 +73,7 @@ Ref<RevisionMarks> StoryReader::readParagraphEnd(const XmlElement& paragraph) {
     }
     if (!marks.inserted && !marks.deleted && !marks.formatted)
         return nullptr;
+    document_.countInline();
     return std::make_shared<const RevisionMarks>(std::move(marks));
 }
 

@@ -27,9 +27,13 @@ Ref<RevisionInfo> readRevision(const XmlElement& element, PartReading& part) {
             .append(each.name)
             .append("=")
             .append(each.value);
-    Ref<RevisionInfo>& known = part.document.revisions[std::move(key)];
-    if (!known)
+    Ref<RevisionInfo>& known = part.document.revisions[key];
+    if (!known) {
+        // The text is there twice, in UTF-8 and in UTF-16.
+        part.document.countKept(sizeof(RevisionInfo) + key.size() + 2 * info.author.size() +
+                                info.dateText.size());
         known = std::make_shared<const RevisionInfo>(std::move(info));
+    }
     return known;
 }
 

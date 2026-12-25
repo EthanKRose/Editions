@@ -43,7 +43,7 @@ void StoryReader::finishField() {
     result.spec = readSpec(*active.plan);
     result.cached = std::exchange(content_, std::move(active.outer)).take();
     result.props = active.look.props;
-    content_.add(std::make_shared<const Field>(std::move(result)), std::move(active.look));
+    content_.add(std::make_shared<const Field>(std::move(result)), std::move(active.look), document_);
 }
 
 void StoryReader::readSimpleField(const XmlElement& element, std::size_t depth) {
@@ -71,7 +71,7 @@ void StoryReader::addMarker(OpaqueXml xml, MarkerRole role, const FieldPlan& pla
     }
     if (role == MarkerRole::None || role == MarkerRole::FieldBegin) // once for each field
         document_.add(LossSeverity::Preserved, LossCode::UnknownElement, plan.begin.name(), here());
-    content_.add(std::make_shared<const OpaqueInline>(std::move(object)), look);
+    content_.add(std::make_shared<const OpaqueInline>(std::move(object)), look, document_);
 }
 
 // What stays together in one object, up to and with the end of the field or up to its separator.

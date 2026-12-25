@@ -38,6 +38,7 @@ Ref<PropsChange<P>> readChange(const XmlElement& owner, std::string_view name, P
     const XmlElement change = owner ? owner.child(wordUri, name) : XmlElement();
     if (!change)
         return nullptr;
+    part.document.countInline();
     PropsChange<P> result;
     result.info = readRevisionLeaf(change, part, owner.localName());
     result.old = readProps(change.child(wordUri, owner.localName()), part, rules);

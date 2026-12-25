@@ -131,6 +131,35 @@ TEST_CASE("docx: a document has as many blocks as the limit and no more, whateve
     CHECK(names(errorOf(header, limits), "blocks", 1));
 }
 
+TEST_CASE("docx: a document has as many runs, objects and changes as the limit and no more") {
+    // 7: a break and its run, a tab as its own run with the mark of its change, the mark of the paragraph,
+    // and the same break in the header.
+    const std::string bold = "<w:rPr><w:b/></w:rPr>";
+    const std::string breaks = "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>";
+    const std::string file =
+        docx("<w:p><w:pPr><w:rPr><w:ins w:author=\"A\"/></w:rPr></w:pPr><w:r><w:br w:type=\"page\"/></w:r>"
+             "<w:ins w:author=\"A\"><w:r>" +
+                 bold +
+                 "<w:tab/></w:r></w:ins></w:p>"
+                 "<w:sectPr><w:headerReference r:id=\"h1\"/></w:sectPr>",
+             {headerPart("h1", breaks)});
+    Limits limits;
+    limits.document.inlines = 7;
+    CHECK(errorOf(file, limits).empty());
+    limits.document.inlines = 6;
+    CHECK(names(errorOf(file, limits), "runs, objects and changes", 6));
+}
+
+TEST_CASE("docx: authors of changes count as kept content") {
+    std::string changes;
+    for (int i = 0; i < 400; ++i)
+        changes += "<w:ins w:author=\"" + std::string(1000, 'a') + std::to_string(i) +
+                   "\"><w:r><w:t>a</w:t></w:r></w:ins>";
+    Limits limits;
+    limits.keptBytes = 1'000'000;
+    CHECK(names(errorOf(docx("<w:p>" + changes + "</w:p>"), limits), "kept content", 1'000'000, " bytes"));
+}
+
 TEST_CASE("docx: small tables that ask for many columns cannot take all memory") {
     Limits limits;
     limits.xmlNodes = 5000;

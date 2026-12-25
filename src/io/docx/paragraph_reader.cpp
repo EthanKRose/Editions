@@ -134,8 +134,10 @@ Run StoryReader::lookOf(const RunLook& own) const {
         marks.inserted = inserted_;
         marks.deleted = deleted_;
     }
-    if (marks.inserted || marks.deleted || marks.formatted)
+    if (marks.inserted || marks.deleted || marks.formatted) {
+        document_.countInline();
         result.marks = std::make_shared<const RevisionMarks>(std::move(marks));
+    }
     return result;
 }
 
@@ -192,15 +194,15 @@ void StoryReader::readRun(const XmlElement& element) {
             continue;
         } else if (child.is(wordUri, "t") || child.is(wordUri, "delText")) {
             reportLeaf(child, document_);
-            content_.add(textOf(child), look);
+            content_.add(textOf(child), look, document_);
         } else if (const char16_t character = characterOf(child); character != 0) {
             reportLeaf(child, document_);
-            content_.add(std::u16string_view(&character, 1), look);
+            content_.add(std::u16string_view(&character, 1), look, document_);
         } else if (child.is(wordUri, "br")) {
             readBreak(child, look);
         } else if (const Ref<Image> image =
                        child.is(wordUri, "drawing") ? readPicture(child, part_) : nullptr) {
-            content_.add(image, look);
+            content_.add(image, look, document_);
         } else if (!isPassing(child) && !readMention(child, look)) {
             addOpaque(child, look);
         }
@@ -215,7 +217,7 @@ bool StoryReader::readMention(const XmlElement& element, const Run& look) {
         note.customMark =
             flagOf(element.attribute(wordUri, "customMarkFollows").value_or("0")).value_or(false);
         note.story = document_.notes->find(element);
-        content_.add(std::make_shared<const NoteRef>(note), look);
+        content_.add(std::make_shared<const NoteRef>(note), look, document_);
         return true;
     }
     if (element.is(wordUri, "commentReference") && document_.comments != nullptr) {
@@ -239,7 +241,7 @@ void StoryReader::readBreak(const XmlElement& element, const Run& look) {
     if (type == "page" || type == "column") {
         Break object;
         object.kind = type == "page" ? BreakKind::Page : BreakKind::Column;
-        content_.add(std::make_shared<const Break>(object), look);
+        content_.add(std::make_shared<const Break>(object), look, document_);
         return;
     }
     // Where the text goes on beside a picture, or another kind that we do not know: an ordinary line break.
@@ -247,14 +249,14 @@ void StoryReader::readBreak(const XmlElement& element, const Run& look) {
     if (type != "textWrapping" || (clear && *clear != "none"))
         document_.add(LossSeverity::Lost, LossCode::UnsupportedValue,
                       std::string(element.name()) + " " + std::string(clear.value_or(type)));
-    content_.add(u"\n", look);
+    content_.add(u"\n", look, document_);
 }
 
 void StoryReader::addOpaque(const XmlElement& element, const Run& look) {
     OpaqueInline object;
     object.xml = std::make_shared<const OpaqueXml>(opaqueOf(element, part_));
     document_.add(LossSeverity::Preserved, LossCode::UnknownElement, element.name(), here());
-    content_.add(std::make_shared<const OpaqueInline>(std::move(object)), look);
+    content_.add(std::make_shared<const OpaqueInline>(std::move(object)), look, document_);
 }
 
 } // namespace de
