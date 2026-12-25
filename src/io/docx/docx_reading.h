@@ -49,6 +49,8 @@ struct DocxReading {
     std::size_t reported = 0;                     // how often something was added to the report
     std::set<std::string, std::less<>> damaged{}; // parts that would have been read; the import is partial
 
+    std::set<std::string, std::less<>> keptNotes{}; // that content refers to which is only kept
+
     std::size_t inlines = 0;
     BlockId lastBlock{}; // IDs count up from 1 in reading order
     AnchorId lastAnchor{};

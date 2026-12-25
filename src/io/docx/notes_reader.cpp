@@ -65,8 +65,8 @@ void NotesReader::readStories() {
         }
         document_.stories.push_back(std::make_shared<const Story>(std::move(story)));
     }
-    for (const Note& note : notes_)
-        if (note.story == StoryId{})
+    for (const Note& note : notes_) // one that only something kept refers to stays in the file
+        if (note.story == StoryId{} && !document_.keptNotes.contains(note.id))
             document_.add(LossSeverity::Lost, LossCode::UnknownElement, "w:footnote " + note.id);
 }
 

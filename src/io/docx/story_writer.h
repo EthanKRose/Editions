@@ -94,6 +94,9 @@ private:
     std::array<std::optional<OpenMove>, 2> moves_; // to, from
 };
 
+// The last paragraph in a list of blocks, which ends with one. None if there are no blocks.
+BlockId lastParagraphOf(const BlockList& blocks);
+
 // Adds a picture to the run that is open. In drawing_writer.cpp.
 void writePicture(PartWriting& part, const Image& image);
 

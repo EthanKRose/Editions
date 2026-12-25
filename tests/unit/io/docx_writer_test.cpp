@@ -1,12 +1,14 @@
 #include "core/style/default_document.h"
 #include "io/docx/docx_exporter.h"
 #include "support/docx.h"
+#include "support/docx_law.h"
 #include "support/docx_out.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 using namespace de;
 using namespace de::test;
+using docx_law::canonical;
 
 TEST_CASE("docx writer: a new document gives a file with everything that is needed and nothing personal") {
     const Document document = defaultDocument(PageSize::Letter);
@@ -14,8 +16,7 @@ TEST_CASE("docx writer: a new document gives a file with everything that is need
     CHECK(written.report.items.empty());
     const ImportResult again = read(written.file);
     CHECK(again.report.items.empty());
-    CHECK(differenceOf(withoutPackage(again.document), document) == "");
-    CHECK(equalIgnoringBlockIds(withoutPackage(again.document), document));
+    CHECK(differenceOf(canonical(again.document), canonical(document)) == "");
     const OpcPackage package = packageOf(written.file);
     std::string names;
     for (const auto& [key, part] : package.parts())

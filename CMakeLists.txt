@@ -203,7 +203,9 @@ if(BUILD_TESTING)
         tests/unit/io/docx_tables_test.cpp
         tests/unit/io/docx_text_test.cpp
         tests/unit/io/docx_unknown_test.cpp
+        tests/unit/io/docx_law_test.cpp
         tests/unit/io/docx_writer_test.cpp
+        tests/property/start_document.cpp
         tests/unit/io/file_format_test.cpp
         tests/unit/io/loss_report_test.cpp
         tests/unit/io/mutation_test.cpp
@@ -215,7 +217,8 @@ if(BUILD_TESTING)
         tests/unit/io/xml_writer_test.cpp
         tests/unit/io/zip_test.cpp)
     target_include_directories(de_io_tests PRIVATE tests)
-    target_compile_definitions(de_io_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
+    target_compile_definitions(de_io_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures"
+        DE_PROPERTY_SEQUENCES=$<IF:$<CONFIG:Debug>,200,2000>)
     target_link_libraries(de_io_tests PRIVATE de_io_docx Catch2::Catch2WithMain)
     de_set_warnings(de_io_tests)
     catch_discover_tests(de_io_tests TEST_PREFIX "io: " EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)

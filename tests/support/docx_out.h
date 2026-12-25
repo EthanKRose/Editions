@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -54,24 +55,38 @@ inline Document withoutPackage(Document document) {
     return document;
 }
 
-// Where two documents differ, for the message of a failing test. Empty: nowhere.
+// Where two documents with the same IDs differ, for the message of a failing test. Empty: nowhere.
 inline std::string differenceOf(const Document& a, const Document& b) {
     std::string result;
-    const auto compare = [&](bool isSame, std::string_view what) {
+    const auto compare = [&](bool isSame, const std::string& what) {
         if (!isSame)
-            result += std::string(what) + " ";
+            result += what + " ";
     };
     compare(*a.styles == *b.styles, "styles");
     compare(*a.numbering == *b.numbering, "numbering");
     compare(*a.settings == *b.settings, "settings");
     compare(*a.finalSection == *b.finalSection, "section");
-    compare(*a.anchors == *b.anchors, "anchors");
     compare(*a.comments == *b.comments, "comments");
     compare(a.stories->size() == b.stories->size(), "number-of-stories");
-    Document rest = b;
-    rest.stories = a.stories;
-    if (!equalIgnoringBlockIds(a, b) && (result.empty() || !(*a.stories == *b.stories)))
-        result += "stories?";
+    if (a.anchors->size() != b.anchors->size())
+        result += "number-of-anchors ";
+    else
+        for (std::size_t i = 0; i < a.anchors->size(); ++i)
+            compare(a.anchors->at(i) == b.anchors->at(i), "anchor-" + std::to_string(i + 1));
+    for (const Ref<Story>& story : *a.stories) {
+        const Ref<Story> other = b.stories->find(story->id);
+        if (!other || *other == *story)
+            continue;
+        result += "story-" + std::to_string(story->id.value) + ":";
+        for (std::size_t i = 0; i < std::max(story->blocks.size(), other->blocks.size()); ++i)
+            if (i >= story->blocks.size() || i >= other->blocks.size() ||
+                !(story->blocks.at(i) == other->blocks.at(i)))
+                result += "block-" + std::to_string(i) + " ";
+        if (story->docxId != other->docxId || story->kind != other->kind)
+            result += "kind-or-name ";
+    }
+    if (result.empty() && !(a == b))
+        result = "something";
     return result;
 }
 

@@ -13,6 +13,19 @@ namespace de {
 
 namespace {
 
+// The paragraph whose ID stands for the comment: the last one, also if it is in a content control.
+XmlElement lastParagraphIn(const XmlElement& holder) {
+    XmlElement last;
+    for (XmlElement each = holder.firstChild(); each; each = each.next()) {
+        if (each.is(wordUri, "p"))
+            last = each;
+        else if (const XmlElement content = each.is(wordUri, "sdt") ? partsOf(each).holder : XmlElement())
+            if (const XmlElement inside = lastParagraphIn(content))
+                last = inside;
+    }
+    return last;
+}
+
 // The children with this name. Others are reported.
 std::vector<XmlElement> childrenOf(const XmlElement& root, std::string_view uri, std::string_view name,
                                    DocxReading& document) {
@@ -56,9 +69,8 @@ CommentsReader::CommentsReader(std::unique_ptr<OpenPart> part, DocxReading& docu
         comment.initials = all.takeText("initials").value_or(u"");
         comment.dateText = takeDate(all);
         all.finish();
-        for (XmlElement each = child.firstChild(); each; each = each.next())
-            if (each.is(wordUri, "p"))
-                comment.docxParagraphId = legalUtf8(each.attribute(word2010Uri, "paraId").value_or(""));
+        if (const XmlElement last = lastParagraphIn(child))
+            comment.docxParagraphId = legalUtf8(last.attribute(word2010Uri, "paraId").value_or(""));
         if (!comment.docxParagraphId.empty())
             byParagraph_.emplace(comment.docxParagraphId, entries_.size());
         comment.id = {entries_.size() + 1};
@@ -189,7 +201,7 @@ CommentTable CommentsReader::readStories() {
     for (Entry& entry : entries_) {
         const Comment& comment = entry.comment;
         if (!comment.parent && !entry.isPlaced)
-            document_.add(LossSeverity::Lost, LossCode::UnknownElement, "w:comment " + comment.docxId);
+            document_.add(LossSeverity::Preserved, LossCode::NotShown, "w:comment " + comment.docxId);
         document_.stories.push_back(std::make_shared<const Story>(
             Story{comment.story, StoryKind::Comment,
                   StoryReader(part_->reading, StoryKind::Comment).read(entry.element), comment.docxId}));

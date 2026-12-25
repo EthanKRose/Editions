@@ -103,7 +103,7 @@ TEST_CASE("docx: ranges without a comment go, and a comment without a range is a
                                           "Approximated MissingTarget w:commentRangeStart 9",
                                           "Approximated MissingTarget w:commentRangeEnd 9",
                                           "Approximated MissingTarget w:commentReference 9",
-                                          "Lost UnknownElement w:comment 2"});
+                                          "Preserved NotShown w:comment 2"});
 
     const ImportResult lone =
         read(docx("<w:p>" + text("ab") + reference("1") + "</w:p>", {comments(comment("1", "x"))}));

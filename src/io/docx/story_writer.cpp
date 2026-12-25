@@ -4,9 +4,6 @@
 
 namespace de {
 
-namespace {
-
-// The last paragraph in a list of blocks, which ends with one. None for a table, which cannot be the last.
 BlockId lastParagraphOf(const BlockList& blocks) {
     if (blocks.size() == 0)
         return {};
@@ -19,8 +16,6 @@ BlockId lastParagraphOf(const BlockList& blocks) {
         return lastParagraphOf((*contents)->children);
     return {};
 }
-
-} // namespace
 
 void StoryWriter::write(const BlockList& blocks) {
     std::vector<Block> all;

@@ -100,6 +100,11 @@ OpaqueXml opaqueOf(const XmlElement& element, const PartReading& part) {
                 result.relationships.push_back(resolved(attribute, part));
         if (result.label.empty())
             result.label = labelOf(each);
+        if (each.is(wordUri, "footnoteReference")) {
+            const std::string_view id = each.attribute(wordUri, "id").value_or("");
+            part.document.countKept(sizeof(std::string) + id.size());
+            part.document.keptNotes.emplace(id);
+        }
         return true;
     });
     std::string text;
@@ -233,8 +238,9 @@ bool isPassing(const XmlAttribute& attribute) {
 void reportAttributes(const XmlElement& element, DocxReading& document,
                       std::initializer_list<std::string_view> known) {
     for (const XmlAttribute& attribute : element.attributes()) {
-        const bool isKnown =
-            attribute.namespaceUri == wordUri && std::ranges::find(known, attribute.localName) != known.end();
+        const bool isTime = attribute.namespaceUri == dateUtcUri; // says w:date again
+        const bool isKnown = (isTime || attribute.namespaceUri == wordUri) &&
+                             std::ranges::find(known, isTime ? "date" : attribute.localName) != known.end();
         if (!isKnown && !isPassing(attribute))
             document.add(LossSeverity::Lost, LossCode::UnknownElement,
                          std::string(element.name()) + " " + std::string(attribute.name));

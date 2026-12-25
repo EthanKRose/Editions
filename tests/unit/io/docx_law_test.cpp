@@ -1,0 +1,40 @@
+#include "property/start_document.h"
+#include "support/docx.h"
+#include "support/docx_law.h"
+#include "support/docx_out.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdint>
+#include <cstdlib>
+#include <string>
+
+using namespace de;
+using namespace de::test;
+
+namespace {
+
+// One seed alone, from the message of a failing test: DE_SEED=17.
+std::pair<std::uint32_t, std::uint32_t> seeds() {
+    const char* const one = std::getenv("DE_SEED"); // NOLINT(concurrency-mt-unsafe): one thread
+    const auto seed = one == nullptr ? 0U : static_cast<std::uint32_t>(std::stoul(one));
+    return one == nullptr ? std::pair(0U, std::uint32_t{DE_PROPERTY_SEQUENCES}) : std::pair(seed, seed + 1);
+}
+
+} // namespace
+
+TEST_CASE("docx law: a random document that is written and read again is the same") {
+    const auto [first, last] = seeds();
+    for (std::uint32_t seed = first; seed < last; ++seed) {
+        CAPTURE(seed);
+        const Document document = docx_law::savable(
+            seed % 2 == 0 ? property::startDocument(seed) : property::startDocumentWithSections(seed));
+        REQUIRE(validate(document).empty());
+        const Written written = write(document);
+        CHECK(linesOf(written.report) == std::vector<std::string>());
+        const ImportResult again = read(written.file);
+        for (const LossItem& each : again.report.items)
+            CHECK(each.severity == LossSeverity::Preserved);
+        REQUIRE(differenceOf(docx_law::canonical(document), docx_law::canonical(again.document)) == "");
+    }
+}

@@ -12,19 +12,6 @@ namespace de {
 
 namespace {
 
-// The last paragraph that is directly in the comment, whose ID the other parts name.
-BlockId lastDirectParagraph(const BlockList& blocks) {
-    for (std::size_t i = blocks.size(); i-- > 0;) {
-        const Block block = blocks.at(i);
-        if (const auto* paragraph = std::get_if<Ref<Paragraph>>(&block))
-            return (*paragraph)->id;
-        if (const auto* contents = std::get_if<Ref<FieldBlock>>(&block))
-            if (const BlockId last = lastDirectParagraph((*contents)->children); last != BlockId{})
-                return last;
-    }
-    return {};
-}
-
 bool hasKept(const Comment& comment, std::string_view element) {
     return std::ranges::find(comment.unknown.attributes, element, &UnknownAttribute::element) !=
            comment.unknown.attributes.end();
@@ -141,7 +128,7 @@ private:
             StoryWriter writer(part);
             writer.setOwnMark("w:annotationRef");
             if (const auto id = paragraphs_.find(comment.id); id != paragraphs_.end())
-                writer.setParagraphId(lastDirectParagraph(story->blocks), id->second);
+                writer.setParagraphId(lastParagraphOf(story->blocks), id->second);
             writer.write(story->blocks);
         }
         part.out.end();
