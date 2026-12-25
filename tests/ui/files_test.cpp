@@ -812,6 +812,35 @@ private slots:
         QVERIFY(none.areDone());
     }
 
+    void closingWaitsForWhatGoesToAnotherPlace_data() {
+        QTest::addColumn<bool>("isPdf");
+        QTest::newRow("export") << true;
+        QTest::newRow("save") << false;
+    }
+    void closingWaitsForWhatGoesToAnotherPlace() {
+        QFETCH(const bool, isPdf);
+        Edited it;
+        QVERIFY(it.open());
+        it.files.fate->isHeld = true;
+        QVERIFY(QDir().mkpath(it.files.path("gone")));
+        const QString name = isPdf ? "x.pdf" : "b.docx";
+        Answers answers;
+        answers.choose(it.files.path("gone/" + name))
+            .press("Choose Another Place…")
+            .choose(it.files.path(name));
+        // The folder goes as soon as the work begins.
+        const auto removing = connect(actionOf(*it.window, "exportPdf"), &QAction::enabledChanged, this,
+                                      [&] { QDir(it.files.path("gone")).removeRecursively(); });
+        if (isPdf)
+            it.window->session().editor().undo();
+        use(*it.window, isPdf ? "exportPdf" : "saveAs");
+        disconnect(removing);
+        it.files.fate->isHeld = false;
+        QVERIFY(closes(*it.window));
+        QVERIFY(answers.areDone());
+        QVERIFY(it.files.contentOf(name).startsWith(isPdf ? "%PDF" : after));
+    }
+
     void quitDuringTheQuestionOfAWindowWaitsForTheAnswer() {
         Edited it;
         QVERIFY(it.open());

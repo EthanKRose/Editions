@@ -352,7 +352,8 @@ bool FileSaver::waitUntilIdle() {
             loop.quit();
     });
     progress.show();
-    loop.exec();
+    while (isBusy()) // again if it was sent to another place
+        loop.exec();
     return !stop_.stop_requested();
 }
 
