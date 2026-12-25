@@ -34,3 +34,5 @@ Things to check by hand on a real computer. Each entry says what to do and what 
 | M4 | Print 100 pages and press Cancel | Printing stops | |
 | M4 | "Open with" Editions a .docx in Finder, while it runs and while it does not; drag one onto the page and onto the toolbar | It opens each time, in one window | |
 | M4 | With VoiceOver open a file with content that Editions does not know | The bar is read out | |
+| M4 | Change a document, close its window, and press Cmd+Q while the question shows; once more with Quit from the Dock | The app stays until you answer, then quits | |
+| M4 | Log out of macOS with a changed document open, and press Cancel in the question of Editions | The log out stops and the text is there | |
