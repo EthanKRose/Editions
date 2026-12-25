@@ -10,7 +10,10 @@
 #include <QLatin1String>
 #include <QObject>
 #include <QRegularExpression>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QString>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QtEnvironmentVariables>
 
@@ -50,6 +53,11 @@ public:
 private slots:
     void initTestCase() {
         QCOMPARE(QGuiApplication::platformName(), QString("offscreen"));
+        // Nor the settings and folders of that person.
+        QStandardPaths::setTestModeEnabled(true);
+        QVERIFY(settings_.isValid());
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_.path());
         qtestHandler = qInstallMessageHandler(dropPlatformNotice);
 #ifdef Q_OS_MACOS
         // The offscreen theme asks for "Sans Serif", which macOS lacks, and Qt warns about the lookup.
@@ -61,6 +69,9 @@ private slots:
     void init() { QTest::failOnWarning(QRegularExpression(QStringLiteral(".*"))); }
 
     void cleanupTestCase() { qInstallMessageHandler(qtestHandler); }
+
+private:
+    QTemporaryDir settings_;
 };
 
 // Layout with FakeShaper: at 10 points, a letter is 5 points wide and a line 10 points high.

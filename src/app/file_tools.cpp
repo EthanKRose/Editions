@@ -1,0 +1,82 @@
+#include "app/file_tools.h"
+
+#include "app/new_images.h"
+#include "io/docx/docx_importer.h"
+
+#include <QFileInfo>
+#include <QMimeData>
+#include <QPrintDialog>
+#include <QPrinter>
+#include <QSettings>
+#include <QStandardPaths>
+
+#include <algorithm>
+
+namespace de {
+
+namespace {
+
+constexpr qsizetype mostRecent = 10;
+const QString& recentKey() {
+    static const QString key = QStringLiteral("recentFiles");
+    return key;
+}
+// The format is the usual one of the system, unless a test has set another.
+QSettings settings() {
+    return QSettings(QSettings::defaultFormat(), QSettings::UserScope, QStringLiteral("Editions"),
+                     QStringLiteral("Editions"));
+}
+
+Result<ImportResult> importFile(FileFormat format, ByteSource& source, const Limits& limits,
+                                const CancelToken& cancel) {
+    if (format == FileFormat::Docx)
+        return DocxImporter().read(source, limits, cancel);
+    return Error{ErrorCode::InvalidArgument, "Editions opens .docx files only", {}};
+}
+
+bool askTheSystem(QPrinter& printer, int pages, QWidget* parent) {
+    QPrintDialog dialog(&printer, parent);
+    dialog.setMinMax(1, pages);
+    dialog.setOption(QAbstractPrintDialog::PrintPageRange);
+    return dialog.exec() == QDialog::Accepted;
+}
+
+} // namespace
+
+FileTools::FileTools()
+    : import(importFile), askForPrinter(askTheSystem),
+      ownFolder(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                QStringLiteral("/writing")) {}
+
+QString shownName(const QString& path) { return QFileInfo(path).fileName().simplified(); }
+
+bool isSameFile(const QString& a, const QString& b) {
+    return !a.isEmpty() && !b.isEmpty() && (a == b || QFileInfo(a) == QFileInfo(b));
+}
+
+QStringList documentsIn(const QMimeData& data) {
+    static const QStringList ends{QStringLiteral("docx"), QStringLiteral("dotx"), QStringLiteral("docm"),
+                                  QStringLiteral("dotm"), QStringLiteral("doc")};
+    QStringList result;
+    for (const QString& path : localFiles(data))
+        if (ends.contains(QFileInfo(path).suffix(), Qt::CaseInsensitive))
+            result += path;
+    return result;
+}
+
+QStringList recentFiles() { return settings().value(recentKey()).toStringList(); }
+
+void addRecentFile(const QString& path) {
+    QStringList files = recentFiles();
+    files.removeAll(path);
+    files.prepend(path);
+    settings().setValue(recentKey(), files.first(std::min(files.size(), mostRecent)));
+}
+
+void removeRecentFile(const QString& path) {
+    QStringList files = recentFiles();
+    files.removeAll(path);
+    settings().setValue(recentKey(), files);
+}
+
+} // namespace de

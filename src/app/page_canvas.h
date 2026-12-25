@@ -151,6 +151,8 @@ Q_SIGNALS:
     void viewChanged();
     // For the user: why nothing happened. Empty when the next command has worked.
     void message(const QString& text);
+    // Files that are no pictures were dropped here.
+    void documentsDropped(const QStringList& files);
     void escapePressed(); // with nothing in the canvas to end by it
     // A double click on a picture, which is selected.
     void pictureActivated();

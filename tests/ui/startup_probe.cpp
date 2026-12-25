@@ -1,6 +1,9 @@
 #include <QGenericPlugin>
 #include <QGuiApplication>
 #include <QLocale>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QWindow>
 #include <QtEnvironmentVariables>
@@ -13,10 +16,16 @@ class StartupProbe : public QGenericPlugin {
 
 public:
     QObject* create(const QString& /*key*/, const QString& /*specification*/) override {
+        // The app begins after this. It must not see the settings and folders of the person at this computer.
+        QStandardPaths::setTestModeEnabled(true);
+        static const QTemporaryDir settings;
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
         auto* timer = new QTimer;
         QObject::connect(timer, &QTimer::timeout, timer, [timer] {
             for (QWindow* window : QGuiApplication::topLevelWindows()) {
-                if (!window->isExposed())
+                if (!window->isExposed() ||
+                    !window->title().startsWith(qEnvironmentVariable("DE_PROBE_TITLE", "Untitled")))
                     continue;
                 timer->stop();
                 qInfo("startup probe: locale %s, images on one thread: %s, window shown: %s",

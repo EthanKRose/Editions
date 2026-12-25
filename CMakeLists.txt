@@ -287,10 +287,11 @@ if(BUILD_TESTING)
     catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
 
     foreach(name IN ITEMS main_window page_canvas editing input_method clipboard images toolbar
-                          format_dialogs lists find_bar tables headers actions)
+                          format_dialogs lists find_bar tables headers files actions)
         add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h tests/ui/editing.h tests/ui/controls.h)
         target_include_directories(${name}_test PRIVATE tests)
-        target_link_libraries(${name}_test PRIVATE de_app de_platform Qt6::Widgets Qt6::Test)
+        # PrintSupport: they set a printer that writes files.
+        target_link_libraries(${name}_test PRIVATE de_app de_platform Qt6::Widgets Qt6::PrintSupport Qt6::Test)
         de_set_warnings(${name}_test)
         if(NOT name STREQUAL "actions")
             add_test(NAME ui_${name} COMMAND ${name}_test)
@@ -299,6 +300,7 @@ if(BUILD_TESTING)
         list(APPEND ui_autogen ${name}_test_autogen)
     endforeach()
     target_sources(actions_test PRIVATE tests/ui/action_cases.h)
+    target_compile_definitions(files_test PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
     if(TARGET Qt6::GuiPrivate)  # to stand in for an input method, and for other desktops
         foreach(name IN ITEMS input_method main_window)
             target_link_libraries(${name}_test PRIVATE Qt6::GuiPrivate)
@@ -318,10 +320,14 @@ if(BUILD_TESTING)
     target_link_libraries(startup_probe PRIVATE Qt6::Gui)
     de_set_warnings(startup_probe)
     add_test(NAME ui_editions_starts
-        COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:editions> "-DEXPECT=locale C, images on one thread: yes, window shown: Editions" -DEXIT=zero
+        COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:editions> "-DEXPECT=locale C, images on one thread: yes, window shown: Untitled" -DEXIT=zero
             -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
 
-    set_tests_properties(${ui_tests} ui_editions_starts
+    add_test(NAME ui_editions_opens_a_file
+        COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:editions> -DARGUMENT=${PROJECT_SOURCE_DIR}/tests/fixtures/docx/garden.docx
+            "-DEXPECT=window shown: garden.docx" -DEXIT=zero -P ${PROJECT_SOURCE_DIR}/tests/expect_run.cmake)
+
+    set_tests_properties(${ui_tests} ui_editions_starts ui_editions_opens_a_file
         PROPERTIES ENVIRONMENT "${ui_test_environment}" RUN_SERIAL ON)  # their timers dislike a loaded machine
     # About a thousand small windows, by key and by mouse. No timer matters here, so the parts run beside each other.
     foreach(part RANGE 3)
@@ -344,7 +350,8 @@ if(BUILD_TESTING)
         endforeach()
     endforeach()
     # In a foreign language, because the app must shape text the same in all. (macOS has its own setting.)
-    set_property(TEST ui_editions_starts APPEND PROPERTY ENVIRONMENT LC_ALL=de_DE.UTF-8 LANG=de_DE.UTF-8
+    set_property(TEST ui_editions_opens_a_file APPEND PROPERTY ENVIRONMENT DE_PROBE_TITLE=garden)
+    set_property(TEST ui_editions_starts ui_editions_opens_a_file APPEND PROPERTY ENVIRONMENT LC_ALL=de_DE.UTF-8 LANG=de_DE.UTF-8
         QT_PLUGIN_PATH=${PROJECT_BINARY_DIR}/test_plugins QT_QPA_GENERIC_PLUGINS=startup_probe)
 
     # What a person waits for, in Release. No test, because the times of a debug build say nothing; CI runs it.

@@ -173,10 +173,16 @@ class ActionsTest : public WindowTest {
     Q_OBJECT
 
 private slots:
-    void cleanup() { QGuiApplication::clipboard()->clear(); }
+    void cleanup() {
+        QGuiApplication::clipboard()->clear();
+        closeOthers();
+        testFiles().clear();
+        for (const QString& each : recentFiles())
+            removeRecentFile(each);
+    }
 
     void eachCaseIsOfAnAction() {
-        const MainWindow window;
+        const MainWindow window(newDocument(), {}, testFiles().tools());
         for (const Case& each : cases()) {
             QVERIFY2(std::ranges::any_of(window.registry().entries(),
                                          [&](const auto& entry) { return entry.id == each.id; }),
@@ -191,7 +197,7 @@ private slots:
         QTest::addColumn<QString>("id");
         QTest::addColumn<QString>("place");
         QTest::addColumn<int>("key");
-        const MainWindow window;
+        const MainWindow window(newDocument(), {}, testFiles().tools());
         int row = 0;
         for (const QString& place : placesIn(everywhere))
             for (const ActionRegistry::Entry& entry : window.registry().entries()) {
@@ -217,7 +223,7 @@ private slots:
         QTest::addColumn<QString>("id");
         QTest::addColumn<QString>("place");
         QTest::addColumn<QString>("from");
-        MainWindow window;
+        MainWindow window(newDocument(), {}, testFiles().tools());
         int row = 0;
         for (const QString& place : placesIn(everywhere))
             for (const ActionRegistry::Entry& entry : window.registry().entries()) {
@@ -252,7 +258,7 @@ private slots:
     void eachChoiceOfAMenuWorks() {
         if (!isInThisPart(0))
             return;
-        const MainWindow model;
+        const MainWindow model(newDocument(), {}, testFiles().tools());
         std::size_t count = 0;
         for (const ActionRegistry::Entry& entry : model.registry().entries()) {
             if (!entry.action->menu())
@@ -260,7 +266,7 @@ private slots:
             const QByteArray id = entry.id.toUtf8();
             const qsizetype choices = choicesOf(model, id).size();
             for (qsizetype i = 0; i < choices; ++i, ++count) {
-                MainWindow window(everything(), fakeTools());
+                MainWindow window(everything(), fakeTools(), testFiles().tools());
                 QVERIFY(isReady(window));
                 goTo(window, "words");
                 const QAction* choice = choicesOf(window, id)[i];
@@ -335,7 +341,7 @@ private:
 
     static void runCase(const Case& each, const QString& place, const Trigger& trigger, bool isByMouse) {
         static const Document document = everything();
-        MainWindow window(document, fakeTools());
+        MainWindow window(document, fakeTools(), testFiles().tools());
         QVERIFY(isReady(window));
         goTo(window, place);
         QVERIFY(!window.session().editor().undoLabel());

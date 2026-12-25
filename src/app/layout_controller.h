@@ -82,6 +82,9 @@ public:
     // The pages of the newest version, from the first one on: all, or as far as layout has got. Valid until
     // the next call or event. Never null of a document once there was one.
     const LayoutState& state() const { return state_; }
+    // Whether state() is complete and its page numbers are those of its pages, or as close as they get: what
+    // paper needs. When that comes about, layoutChanged() says so.
+    bool isSettled() const { return isSettled_; }
     // The last version of which all pages were made. While state() is not complete, pages() behind it are
     // mostly those of this one.
     const LayoutState& lastComplete() const { return complete_; }
@@ -124,6 +127,7 @@ private:
     LayoutState complete_, state_;   // the last complete one, and the newest
     std::unique_ptr<LayoutJob> job_; // goes on from state_; null if that is complete
     std::vector<Ref<PageLayout>> pages_;
+    bool isSettled_ = false;
     std::size_t visibleEnd_ = 1;
     QTimer delay_;
 

@@ -26,12 +26,13 @@ QKeySequence withShift(Qt::Key key) { return {Qt::CTRL | Qt::SHIFT | key}; }
 
 } // namespace
 
-QMenu* ActionRegistry::addMenu(const char* id, const QString& text, const QKeySequence& keys) {
+QMenu* ActionRegistry::addMenu(const char* id, const QString& in, const QString& text,
+                               const QKeySequence& keys) {
     auto* menu = new QMenu(&canvas_);
     menu->setToolTipsVisible(false);
     QString name = text;
     menu->setAccessibleName(name.remove(QChar('&')));
-    add(id, tr("F&ormat"), text, {keys}, [this, menu] {
+    add(id, in, text, {keys}, [this, menu] {
         const QRect caret = canvas_.inputMethodQuery(Qt::ImCursorRectangle).toRect();
         menu->popup(canvas_.viewport()->mapToGlobal(caret.bottomLeft()));
     }).action->setMenu(menu);
@@ -80,7 +81,7 @@ void ActionRegistry::addText() {
         canvas.run([&patch](const EditContext& context) { return applyRunProps(context, patch); },
                    canvas.caret().affinity);
     };
-    QMenu* colors = addMenu("textColor", tr("Text &Color"), withShift(Qt::Key_K));
+    QMenu* colors = addMenu("textColor", format, tr("Text &Color"), withShift(Qt::Key_K));
     for (const auto& [name, color] : namedColors())
         addChoice(
             colors, name, [color](const TextLook& look) { return look.text.color == color; },
@@ -93,7 +94,7 @@ void ActionRegistry::addText() {
                 apply(RunPropsPatch().set(&RunProps::color, *color));
         });
     });
-    QMenu* highlights = addMenu("highlight", tr("&Highlight"), withShift(Qt::Key_Y));
+    QMenu* highlights = addMenu("highlight", format, tr("&Highlight"), withShift(Qt::Key_Y));
     for (const auto& [name, highlight] : namedHighlights())
         addChoice(
             highlights, name, [highlight](const TextLook& look) { return look.text.highlight == highlight; },
@@ -148,7 +149,7 @@ void ActionRegistry::addParagraphs() {
     addSide("alignRight", tr("Align &Right"), Qt::Key_R, PageSide::Right);
     addOther("justify", tr("&Justify"), Qt::Key_J, Alignment::Justify);
 
-    QMenu* spacings = addMenu("lineSpacing", tr("Line &Spacing"), withShift(Qt::Key_D));
+    QMenu* spacings = addMenu("lineSpacing", format, tr("Line &Spacing"), withShift(Qt::Key_D));
     for (const auto& [name, spacing] : namedSpacings())
         addChoice(
             spacings, name, [spacing](const TextLook& look) { return look.paragraph.lineSpacing == spacing; },

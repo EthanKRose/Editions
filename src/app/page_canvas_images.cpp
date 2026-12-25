@@ -1,5 +1,6 @@
 // The part of PageCanvas that brings pictures into the document: from files, from the clipboard and by
 // dragging files.
+#include "app/file_tools.h"
 #include "app/new_images.h"
 #include "app/page_canvas.h"
 #include "app/selection_ends.h"
@@ -230,7 +231,7 @@ void PageCanvas::dragMoveEvent(QDragMoveEvent* event) {
         return;
     event->setDropAction(Qt::CopyAction); // never move: the file stays where it is
     event->accept();
-    showDropCaret(caretAt(event->position()));
+    showDropCaret(documentsIn(*event->mimeData()).isEmpty() ? caretAt(event->position()) : std::nullopt);
 }
 
 void PageCanvas::dragLeaveEvent(QDragLeaveEvent* /*event*/) { showDropCaret({}); }
@@ -241,6 +242,13 @@ void PageCanvas::dropEvent(QDropEvent* event) {
     const QStringList files = localFiles(*event->mimeData());
     if (files.isEmpty())
         return;
+    // Documents open, whatever else comes with them.
+    if (const QStringList documents = documentsIn(*event->mimeData()); !documents.isEmpty()) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+        Q_EMIT documentsDropped(documents);
+        return;
+    }
     endComposition();
     const std::optional<Caret> place = caretAt(event->position());
     if (!place)

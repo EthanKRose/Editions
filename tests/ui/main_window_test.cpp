@@ -1,6 +1,7 @@
 #include "app/action_registry.h"
 #include "app/main_window.h"
 #include "app/page_canvas.h"
+#include "ui/fake_files.h"
 #include "ui/window_test.h"
 
 #include <QAccessible>
@@ -99,7 +100,7 @@ private slots:
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QVERIFY(window.isVisible());
-        QCOMPARE(window.windowTitle(), QString("Editions (preview: cannot save)")); // until M4 (SPEC 2)
+        QCOMPARE(window.windowTitle(), QString("Untitled[*] – Editions (preview: cannot save)"));
     }
 
     void menusShowTheTableOfActions() {
@@ -120,7 +121,7 @@ private slots:
     }
 
     void everyActionHasATextAShortcutAndAnAccessibleName() {
-        const de::MainWindow window;
+        const de::MainWindow window(de::newDocument(), {}, de::test::FakeFiles().tools());
         QStringList known;
         QVERIFY(!window.registry().entries().empty());
         for (const de::ActionRegistry::Entry& entry : window.registry().entries()) {
@@ -154,7 +155,8 @@ private slots:
                 qScopeGuard([before = std::exchange(QGuiApplicationPrivate::platform_theme, &desktop)] {
                     QGuiApplicationPrivate::platform_theme = before;
                 });
-            const de::MainWindow window;
+            const de::MainWindow window(de::newDocument(), {},
+                                        de::test::FakeFiles().tools()); // with those for saving
             QMap<QString, QString> known;
             for (const de::ActionRegistry::Entry& entry : window.registry().entries())
                 for (const QKeySequence& keys : entry.action->shortcuts()) {
@@ -180,7 +182,7 @@ private slots:
     }
 
     void noTwoEntriesOfAMenuShareAMnemonic() {
-        de::MainWindow window;
+        de::MainWindow window(de::newDocument(), {}, de::test::FakeFiles().tools());
         QList<QMenu*> menus = window.canvas().findChildren<QMenu*>();
         for (const QAction* each : window.menuBar()->actions())
             menus += each->menu();
@@ -252,7 +254,14 @@ private slots:
         QStringList ids;
         for (const de::ActionRegistry::Entry& entry : window.registry().entries())
             ids += entry.id;
-        QCOMPARE(ids, QStringList({"quit",
+        // Saving comes with the writer for .docx.
+        QCOMPARE(ids, QStringList({"new",
+                                   "open",
+                                   "openRecent",
+                                   "close",
+                                   "exportPdf",
+                                   "print",
+                                   "quit",
                                    "undo",
                                    "redo",
                                    "cut",

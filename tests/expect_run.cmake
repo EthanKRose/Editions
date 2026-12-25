@@ -1,6 +1,6 @@
-# cmake -DPROGRAM=<exe> -DEXPECT=<text> -DEXIT=zero|nonzero -P expect_run.cmake
+# cmake -DPROGRAM=<exe> [-DARGUMENT=<text>] -DEXPECT=<text> -DEXIT=zero|nonzero -P expect_run.cmake
 # Requires both the message and the exit status; CTest's PASS_REGULAR_EXPRESSION would ignore the status.
-execute_process(COMMAND "${PROGRAM}" TIMEOUT 30
+execute_process(COMMAND "${PROGRAM}" ${ARGUMENT} TIMEOUT 30
     RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err)
 message("${out}${err}")
 string(FIND "${out}${err}" "${EXPECT}" at)

@@ -23,13 +23,16 @@
 
 namespace de {
 
-ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, QObject* parent)
+ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, bool canSave, QObject* parent)
     : QObject(parent), session_(session), canvas_(canvas), look_(session.editor()) {
     const QString file = tr("&File"), edit = tr("&Edit"), view = tr("&View"), insert = tr("&Insert");
+    addFiles(canSave);
     auto quitKeys = QKeySequence::keyBindings(QKeySequence::Quit);
     if (quitKeys.isEmpty()) // Windows has no standard Quit key
         quitKeys = {QKeySequence(Qt::CTRL | Qt::Key_Q)};
-    QAction* quit = add("quit", file, tr("&Quit"), quitKeys, {}).action;
+    Entry& quitting = add("quit", file, tr("&Quit"), quitKeys, {});
+    quitting.startsGroup = true;
+    QAction* quit = quitting.action;
     quit->setMenuRole(QAction::QuitRole);
     // Asks every window to close first; one that refuses keeps the app open. Queued, so that no window
     // closes inside its own menu's event handler.

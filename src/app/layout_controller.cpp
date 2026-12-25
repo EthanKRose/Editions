@@ -145,9 +145,11 @@ void LayoutController::publish(bool isAnother, bool isSettled) {
         delay_.stop();
         job_.reset();
         complete_ = state_;
-        if (!isSettled && !LayoutPasses(state_, cache_).isDone())
+        isSettled_ = isSettled || LayoutPasses(state_, cache_).isDone();
+        if (!isSettled_)
             delay_.start();
     } else {
+        isSettled_ = false;
         delay_.start();
     }
     std::vector<Ref<PageLayout>> next = state_.pages;

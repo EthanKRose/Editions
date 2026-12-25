@@ -3,22 +3,40 @@
 #include "app/layout_controller.h"
 #include "core/edit/editor.h"
 #include "core/model/document.h"
+#include "io/base/loss_report.h"
+#include "platform/file_service.h"
+
+#include <QString>
+
+#include <optional>
+#include <vector>
 
 namespace de {
 
 // A new, empty document on the paper that is usual where the user lives.
 Document newDocument();
 
-// One open document: owns its editor and its pages, which follow every change. For the thread of the user
-// interface.
+// What is known of the file of a document. A plain value.
+struct FileState {
+    QString path;                   // absolute; empty: it has no file yet
+    std::optional<FileStamp> stamp; // of the file when it was read or written last
+    // A damaged part of the file is missing here, and the user has not agreed yet to save over the file.
+    bool isPartial = false;
+    std::vector<LossItem> acceptedLosses; // about which the user does not want to be asked again
+};
+
+// One open document: owns its editor and its pages, which follow every change, and knows its file. For the
+// thread of the user interface.
 class DocumentSession {
 public:
     explicit DocumentSession(Document document, LayoutTools tools = {});
 
     Editor& editor() { return editor_; }
     LayoutController& layout() { return layout_; }
+    FileState& file() { return file_; }
 
 private:
+    FileState file_;
     Editor editor_;
     LayoutController layout_;
     Subscription changes_; // the last member, because it refers to the others

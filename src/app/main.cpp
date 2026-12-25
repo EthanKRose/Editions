@@ -1,4 +1,5 @@
 #include "app/main_window.h"
+#include "app/system_files.h"
 #include "platform/image_decoder.h"
 #include "platform/page_painter.h"
 #include "platform/shaping_locale.h"
@@ -13,8 +14,12 @@ int main(int argc, char* argv[]) {
 #endif
     qputenv(de::noImageThreads, "1");
     QApplication app(argc, argv);
+    QApplication::setApplicationName(QStringLiteral("Editions")); // of our folder, on all systems
     de::useSameShapingEverywhere();
-    de::MainWindow window;
-    window.show();
-    return app.exec();
+    const de::SystemFiles files;
+    auto* window = new de::MainWindow; // deletes itself, as the ones that it opens do
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    window->show();
+    de::SystemFiles::open(QApplication::arguments().mid(1));
+    return QApplication::exec();
 }

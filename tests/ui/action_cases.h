@@ -4,6 +4,7 @@
 #include "app/find_bar.h"
 #include "support/pictures.h"
 #include "ui/controls.h"
+#include "ui/fake_files.h"
 
 #include <QClipboard>
 #include <QDialog>
@@ -106,9 +107,16 @@ struct State {
     std::optional<EditedPart> part;
     const QWidget* focus = nullptr;
     bool hasBar = false, isPainting = false;
+    QStringList files; // in the folder of the test
+    qsizetype windows = 0;
     QString copied; // for other apps, and here
     std::shared_ptr<const Slice> slice;
 };
+
+inline const FakeFiles& testFiles() {
+    static const FakeFiles files;
+    return files;
+}
 
 inline State stateOf(MainWindow& window) {
     const EditContext context = window.session().editor().context();
@@ -122,6 +130,8 @@ inline State stateOf(MainWindow& window) {
             QApplication::focusWidget(),
             window.findBar().isVisible(),
             window.canvas().isPainting(),
+            testFiles().names(),
+            MainWindow::all().size(),
             QGuiApplication::clipboard()->text(),
             copiedSlice()};
 }
@@ -141,6 +151,8 @@ inline QStringList differences(const State& a, const State& b) {
     note(a.focus == b.focus, "focus");
     note(a.hasBar == b.hasBar, "bar");
     note(a.isPainting == b.isPainting, "brush");
+    note(a.files == b.files, "files");
+    note(a.windows == b.windows, "windows");
     note(a.copied == b.copied && a.slice == b.slice, "clipboard");
     return result;
 }
@@ -174,6 +186,11 @@ inline void searchForWords(MainWindow& window) {
     QTest::keyClick(&window.findBar(), Qt::Key_Escape);
     QVERIFY(window.canvas().hasFocus());
 }
+inline void enterPath(QDialog& dialog, const QString& path) {
+    qobject_cast<QFileDialog*>(&dialog)->selectFile(path);
+    dialog.findChild<QLineEdit*>()->setText(path);
+}
+inline void enterNew(QDialog& dialog) { enterPath(dialog, testFiles().path("new")); }
 inline QString picturePath() {
     static const QTemporaryDir directory;
     QString path = directory.filePath("a.png");
@@ -188,6 +205,22 @@ inline const std::vector<Case>& cases() {
     static constexpr const char* selected = "words picture";
     static constexpr const char* outOfHeader = "body words list cell picture";
     static const std::vector<Case> all{
+        {"new", "windows"},
+        {"open", "windows", [](MainWindow&) { testFiles().put("a.docx", "TEST\nopened"); }, everywhere,
+         Opens::Dialog, [](QDialog& dialog) { enterPath(dialog, testFiles().path("a.docx")); }},
+        {"openRecent", "windows",
+         [](MainWindow& window) {
+             for (const char* name : {"a.docx", "b.docx"})
+                 addRecentFile(testFiles().put(name, "TEST\nopened"));
+             window.registry().readRecent();
+         },
+         everywhere, Opens::Menu},
+        {"close", "", {}, everywhere, Opens::Quits},
+        {"save", "files", {}, everywhere, Opens::Dialog, enterNew},
+        {"saveAs", "files", {}, everywhere, Opens::Dialog, enterNew},
+        {"saveCopy", "files", {}, everywhere, Opens::Dialog, enterNew},
+        {"exportPdf", "files", {}, everywhere, Opens::Dialog, enterNew},
+        {"print", "files", {}, everywhere, Opens::Dialog},
         {"quit", "", {}, everywhere, Opens::Quits},
         {"undo", "document", after({"alignCenter"})},
         {"redo", "document", after({"alignCenter", "undo"})},

@@ -8,7 +8,9 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
+#include <cstdint>
 #include <functional>
 #include <vector>
 
@@ -19,6 +21,9 @@ namespace de {
 
 class DocumentSession;
 class PageCanvas;
+
+// What the user wants with a file or a window. The window does it.
+enum class FileAction : std::uint8_t { New, Open, Close, Save, SaveAs, SaveCopy, ExportPdf, Print };
 
 // The one table of what the user can do from a menu (docs/SPEC.md 10). The menus are built from it, and tests
 // read it. Owns the actions and their menus through Qt's parent-child system.
@@ -34,12 +39,14 @@ public:
         bool startsGroup = false;                            // in the menu
     };
 
-    // Both must outlive the registry's last use of them.
-    ActionRegistry(DocumentSession& session, PageCanvas& canvas, QObject* parent = nullptr);
+    // Both must outlive the registry's last use of them. Without `canSave` there are no entries for that.
+    ActionRegistry(DocumentSession& session, PageCanvas& canvas, bool canSave, QObject* parent = nullptr);
 
     const std::vector<Entry>& entries() const { return entries_; } // in the order of the menus
     QAction* action(const char* id) const;                         // there must be one
-    void refresh(); // asks which actions can be used now, and which are switched on
+    void refresh();                  // asks which actions can be used now, and which are switched on
+    void setWriting(bool isWriting); // while a file is written, no other one can be
+    void readRecent();               // the files that were opened last
     const TextLook& look() const { return look_.look(); } // of the selection
 
 Q_SIGNALS:
@@ -47,6 +54,8 @@ Q_SIGNALS:
     void toolbarWanted(); // the focus in it
     void findBarWanted(bool withReplace);
     void matchWanted(de::FindDirection direction);
+    void fileWanted(de::FileAction what);
+    void recentFileWanted(const QString& path);
 
 private:
     // The menu of an entry with choices.
@@ -58,6 +67,7 @@ private:
     // The entry is valid until the next one is added.
     Entry& add(const char* id, const QString& menu, const QString& text, const QList<QKeySequence>& keys,
                const std::function<void()>& run, std::function<bool()> isEnabled = {});
+    void addFiles(bool canSave);
     void addFinding();    // to the menu Edit
     void addDialogs();    // the menu Format: dialogs,
     void addText();       // characters,
@@ -72,7 +82,7 @@ private:
     void askForParagraph();
     void askForStyles();
     // An entry whose menu has choices. By key it opens at the caret.
-    QMenu* addMenu(const char* id, const QString& text, const QKeySequence& keys);
+    QMenu* addMenu(const char* id, const QString& menu, const QString& text, const QKeySequence& keys);
     QAction* addChoice(QMenu* menu, const QString& text, std::function<bool(const TextLook&)> isChecked,
                        const std::function<void()>& run);
     void readClipboard(); // what it has, only when that changes: on X11 another app has to answer
@@ -82,6 +92,9 @@ private:
     PageCanvas& canvas_;
     bool canPaste_ = false, canPastePlain_ = false;
     bool isInTable_ = false; // the selection
+    bool isWriting_ = false;
+    QMenu* recent_ = nullptr;
+    QStringList recentShown_;
     std::vector<Entry> entries_;
     std::vector<Choice> choices_;
     LookReader look_;

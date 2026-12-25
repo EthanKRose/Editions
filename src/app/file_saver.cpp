@@ -1,0 +1,368 @@
+#include "app/file_saver.h"
+
+#include "app/document_session.h"
+#include "app/loss_texts.h"
+#include "app/main_window.h"
+#include "app/paper.h"
+#include "core/derived/field_values.h"
+#include "io/pdf/pdf_exporter.h"
+
+#include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QEventLoop>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMessageBox>
+#include <QProgressDialog>
+#include <QPushButton>
+#include <QScopeGuard>
+#include <QStandardPaths>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <utility>
+#include <vector>
+
+namespace de {
+
+struct FileSaver::Task {
+    Kind kind = Kind::Document;
+    QString target;
+    std::optional<FileStamp> known; // see replaceFile()
+    StateId state;
+    FileWriter write;
+    FileCheck check;
+    std::shared_ptr<const WrittenFile> written;
+    std::optional<Replaced> replaced;
+    std::optional<Error> error;
+};
+
+FileSaver::FileSaver(DocumentSession& session, FileTools tools, QWidget* window)
+    : QObject(window), session_(session), tools_(std::move(tools)), window_(window) {}
+
+QString FileSaver::title() const {
+    const QString& path = session_.file().path;
+    return path.isEmpty() ? tr("Untitled") : QFileInfo(path).completeBaseName();
+}
+
+QString FileSaver::doing() const {
+    if (!task_)
+        return {};
+    return (task_->kind == Kind::Pdf ? tr("“%1” is being written…") : tr("“%1” is being saved…"))
+        .arg(shownName(task_->target));
+}
+
+int FileSaver::ask(QDialog& dialog) {
+    const auto restore = qScopeGuard([this, before = std::exchange(isAsking_, true)] {
+        isAsking_ = before;
+        Q_EMIT changed();
+    });
+    Q_EMIT changed();
+    return dialog.exec();
+}
+
+// ---- What the user asks for ----
+
+void FileSaver::save() {
+    if (isBusy() || isAsking_)
+        return;
+    if (session_.file().path.isEmpty())
+        saveTo(Kind::Document);
+    else
+        begin(Kind::Document, session_.file().path);
+}
+
+void FileSaver::saveAs() { saveTo(Kind::Document); }
+void FileSaver::saveCopy() { saveTo(Kind::Copy); }
+void FileSaver::exportPdf() { saveTo(Kind::Pdf); }
+
+void FileSaver::saveTo(Kind kind) {
+    if (isBusy() || isAsking_)
+        return;
+    if (const QString target = askForPlace(kind); !target.isEmpty())
+        begin(kind, target);
+}
+
+void FileSaver::print() {
+    if (isBusy() || isAsking_)
+        return;
+    const auto restore = qScopeGuard([this] { isAsking_ = false; });
+    isAsking_ = true;
+    printDocument(session_, tools_, title(), window_);
+}
+
+QString FileSaver::askForPlace(Kind kind) {
+    const QString& own = session_.file().path;
+    const QString end = kind == Kind::Pdf ? QStringLiteral("pdf") : QStringLiteral("docx");
+    QFileDialog dialog(window_,
+                       kind == Kind::Pdf    ? tr("Export as PDF")
+                       : kind == Kind::Copy ? tr("Save a Copy")
+                                            : tr("Save As"),
+                       own.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
+                                     : QFileInfo(own).absolutePath());
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setNameFilter(kind == Kind::Pdf ? tr("PDF files (*.pdf)") : tr("Word documents (*.docx)"));
+    dialog.setDefaultSuffix(end);
+    dialog.selectFile((kind == Kind::Copy ? tr("%1 copy").arg(title()) : title()) + QChar('.') + end);
+    if (ask(dialog) != QDialog::Accepted || dialog.selectedFiles().isEmpty())
+        return {};
+    QString target = QFileInfo(dialog.selectedFiles().constFirst()).absoluteFilePath();
+    const MainWindow* other = MainWindow::showing(target);
+    if (!other || (other == window_ && kind != Kind::Pdf))
+        return target;
+    QMessageBox box(
+        QMessageBox::Warning, tr("Editions"),
+        tr("“%1” is open in Editions. Nothing was written. Choose another name.").arg(shownName(target)),
+        QMessageBox::Ok, window_);
+    ask(box);
+    return {};
+}
+
+// ---- The steps ----
+
+void FileSaver::begin(Kind kind, const QString& target) {
+    const FileState& file = session_.file();
+    const bool isOwn = isSameFile(target, file.path);
+    if (kind == Kind::Copy && isOwn)
+        kind = Kind::Document;
+    auto task = std::make_shared<Task>();
+    task->kind = kind;
+    task->target = target;
+    if (isOwn)
+        task->known = file.stamp;
+    if (kind == Kind::Pdf) {
+        const auto restore = qScopeGuard([this] { isAsking_ = false; });
+        isAsking_ = true;
+        if (!waitForPages(session_, window_))
+            return;
+        task->write = [layout = session_.layout().state(), name = QFileInfo(target).completeBaseName()](
+                          ByteSink& sink, const CancelToken& cancel) {
+            return PdfExporter(layout).write(layout.document, {{}, name.toStdU16String()}, sink, cancel);
+        };
+    } else {
+        const SaveSnapshot snapshot = session_.editor().takeSaveSnapshot();
+        task->state = snapshot.state;
+        task->write = [document = snapshot.document, write = tools_.write,
+                       name = title()](ByteSink& sink, const CancelToken& cancel) {
+            return write(document, {computeFieldValues(document), name.toStdU16String()}, sink, cancel);
+        };
+        if (tools_.verify)
+            task->check = [document = snapshot.document, verify = tools_.verify](ByteSource& source,
+                                                                                 const CancelToken& cancel) {
+                return verify(document, source, cancel);
+            };
+    }
+    task_ = std::move(task);
+    stop_ = {};
+    if (kind == Kind::Document && isOwn && file.isPartial &&
+        !agreesTo(
+            tr("A part of “%1” was damaged when it was opened, and is missing here.").arg(shownName(target)),
+            tr("If you save, the file has only what you see now. A copy leaves the file as it is."),
+            tr("Save"))) {
+        end();
+        return;
+    }
+    work(
+        [folder = tools_.ownFolder](Task& now, const CancelToken& cancel) {
+            auto written = writeFile(folder, now.write, now.check, cancel);
+            if (written)
+                now.written = std::move(written).value();
+            else
+                now.error = written.error();
+        },
+        &FileSaver::afterWriting);
+    Q_EMIT changed();
+}
+
+void FileSaver::work(const std::function<void(Task&, const CancelToken&)>& step, void (FileSaver::*then)()) {
+    job_.start(
+        [task = task_, step, cancel = stop_.get_token()](const std::stop_token&) { step(*task, cancel); },
+        [this, then] { (this->*then)(); });
+}
+
+void FileSaver::afterWriting() {
+    if (!task_->written)
+        tellFailure();
+    else if (task_->kind == Kind::Pdf || agreesToLosses())
+        replace();
+    else
+        end();
+}
+
+void FileSaver::replace() {
+    task_->error.reset();
+    task_->replaced.reset();
+    work(
+        [](Task& now, const CancelToken& cancel) {
+            const auto replaced = replaceFile(*now.written, now.target, now.known, cancel);
+            if (replaced)
+                now.replaced = replaced.value();
+            else
+                now.error = replaced.error();
+        },
+        &FileSaver::afterReplacing);
+}
+
+void FileSaver::afterReplacing() {
+    const std::shared_ptr<Task> task = task_;
+    if (!task->replaced) {
+        tellFailure();
+        return;
+    }
+    if (!task->replaced->isDone) {
+        task->known = task->replaced->now; // to replace this one, but not yet another
+        if (agreesTo(tr("Another program has changed “%1” since you opened or saved it.")
+                         .arg(shownName(task->target)),
+                     tr("If you replace it, those changes are lost. A copy leaves the file as it is."),
+                     tr("Replace")))
+            replace();
+        else
+            end();
+        return;
+    }
+
+    const LossReport report = task->written->report;
+    FileState& file = session_.file();
+    if (task->kind == Kind::Document) {
+        file.path = task->target;
+        file.stamp = task->replaced->now;
+        file.isPartial = false;
+        session_.editor().markSaved(task->state);
+        addRecentFile(file.path);
+    }
+    end();
+    Q_EMIT done((task->kind == Kind::Pdf    ? tr("“%1” was written.")
+                 : task->kind == Kind::Copy ? tr("A copy was saved as “%1”.")
+                                            : tr("“%1” was saved."))
+                    .arg(shownName(task->target)),
+                task->kind == Kind::Pdf ? report : LossReport());
+}
+
+void FileSaver::end() {
+    task_.reset();
+    Q_EMIT changed();
+}
+
+// ---- Questions ----
+
+bool FileSaver::turnIntoCopy() {
+    const QString target = askForPlace(Kind::Copy);
+    if (target.isEmpty())
+        return false;
+    if (!isSameFile(target, session_.file().path)) {
+        task_->kind = Kind::Copy;
+        task_->known.reset();
+    }
+    task_->target = target;
+    return true;
+}
+
+bool FileSaver::agreesTo(const QString& text, const QString& more, const QString& yes) {
+    QMessageBox box(QMessageBox::Warning, tr("Editions"), text, QMessageBox::Cancel, window_);
+    box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(more);
+    const QPushButton* agree = box.addButton(yes, QMessageBox::AcceptRole);
+    QPushButton* copy = box.addButton(tr("Save a Copy…"), QMessageBox::ActionRole);
+    box.setDefaultButton(copy);
+    ask(box);
+    return box.clickedButton() == agree || (box.clickedButton() == copy && turnIntoCopy());
+}
+
+bool FileSaver::agreesToLosses() {
+    std::vector<LossItem>& accepted = session_.file().acceptedLosses;
+    const auto isKnown = [&](const LossItem& item) {
+        return std::ranges::any_of(accepted, [&](const LossItem& each) {
+            return each.code == item.code && each.detail == item.detail;
+        });
+    };
+    const std::vector<LossItem> lost = itemsOf(task_->written->report, LossSeverity::Lost);
+    if (std::ranges::all_of(lost, isKnown))
+        return true;
+
+    ListDialog dialog(tr("What the File Will Not Have"),
+                      tr("“%1” cannot hold everything that is in this document. Your file has not been "
+                         "changed yet. This would be missing in it:")
+                          .arg(shownName(task_->target)),
+                      linesOf(lost), window_);
+    auto* again = new QCheckBox(tr("Do not ask &again for this document"));
+    static_cast<QVBoxLayout*>(dialog.layout())->insertWidget(2, again);
+    constexpr int asCopy = 2; // another result than those of QDialog
+    dialog.buttons().addButton(tr("Save"), QDialogButtonBox::AcceptRole);
+    if (task_->kind == Kind::Document && !session_.file().path.isEmpty())
+        connect(dialog.buttons().addButton(tr("Save a Copy…"), QDialogButtonBox::ActionRole),
+                &QPushButton::clicked, &dialog, [&dialog] { dialog.done(asCopy); });
+    dialog.buttons().addButton(QDialogButtonBox::Cancel)->setDefault(true);
+    const int answer = ask(dialog);
+    if (answer == QDialog::Rejected || (answer == asCopy && !turnIntoCopy()))
+        return false;
+    if (again->isChecked())
+        accepted.insert(accepted.end(), lost.begin(), lost.end());
+    return true;
+}
+
+void FileSaver::tellFailure() {
+    const std::shared_ptr<Task> task = task_;
+    end();
+    if (stop_.stop_requested()) {
+        Q_EMIT done(tr("Stopped. “%1” is as it was.").arg(shownName(task->target)), {});
+        return;
+    }
+    const Error error = task->error.value_or(Error{ErrorCode::OutOfMemory, "out of memory", {}});
+    QMessageBox box(
+        QMessageBox::Warning, tr("Editions"),
+        (task->kind == Kind::Pdf ? tr("“%1” was not written: %2.") : tr("“%1” was not saved: %2."))
+            .arg(shownName(task->target), QString::fromStdString(error.message)),
+        QMessageBox::Close, window_);
+    box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(tr("What was in that place before is unchanged, and the document in this window "
+                              "still has everything."));
+    // Only if the place was the trouble.
+    const QPushButton* elsewhere =
+        task->written ? box.addButton(tr("Choose Another Place…"), QMessageBox::AcceptRole) : nullptr;
+    ask(box);
+    if (elsewhere && box.clickedButton() == elsewhere)
+        saveTo(task->kind);
+}
+
+// ---- Before the window closes ----
+
+bool FileSaver::waitUntilIdle() {
+    if (!isBusy())
+        return true;
+    QProgressDialog progress(doing(), tr("Cancel"), 0, 0, window_);
+    progress.setWindowModality(Qt::WindowModal);
+    QEventLoop loop;
+    connect(&progress, &QProgressDialog::canceled, &loop, [this] { cancel(); });
+    connect(this, &FileSaver::changed, &loop, [&] {
+        progress.setVisible(isBusy() && !isAsking_);
+        if (!isBusy())
+            loop.quit();
+    });
+    progress.show();
+    loop.exec();
+    return !stop_.stop_requested();
+}
+
+bool FileSaver::finish() {
+    if (isAsking_ || !waitUntilIdle())
+        return false;
+    if (!tools_.canSave() || !session_.editor().isModified())
+        return true;
+    QMessageBox box(
+        QMessageBox::Warning, tr("Editions"),
+        tr("Do you want to save the changes in “%1”?")
+            .arg(session_.file().path.isEmpty() ? tr("Untitled") : shownName(session_.file().path)),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, window_);
+    box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(tr("They are lost if you do not save them."));
+    box.setDefaultButton(QMessageBox::Save);
+    const int answer = ask(box);
+    if (answer == QMessageBox::Discard)
+        return true;
+    if (answer != QMessageBox::Save)
+        return false;
+    save();
+    return waitUntilIdle() && !session_.editor().isModified();
+}
+
+} // namespace de

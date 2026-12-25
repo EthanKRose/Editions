@@ -1,9 +1,12 @@
 #include "app/main_window.h"
 
 #include "app/action_registry.h"
+#include "app/file_opener.h"
+#include "app/file_saver.h"
 #include "app/find_bar.h"
 #include "app/format_toolbar.h"
 #include "app/header_bar.h"
+#include "app/message_bar.h"
 #include "app/page_canvas.h"
 
 #include <QLabel>
@@ -17,18 +20,23 @@
 
 namespace de {
 
-MainWindow::MainWindow(Document document, LayoutTools tools)
-    : session_(std::move(document), std::move(tools)), canvas_(new PageCanvas(session_, this)),
-      actions_(new ActionRegistry(session_, *canvas_, this)),
+MainWindow::MainWindow(Document document, LayoutTools tools, FileTools files)
+    : layoutTools_(std::move(tools)), fileTools_(std::move(files)),
+      session_(std::move(document), layoutTools_), canvas_(new PageCanvas(session_, this)),
+      actions_(new ActionRegistry(session_, *canvas_, fileTools_.canSave(), this)),
       toolbar_(new FormatToolbar(*actions_, session_, *canvas_, this)),
       headerBar_(new HeaderBar(*actions_, *canvas_, this)), findBar_(new FindBar(session_, *canvas_, this)),
+      opener_(new FileOpener(fileTools_, this)), saver_(new FileSaver(session_, fileTools_, this)),
+      work_(new MessageBar(tr("Work on files"), this)), notice_(new MessageBar(tr("About this file"), this)),
       page_(new QLabel(this)), zoom_(new QLabel(this)) {
-    setWindowTitle(tr("Editions (preview: cannot save)"));
+    setAcceptDrops(true);
     resize(1024, 768);
     auto* content = new QWidget(this);
     auto* layout = new QVBoxLayout(content);
     layout->setContentsMargins({});
     layout->setSpacing(0);
+    layout->addWidget(work_);
+    layout->addWidget(notice_);
     layout->addWidget(canvas_, 1);
     layout->addWidget(headerBar_);
     layout->addWidget(findBar_); // below, so that the text stays where it is when the bar opens
@@ -38,6 +46,7 @@ MainWindow::MainWindow(Document document, LayoutTools tools)
     connect(actions_, &ActionRegistry::findBarWanted, findBar_, &FindBar::open);
     connect(actions_, &ActionRegistry::matchWanted, findBar_, &FindBar::go);
     connect(canvas_, &PageCanvas::escapePressed, findBar_, &FindBar::dismiss);
+    connectFiles();
     canvas_->setFocus();
 
     QMenu* menu = nullptr;
@@ -70,6 +79,8 @@ MainWindow::MainWindow(Document document, LayoutTools tools)
 
 // What shows the session goes before it.
 MainWindow::~MainWindow() {
+    delete saver_;
+    delete opener_;
     delete findBar_;
     delete headerBar_;
     delete toolbar_;
@@ -81,6 +92,7 @@ void MainWindow::showView() {
     page_->setText(tr("Page %1 of %2").arg(canvas_->currentPage() + 1).arg(session_.layout().pages().size()));
     zoom_->setText(tr("%1%").arg(qRound(canvas_->zoom() * 100)));
     actions_->refresh();
+    showTitle();
 }
 
 } // namespace de

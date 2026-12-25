@@ -1,0 +1,263 @@
+// What the MainWindow does with files and other windows.
+#include "app/action_registry.h"
+#include "app/file_opener.h"
+#include "app/file_saver.h"
+#include "app/loss_texts.h"
+#include "app/main_window.h"
+#include "app/message_bar.h"
+#include "app/page_canvas.h"
+
+#include <QApplication>
+#include <QCloseEvent>
+#include <QDialogButtonBox>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMessageBox>
+#include <QStandardPaths>
+#include <QStatusBar>
+
+#include <chrono>
+#include <utility>
+
+namespace de {
+
+void MainWindow::connectFiles() {
+    connect(actions_, &ActionRegistry::fileWanted, this, &MainWindow::act);
+    connect(actions_, &ActionRegistry::recentFileWanted, this,
+            [this](const QString& path) { open(path, true); });
+    connect(canvas_, &PageCanvas::documentsDropped, this, &MainWindow::openMany);
+    connect(opener_, &FileOpener::changed, this, &MainWindow::showWork);
+    connect(opener_, &FileOpener::opened, this,
+            [this](const std::shared_ptr<const OpenedFile>& file) { present(*file); });
+    connect(opener_, &FileOpener::failed, this, &MainWindow::tell);
+    connect(saver_, &FileSaver::changed, this, [this] {
+        actions_->setWriting(saver_->isBusy());
+        actions_->readRecent();
+        showTitle();
+        showWork();
+    });
+    connect(saver_, &FileSaver::done, this, &MainWindow::tellWritten);
+    for (const MessageBar* bar : {work_, notice_})
+        connect(bar, &MessageBar::left, this, [this] { canvas_->setFocus(); });
+    patience_.setSingleShot(true);
+    patience_.setInterval(std::chrono::milliseconds{300});
+    connect(&patience_, &QTimer::timeout, this, [this] {
+        const bool isReading = !opener_->current().isEmpty();
+        if (isReading || saver_->isBusy())
+            work_->say(isReading ? tr("“%1” is being opened…").arg(shownName(opener_->current()))
+                                 : saver_->doing(),
+                       {{tr("Stop"), [this] {
+                             opener_->cancel();
+                             saver_->cancel();
+                         }}});
+    });
+}
+
+void MainWindow::showTitle() {
+    const QString& path = session_.file().path;
+    // Qt puts the sign of the system for unsaved changes in the place of [*].
+    QString name = path.isEmpty() ? tr("Untitled") : shownName(path);
+    name.replace(QLatin1String("[*]"), QLatin1String("[*][*]")); // which gives one of them as text
+    setWindowTitle(
+        (fileTools_.canSave() ? tr("%1[*] – Editions") : tr("%1[*] – Editions (preview: cannot save)"))
+            .arg(name));
+    setWindowModified(session_.editor().isModified());
+}
+
+void MainWindow::showWork() {
+    if (opener_->current().isEmpty() && !saver_->isBusy()) {
+        patience_.stop();
+        work_->hide();
+        if (hasOpenedOthers_ && isBlank())
+            close();
+    } else if (work_->isVisible()) {
+        patience_.start(0); // another file
+    } else if (!patience_.isActive()) {
+        patience_.start();
+    }
+}
+
+// ---- Windows ----
+
+QList<MainWindow*> MainWindow::all() {
+    QList<MainWindow*> result;
+    for (QWidget* each : QApplication::topLevelWidgets())
+        if (auto* window = qobject_cast<MainWindow*>(each); window && window->isVisible())
+            result += window;
+    return result;
+}
+
+MainWindow* MainWindow::showing(const QString& path) {
+    for (MainWindow* each : all())
+        if (isSameFile(each->session_.file().path, path))
+            return each;
+    return nullptr;
+}
+
+bool MainWindow::isBlank() {
+    return session_.file().path.isEmpty() && !session_.editor().isModified() && !canvas_->isInserting() &&
+           !canvas_->isComposing() && session_.editor().document() == newDocument();
+}
+
+MainWindow& MainWindow::openWindow(Document document, FileState file) {
+    auto* window = new MainWindow(std::move(document), layoutTools_, fileTools_);
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    window->session_.file() = std::move(file);
+    window->showTitle();
+    window->resize(size());
+    constexpr int step = 24; // so that both can be seen
+    window->move(isBlank() ? pos() : pos() + QPoint(step, step));
+    window->show();
+    window->activateWindow();
+    return *window;
+}
+
+void MainWindow::act(FileAction what) {
+    canvas_->endComposition(); // its text belongs to the document
+    switch (what) {
+    case FileAction::New:
+        openWindow(newDocument());
+        break;
+    case FileAction::Open:
+        askForFiles();
+        break;
+    case FileAction::Close: // not inside the event of its own menu
+        QMetaObject::invokeMethod(this, &QWidget::close, Qt::QueuedConnection);
+        break;
+    case FileAction::Save:
+        saver_->save();
+        break;
+    case FileAction::SaveAs:
+        saver_->saveAs();
+        break;
+    case FileAction::SaveCopy:
+        saver_->saveCopy();
+        break;
+    case FileAction::ExportPdf:
+        saver_->exportPdf();
+        break;
+    case FileAction::Print:
+        saver_->print();
+        break;
+    }
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    canvas_->endComposition();
+    event->setAccepted(saver_->finish());
+    if (event->isAccepted())
+        opener_->cancel();
+}
+
+void MainWindow::changeEvent(QEvent* event) {
+    if (event->type() == QEvent::ActivationChange && isActiveWindow() && actions_)
+        actions_->readRecent(); // other windows have opened files
+    QMainWindow::changeEvent(event);
+}
+
+// ---- Opening ----
+
+void MainWindow::askForFiles() {
+    const QStringList recent = recentFiles();
+    const QString& own = session_.file().path;
+    const QString folder = !own.isEmpty() ? QFileInfo(own).absolutePath()
+                           : !recent.isEmpty()
+                               ? QFileInfo(recent.constFirst()).absolutePath()
+                               : QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    for (const QString& path : QFileDialog::getOpenFileNames(
+             this, tr("Open"), folder, tr("Word documents (*.docx *.dotx);;All files (*)")))
+        open(path, true);
+}
+
+void MainWindow::openMany(const QStringList& files) {
+    for (const QString& path : files)
+        open(path, false);
+}
+
+void MainWindow::open(const QString& path, bool isChosen) {
+    if (MainWindow* other = showing(QFileInfo(path).absoluteFilePath())) {
+        other->raise();
+        other->activateWindow();
+        hasOpenedOthers_ = hasOpenedOthers_ || other != this;
+        showWork();
+        return;
+    }
+    opener_->open(path, isChosen);
+}
+
+void MainWindow::present(const OpenedFile& file) {
+    if (MainWindow* other = showing(file.path)) { // it was asked for twice
+        other->activateWindow();
+        return;
+    }
+    FileState state;
+    if (!file.content.isTemplate)
+        state = {file.path, file.stamp, file.content.isPartial, {}};
+    MainWindow& window = openWindow(file.content.document, std::move(state));
+    addRecentFile(file.path);
+    window.actions_->readRecent();
+    actions_->readRecent();
+    hasOpenedOthers_ = true;
+    if (const QString text = openingNotice(file.content); !text.isEmpty()) {
+        MessageBar* bar = window.notice_;
+        std::vector<MessageBar::Button> buttons;
+        if (!file.content.report.items.empty())
+            buttons.emplace_back(tr("Details…"), [&window, text, report = file.content.report] {
+                window.showItems(tr("About This File"), text, report);
+            });
+        buttons.emplace_back(tr("Close"), [bar] { bar->hide(); });
+        bar->say(text, buttons);
+    }
+}
+
+void MainWindow::showItems(const QString& title, const QString& text, const LossReport& report) {
+    ListDialog dialog(title, text, linesOf(report.items), this);
+    dialog.buttons().addButton(QDialogButtonBox::Close);
+    dialog.exec();
+}
+
+void MainWindow::tell(const QString& path, const QString& why) {
+    if (!QFileInfo::exists(path)) {
+        removeRecentFile(path);
+        actions_->readRecent();
+    }
+    QMessageBox box(QMessageBox::Warning, tr("Editions"),
+                    tr("“%1” was not opened: %2.").arg(shownName(path), why), QMessageBox::Ok, this);
+    box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(QFileInfo::exists(path)
+                               ? tr("Nothing in the file was changed. If the program that made it can open "
+                                    "it, save it there as a .docx file without a password.")
+                               : tr("It may have another name now, or be in another folder."));
+    box.exec();
+}
+
+void MainWindow::tellWritten(const QString& text, const LossReport& missing) {
+    statusBar()->showMessage(text);
+    const std::vector<LossItem> lost = itemsOf(missing, LossSeverity::Lost);
+    if (lost.empty())
+        return;
+    QString more = tr("%1 It does not have everything: %2 missing.").arg(text, thingsIn(lost));
+    notice_->say(more,
+                 {{tr("Details…"),
+                   [this, more, missing = missing] { showItems(tr("Missing in the File"), more, missing); }},
+                  {tr("Close"), [this] { notice_->hide(); }}});
+}
+
+// ---- Files that are dropped beside the pages ----
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
+    if (!documentsIn(*event->mimeData()).isEmpty() && event->possibleActions().testFlag(Qt::CopyAction)) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+    }
+}
+
+void MainWindow::dropEvent(QDropEvent* event) {
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    openMany(documentsIn(*event->mimeData()));
+}
+
+} // namespace de

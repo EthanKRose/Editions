@@ -563,12 +563,14 @@ TEST_CASE("layout: page numbers come from the worker, and until then those of th
     Session session(document, false, std::chrono::milliseconds{0}, 1, true);
     const LayoutController& controller = *session.controller;
     CHECK(shown::header(session.state(), 0) == "P 1 of 7@0"); // what was saved
+    CHECK_FALSE(controller.isSettled());
     const auto isRight = [&session] {
         return session.state().isComplete() && wrongNumber(session.state()).empty();
     };
     session.gate.open();
     Session::waitUntil(isRight);
     CHECK(shown::header(session.state(), 0) == "P 1 of 20@0");
+    CHECK(controller.isSettled());
     CHECK(session.state().document.stories == document.stories);
 
     // A key on a page: no other page is new, and there is nothing left for the worker.
@@ -592,9 +594,11 @@ TEST_CASE("layout: page numbers come from the worker, and until then those of th
     session.change(withText(session.state().document, 30, u"xy\nx\nx"));
     REQUIRE(session.state().pages.size() == 21);
     CHECK(shown::header(session.state(), 20) == "P 21 of 20@0");
+    CHECK((session.state().isComplete() && !controller.isSettled()));
     CHECK(controller.pages()[0] == first);
     Session::waitUntil(isRight);
     CHECK(shown::header(session.state(), 20) == "P 21 of 21@0");
+    CHECK(controller.isSettled());
     signaled = session.signaled.size();
     settle();
     CHECK(session.signaled.size() == signaled); // that is the end of it
