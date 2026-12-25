@@ -26,8 +26,9 @@ TEST_CASE("docx: an unknown block, element in a paragraph and element in a run s
           std::vector<NamespaceBinding>{{"x", "urn:x"}});
     const Paragraph& paragraph = paragraphAt(result, 2);
     CHECK(paragraph.text == u"a\uFFFCb\uFFFC");
+    // Marked, as it could be in a run as well.
     CHECK(opaqueAt(paragraph, 0).xml == "<x:run/>");
-    CHECK(opaqueAt(paragraph, 1).xml == "<x:para/>");
+    CHECK(opaqueAt(paragraph, 1).xml == "<w:kept><x:para/></w:kept>");
     CHECK(linesOf(result.report) == Lines{"Preserved UnknownElement x:block",
                                           "Preserved UnknownElement x:run",
                                           "Preserved UnknownElement x:para"});

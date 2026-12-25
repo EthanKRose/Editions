@@ -122,6 +122,62 @@ OpaqueXml opaqueOf(const XmlElement& element, const PartReading& part) {
     return result;
 }
 
+bool isBesideRuns(const XmlElement& element) {
+    static constexpr std::array<std::string_view, 31> inRuns{"br",
+                                                             "t",
+                                                             "contentPart",
+                                                             "delText",
+                                                             "instrText",
+                                                             "delInstrText",
+                                                             "noBreakHyphen",
+                                                             "softHyphen",
+                                                             "dayShort",
+                                                             "monthShort",
+                                                             "yearShort",
+                                                             "dayLong",
+                                                             "monthLong",
+                                                             "yearLong",
+                                                             "annotationRef",
+                                                             "footnoteRef",
+                                                             "endnoteRef",
+                                                             "separator",
+                                                             "continuationSeparator",
+                                                             "sym",
+                                                             "pgNum",
+                                                             "cr",
+                                                             "tab",
+                                                             "object",
+                                                             "pict",
+                                                             "fldChar",
+                                                             "ruby",
+                                                             "footnoteReference",
+                                                             "endnoteReference",
+                                                             "drawing",
+                                                             "ptab"};
+    if (element.namespaceUri() == mathUri)
+        return true;
+    if (element.is(compatibilityNamespace, "AlternateContent")) {
+        for (XmlElement choice = element.firstChild(); choice; choice = choice.next())
+            if (const XmlElement first = choice.firstChild())
+                return isBesideRuns(first);
+        return false;
+    }
+    return element.namespaceUri() == wordUri && element.localName() != "commentReference" &&
+           std::ranges::find(inRuns, element.localName()) == inRuns.end();
+}
+
+OpaqueXml opaqueBesideRuns(const XmlElement& element, const PartReading& part) {
+    OpaqueXml result = opaqueOf(element, part);
+    const auto word = std::ranges::find(result.namespaces, "w", &NamespaceBinding::prefix);
+    if (isBesideRuns(element) || (word != result.namespaces.end() && word->uri != wordUri))
+        return result;
+    if (word == result.namespaces.end())
+        result.namespaces.push_back({"w", std::string(wordUri)});
+    const std::string name = "w:" + std::string(keptRuns) + ">";
+    result.xml = "<" + name + result.xml + "</" + name;
+    return result;
+}
+
 OpaqueXml opaqueOfRuns(std::span<const RunParts> runs, const PartReading& part) {
     OpaqueXml result;
     result.namespaces.push_back({"w", std::string(wordUri)});
@@ -145,7 +201,7 @@ OpaqueXml opaqueOfRuns(std::span<const RunParts> runs, const PartReading& part) 
             result.label = std::move(kept.label);
         result.plainText += kept.plainText;
     };
-    result.xml = "<w:p>";
+    result.xml = "<w:" + std::string(keptRuns) + ">";
     for (const RunParts& each : runs) {
         result.xml += "<w:r>";
         if (const XmlElement look = each.run.child(wordUri, "rPr"))
@@ -154,7 +210,7 @@ OpaqueXml opaqueOfRuns(std::span<const RunParts> runs, const PartReading& part) 
             add(child);
         result.xml += "</w:r>";
     }
-    result.xml += "</w:p>";
+    result.xml += "</w:" + std::string(keptRuns) + ">";
     return result;
 }
 

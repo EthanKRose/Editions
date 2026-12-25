@@ -21,13 +21,22 @@ std::u16string legalUtf16(std::string_view text);
 // part with a slash in front, which is right from every part.
 OpaqueXml opaqueOf(const XmlElement& element, const PartReading& part);
 
-// The same for these children of runs, and with them the w:rPr of each run. The runs are in one w:p, which
-// stands for nothing but its content: such an object is in a paragraph itself.
+// The same for these children of runs, and with them the w:rPr of each run. The runs are in one element
+// that no schema has. It stands for nothing but its content, and is never written.
+inline constexpr std::string_view keptRuns = "kept";
 struct RunParts {
     XmlElement run;
     std::vector<XmlElement> children;
 };
 OpaqueXml opaqueOfRuns(std::span<const RunParts> runs, const PartReading& part);
+
+// Whether kept content stands beside runs and not in one. By the schema (EG_RunInnerContent); what other
+// namespaces have is put into a run.
+bool isBesideRuns(const XmlElement& element);
+
+// The same as opaqueOf() for an element beside runs. One that should be in a run is put into such an element
+// too, so that it gets back to its wrong place: in a run it could become text, or part of a field.
+OpaqueXml opaqueBesideRuns(const XmlElement& element, const PartReading& part);
 
 // The same for a wrapper around these children, which are taken out of it and must not be used afterwards.
 // Their place is behind all that is left of `holder`, which is the wrapper or its w:sdtContent.

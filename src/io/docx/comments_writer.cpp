@@ -102,7 +102,7 @@ private:
     template <class Write>
     void writePart(const std::string& kind, const std::string& relationship, std::string_view root,
                    bool hasContent, const Write& write) {
-        const auto name = partFor(document_, relationship, "word/" + kind + ".xml", hasContent);
+        const auto name = partFor(document_, relationship, "word/" + kind + ".xml", root, hasContent);
         if (!name)
             return;
         PartWriting part(document_, *name);

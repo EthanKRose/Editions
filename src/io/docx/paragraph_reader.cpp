@@ -123,7 +123,7 @@ void StoryReader::readInline(const XmlElement& element, std::size_t depth) {
     else if (isMarker(element))
         readMarker(element, false);
     else if (!isPassing(element))
-        addOpaque(element, lookOf({}));
+        addOpaque(element, lookOf({}), false);
 }
 
 Run StoryReader::lookOf(const RunLook& own) const {
@@ -206,7 +206,7 @@ void StoryReader::readRun(const XmlElement& element) {
                        child.is(wordUri, "drawing") ? readPicture(child, part_) : nullptr) {
             content_.add(image, look, document_);
         } else if (!isPassing(child) && !readMention(child, look)) {
-            addOpaque(child, look);
+            addOpaque(child, look, true);
         }
     }
 }
@@ -254,13 +254,14 @@ void StoryReader::readBreak(const XmlElement& element, const Run& look) {
     content_.add(u"\n", look, document_);
 }
 
-void StoryReader::addOpaque(const XmlElement& element, const Run& look) {
+void StoryReader::addOpaque(const XmlElement& element, const Run& look, bool isInRun) {
+    OpaqueXml xml = isInRun ? opaqueOf(element, part_) : opaqueBesideRuns(element, part_);
     if (loose_ != nullptr) {
-        addMarker(opaqueOf(element, part_), MarkerRole::FieldCode, *loose_, look);
+        addMarker(std::move(xml), MarkerRole::FieldCode, *loose_, look);
         return;
     }
     OpaqueInline object;
-    object.xml = std::make_shared<const OpaqueXml>(opaqueOf(element, part_));
+    object.xml = std::make_shared<const OpaqueXml>(std::move(xml));
     document_.add(LossSeverity::Preserved, LossCode::UnknownElement, element.name(), here());
     content_.add(std::make_shared<const OpaqueInline>(std::move(object)), look, document_);
 }

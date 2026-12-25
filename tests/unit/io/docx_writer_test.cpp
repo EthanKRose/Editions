@@ -5,6 +5,7 @@
 #include "support/docx.h"
 #include "support/docx_law.h"
 #include "support/docx_out.h"
+#include "support/full_docx.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -277,4 +278,25 @@ TEST_CASE("docx: the check before a save finds a file that is damaged or says so
         std::string::npos);
     CHECK(verified(document, with("<w:p>", "<w:p><w:hyperlink r:id=\"rId1\"/>")).find("rId1 leads nowhere") !=
           std::string::npos); // to another kind of part
+}
+
+TEST_CASE("docx writer: what stood in a wrong place stays there and does not become text") {
+    // In a paragraph and not in a run; a paragraph with a field in a paragraph; parts that are something
+    // else.
+    const std::string field = "<w:r><w:fldChar w:fldCharType=\"begin\"/><w:t>f</w:t></w:r>";
+    const Document opened = read(docx("<w:p><w:t>a</w:t><w:tab/><w:p>" + field +
+                                      "</w:p><w:r><w:r><w:t>x</w:t></w:r></w:r></w:p>"))
+                                .document;
+    const Written written = write(opened);
+    CHECK(verified(opened, written.file) == "");
+    CHECK(partOf(written.file, "word/document.xml")
+              .find("<w:t>a</w:t><w:tab/><w:p>" + field + "</w:p><w:r><w:r><w:t>x</w:t></w:r></w:r></w:p>") !=
+          std::string::npos);
+
+    std::vector<RawEntry> entries = fullDocx();
+    entryNamed(entries, "word/notes.xml").packed = "<other/>";
+    const Document other = read(zipOf(entries)).document;
+    const Written again = write(other);
+    CHECK(verified(other, again.file) == "");
+    CHECK(partOf(again.file, "word/notes.xml") == "<other/>");
 }

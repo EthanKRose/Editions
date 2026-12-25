@@ -30,10 +30,10 @@ void removeSignatures(DocxWriting& document);
 // Headers, footers and pictures that only what was written anew referred to.
 void removeUnused(DocxWriting& document);
 
-// The name of the part beside the main one that is to be written. None if there is nothing to put into it
-// and no original, or a damaged one, which stays as it is.
+// The name of the part beside the main one that is to be written, with such a root as w:styles. None if there
+// is nothing to put into it and no original, or a damaged one, which stays as it is.
 std::optional<std::string> partFor(DocxWriting& document, std::string_view relationship,
-                                   std::string_view newName, bool hasContent);
+                                   std::string_view newName, std::string_view root, bool hasContent);
 std::string wordType(std::string_view kind);           // application/vnd...wordprocessingml.styles+xml
 std::string officeRelationship(std::string_view kind); // http://.../officeDocument/2006/relationships/styles
 

@@ -22,14 +22,19 @@ std::string officeRelationship(std::string_view kind) {
 }
 
 std::optional<std::string> partFor(DocxWriting& document, std::string_view relationship,
-                                   std::string_view newName, bool hasContent) {
+                                   std::string_view newName, std::string_view root, bool hasContent) {
     const DocxWriting::Beside beside = document.besideMain(relationship, newName);
     if (!hasContent && beside.original == nullptr)
         return {};
-    // The importer reads nothing from a part that is no XML either.
-    const bool isDamaged =
-        beside.original != nullptr && !OpcPackage::xmlOf(*beside.original, Limits(), document.cancel);
-    document.checkStop();
+    // The importer reads nothing from a part that is no XML, or that has another root, either.
+    bool isDamaged = false;
+    if (beside.original != nullptr) {
+        const auto xml = OpcPackage::xmlOf(*beside.original, Limits(), document.cancel);
+        document.checkStop();
+        const auto uri = std::ranges::find(document.namespaces(), root.substr(0, root.find(':')),
+                                           &NamespaceBinding::prefix);
+        isDamaged = !xml || !xml.value().root().is(uri->uri, root.substr(root.find(':') + 1));
+    }
     if (isDamaged && !hasContent)
         return {};
     if (isDamaged)
@@ -44,7 +49,8 @@ template <class P, auto Rules>
 void writeSheet(PartWriting& main, const P& sheet, bool hasContent, std::string_view kind) {
     DocxWriting& document = main.document;
     const std::string relationship = officeRelationship(kind);
-    const auto name = partFor(document, relationship, "word/" + std::string(kind) + ".xml", hasContent);
+    const auto name = partFor(document, relationship, "word/" + std::string(kind) + ".xml",
+                              "w:" + std::string(kind), hasContent);
     if (!name)
         return;
     PartWriting part(document, *name);
@@ -115,7 +121,8 @@ void useNoteIds(DocxWriting& document) {
 bool writeNotes(PartWriting& main) {
     DocxWriting& document = main.document;
     const std::string relationship = officeRelationship("footnotes");
-    const auto name = partFor(document, relationship, "word/footnotes.xml", !document.notes().empty());
+    const auto name =
+        partFor(document, relationship, "word/footnotes.xml", "w:footnotes", !document.notes().empty());
     if (!name)
         return false;
     PartWriting part(document, *name);

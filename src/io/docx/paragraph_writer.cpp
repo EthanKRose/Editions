@@ -1,4 +1,6 @@
 #include "io/base/unicode.h"
+#include "io/docx/range_markers.h"
+#include "io/docx/revision_reader.h"
 #include "io/docx/story_writer.h"
 #include "io/docx/unknown_content.h"
 
@@ -9,57 +11,7 @@
 
 namespace de {
 
-namespace {
-
-constexpr std::string_view mathUri = "http://schemas.openxmlformats.org/officeDocument/2006/math";
-
-// Whether kept content stands beside runs and not in one. By the schema (EG_RunInnerContent); what other
-// namespaces have is put into a run.
-bool isBesideRuns(const XmlElement& element) {
-    static constexpr std::array<std::string_view, 31> inRuns{"br",
-                                                             "t",
-                                                             "contentPart",
-                                                             "delText",
-                                                             "instrText",
-                                                             "delInstrText",
-                                                             "noBreakHyphen",
-                                                             "softHyphen",
-                                                             "dayShort",
-                                                             "monthShort",
-                                                             "yearShort",
-                                                             "dayLong",
-                                                             "monthLong",
-                                                             "yearLong",
-                                                             "annotationRef",
-                                                             "footnoteRef",
-                                                             "endnoteRef",
-                                                             "separator",
-                                                             "continuationSeparator",
-                                                             "sym",
-                                                             "pgNum",
-                                                             "cr",
-                                                             "tab",
-                                                             "object",
-                                                             "pict",
-                                                             "fldChar",
-                                                             "ruby",
-                                                             "footnoteReference",
-                                                             "endnoteReference",
-                                                             "drawing",
-                                                             "ptab"};
-    if (element.namespaceUri() == mathUri)
-        return true;
-    if (element.is(compatibilityNamespace, "AlternateContent")) {
-        for (XmlElement choice = element.firstChild(); choice; choice = choice.next())
-            if (const XmlElement first = choice.firstChild())
-                return isBesideRuns(first);
-        return false;
-    }
-    return element.namespaceUri() == wordUri && element.localName() != "commentReference" &&
-           std::ranges::find(inRuns, element.localName()) == inRuns.end();
-}
-
-} // namespace
+namespace {} // namespace
 
 void StoryWriter::writeParagraph(const Paragraph& paragraph, const Block* next) {
     out_.start("w:p");
@@ -390,7 +342,8 @@ void StoryWriter::writeObject(const Content& content, const Run& run, const Inli
         out_.attribute("w:type", std::string_view((*pause)->kind == BreakKind::Page ? "page" : "column"));
         out_.end();
     } else {
-        const OpaqueXml& kept = *std::get<Ref<OpaqueInline>>(object)->xml;
+        const OpaqueInline& opaque = *std::get<Ref<OpaqueInline>>(object);
+        const OpaqueXml& kept = *opaque.xml;
         const std::string text = part_.xmlOf(kept);
         const auto xml = XmlDocument::parseFragment(text, kept.namespaces, Limits(), document_.cancel);
         document_.checkStop();
@@ -399,8 +352,14 @@ void StoryWriter::writeObject(const Content& content, const Run& run, const Inli
             return;
         }
         const XmlElement root = xml.value().root();
-        const bool areRuns = root.is(wordUri, "p"); // several, kept together: see opaqueOfRuns()
-        if (!areRuns && !isBesideRuns(root)) {
+        const bool areRuns = root.is(wordUri, keptRuns);
+        // Kept where the importer understands it elsewhere, such as text beside runs or a run in one: it
+        // stood in a wrong place. There it stays, or it would become content of the document.
+        const bool isStray =
+            opaque.role == MarkerRole::None &&
+            (root.is(wordUri, "r") || root.is(wordUri, "hyperlink") || isChange(root) ||
+             MoveRanges::isMarker(root) || RangeMarkers::isMarker(root) || isWrapper(root, true));
+        if (!areRuns && (isStray || !isBesideRuns(root))) {
             out_.raw(text, kept.namespaces);
             return;
         }

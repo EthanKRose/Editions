@@ -83,7 +83,7 @@ private:
     // What can be in a run and has a place in the model only in some stories. False: it is kept.
     bool readMention(const XmlElement& element, const Run& look);
     void readBreak(const XmlElement& element, const Run& look);
-    void addOpaque(const XmlElement& element, const Run& look);
+    void addOpaque(const XmlElement& element, const Run& look, bool isInRun);
     Run lookOf(const RunLook& own) const; // of a run here: with the changes and the link that it is in
 
     // field_reader.cpp: the forms of FieldPlan

@@ -143,12 +143,12 @@ TEST_CASE("docx: a field without a visible result is one thing") {
     const Paragraph& paragraph = paragraphAt(result, 0);
     CHECK(paragraph.text == u"a\uFFFCb");
     CHECK(rolesIn(paragraph) == Roles{None});
-    CHECK(
-        opaque(paragraph, 0).xml->xml ==
-        "<w:p><w:r><w:rPr><w:b/></w:rPr><w:fldChar w:fldCharType=\"begin\"><w:ffData><w:checkBox/></w:ffData>"
-        "</w:fldChar></w:r><w:r><w:instrText xml:space=\"preserve\"> FORMCHECKBOX </w:instrText></w:r>"
-        "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:fldChar "
-        "w:fldCharType=\"end\"/></w:r></w:p>");
+    CHECK(opaque(paragraph, 0).xml->xml ==
+          "<w:kept><w:r><w:rPr><w:b/></w:rPr><w:fldChar "
+          "w:fldCharType=\"begin\"><w:ffData><w:checkBox/></w:ffData>"
+          "</w:fldChar></w:r><w:r><w:instrText xml:space=\"preserve\"> FORMCHECKBOX </w:instrText></w:r>"
+          "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:fldChar "
+          "w:fldCharType=\"end\"/></w:r></w:kept>");
     CHECK(linesOf(result.report) == Lines{"Preserved UnknownElement w:fldChar"});
 }
 
