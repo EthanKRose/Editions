@@ -44,7 +44,8 @@ public:
     void print(); // ends when all is printed
     void cancel() { stop_.request_stop(); }
     bool isBusy() const { return task_ != nullptr; }
-    QString doing() const; // for the user, while it is busy
+    QString target() const; // what it is about to write; empty: nothing
+    QString doing() const;  // for the user, while it is busy
     // Whether finish() would ask or wait.
     bool hasToFinish() const;
     // Before the window closes, but not inside its event: waits for what it does, and asks about changes that
@@ -80,6 +81,7 @@ private:
     FileTools tools_;
     QWidget* window_;
     std::shared_ptr<Task> task_; // null: nothing to do
+    QString nextTarget_;         // until there is a task for it
     bool isAsking_ = false;
     std::stop_source stop_;
     BackgroundJob job_; // the last member, so that it ends first

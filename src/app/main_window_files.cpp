@@ -102,7 +102,7 @@ QList<MainWindow*> MainWindow::all() {
 
 MainWindow* MainWindow::showing(const QString& path) {
     for (MainWindow* each : all())
-        if (isSameFile(each->session_.file().path, path))
+        if (isSameFile(each->session_.file().path, path) || isSameFile(each->saver_->target(), path))
             return each;
     return nullptr;
 }

@@ -50,7 +50,7 @@ public:
     // Opens it in a window of its own, or shows the window that has it. This one closes then if it is new and
     // nothing was done in it. `isChosen`: see FileOpener::open().
     void open(const QString& path, bool isChosen);
-    // The window with this file. Null: none has it.
+    // The window that has this file, or is about to write it. Null: there is none.
     static MainWindow* showing(const QString& path);
     static QList<MainWindow*> all();
     // Whether the app can end now. If not, the windows ask one after the other, and Quit comes again when all

@@ -45,6 +45,8 @@ QString FileSaver::title() const {
     return path.isEmpty() ? tr("Untitled") : QFileInfo(path).completeBaseName();
 }
 
+QString FileSaver::target() const { return task_ ? task_->target : nextTarget_; }
+
 QString FileSaver::doing() const {
     if (!task_)
         return {};
@@ -131,8 +133,12 @@ void FileSaver::begin(Kind kind, const QString& target) {
     if (isOwn)
         task->known = file.stamp;
     if (kind == Kind::Pdf) {
-        const auto restore = qScopeGuard([this] { isAsking_ = false; });
+        const auto restore = qScopeGuard([this] {
+            isAsking_ = false;
+            nextTarget_.clear();
+        });
         isAsking_ = true;
+        nextTarget_ = target;
         if (!waitForPages(session_, window_))
             return;
         task->write = [layout = session_.layout().state(), name = QFileInfo(target).completeBaseName()](

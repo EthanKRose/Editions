@@ -24,8 +24,10 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <chrono>
 #include <functional>
 #include <initializer_list>
+#include <thread>
 
 using namespace de;
 using namespace de::test;
@@ -540,6 +542,48 @@ private slots:
         QVERIFY(answers.areDone());
         QVERIFY(answers.said.last().contains("is open in Editions"));
         QCOMPARE(it.content(), QByteArray(before));
+    }
+
+    void twoWindowsCannotWriteToOnePlace_data() {
+        QTest::addColumn<QString>("first");
+        QTest::addColumn<QString>("name");
+        for (const char* first : {"saveAs", "saveCopy", "exportPdf"})
+            QTest::newRow(first) << first << (QLatin1String(first) == "exportPdf" ? "x.pdf" : "x.docx");
+    }
+    void twoWindowsCannotWriteToOnePlace() {
+        QFETCH(QString, first);
+        QFETCH(QString, name);
+        const FakeFiles files;
+        LayoutTools slow = fakeTools(); // the pages after the first ones wait
+        slow.makeShaper = [make = slow.makeShaper, fate = files.fate] {
+            while (fate->isHeld)
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            return make();
+        };
+        MainWindow one(manyPages(400), slow, files.tools());
+        MainWindow two(text({u"second"}), fakeTools(), files.tools());
+        QVERIFY(isReady(two));
+        files.fate->isHeld = true;
+        one.show();
+        Answers answers;
+        answers
+            .then([&](QDialog& dialog) {
+                dialog.findChild<QLineEdit*>()->setText(files.path(name));
+                QTimer::singleShot(0, &two, [&] { // while the first one waits
+                    use(two, first == "exportPdf" ? "exportPdf" : "saveAs");
+                    files.fate->isHeld = false;
+                });
+                QMetaObject::invokeMethod(&dialog, "accept");
+            })
+            .choose(files.path(name))
+            .press("OK");
+        use(one, qPrintable(first));
+        QVERIFY(QTest::qWaitFor([&] { return !files.fate->isHeld; }, patience));
+        QVERIFY(waitForSave(one));
+        QVERIFY(waitForSave(two));
+        QVERIFY(answers.areDone());
+        QCOMPARE(answers.said.size(), 1);
+        QVERIFY(answers.said.constFirst().contains("is open in Editions"));
     }
 
     void aFileThatAnotherProgramHasChangedIsAskedAbout() {
