@@ -1,8 +1,8 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, is finished and tagged `m3`. Next is M4, files, planned in `docs/plans/M4.md`.
-**Current task:** M4.2, reading `.docx`. M4.1, packages, XML and limits, is done and reviewed.
-**Last verified commit:** 7c9186b (CI run 51666279654, all seven jobs)
+**Current task:** M4.2, reading `.docx`, second part. Done: M4.1 packages and limits; the first part of M4.2; PDF export, printing, opening files. Saving is built (M4.5) and hidden until M4.3 can write.
+**Last verified commit:** 539fc71 (CI run 51695337529, all seven jobs)
 **Next action:** M4.2 on the branch `m4-files`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`.
 
 ## M3: everyday formatting
@@ -149,6 +149,7 @@ The milestone review confirmed 8 minor findings. All are fixed.
 - In the sanitizer build, the random test of incremental layout leaves out the last versions of its longest documents (13 of 224); all other builds check them.
 - With tracking on, a section whose own break is marked as deleted can lose a header that only a tracked new break had brought, until the changes are accepted or rejected (SPEC 6.4). Replacing over an own tracked break by a new one can leave a section without its header after rejecting. Decide in M6.
 - In exported PDFs, typed Arabic is not found by a search and some of its letters are missing when copied; emoji cannot be copied (Qt, SPEC 16). Tracked changes show as on the screen.
+- Saving on macOS would drop Finder tags and other extended attributes of a file. Fix before saving shows (M4.3).
 - A pasted section often loses a header of its own; the paste reports it (SPEC 5.5).
 - One table row is one step of layout: in a cell of 10,000 paragraphs a key takes 0.1 s and opening it 0.7 s.
 - Not supported in tables: space between cells, alignment of single rows, `widthBefore` and `widthAfter`, keep-with-next between rows, page breaks in cells. Vertical merges over a page break are finished in M5.

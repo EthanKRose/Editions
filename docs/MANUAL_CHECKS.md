@@ -29,3 +29,8 @@ Things to check by hand on a real computer. Each entry says what to do and what 
 | M3 | In a header, type a word in Japanese or Chinese with its input method | It appears once, on all pages | |
 | M3 | In a table press F8 (with fn on most Macs), then Cmd+Z; look at the menus Table and Page | A row is added and goes again; the menus show their keys | |
 | M3 | VoiceOver on the table grid, the bar for headers, the table dialog and the page setup | Each control says its name and state | |
+| M4 | Open a few of your own Word documents, next to the same ones in Word | Text, lists, tables, pictures and headers look alike; a bar names what is kept but not shown | |
+| M4 | Print a document with the system dialog, all pages and then pages 2 to 3, on paper and to "Save as PDF" | The right pages come out in full size | |
+| M4 | Print 100 pages and press Cancel | Printing stops | |
+| M4 | "Open with" Editions a .docx in Finder, while it runs and while it does not; drag one onto the page and onto the toolbar | It opens each time, in one window | |
+| M4 | With VoiceOver open a file with content that Editions does not know | The bar is read out | |
