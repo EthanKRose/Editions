@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/model/document.h"
+#include "core/style/stylesheet.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -193,6 +194,11 @@ template <class... Parts> Document doc(Parts... parts) {
     }
     Document result;
     result.stories = ref(StoryMap(std::move(numbered)));
+    // On in a real document that says nothing. The tests of pages count lines without it, and switch it on in
+    // the paragraphs that need it.
+    StyleSheet sheet;
+    sheet.defaultParagraph = ref(only(&ParagraphProps::widowControl, false));
+    result.styles = ref(std::move(sheet));
     return result;
 }
 

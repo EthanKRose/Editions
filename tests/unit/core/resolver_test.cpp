@@ -271,6 +271,7 @@ TEST_CASE("nothing needed is left empty") {
     CHECK((para.style && para.alignment && para.indentStart && para.indentEnd && para.indentFirstLine));
     CHECK((para.spaceBefore && para.spaceAfter && para.spaceBeforeAuto && para.spaceAfterAuto));
     CHECK((para.contextualSpacing && para.lineSpacing && para.keepWithNext && para.keepLinesTogether));
+    CHECK(para.widowControl == true); // ECMA-376 part 1, 17.3.1.44: on unless something turns it off
     CHECK((para.pageBreakBefore && para.widowControl && para.tabs && para.numbering && para.numberingLevel));
     CHECK((para.outlineLevel && para.borderTop && para.borderBottom && para.borderStart && para.borderEnd));
     CHECK((para.borderBetween && para.shading && para.rightToLeft));

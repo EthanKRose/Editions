@@ -44,7 +44,8 @@ ParagraphProps builtInParagraph() {
     v.indentStart = v.indentEnd = v.indentFirstLine = v.spaceBefore = v.spaceAfter = Emu{0};
     v.spaceBeforeAuto = v.spaceAfterAuto = v.contextualSpacing = false;
     v.lineSpacing = LineSpacing{};
-    v.keepWithNext = v.keepLinesTogether = v.pageBreakBefore = v.widowControl = false;
+    v.keepWithNext = v.keepLinesTogether = v.pageBreakBefore = false;
+    v.widowControl = true; // in the format, on if nothing says anything
     v.tabs = std::vector<TabStop>{};
     v.numbering = NumId{};
     v.numberingLevel = 0U;

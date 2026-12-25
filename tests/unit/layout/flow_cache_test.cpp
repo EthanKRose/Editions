@@ -89,7 +89,7 @@ TEST_CASE("lines are made again only if something changed that they depend on") 
     CHECK(asked.makes(document, pt(20)));
     CHECK(asked.makes(document));
 
-    StyleSheet sheet;
+    StyleSheet sheet = *document.styles;
     document.styles = ref(sheet); // new, but with nothing new in it
     CHECK_FALSE(asked.makes(document));
     sheet.defaultRun = ref(bold());
