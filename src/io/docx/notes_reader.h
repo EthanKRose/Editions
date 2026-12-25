@@ -4,7 +4,7 @@
 #include "io/docx/xml.h"
 
 #include <cstddef>
-#include <optional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -17,7 +17,7 @@ namespace de {
 class NotesReader {
 public:
     // Without a part there are no notes.
-    NotesReader(std::optional<OpenPart> part, DocxReading& document);
+    NotesReader(std::unique_ptr<OpenPart> part, DocxReading& document);
 
     // The story that the reference leads to: a new one, if it is the first to that note.
     StoryId find(const XmlElement& reference);
@@ -32,7 +32,7 @@ private:
     };
 
     DocxReading& document_;
-    std::optional<OpenPart> part_;
+    std::unique_ptr<OpenPart> part_;
     std::vector<Note> notes_;
     std::unordered_map<std::string, std::size_t> byId_; // to notes_
     std::vector<std::size_t> used_;

@@ -38,6 +38,7 @@ private:
         AnchorPayload payload;
         bool hasStart = false, hasEnd = false;
         std::optional<std::size_t> comment = {};
+        bool isMentioned = false; // by a reference to that comment behind the start, which is the end so far
     };
     struct Waiting {
         std::size_t range = 0;
@@ -46,12 +47,13 @@ private:
 
     std::optional<std::size_t> open(const XmlElement& marker, PartReading& part); // what it starts or ends
     void place(std::size_t range, bool isEnd, Position at);
-    void finishComment(const Range& range, DocxReading& document);
+    static void finishComment(const Range& range, std::size_t comment, DocxReading& document);
 
     std::vector<Range> ranges_;
     std::unordered_map<std::string, std::size_t> open_; // by kind and w:id
     std::vector<Waiting> waiting_;
-    std::unordered_map<std::size_t, Position> references_; // by comment
+    std::unordered_map<std::size_t, std::size_t> commentRanges_; // by comment: its last start
+    std::unordered_map<std::size_t, Position> references_;       // by comment: the first one
 };
 
 } // namespace de

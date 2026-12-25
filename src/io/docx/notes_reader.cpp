@@ -18,7 +18,7 @@ bool isSeparator(const XmlElement& note) {
 
 } // namespace
 
-NotesReader::NotesReader(std::optional<OpenPart> part, DocxReading& document)
+NotesReader::NotesReader(std::unique_ptr<OpenPart> part, DocxReading& document)
     : document_(document), part_(std::move(part)) {
     if (!part_)
         return;

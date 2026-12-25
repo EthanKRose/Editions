@@ -26,7 +26,7 @@ Error noDocument(const Part& part) {
 // The part that the main one names with a relationship of this type, if there is one. One that is damaged or
 // not there is reported.
 struct FoundPart {
-    std::optional<OpenPart> part;
+    std::unique_ptr<OpenPart> part;
     bool isDamaged = false;
 };
 FoundPart openPart(const PartReading& main, std::string_view type, std::string_view uri,
@@ -45,7 +45,7 @@ FoundPart openPart(const PartReading& main, std::string_view type, std::string_v
         if (part == nullptr)
             reading.addDamaged(each.target);
         else if (auto xml = reading.xmlOf(*part, uri, {root}))
-            result.part.emplace(OpenPart{std::move(*xml), PartReading(reading, *part)});
+            result.part = std::make_unique<OpenPart>(OpenPart{std::move(*xml), PartReading(reading, *part)});
         result.isDamaged = !result.part;
     }
     return result;

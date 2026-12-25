@@ -78,6 +78,8 @@ std::optional<std::size_t> RangeMarkers::open(const XmlElement& marker, PartRead
             all.finish();
         }
     }
+    if (comment && range.hasStart)
+        commentRanges_[*comment] = number;
     ranges_.push_back(std::move(range));
     if (!endsRange(marker))
         open_.emplace(std::move(key), number); // a second start with this ID has no end of its own
@@ -98,7 +100,14 @@ void RangeMarkers::addBetween(const XmlElement& marker, PartReading& part) {
         waiting_.push_back({*range, endsRange(marker)});
 }
 
-void RangeMarkers::addReference(std::size_t comment, Position at) { references_.emplace(comment, at); }
+void RangeMarkers::addReference(std::size_t comment, Position at) {
+    references_.emplace(comment, at);
+    const auto found = commentRanges_.find(comment);
+    if (found != commentRanges_.end() && !ranges_[found->second].hasEnd) {
+        ranges_[found->second].anchor.end = at;
+        ranges_[found->second].isMentioned = true;
+    }
+}
 
 void RangeMarkers::startParagraph(BlockId paragraph) {
     for (const Waiting& each : waiting_)
@@ -106,14 +115,13 @@ void RangeMarkers::startParagraph(BlockId paragraph) {
     waiting_.clear();
 }
 
-void RangeMarkers::finishComment(const Range& range, DocxReading& document) {
+void RangeMarkers::finishComment(const Range& range, std::size_t comment, DocxReading& document) {
     Anchor anchor = range.anchor;
     anchor.kind = AnchorKind::CommentRange;
     // A range that lost its end goes to the reference, which Word puts behind the end.
-    const auto reference = references_.find(*range.comment);
-    if (!range.hasEnd)
-        anchor.end = reference == references_.end() ? anchor.start : reference->second;
-    document.comments->place(*range.comment, anchor, document);
+    if (!range.hasEnd && !range.isMentioned)
+        anchor.end = anchor.start;
+    document.comments->place(comment, anchor, document);
 }
 
 void RangeMarkers::finish(Position end, DocxReading& document) {
@@ -122,8 +130,8 @@ void RangeMarkers::finish(Position end, DocxReading& document) {
     for (Range& range : ranges_) {
         if (!range.hasStart)
             range.anchor.start = range.anchor.end;
-        if (range.comment) {
-            finishComment(range, document);
+        if (const auto comment = range.comment) {
+            finishComment(range, *comment, document);
             continue;
         }
         if (!range.hasEnd)

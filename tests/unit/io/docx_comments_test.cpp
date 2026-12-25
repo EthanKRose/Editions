@@ -110,6 +110,14 @@ TEST_CASE("docx: ranges without a comment go, and a comment without a range is a
     CHECK(lone.document.anchors->at(0).anchor.end == lone.document.anchors->at(0).anchor.start);
 }
 
+TEST_CASE("docx: a comment that is mentioned in front of its range is at the start of that") {
+    const ImportResult result =
+        read(docx("<w:p>" + reference("1") + text("a") + start("1") + text("b") + "</w:p>",
+                  {comments(comment("1", "x"))}));
+    const Anchor range = result.document.anchors->at(0).anchor;
+    CHECK((range.start.offset == 1 && range.end.offset == 1));
+}
+
 TEST_CASE("docx: with a damaged part of comments the ranges are kept as they are") {
     DocxPart damaged = comments("");
     damaged.content = "<broken";

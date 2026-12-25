@@ -4,6 +4,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 using namespace de;
 using namespace de::test;
@@ -43,7 +44,7 @@ std::vector<MarkerRole> rolesIn(const Paragraph& paragraph) {
 using enum MarkerRole;
 using Roles = std::vector<MarkerRole>;
 
-const std::string listCode = " TOC \\o &quot;1-3&quot; ";
+constexpr std::string_view listCode = " TOC \\o &quot;1-3&quot; ";
 
 } // namespace
 
@@ -242,11 +243,12 @@ TEST_CASE("docx: a contents list that is no block of its own becomes markers") {
     const std::string start = run(part("begin")) + run(code(listCode)) + run(part("separate"));
     const std::string end = run(part("end"));
     const std::string section = "<w:pPr><w:sectPr/></w:pPr>";
-    for (const std::string& blocks :
-         {p(text("x") + start + text("a")) + p(text("b") + end),                 // text in front of it
-          p(start + text("a")) + p(text("b") + end + text("x")),                 // and behind it
-          "<w:p>" + section + start + text("a") + "</w:p>" + p(text("b") + end), // a section ends in it
-          "<w:sdt><w:sdtContent>" + p(start + text("a")) + "</w:sdtContent></w:sdt>" + p(text("b") + end)}) {
+    const std::vector<std::string> lists{
+        p(text("x") + start + text("a")) + p(text("b") + end),                 // text in front of it
+        p(start + text("a")) + p(text("b") + end + text("x")),                 // and behind it
+        "<w:p>" + section + start + text("a") + "</w:p>" + p(text("b") + end), // a section ends in it
+        "<w:sdt><w:sdtContent>" + p(start + text("a")) + "</w:sdtContent></w:sdt>" + p(text("b") + end)};
+    for (const std::string& blocks : lists) {
         const ImportResult result = read(docx(blocks));
         CAPTURE(blocks);
         CHECK_FALSE(std::holds_alternative<Ref<FieldBlock>>(body(result.document).at(0)));

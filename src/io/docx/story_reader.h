@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <unordered_map>
@@ -131,8 +132,8 @@ private:
     Ref<Link> link_;
     FieldPlans plans_;
     std::vector<ActiveField> fields_; // the innermost last
-    std::optional<KeptCode> code_;
-    bool isInCode_ = false; // in an instruction that the model has as text
+    std::unique_ptr<KeptCode> code_;  // null outside of one
+    bool isInCode_ = false;           // in an instruction that the model has as text
     std::unordered_map<const FieldPlan*, PairId> pairs_;
     std::uint32_t lastSize_ = 0; // of the paragraph read last
 };

@@ -35,7 +35,7 @@ void leaveChildren(PropElement& element, DocxReading& document) {
 
 } // namespace
 
-CommentsReader::CommentsReader(std::optional<OpenPart> part, DocxReading& document)
+CommentsReader::CommentsReader(std::unique_ptr<OpenPart> part, DocxReading& document)
     : document_(document), part_(std::move(part)) {
     if (!part_)
         return;
@@ -85,8 +85,8 @@ void CommentsReader::readExtended(const XmlElement& root, PartReading& part) {
         PropElement all(child, part, entry->comment.unknown, "w15:commentEx");
         leaveChildren(all, document_);
         all.take("paraId", word2012Uri);
-        if (const auto done = all.peek("done", word2012Uri); done && flagOf(*done)) {
-            entry->comment.resolved = *flagOf(*done);
+        if (const auto done = flagOf(all.peek("done", word2012Uri).value_or(""))) {
+            entry->comment.resolved = *done;
             all.take("done", word2012Uri);
         }
         if (const auto parent = all.take("paraIdParent", word2012Uri)) {
@@ -138,10 +138,10 @@ std::size_t CommentsReader::rootOf(std::size_t comment) {
     // Each comment on the way then answers the root itself, so all of them together take one pass.
     std::vector<std::size_t> way;
     std::size_t root = comment;
-    while (entries_[root].answered) {
+    while (entries_[root].answered != none) {
         way.push_back(root);
-        const std::size_t next = *entries_[root].answered;
-        entries_[root].answered.reset(); // so that a circle ends where it was entered
+        const std::size_t next =
+            std::exchange(entries_[root].answered, none); // so that a circle ends where it was entered
         root = next;
     }
     for (const std::size_t each : way)
@@ -152,9 +152,9 @@ std::size_t CommentsReader::rootOf(std::size_t comment) {
 
 void CommentsReader::joinThreads() {
     for (std::size_t i = 0; i < entries_.size(); ++i) {
-        const std::optional<std::size_t> before = entries_[i].answered;
+        const std::size_t before = entries_[i].answered;
         const std::size_t root = rootOf(i);
-        if (before && before != entries_[i].answered)
+        if (before != entries_[i].answered)
             document_.add(LossSeverity::Approximated, LossCode::Repaired, "w15:commentEx");
         if (root != i)
             entries_[i].comment.parent = entries_[root].comment.id;

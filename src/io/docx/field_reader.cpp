@@ -97,10 +97,9 @@ bool StoryReader::readFieldPart(const XmlElement& run, const XmlElement& child, 
         if (!isLast || isWhole)
             keepCode(run, child);
         if (isLast) {
-            const KeptCode kept = std::move(*code_);
-            code_.reset();
-            addMarker(opaqueOfRuns(kept.runs, part_), isWhole ? MarkerRole::None : MarkerRole::FieldBegin,
-                      plan, kept.look);
+            const std::unique_ptr<KeptCode> kept = std::move(code_);
+            addMarker(opaqueOfRuns(kept->runs, part_), isWhole ? MarkerRole::None : MarkerRole::FieldBegin,
+                      plan, kept->look);
         }
         if (!isLast || isWhole)
             return true;
@@ -117,7 +116,7 @@ bool StoryReader::readFieldPart(const XmlElement& run, const XmlElement& child, 
     const bool isEnd = child.id() == plan->end.id();
     if (plan->form == FieldForm::Whole || plan->form == FieldForm::Markers) {
         if (isBegin) {
-            code_ = KeptCode{plan, {}, lookOf(own)};
+            code_ = std::make_unique<KeptCode>(KeptCode{plan, {}, lookOf(own)});
             keepCode(run, child);
         } else {
             addMarker(opaqueOf(child, part_), isEnd ? MarkerRole::FieldEnd : MarkerRole::FieldSeparate, *plan,
@@ -126,9 +125,9 @@ bool StoryReader::readFieldPart(const XmlElement& run, const XmlElement& child, 
         return true;
     }
     isInCode_ = isBegin;
-    if (isBegin && plan->form != FieldForm::Block)
+    if (isBegin && plan->form != FieldForm::Contents)
         startField(*plan, lookOf(own));
-    else if (isEnd && plan->form != FieldForm::Block)
+    else if (isEnd && plan->form != FieldForm::Contents)
         finishField();
     // What the model has of the begin of a Field, it has whole.
     if (!isBegin)

@@ -9,8 +9,9 @@ using namespace de::test;
 
 namespace {
 
-const std::vector<std::string> site{relationshipTo("rId5", "hyperlink", "https://example.org/a?b") +
-                                    " TargetMode=\"External\""};
+std::vector<std::string> site() {
+    return {relationshipTo("rId5", "hyperlink", "https://example.org/a?b") + " TargetMode=\"External\""};
+}
 
 } // namespace
 
@@ -18,7 +19,8 @@ TEST_CASE("docx: a link has its target, and each one is its own") {
     const std::string link = "<w:hyperlink r:id=\"rId5\" w:anchor=\"part\" w:tooltip=\"tip\" "
                              "w:history=\"1\"><w:r><w:t>a</w:t></w:r>"
                              "<w:proofErr/><w:r><w:rPr><w:b/></w:rPr><w:t>b</w:t></w:r></w:hyperlink>";
-    const ImportResult result = read(docx("<w:p>" + link + link + "<w:r><w:t>c</w:t></w:r></w:p>", {}, site));
+    const ImportResult result =
+        read(docx("<w:p>" + link + link + "<w:r><w:t>c</w:t></w:r></w:p>", {}, site()));
     const Paragraph& paragraph = paragraphAt(result, 0);
     REQUIRE(paragraph.runs.size() == 5);
     const Ref<Link> first = paragraph.runs[0].link;

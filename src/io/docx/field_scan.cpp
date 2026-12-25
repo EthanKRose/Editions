@@ -351,8 +351,8 @@ void FieldScan::finishContents(const Finished& contents) {
         last = paragraphs_.back();
     if (last == nullptr)
         return;
-    plan.form = FieldForm::Block;
-    plans_.blocks.emplace(paragraphs_[field.begin.paragraph], FieldPlans::Block{last, field.field});
+    plan.form = FieldForm::Contents;
+    plans_.blocks.emplace(paragraphs_[field.begin.paragraph], FieldPlans::ContentsPlan{last, field.field});
 }
 
 } // namespace
