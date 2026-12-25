@@ -575,6 +575,16 @@ private:
               &SectionProps::footerDefault, &SectionProps::footerFirst, &SectionProps::footerEven})
             if (auto& id = result.*each)
                 id = storyId(*id);
+        // A file has all margins or none.
+        if (result.marginTop || result.marginRight || result.marginBottom || result.marginLeft ||
+            result.marginHeader || result.marginFooter || result.gutter) {
+            for (auto SectionProps::* const each : {&SectionProps::marginTop, &SectionProps::marginRight,
+                                                    &SectionProps::marginBottom, &SectionProps::marginLeft})
+                result.*each = (result.*each).value_or(fromPoints(72));
+            result.marginHeader = result.marginHeader.value_or(fromPoints(36));
+            result.marginFooter = result.marginFooter.value_or(fromPoints(36));
+            result.gutter = result.gutter.value_or(0);
+        }
         clean(result.propsChange);
         section = ref(std::move(result));
     }

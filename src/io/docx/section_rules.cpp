@@ -4,6 +4,7 @@
 #include "io/docx/revision_reader.h"
 #include "io/docx/story_reader.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <utility>
@@ -119,14 +120,20 @@ void writePageSize(const SectionProps& props, PropDraft& around, std::string_vie
         size.attribute("orient", *props.landscape ? "landscape" : "portrait");
 }
 
+// All of them are required. One that is not set is written as what the layout takes for it.
 void writeMargins(const SectionProps& props, PropDraft& around, std::string_view name) {
-    writeLengths(around.add(name), {{"top", props.marginTop},
-                                    {"right", props.marginRight},
-                                    {"bottom", props.marginBottom},
-                                    {"left", props.marginLeft},
-                                    {"header", props.marginHeader},
-                                    {"footer", props.marginFooter},
-                                    {"gutter", props.gutter}});
+    const std::array margins{props.marginTop,    props.marginRight,  props.marginBottom, props.marginLeft,
+                             props.marginHeader, props.marginFooter, props.gutter};
+    if (std::ranges::none_of(margins, [](const auto& each) { return each.has_value(); }))
+        return;
+    constexpr Emu inch = 914400;
+    writeLengths(around.add(name), {{"top", props.marginTop.value_or(inch)},
+                                    {"right", props.marginRight.value_or(inch)},
+                                    {"bottom", props.marginBottom.value_or(inch)},
+                                    {"left", props.marginLeft.value_or(inch)},
+                                    {"header", props.marginHeader.value_or(inch / 2)},
+                                    {"footer", props.marginFooter.value_or(inch / 2)},
+                                    {"gutter", props.gutter.value_or(0)}});
 }
 
 void writePageNumbers(const SectionProps& props, PropDraft& around, std::string_view name) {

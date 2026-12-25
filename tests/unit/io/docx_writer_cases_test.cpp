@@ -123,3 +123,18 @@ TEST_CASE("docx writer: links that are more than a file may have relationships a
     CHECK(last.unknown.attributes ==
           std::vector<UnknownAttribute>{{"", "w:tgtFrame", "_blank", std::string(wordUri)}});
 }
+
+TEST_CASE("docx writer: the margins of a page have all that the format requires") {
+    CHECK(has(partOf(write(defaultDocument(PageSize::Letter)).file, "word/document.xml"),
+              "<w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" "
+              "w:footer=\"720\" w:gutter=\"0\"/>"));
+    const auto saved = [](const std::string& margins) {
+        const Document opened = read(docx("<w:p/><w:sectPr>" + margins + "</w:sectPr>")).document;
+        return partOf(write(opened).file, "word/document.xml");
+    };
+    // What the layout takes where a file says nothing.
+    CHECK(has(saved("<w:pgMar w:left=\"200\"/>"),
+              "<w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"200\" w:header=\"720\" "
+              "w:footer=\"720\" w:gutter=\"0\"/>"));
+    CHECK_FALSE(has(saved("<w:type w:val=\"nextPage\"/>"), "w:pgMar"));
+}
