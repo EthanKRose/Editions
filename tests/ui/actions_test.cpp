@@ -45,7 +45,11 @@ bool goBackTo(MainWindow& window) {
     // Always: on Linux isActiveWindow() is still true when a menu has taken the focus and is gone.
     window.activateWindow();
     QCoreApplication::processEvents(); // else the wait can end on what was true before
-    return QTest::qWaitForWindowActive(&window);
+    return QTest::qWaitFor([&window] {
+        if (!window.isActiveWindow()) // a file that opened meanwhile has a window of its own, in front
+            window.activateWindow();
+        return window.isActiveWindow();
+    });
 }
 
 using Act = std::function<void()>; // a key or a click
