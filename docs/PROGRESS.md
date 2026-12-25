@@ -1,9 +1,9 @@
 # Progress
 
 **Milestone:** M3, everyday formatting, is finished and tagged `m3`. Next is M4, files, planned in `docs/plans/M4.md`.
-**Current task:** M4.6, autosave and recovery. Done: M4.1 to M4.3, M4.5 and M4.7: the app opens, saves, exports PDF and prints. No real Word has opened a file of ours yet (MANUAL_CHECKS).
+**Current task:** M4.4 and M4.10, fuzzing in CI and installers; M4.8, text and Markdown. Done: M4.1 to M4.3, M4.5 to M4.7: the app opens, saves, recovers after a crash, exports PDF and prints. No real Word has opened a file of ours yet (MANUAL_CHECKS).
 **Last verified commit:** 539fc71 (CI run 51695337529, all seven jobs)
-**Next action:** the review of the writer, then M4.6 on the branch `m4-files`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`.
+**Next action:** the fixes from the review of the writer, then M4.9 on the branch `m4-files`. There is a fourth preset, `tsan`, and a CI job for it, `linux-threads`.
 
 ## M3: everyday formatting
 

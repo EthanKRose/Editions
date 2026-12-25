@@ -37,3 +37,6 @@ Things to check by hand on a real computer. Each entry says what to do and what 
 | M4 | Change a document, close its window, and press Cmd+Q while the question shows; once more with Quit from the Dock | The app stays until you answer, then quits | |
 | M4 | Log out of macOS with a changed document open, and press Cancel in the question of Editions | The log out stops and the text is there | |
 | M4 | Open in Word, saved by Editions: a new document; one of your own files with a word changed; one with tracked changes, a comment, a footnote and a picture | Word opens each without offering to repair it, and shows the same | |
+| M4 | Type for a minute, force Editions to quit (Activity Monitor or Task Manager), start it again; also with a document from a file, and with the power button | A dialog offers the text, without at most the last 15 s or so | |
+| M4 | The recovery dialog with a screen reader | The list, the buttons and "Opening…" are read out | |
+| M4 | Two changed documents, one closed with "Don't Save", then a forced end | Only the other one is offered | |

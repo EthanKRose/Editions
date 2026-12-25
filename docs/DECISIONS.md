@@ -137,3 +137,7 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-25 | The time and the last author of a file come from the caller of the writer | The same input gives the same file |
 | 2026-12-25 | Every object but a page or column break gets a run of its own | LibreOffice takes a note reference that shares a run with text for a custom mark |
 | 2026-12-25 | A picture is matched with an original part by size and CRC; PNG and JPEG are not packed again | Unchanged pictures keep part, name and bytes. Packing 100 pages with photos took 2.1 s, now 0.33 s |
+| 2026-12-25 | The recovery note holds the hash of its document; a document without a fitting note is opened all the same | A crash between the two files must not cost the text |
+| 2026-12-25 | Autosave leaves the undo step of what is being typed open, and writes again at once after a save with later changes | A step every 15 s would cut words; the copy must know the new file |
+| 2026-12-25 | Discard in the recovery dialog does not ask again and is never the default | One question is enough; Enter opens |
+| 2026-12-25 | The shipped app has no switch that moves its folders; the kill test starts the same code with its own tools | Nobody can lose the recovery folder by accident |
