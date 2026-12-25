@@ -249,6 +249,11 @@ private:
     void change(std::vector<Run>& runs, std::vector<InlineObject>& objects, const std::u16string& text) {
         for (Run& run : runs)
             run.marks = plain(run.marks);
+        for (std::size_t i = 1; i < runs.size();) // some are the same now
+            if (sameAttributes(runs[i - 1], runs[i]))
+                runs.erase(runs.begin() + static_cast<std::ptrdiff_t>(i) - 1);
+            else
+                ++i;
         std::size_t object = 0;
         std::size_t run = 0;
         for (std::size_t at = 0; at < text.size(); ++at) {
