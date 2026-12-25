@@ -150,7 +150,7 @@ if(BUILD_TESTING)
         tests/platform/image_painter_test.cpp tests/platform/lines_test.cpp tests/platform/main.cpp tests/platform/page_painter_test.cpp
         tests/platform/table_painter_test.cpp
         tests/platform/shaping_hostile_test.cpp tests/platform/shaping_paths_test.cpp
-        tests/platform/shaping_test.cpp tests/support/golden.cpp)
+        tests/platform/shaping_test.cpp tests/platform/symbol_fonts_test.cpp tests/support/golden.cpp)
     target_include_directories(de_platform_tests PRIVATE tests)
     target_link_libraries(de_platform_tests PRIVATE de_platform Qt6::Gui Catch2::Catch2)
     target_compile_definitions(de_platform_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures"

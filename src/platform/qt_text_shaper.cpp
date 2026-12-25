@@ -2,6 +2,7 @@
 
 #include "core/text/graphemes.h"
 #include "platform/qt_text_shaper_parts.h"
+#include "platform/symbol_fonts.h"
 
 #include <QByteArray>
 #include <QFontDatabase>
@@ -179,9 +180,32 @@ QtTextShaper::shapeParagraph(std::u16string_view text, std::span<const StyledSpa
         else if (c == softHyphen)
             c = wordJoiner;
     }
+    showSymbols(*shaped, plain);
     addDirections(*shaped, plain);
     measure(*shaped, plain);
     return shaped;
+}
+
+// Puts the Unicode character in place of a code of a symbol font that is missing or lacks the code, as Symbol
+// on macOS does. Each takes one code unit, so no offset changes.
+void QtTextShaper::showSymbols(const ShapedParagraph& shaped, QString& text) {
+    std::size_t style = shaped.styles.size(); // the one that `font` is of
+    const QRawFont* font = nullptr;           // null if the system does not have the font
+    for (std::size_t i = 0; i < shaped.clusters.size(); ++i) {
+        QChar& c = text[static_cast<qsizetype>(shaped.clusters[i].begin)];
+        const FontRequest& request = shaped.styles[shaped.details[i].style].font;
+        const char16_t shown = shownFor(request.family, c.unicode());
+        if (shown == c.unicode())
+            continue;
+        if (style != shaped.details[i].style) {
+            style = shaped.details[i].style;
+            font = QFontDatabase::hasFamily(toQString(request.family))
+                       ? &loaded_[load(QRawFont::fromFont(toFont(request)))].font
+                       : nullptr;
+        }
+        if (!font || !font->supportsCharacter(c))
+            c = shown;
+    }
 }
 
 // The clusters without widths, and the styles. A cluster has the style at its first code unit.

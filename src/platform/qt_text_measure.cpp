@@ -234,7 +234,7 @@ void QtTextShaper::measure(ShapedParagraph& shaped, const QString& text) {
         std::size_t from = static_cast<std::size_t>(line.textStart());
         const std::size_t lineEnd = from + static_cast<std::size_t>(line.textLength());
         std::size_t spaces = lineEnd; // Qt gives no glyphs for spaces at the end of a line
-        while (spaces > from && isSpace(shaped.text[spaces - 1]))
+        while (spaces > from && isSpace(text[static_cast<qsizetype>(spaces - 1)].unicode()))
             --spaces;
         if (readAtOnce(line, i, from, spaces)) {
             while (i < count && shaped.clusters[i].begin < spaces)

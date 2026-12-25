@@ -127,6 +127,7 @@ private:
                                                           std::span<const StyledSpan> spans, Direction base);
     std::size_t load(const QRawFont& font);
     void addClusters(ShapedParagraph& shaped, std::span<const StyledSpan> spans);
+    void showSymbols(const ShapedParagraph& shaped, QString& text);
     static void addBreaks(ShapedParagraph& shaped);
     void addDirections(ShapedParagraph& shaped, const QString& text);
     void measure(ShapedParagraph& shaped, const QString& text);
