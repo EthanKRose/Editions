@@ -79,6 +79,10 @@ inline std::vector<std::string> linesOf(const LossReport& report) {
         case LossCode::MissingTarget:
             line += " MissingTarget ";
             break;
+        case LossCode::UnreadablePicture: // only a PDF export has these two
+        case LossCode::Footnote:
+            line += " of another format ";
+            break;
         }
         line += toUtf8(item.detail);
         if (item.count != 1)
