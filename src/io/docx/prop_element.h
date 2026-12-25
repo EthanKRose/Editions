@@ -4,6 +4,7 @@
 #include "core/model/opaque.h"
 #include "core/model/properties.h"
 #include "io/docx/docx_reading.h"
+#include "io/docx/unknown_content.h"
 #include "io/docx/word_names.h"
 #include "io/docx/xml.h"
 
@@ -55,6 +56,9 @@ template <class P> struct ChildRule {
 //   counted from 1 where names may repeat: w:pBdr/w:top, w:tabs/w:tab[2].
 // - A child stays as it is. One that is deeper is in its parents, with nothing else in them:
 //   <w:pBdr><w:bar .../></w:pBdr>.
+// - An mc:AlternateContent whose Fallback has children that we know is read from there. It stays as a whole,
+// in
+//   the first child that it stands for: <w:numFmt><mc:AlternateContent>...</mc:AlternateContent></w:numFmt>.
 class PropElement {
 public:
     PropElement(const XmlElement& element, PartReading& part, UnknownProps& unknown, std::string path = {});
@@ -123,25 +127,50 @@ void PropElement::children(std::span<const ChildRule<P>> rules, P& props,
     assert(rules.size() <= mostRules);
     areChildrenRead_ = true;
     std::array<std::size_t, mostRules> seen{};
-    for (XmlElement child = element_.firstChild(); child; child = child.next()) {
+    const auto ruleOf = [&](const XmlElement& child) {
         const std::string_view name =
             child.namespaceUri() == wordUri ? child.localName() : std::string_view{};
-        const auto rule = std::ranges::find(rules, name, &ChildRule<P>::name);
-        const bool isOther = std::ranges::find(others, name) != others.end(); // then it has a rule too
-        if (rule == rules.end() || (rule->read == nullptr && !isOther)) {
-            keepChild(child);
-            continue;
-        }
+        return std::ranges::find(rules, name, &ChildRule<P>::name);
+    };
+    const auto isOther = [&](const XmlElement& child) { // then it has a rule too
+        return child.namespaceUri() == wordUri &&
+               std::ranges::find(others, child.localName()) != others.end();
+    };
+    const auto read = [&](const XmlElement& child, UnknownProps& unknown) {
+        const auto rule = ruleOf(child);
         const std::size_t position = ++seen[static_cast<std::size_t>(rule - rules.begin())];
         if (position > 1 && !rule->mayRepeat) {
             part_->document.add(LossSeverity::Approximated, LossCode::Repeated, child.name());
-            continue;
+            return;
         }
-        if (isOther)
-            continue;
-        PropElement inner(child, *part_, *unknown_, pathOf(name, rule->mayRepeat ? position : 0));
+        if (isOther(child))
+            return;
+        PropElement inner(child, *part_, unknown, pathOf(rule->name, rule->mayRepeat ? position : 0));
         rule->read(inner, props);
         inner.finish();
+    };
+    const auto isRead = [&](const XmlElement& child) {
+        const auto rule = ruleOf(child);
+        return rule != rules.end() && rule->read != nullptr;
+    };
+    for (XmlElement child = element_.firstChild(); child; child = child.next()) {
+        if (isRead(child) || isOther(child)) {
+            read(child, *unknown_);
+            continue;
+        }
+        std::vector<XmlElement> older = alternativeOf(child);
+        std::erase_if(older, [&](const XmlElement& each) { return !isRead(each); });
+        if (older.empty()) {
+            keepChild(child);
+            continue;
+        }
+        // All of it stays, inside the first child that it stands for.
+        addKept(child, pathOf(older.front().localName(), 0));
+        UnknownProps isKept;
+        for (const XmlElement& each : older)
+            read(each, isKept);
+        part_->document.add(LossSeverity::Approximated, LossCode::UnsupportedValue,
+                            std::string(older.front().name()) + " " + std::string(child.name()));
     }
 }
 

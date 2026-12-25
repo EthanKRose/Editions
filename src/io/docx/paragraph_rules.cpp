@@ -58,11 +58,13 @@ void readSpacing(PropElement& element, ParagraphProps& props) {
     if (!element.peek("line"))
         return;
     LineSpacing spacing;
-    spacing.rule = element.takeName("lineRule", lineRuleNames).value_or(LineSpacingRule::Multiple);
+    spacing.rule =
+        lineRuleNames.find(element.peek("lineRule").value_or("auto")).value_or(LineSpacingRule::Multiple);
     const auto value = spacing.rule == LineSpacingRule::Multiple
                            ? element.takeNumber("line", 0, longest / twip)
                            : element.takeLength("line", twip, 0, longest);
-    if (value) {
+    if (value) { // otherwise both stay
+        element.takeName("lineRule", lineRuleNames);
         spacing.value = *value;
         props.lineSpacing = spacing;
     }

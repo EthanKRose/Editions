@@ -87,8 +87,9 @@ inline std::vector<RawEntry> richDocx() {
         "<w:tblStylePr w:type=\"firstRow\"><w:rPr><w:b/></w:rPr>" + tableLook + "</w:tblStylePr></w:style>";
     const std::string lists =
         "<w:numPicBullet w:numPicBulletId=\"0\"/><w:abstractNum w:abstractNumId=\"1\"><w:multiLevelType "
-        "w:val=\"multilevel\"/><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt "
-        "w:val=\"decimal\"/><w:suff "
+        "w:val=\"multilevel\"/><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/>"
+        "<mc:AlternateContent><mc:Choice Requires=\"w14\"/><mc:Fallback><w:numFmt w:val=\"decimalZero\"/>"
+        "</mc:Fallback></mc:AlternateContent><w:suff "
         "w:val=\"tab\"/><w:lvlText w:val=\"%1.\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind "
         "w:left=\"5\"/></w:pPr><w:rPr>"
         "<w:b/></w:rPr></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId "

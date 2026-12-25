@@ -101,8 +101,8 @@ public:
             result.horizontal = {FloatOrigin::Page, number(simple, "x", -maxSaneWidth, maxSaneWidth, 0), {}};
             result.vertical = {FloatOrigin::Page, number(simple, "y", -maxSaneWidth, maxSaneWidth, 0), {}};
         } else {
-            result.horizontal = position(anchor.child(placeUri, "positionH"), result.horizontal);
-            result.vertical = position(anchor.child(placeUri, "positionV"), result.vertical);
+            result.horizontal = position(placed(anchor, "positionH"), result.horizontal);
+            result.vertical = position(placed(anchor, "positionV"), result.vertical);
         }
         result.distanceTop = number(anchor, "distT", 0, maxSaneWidth, 0);
         result.distanceBottom = number(anchor, "distB", 0, maxSaneWidth, 0);
@@ -144,6 +144,20 @@ public:
     }
 
 private:
+    // The child of this name, which can be there for older programs only.
+    XmlElement placed(const XmlElement& anchor, std::string_view name) {
+        if (const XmlElement found = anchor.child(placeUri, name))
+            return found;
+        for (XmlElement child = anchor.firstChild(); child; child = child.next())
+            for (const XmlElement& each : alternativeOf(child))
+                if (each.is(placeUri, name)) {
+                    part_.document.add(LossSeverity::Approximated, LossCode::UnsupportedValue,
+                                       std::string(each.name()) + " " + std::string(child.name()));
+                    return each;
+                }
+        return {};
+    }
+
     std::int64_t inRange(std::string_view text, const std::string& where, std::int64_t least,
                          std::int64_t most, std::int64_t fallback) {
         const auto value = numberOf(text, least, most);

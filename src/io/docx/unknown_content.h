@@ -27,6 +27,10 @@ OpaqueXml shellOf(const XmlElement& wrapper, const XmlElement& holder, std::span
 
 std::vector<XmlElement> childrenOf(const XmlElement& element);
 
+// What the Fallback of an mc:AlternateContent has, for programs that do not know its Choice. Nothing for any
+// other element.
+std::vector<XmlElement> alternativeOf(const XmlElement& element);
+
 // An element that wraps around content that we know, in a paragraph or around blocks, rows and cells.
 struct WrapperParts {
     XmlElement holder; // what the content is directly in; none if there is no place for any

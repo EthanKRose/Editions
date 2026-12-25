@@ -143,3 +143,12 @@ TEST_CASE("docx: drawings that are no picture are kept as they are") {
     CHECK(std::get<Ref<OpaqueInline>>(paragraphAt(readDrawing(chart), 0).objects.at(0))->xml->label ==
           u"Chart");
 }
+
+TEST_CASE("docx: a place of a picture that has an alternative for older programs is read from that") {
+    const Image image = floating(
+        "",
+        "<mc:AlternateContent><mc:Choice Requires=\"wp14\"><wp:positionH relativeFrom=\"page\"><x:percent/>"
+        "</wp:positionH></mc:Choice><mc:Fallback><wp:positionH relativeFrom=\"page\"><wp:posOffset>5"
+        "</wp:posOffset></wp:positionH></mc:Fallback></mc:AlternateContent>");
+    CHECK(image.layout.value_or(FloatLayout{}).horizontal == FloatPosition{FloatOrigin::Page, 5, {}});
+}

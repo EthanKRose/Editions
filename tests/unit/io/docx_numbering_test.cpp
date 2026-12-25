@@ -121,3 +121,35 @@ TEST_CASE("docx: styles may name lists") {
     CHECK(result.document.styles->find("A")->paragraph->numbering == NumId{1});
     CHECK(result.document.styles->find("B")->paragraph->numbering == NumId{0});
 }
+
+TEST_CASE("docx: a property that has an alternative for older programs is read from that, and all is kept") {
+    const std::string alternative =
+        "<mc:AlternateContent><mc:Choice Requires=\"w14\"><w:numFmt w:val=\"custom\" w:format=\"001, "
+        "002\"/></mc:Choice><mc:Fallback><w:numFmt w:val=\"decimalZero\" x:a=\"1\"/></mc:Fallback>"
+        "</mc:AlternateContent>";
+    const ImportResult result = read(
+        docx("<w:p/>",
+             {numbering("<w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/>" +
+                        alternative + "</w:lvl></w:abstractNum>")}));
+    const NumberingLevel& level = result.document.numbering->abstracts.at(0).levels.at(0);
+    CHECK(level.format == NumberFormat::DecimalZero);
+    CHECK(keptIn(level.unknown) == Lines{"<w:numFmt>" + alternative + "</w:numFmt>"});
+    CHECK(linesOf(result.report) == Lines{"Approximated UnsupportedValue w:numFmt mc:AlternateContent"});
+}
+
+TEST_CASE("docx: an alternative without anything that we know is kept as it is") {
+    const std::string alternative = "<mc:AlternateContent><mc:Choice Requires=\"x\"/><mc:Fallback><x:a/>"
+                                    "</mc:Fallback></mc:AlternateContent>";
+    const ImportResult result = read(docx("<w:p><w:pPr>" + alternative + "</w:pPr></w:p>"));
+    CHECK(keptIn(paragraphAt(result, 0).props->unknown) == Lines{alternative});
+}
+
+TEST_CASE("docx: a level that does not say where it starts starts at zero") {
+    const ImportResult result = read(
+        docx("<w:p/>",
+             {numbering("<w:numPicBullet w:numPicBulletId=\"0\"/><w:numPicBullet w:numPicBulletId=\"1\"/>"
+                        "<w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"/></w:abstractNum>")}));
+    CHECK(result.document.numbering->abstracts.at(0).levels.at(0).start == 0U);
+    CHECK(result.document.numbering->unknown.elements.size() == 2);
+    CHECK(result.report.items.empty());
+}

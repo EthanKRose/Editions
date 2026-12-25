@@ -162,6 +162,13 @@ TEST_CASE("docx: values that make no sense are kept, and nothing is set") {
     CHECK(read.unknown.attributes.size() == 8);
 }
 
+TEST_CASE("docx: a line spacing that is not a multiple although it says so is kept whole") {
+    const ImportResult result = readLook("<w:spacing w:line=\"12pt\" w:lineRule=\"auto\"/>");
+    CHECK_FALSE(paragraphAt(result, 0).props->lineSpacing.has_value());
+    CHECK(keptIn(paragraphAt(result, 0).props->unknown) ==
+          Lines{"w:spacing w:line=12pt", "w:spacing w:lineRule=auto"});
+}
+
 TEST_CASE("docx: numbers out of range are brought into it and reported, however long they are") {
     const std::string digits(400, '9');
     CHECK(runProps("<w:sz w:val=\"1\"/>").size == fromPoints(1));

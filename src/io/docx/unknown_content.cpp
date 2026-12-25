@@ -125,6 +125,13 @@ std::vector<XmlElement> childrenOf(const XmlElement& element) {
     return result;
 }
 
+std::vector<XmlElement> alternativeOf(const XmlElement& element) {
+    if (!element.is(compatibilityNamespace, "AlternateContent"))
+        return {};
+    const XmlElement fallback = element.child(compatibilityNamespace, "Fallback");
+    return fallback ? childrenOf(fallback) : std::vector<XmlElement>();
+}
+
 bool isWrapper(const XmlElement& element, bool isInParagraph) {
     if (element.namespaceUri() != wordUri)
         return false;

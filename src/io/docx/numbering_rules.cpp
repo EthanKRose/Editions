@@ -75,6 +75,7 @@ std::optional<std::uint32_t> levelOf(const PropElement& element) {
 
 NumberingLevel readLevel(const XmlElement& element, PartReading& part, std::uint32_t number) {
     NumberingLevel level;
+    level.start = 0; // if nothing says it (ECMA-376 part 1, 17.9.25)
     level.level = number;
     PropElement all(element, part, level.unknown);
     all.take("ilvl");
@@ -203,9 +204,10 @@ void readInstance(PropElement& element, Numbering& numbering, Ids& seen) {
     numbering.instances.push_back(std::move(list));
 }
 
-constexpr std::array rulesOfNumbering{
-    NumberingRule{"numPicBullet"}, NumberingRule{"abstractNum", nullptr, true}, // readNumbering()
-    NumberingRule{"num", nullptr, true}, NumberingRule{"numIdMacAtCleanup"}};
+constexpr std::array rulesOfNumbering{NumberingRule{"numPicBullet", nullptr, true},
+                                      NumberingRule{"abstractNum", nullptr, true}, // readNumbering()
+                                      NumberingRule{"num", nullptr, true},
+                                      NumberingRule{"numIdMacAtCleanup"}};
 
 } // namespace
 
