@@ -195,6 +195,7 @@ if(BUILD_TESTING)
         tests/unit/io/docx_notes_test.cpp
         tests/unit/io/docx_numbering_test.cpp
         tests/unit/io/docx_order_test.cpp
+        tests/unit/io/docx_preserve_test.cpp
         tests/unit/io/docx_properties_test.cpp
         tests/unit/io/docx_revisions_test.cpp
         tests/unit/io/docx_sections_test.cpp

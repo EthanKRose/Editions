@@ -243,10 +243,15 @@ constexpr std::string_view termsUri = "http://purl.org/dc/terms/";
 constexpr std::string_view coreRelationship =
     "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties";
 
+void declare(XmlWriter& out, const std::string& prefix, std::string_view uri) {
+    if (!out.isDeclared(prefix, uri))
+        out.attribute("xmlns:" + prefix, uri);
+}
+
 void writeTime(XmlWriter& out, std::string_view name, const std::string& time) {
     out.start(name);
-    out.attribute("xmlns:dcterms", termsUri);
-    out.attribute("xmlns:xsi", std::string_view("http://www.w3.org/2001/XMLSchema-instance"));
+    declare(out, "dcterms", termsUri);
+    declare(out, "xsi", "http://www.w3.org/2001/XMLSchema-instance");
     out.attribute("xsi:type", std::string_view("dcterms:W3CDTF"));
     out.text(time);
     out.end();
@@ -295,7 +300,7 @@ void writeProperties(DocxWriting& document) {
         }
         if (!context.author.empty()) {
             out.start("cp:lastModifiedBy");
-            out.attribute("xmlns:cp", coreUri);
+            declare(out, "cp", coreUri);
             out.text(context.author);
             out.end();
         }

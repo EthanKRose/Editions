@@ -21,19 +21,23 @@ std::string officeRelationship(std::string_view kind) {
     return std::string(relationshipUri) + "/" + std::string(kind);
 }
 
-namespace {
-
-// The part to write, if it is to be written.
 std::optional<std::string> partFor(DocxWriting& document, std::string_view relationship,
                                    std::string_view newName, bool hasContent) {
     const DocxWriting::Beside beside = document.besideMain(relationship, newName);
-    const bool isDamaged = beside.original != nullptr && beside.original->isDamaged;
-    if (!hasContent && (beside.original == nullptr || isDamaged))
+    if (!hasContent && beside.original == nullptr)
+        return {};
+    // The importer reads nothing from a part that is no XML either.
+    const bool isDamaged =
+        beside.original != nullptr && !OpcPackage::xmlOf(*beside.original, Limits(), document.cancel);
+    document.checkStop();
+    if (isDamaged && !hasContent)
         return {};
     if (isDamaged)
         document.add(LossSeverity::Lost, LossCode::DamagedPart, beside.name);
     return beside.name;
 }
+
+namespace {
 
 // A part whose root is an element with properties of its own.
 template <class P, auto Rules>

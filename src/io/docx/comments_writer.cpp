@@ -102,18 +102,15 @@ private:
     template <class Write>
     void writePart(const std::string& kind, const std::string& relationship, std::string_view root,
                    bool hasContent, const Write& write) {
-        const DocxWriting::Beside beside = document_.besideMain(relationship, "word/" + kind + ".xml");
-        const bool isDamaged = beside.original != nullptr && beside.original->isDamaged;
-        if (!hasContent && (beside.original == nullptr || isDamaged))
+        const auto name = partFor(document_, relationship, "word/" + kind + ".xml", hasContent);
+        if (!name)
             return;
-        if (isDamaged)
-            document_.add(LossSeverity::Lost, LossCode::DamagedPart, beside.name);
-        PartWriting part(document_, beside.name);
+        PartWriting part(document_, *name);
         document_.writeRoot(part.out, root);
         write(part);
         part.out.end();
         part.finish(wordType(kind));
-        main_.relationshipTo(relationship, beside.name, false);
+        main_.relationshipTo(relationship, *name, false);
     }
 
     void writeComment(PartWriting& part, const Comment& comment) {
