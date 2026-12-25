@@ -113,6 +113,24 @@ TEST_CASE("docx: a table has as many columns as the limit and no more, whoever a
         "columns of a table", 1024));
 }
 
+TEST_CASE("docx: a document has as many blocks as the limit and no more, whatever they are") {
+    // 8: the table, its row, its cell and the paragraph there, a wrapper and its paragraph, x:a, the last.
+    const std::string file =
+        docx("<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>" + controls(1) + "<x:a/><w:p/>");
+    Limits limits;
+    limits.document.blocks = 8;
+    CHECK(errorOf(file, limits).empty());
+    limits.document.blocks = 7;
+    CHECK(names(errorOf(file, limits), "blocks", 7));
+    // Those of other stories count too, and those that a repair adds.
+    const std::string header =
+        docx("<w:sectPr><w:headerReference r:id=\"h1\"/></w:sectPr>", {headerPart("h1", "")});
+    limits.document.blocks = 2;
+    CHECK(errorOf(header, limits).empty());
+    limits.document.blocks = 1;
+    CHECK(names(errorOf(header, limits), "blocks", 1));
+}
+
 TEST_CASE("docx: small tables that ask for many columns cannot take all memory") {
     Limits limits;
     limits.xmlNodes = 5000;

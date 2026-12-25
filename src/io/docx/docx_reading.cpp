@@ -23,6 +23,12 @@ void DocxReading::refuse(const std::string& what, std::uint64_t most) const {
     throw ReadingStopped(tooMany(what, most));
 }
 
+BlockId DocxReading::newBlock() {
+    if (lastBlock.value >= limits.document.blocks)
+        refuse("blocks", limits.document.blocks);
+    return {++lastBlock.value};
+}
+
 void DocxReading::addDamaged(std::string_view part) {
     if (damaged.emplace(part).second)
         add(LossSeverity::Lost, LossCode::DamagedPart, part);

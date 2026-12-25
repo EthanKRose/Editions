@@ -64,7 +64,7 @@ struct DocxReading {
     void checkStop() const;
     [[noreturn]] void refuse(const std::string& what, std::uint64_t most) const; // above a limit
 
-    BlockId newBlock() { return {++lastBlock.value}; }
+    BlockId newBlock(); // before the block is made: it counts against the limit
     AnchorId newAnchor() { return {++lastAnchor.value}; }
     StoryId newStory() { return {++lastStory.value}; }
 
