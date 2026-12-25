@@ -16,22 +16,6 @@ namespace {
 
 constexpr std::string_view mathUri = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 
-// Calls visit() for the element and all in it, in the order of the file, except what is in an element for
-// which it returns false.
-template <class Visit> void forEachElement(const XmlElement& top, const Visit& visit) {
-    std::vector<XmlElement> path{top}; // not deeper than the limit for XML
-    while (!path.empty()) {
-        XmlElement next = visit(path.back()) ? path.back().firstChild() : XmlElement();
-        while (!next && !path.empty()) {
-            if (path.size() > 1) // what follows the first one does not belong to it
-                next = path.back().next();
-            path.pop_back();
-        }
-        if (next)
-            path.push_back(next);
-    }
-}
-
 RelationshipRef resolved(const XmlAttribute& attribute, const PartReading& part) {
     const Relationship* const found = part.find(attribute.value);
     part.document.countKept(sizeof(RelationshipRef) + attribute.name.size() + attribute.value.size() +
@@ -169,11 +153,32 @@ OpaqueXml opaqueOfRuns(std::span<const RunParts> runs, const PartReading& part) 
     return result;
 }
 
+std::u16string boundTextOf(std::span<const XmlElement> children) {
+    std::string text;
+    for (const XmlElement& child : children)
+        forEachElement(child, [&](const XmlElement& each) {
+            if (each.is(wordUri, "t"))
+                text += each.text();
+            return true;
+        });
+    std::erase_if(text, [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; });
+    return legalUtf16(text);
+}
+
+bool isBound(const XmlElement& wrapper) {
+    const XmlElement props = wrapper.child(wordUri, "sdtPr");
+    return props && (props.child(wordUri, "dataBinding") || props.child(wordUri, "showingPlcHdr"));
+}
+
 OpaqueXml shellOf(const XmlElement& wrapper, const XmlElement& holder, std::span<const XmlElement> children,
                   const PartReading& part) {
+    const std::u16string text = isBound(wrapper) ? boundTextOf(children) : std::u16string();
+    part.document.countKept(2 * text.size());
     for (const XmlElement& child : children)
         holder.remove(child);
-    return opaqueOf(wrapper, part);
+    OpaqueXml result = opaqueOf(wrapper, part);
+    result.plainText = text;
+    return result;
 }
 
 std::vector<XmlElement> childrenOf(const XmlElement& element) {

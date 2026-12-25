@@ -16,4 +16,9 @@ public:
     Result<ImportResult> read(ByteSource& source, const Limits& limits, const CancelToken& cancel) override;
 };
 
+// Internal to the .docx exporter: the fonts of the theme of a package that was read, as the importer had
+// them.
+struct ThemeFonts;
+ThemeFonts themeOf(const OpcPackage& package, const CancelToken& cancel);
+
 } // namespace de

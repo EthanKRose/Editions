@@ -14,6 +14,9 @@ namespace de {
 
 // Internal to the .docx importer: the footnotes of a document, each of which is a story (SPEC 8.3). The
 // separators have no place in the model. They stay in the part of the original file.
+// Whether a w:footnote is one of the lines above the notes, which are kept and never shown.
+bool isSeparator(const XmlElement& note);
+
 class NotesReader {
 public:
     // Without a part there are no notes.

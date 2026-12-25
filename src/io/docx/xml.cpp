@@ -272,6 +272,11 @@ void XmlElement::setText(std::string_view text) const {
         throw std::bad_alloc();
 }
 
+void XmlElement::appendText(std::string_view text) const {
+    if (!nodeOf(node_).append_child(pugi::node_pcdata).set_value(legalXml(text).c_str()))
+        throw std::bad_alloc();
+}
+
 void XmlElement::remove(const XmlElement& child) const {
     [[maybe_unused]] const bool isRemoved = nodeOf(node_).remove_child(nodeOf(child.node_));
     assert(isRemoved);

@@ -15,6 +15,10 @@ namespace de {
 struct ExportContext {
     FieldValues fields;   // of the same version of the document
     std::u16string title; // for formats that have one; may be empty
+    // Who saves the document, and when, in UTC like 2026-12-21T10:00:00Z. For formats that say it. Empty: not
+    // known, and the file does not tell.
+    std::u16string author = {};
+    std::string time = {};
 };
 
 // Writes one format to a sink, never to the file of the user. Runs on a worker.

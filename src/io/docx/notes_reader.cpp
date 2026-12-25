@@ -9,14 +9,10 @@
 
 namespace de {
 
-namespace {
-
 bool isSeparator(const XmlElement& note) {
     const std::string_view type = note.attribute(wordUri, "type").value_or("normal");
     return type == "separator" || type == "continuationSeparator" || type == "continuationNotice";
 }
-
-} // namespace
 
 NotesReader::NotesReader(std::unique_ptr<OpenPart> part, DocxReading& document)
     : document_(document), part_(std::move(part)) {

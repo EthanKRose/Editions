@@ -203,6 +203,7 @@ if(BUILD_TESTING)
         tests/unit/io/docx_tables_test.cpp
         tests/unit/io/docx_text_test.cpp
         tests/unit/io/docx_unknown_test.cpp
+        tests/unit/io/docx_writer_test.cpp
         tests/unit/io/file_format_test.cpp
         tests/unit/io/loss_report_test.cpp
         tests/unit/io/mutation_test.cpp

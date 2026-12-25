@@ -12,7 +12,9 @@ void reportUnknownStyle(PropElement& element, const StyleId& id, StyleKind kind)
 
 std::string takeDate(PropElement& element) {
     const auto utc = element.take("dateUtc", dateUtcUri);
-    return legalUtf8(utc ? *utc : element.peek("date").value_or(""));
+    // In the time zone of UTC the two are the same, which must not look like a time without a zone.
+    const auto local = utc && element.peek("date") == utc ? element.take("date") : element.peek("date");
+    return legalUtf8(utc ? *utc : local.value_or(""));
 }
 
 std::optional<Border> borderOf(PropElement& element) {

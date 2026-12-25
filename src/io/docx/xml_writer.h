@@ -29,6 +29,14 @@ public:
     // force here. Content in no namespace needs a place where no default one is in force.
     void raw(std::string_view xml, std::span<const NamespaceBinding> namespaces);
 
+    // The start of kept XML up to a place in it, and the rest of it: what is written between the two is put
+    // there. Returns where the text behind the name and the declarations of its first element starts.
+    std::size_t openRaw(std::string_view xml, std::span<const NamespaceBinding> namespaces);
+    void closeRaw(std::string_view xml);
+    // All up to now, with closed tags, and another text for a piece of it in which nothing is open.
+    std::string_view written();
+    void replace(std::size_t from, std::size_t to, std::string_view xml);
+
     // Whether the prefix stands for this namespace here.
     bool isDeclared(std::string_view prefix, std::string_view uri) const;
     bool isInForce(std::string_view prefix) const; // for any
@@ -49,6 +57,7 @@ private:
     };
 
     void closeTag();
+    std::size_t startRaw(std::string_view xml, std::span<const NamespaceBinding> namespaces, bool staysOpen);
 
     std::string xml_;
     std::vector<Opened> open_;

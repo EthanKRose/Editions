@@ -22,6 +22,9 @@ public:
     bool isNew() const { return isNew_; }
     LossReport& report() { return report_; }
 
+    // To read kept content again. Without relationships and styles.
+    PartReading& scratch();
+
     // All of the properties, into their element.
     template <class P, auto Rules> void fill(PropDraft& draft, const P& props) {
         draft.children(Rules(), props);

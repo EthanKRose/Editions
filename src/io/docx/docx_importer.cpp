@@ -76,6 +76,15 @@ void readThreads(const PartReading& main, CommentsReader& comments) {
     comments.joinThreads();
 }
 
+// The two that a theme needs to choose fonts: of East Asia, and of complex scripts.
+std::pair<std::string, std::string> themeLanguagesOf(const XmlElement& settings) {
+    const XmlElement languages = settings.child(wordUri, "themeFontLang");
+    if (!languages)
+        return {};
+    return {std::string(languages.attribute(wordUri, "eastAsia").value_or("")),
+            std::string(languages.attribute(wordUri, "bidi").value_or(""))};
+}
+
 ImportResult readDocument(const std::shared_ptr<const OpcPackage>& package, const Limits& limits,
                           const CancelToken& cancel) {
     const Part& main = *package->mainPart(); // which a package that was read has
@@ -87,19 +96,15 @@ ImportResult readDocument(const std::shared_ptr<const OpcPackage>& package, cons
 
     PartReading part(reading, main);
     DocSettings settings;
-    std::string eastAsia;
-    std::string complex;
+    std::pair<std::string, std::string> languages;
     readPartOf(part, officeType("settings"), wordUri, "settings",
                [&](const XmlElement& root, PartReading& inside) {
                    settings = readSettings(root, inside);
-                   if (const XmlElement languages = root.child(wordUri, "themeFontLang")) {
-                       eastAsia = languages.attribute(wordUri, "eastAsia").value_or("");
-                       complex = languages.attribute(wordUri, "bidi").value_or("");
-                   }
+                   languages = themeLanguagesOf(root);
                });
     readPartOf(part, officeType("theme"), drawingUri, "theme",
                [&](const XmlElement& root, PartReading& /*inside*/) {
-                   reading.theme = themeFontsOf(root, eastAsia, complex);
+                   reading.theme = themeFontsOf(root, languages.first, languages.second);
                });
     readPartOf(part, officeType("numbering"), wordUri, "numbering",
                [&](const XmlElement& root, PartReading& inside) {
@@ -150,6 +155,21 @@ ImportResult readDocument(const std::shared_ptr<const OpcPackage>& package, cons
 }
 
 } // namespace
+
+ThemeFonts themeOf(const OpcPackage& package, const CancelToken& cancel) {
+    const Limits limits;
+    DocxReading reading{package, limits, cancel}; // its report was made when the file was opened
+    const PartReading main(reading, *package.mainPart());
+    std::pair<std::string, std::string> languages;
+    ThemeFonts result;
+    readPartOf(main, officeType("settings"), wordUri, "settings",
+               [&](const XmlElement& root, PartReading& /*inside*/) { languages = themeLanguagesOf(root); });
+    readPartOf(main, officeType("theme"), drawingUri, "theme",
+               [&](const XmlElement& root, PartReading& /*inside*/) {
+                   result = themeFontsOf(root, languages.first, languages.second);
+               });
+    return result;
+}
 
 Result<ImportResult> DocxImporter::read(ByteSource& source, const Limits& limits, const CancelToken& cancel) {
     try {

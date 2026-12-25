@@ -10,9 +10,15 @@ PropWriting::PropWriting(ThemeFonts theme, bool isNew, LossReport& report)
     reading_.theme = std::move(theme);
 }
 
-XmlDocument PropWriting::parsed(const PropDraft& draft) {
+PartReading& PropWriting::scratch() {
     reading_.report = {};
     reading_.kept = 0;
+    reading_.inlines = 0;
+    return part_;
+}
+
+XmlDocument PropWriting::parsed(const PropDraft& draft) {
+    scratch();
     XmlWriter out;
     out.start("w:around");
     out.attribute("xmlns:w", wordUri);

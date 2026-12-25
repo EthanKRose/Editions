@@ -40,6 +40,9 @@ Result<std::vector<std::byte>> unpack(const ZipEntry& entry, std::uint64_t most,
 Result<void> checkEntry(const ZipEntry& entry, std::uint64_t most, std::uint64_t& unpacked,
                         const CancelToken& cancel = {});
 
+// That of an entry with these bytes.
+std::uint32_t crcOf(std::span<const std::byte> bytes);
+
 // Deflated, or stored if that is not longer.
 Result<ZipEntry> pack(std::string name, std::vector<std::byte> bytes, const CancelToken& cancel = {});
 

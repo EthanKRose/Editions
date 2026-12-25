@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/model/inline.h"
 #include "core/model/properties.h"
 #include "core/style/numbering.h"
 #include "core/style/stylesheet.h"
@@ -193,5 +194,22 @@ inline constexpr std::array labelSuffixList{ValueName<LabelSuffix>{"tab", LabelS
                                             ValueName<LabelSuffix>{"space", LabelSuffix::Space},
                                             ValueName<LabelSuffix>{"nothing", LabelSuffix::Nothing}};
 inline constexpr ValueNames<LabelSuffix> labelSuffixNames{labelSuffixList};
+
+inline constexpr std::string_view placeUri =
+    "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+inline constexpr std::string_view pictureUri = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+
+inline constexpr std::array originList{ValueName<FloatOrigin>{"page", FloatOrigin::Page},
+                                       ValueName<FloatOrigin>{"margin", FloatOrigin::Margin},
+                                       ValueName<FloatOrigin>{"column", FloatOrigin::Column},
+                                       ValueName<FloatOrigin>{"paragraph", FloatOrigin::Paragraph},
+                                       ValueName<FloatOrigin>{"line", FloatOrigin::Line},
+                                       ValueName<FloatOrigin>{"character", FloatOrigin::Character}};
+inline constexpr ValueNames<FloatOrigin> originNames{originList, FloatOrigin::Margin};
+
+inline constexpr std::array sideList{
+    ValueName<WrapSide>{"bothSides", WrapSide::Both}, ValueName<WrapSide>{"left", WrapSide::Left},
+    ValueName<WrapSide>{"right", WrapSide::Right}, ValueName<WrapSide>{"largest", WrapSide::Largest}};
+inline constexpr ValueNames<WrapSide> sideNames{sideList, WrapSide::Both};
 
 } // namespace de

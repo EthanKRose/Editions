@@ -34,6 +34,27 @@ OpaqueXml opaqueOfRuns(std::span<const RunParts> runs, const PartReading& part);
 OpaqueXml shellOf(const XmlElement& wrapper, const XmlElement& holder, std::span<const XmlElement> children,
                   const PartReading& part);
 
+// Calls visit() for the element and all in it, in the order of the file, except what is in an element for
+// which it returns false.
+template <class Visit> void forEachElement(const XmlElement& top, const Visit& visit) {
+    std::vector<XmlElement> path{top}; // not deeper than the limit for XML
+    while (!path.empty()) {
+        XmlElement next = visit(path.back()) ? path.back().firstChild() : XmlElement();
+        while (!next && !path.empty()) {
+            if (path.size() > 1) // what follows the first one does not belong to it
+                next = path.back().next();
+            path.pop_back();
+        }
+        if (next)
+            path.push_back(next);
+    }
+}
+
+// The text of a content control that Word overwrites or treats as a hint if it is that of the file, without
+// spaces: `shellOf` keeps it in plainText, and the writer compares.
+std::u16string boundTextOf(std::span<const XmlElement> children);
+bool isBound(const XmlElement& wrapper);
+
 std::vector<XmlElement> childrenOf(const XmlElement& element);
 
 // What the Fallback of an mc:AlternateContent has, for programs that do not know its Choice. Nothing for any

@@ -111,8 +111,37 @@ void XmlWriter::text(std::string_view text) {
 void XmlWriter::text(std::u16string_view text) { this->text(toUtf8(text)); }
 
 void XmlWriter::raw(std::string_view xml, std::span<const NamespaceBinding> namespaces) {
+    startRaw(xml, namespaces, false);
+}
+
+std::size_t XmlWriter::openRaw(std::string_view xml, std::span<const NamespaceBinding> namespaces) {
+    return startRaw(xml, namespaces, true);
+}
+
+void XmlWriter::closeRaw(std::string_view xml) {
+    closeTag();
+    xml_ += xml;
+    while (!declarations_.empty() && declarations_.back().depth == open_.size())
+        declarations_.pop_back();
+    open_.pop_back();
+}
+
+std::string_view XmlWriter::written() {
+    closeTag();
+    return xml_;
+}
+
+void XmlWriter::replace(std::size_t from, std::size_t to, std::string_view xml) {
+    assert(open_.empty() || open_.back().start <= from);
+    xml_.replace(from, to - from, xml);
+}
+
+std::size_t XmlWriter::startRaw(std::string_view xml, std::span<const NamespaceBinding> namespaces,
+                                bool staysOpen) {
     assert(!open_.empty() && xml.starts_with('<'));
     closeTag();
+    const std::size_t start = xml_.size();
+    std::vector<NamespaceBinding> added;
     const std::size_t nameEnd = std::min(xml.find_first_of(" \t\r\n/>"), xml.size());
     xml_ += xml.substr(0, nameEnd);
     for (const NamespaceBinding& binding : namespaces) {
@@ -121,8 +150,16 @@ void XmlWriter::raw(std::string_view xml, std::span<const NamespaceBinding> name
         xml_ += binding.prefix.empty() ? " xmlns=\"" : " xmlns:" + binding.prefix + "=\"";
         appendEscaped(xml_, binding.uri, true);
         xml_ += '"';
+        added.push_back(binding);
     }
+    const std::size_t rest = xml_.size();
     xml_ += xml.substr(nameEnd);
+    if (staysOpen) {
+        open_.push_back({"", start, false, 0});
+        for (NamespaceBinding& binding : added)
+            declarations_.push_back({open_.size(), std::move(binding)});
+    }
+    return rest;
 }
 
 std::string XmlWriter::finish() {

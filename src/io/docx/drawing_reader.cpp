@@ -15,23 +15,6 @@ namespace de {
 
 namespace {
 
-constexpr std::string_view placeUri =
-    "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
-constexpr std::string_view pictureUri = "http://schemas.openxmlformats.org/drawingml/2006/picture";
-
-constexpr std::array originList{ValueName<FloatOrigin>{"page", FloatOrigin::Page},
-                                ValueName<FloatOrigin>{"margin", FloatOrigin::Margin},
-                                ValueName<FloatOrigin>{"column", FloatOrigin::Column},
-                                ValueName<FloatOrigin>{"paragraph", FloatOrigin::Paragraph},
-                                ValueName<FloatOrigin>{"line", FloatOrigin::Line},
-                                ValueName<FloatOrigin>{"character", FloatOrigin::Character}};
-constexpr ValueNames<FloatOrigin> originNames{originList, FloatOrigin::Margin};
-
-constexpr std::array sideList{
-    ValueName<WrapSide>{"bothSides", WrapSide::Both}, ValueName<WrapSide>{"left", WrapSide::Left},
-    ValueName<WrapSide>{"right", WrapSide::Right}, ValueName<WrapSide>{"largest", WrapSide::Largest}};
-constexpr ValueNames<WrapSide> sideNames{sideList, WrapSide::Both};
-
 constexpr std::array alignList{ValueName<FloatAlignment>{"left", FloatAlignment::Start},
                                ValueName<FloatAlignment>{"top", FloatAlignment::Start},
                                ValueName<FloatAlignment>{"center", FloatAlignment::Center},
@@ -191,17 +174,21 @@ XmlElement inside(const XmlElement& element, std::string_view uri, std::string_v
 
 } // namespace
 
-Ref<Image> readPicture(const XmlElement& drawing, PartReading& part) {
+PictureParts pictureIn(const XmlElement& drawing) {
     const XmlElement place = drawing.firstChild();
     if (!place || place.next() || !(place.is(placeUri, "inline") || place.is(placeUri, "anchor")))
-        return nullptr;
+        return {};
     const XmlElement data = inside(inside(place, drawingUri, "graphic"), drawingUri, "graphicData");
     const XmlElement picture = inside(data, pictureUri, "pic");
     const XmlElement fill = inside(picture, pictureUri, "blipFill");
     const XmlElement blip = inside(fill, drawingUri, "blip");
     if (!blip || data.firstChild().next())
-        return nullptr;
+        return {};
+    return {place, picture, fill, blip};
+}
 
+Image readPlacement(const PictureParts& parts, PartReading& part) {
+    const auto& [place, picture, fill, blip] = parts;
     DrawingReader reader(part);
     Image image;
     const XmlElement extent = place.child(placeUri, "extent");
@@ -217,7 +204,15 @@ Ref<Image> readPicture(const XmlElement& drawing, PartReading& part) {
         part.document.add(LossSeverity::Preserved, LossCode::NotShown, shape.name());
     const XmlElement crop = fill.child(drawingUri, "srcRect");
     image.crop = {reader.cut(crop, "l"), reader.cut(crop, "t"), reader.cut(crop, "r"), reader.cut(crop, "b")};
-    image.blob = reader.bytes(blip);
+    return image;
+}
+
+Ref<Image> readPicture(const XmlElement& drawing, PartReading& part) {
+    const PictureParts parts = pictureIn(drawing);
+    if (!parts.blip)
+        return nullptr;
+    Image image = readPlacement(parts, part);
+    image.blob = DrawingReader(part).bytes(parts.blip);
     image.original = std::make_shared<const OpaqueXml>(opaqueOf(drawing, part));
     return std::make_shared<const Image>(std::move(image));
 }

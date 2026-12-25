@@ -283,6 +283,13 @@ Result<void> checkEntry(const ZipEntry& entry, std::uint64_t most, std::uint64_t
     return unpackTo(entry, most, unpacked, cancel, [](std::span<const std::byte>) {});
 }
 
+std::uint32_t crcOf(std::span<const std::byte> bytes) {
+    std::uint32_t crc = MZ_CRC32_INIT;
+    for (; !bytes.empty(); bytes = bytes.subspan(std::min(pieceSize, bytes.size())))
+        crc = crcAfter(crc, bytes.first(std::min(pieceSize, bytes.size())));
+    return crc;
+}
+
 Result<ZipEntry> pack(std::string name, std::vector<std::byte> bytes, const CancelToken& cancel) {
     ZipEntry entry;
     entry.name = std::move(name);

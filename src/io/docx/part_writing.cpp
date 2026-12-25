@@ -1,0 +1,261 @@
+#include "io/docx/part_writing.h"
+
+#include "io/base/unicode.h"
+#include "io/docx/part_name.h"
+#include "io/docx/unknown_content.h"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <chrono>
+#include <ctime>
+#include <optional>
+
+namespace de {
+
+namespace {
+
+// Stands for the content in a shell for a moment.
+constexpr std::string_view contentMark = "\xEE\x80\x80"
+                                         "content"
+                                         "\xEE\x80\x81";
+
+std::optional<XmlDocument> parsed(const std::string& xml, const std::vector<NamespaceBinding>& namespaces,
+                                  const CancelToken& cancel) {
+    auto result = XmlDocument::parseFragment(xml, namespaces, Limits(), cancel);
+    return result ? std::optional(std::move(result).value()) : std::nullopt;
+}
+
+} // namespace
+
+std::string localTimeOf(const std::string& utc) {
+    // 2026-12-21T10:00:00Z
+    const auto numberAt = [&](std::size_t at, std::size_t size) {
+        int value = -1;
+        const char* const first = utc.data() + at;
+        const auto result = std::from_chars(first, first + size, value);
+        return result.ptr == first + size ? value : -1;
+    };
+    if (utc.size() != 20 || utc[4] != '-' || utc[7] != '-' || utc[10] != 'T' || utc[19] != 'Z')
+        return utc;
+    const std::chrono::year_month_day day{std::chrono::year(numberAt(0, 4)),
+                                          std::chrono::month(static_cast<unsigned>(numberAt(5, 2))),
+                                          std::chrono::day(static_cast<unsigned>(numberAt(8, 2)))};
+    const int hours = numberAt(11, 2);
+    const int minutes = numberAt(14, 2);
+    const int seconds = numberAt(17, 2);
+    if (!day.ok() || int(day.year()) < 1970 || hours < 0 || hours > 23 || minutes < 0 || minutes > 59 ||
+        seconds < 0 || seconds > 60)
+        return utc;
+    const auto time = static_cast<std::time_t>((std::chrono::sys_days(day) + std::chrono::hours(hours) +
+                                                std::chrono::minutes(minutes) + std::chrono::seconds(seconds))
+                                                   .time_since_epoch()
+                                                   .count());
+    std::tm local{};
+#ifdef _WIN32
+    if (localtime_s(&local, &time) != 0)
+        return utc;
+#else
+    if (localtime_r(&time, &local) == nullptr)
+        return utc;
+#endif
+    std::array<char, 32> text{};
+    const std::size_t size = std::strftime(text.data(), text.size(), "%Y-%m-%dT%H:%M:%SZ", &local);
+    return {text.data(), size};
+}
+
+PartWriting::PartWriting(DocxWriting& whole, std::string partName)
+    : document(whole), name(std::move(partName)) {
+    const auto old = document.package.relationships(name);
+    relationships_.assign(old.begin(), old.end());
+    for (const Relationship& each : relationships_)
+        ids_.insert(each.id);
+}
+
+std::string PartWriting::relationshipTo(std::string_view type, std::string_view target, bool isExternal,
+                                        std::string_view preferred) {
+    const auto isIt = [&](const Relationship& each) {
+        if (each.type != type || each.external != isExternal)
+            return false;
+        if (isExternal || each.target == target)
+            return each.target == target;
+        const auto part = resolveTarget(name, each.target);
+        return part && partKey(*part) == partKey(target);
+    };
+    const Relationship* found = nullptr;
+    for (const Relationship& each : relationships_)
+        if (isIt(each) && (found == nullptr || each.id == preferred))
+            found = &each;
+    if (found != nullptr) {
+        used_.insert(found->id);
+        return found->id;
+    }
+    std::string id(preferred);
+    while (id.empty() || ids_.contains(id))
+        id = "rId" + std::to_string(lastId_++);
+    ids_.insert(id);
+    used_.insert(id);
+    // A name with a slash in front is right from every part.
+    relationships_.push_back(
+        {id, std::string(type), (isExternal ? "" : "/") + std::string(target), isExternal});
+    return id;
+}
+
+void PartWriting::repair(const XmlElement& root, const std::vector<RelationshipRef>& relationships) {
+    forEachElement(root, [&](const XmlElement& each) {
+        std::vector<std::pair<std::string, std::string>> changed;
+        for (const XmlAttribute& attribute : each.attributes()) {
+            if (attribute.namespaceUri != relationshipUri)
+                continue;
+            const auto known =
+                std::ranges::find(relationships, attribute.value, &RelationshipRef::originalId);
+            if (known == relationships.end())
+                continue;
+            std::string id = known->originalId;
+            if (!known->type.empty()) {
+                const std::string_view target =
+                    std::string_view(known->target)
+                        .substr(!known->external && known->target.starts_with('/'));
+                id = relationshipTo(known->type, target, known->external, known->originalId);
+            } else {
+                // It led nowhere in the file, and still does.
+                while (ids_.contains(id))
+                    id += "x";
+            }
+            if (id != attribute.value)
+                changed.emplace_back(attribute.name, std::move(id));
+        }
+        for (const auto& [attribute, id] : changed)
+            each.setAttribute(attribute, id);
+        return true;
+    });
+}
+
+std::string PartWriting::xmlOf(const OpaqueXml& kept) {
+    const bool hasIds =
+        kept.xml.find("docPr") != std::string::npos || kept.xml.find("sdtPr") != std::string::npos;
+    if (kept.relationships.empty() && !hasIds)
+        return kept.xml;
+    const auto xml = parsed(kept.xml, kept.namespaces, document.cancel);
+    document.checkStop();
+    if (!xml)
+        return kept.xml;
+    repair(xml->root(), kept.relationships);
+    document.makeIdsUnique(xml->root());
+    return xml->root().xml();
+}
+
+// ---- Shells ----
+
+PartWriting::Shell PartWriting::shellOf(const OpaqueXml& kept) {
+    Shell result;
+    result.kept = &kept;
+    const auto xml = parsed(kept.xml, kept.namespaces, document.cancel);
+    document.checkStop();
+    // What is in it is written with our prefixes, so they must mean the same there.
+    const bool isUsable =
+        xml && std::ranges::none_of(document.namespaces(), [&](const NamespaceBinding& each) {
+            const std::string declaration = "xmlns:" + each.prefix + "=";
+            const std::size_t at = kept.xml.find(declaration);
+            return std::ranges::any_of(
+                       kept.namespaces,
+                       [&](const auto& own) { return own.prefix == each.prefix && own.uri != each.uri; }) ||
+                   (at != std::string::npos &&
+                    !std::string_view(kept.xml).substr(at + declaration.size() + 1).starts_with(each.uri));
+        });
+    if (!isUsable) {
+        document.add(LossSeverity::Lost, LossCode::UnknownElement, kept.xml);
+        result.head = "<w:sdt><w:sdtContent>";
+        result.tail = "</w:sdtContent></w:sdt>";
+        return result;
+    }
+    const XmlElement root = xml->root();
+    repair(root, kept.relationships);
+    document.makeIdsUnique(root);
+    const XmlElement holder = partsOf(root).holder;
+    if (!holder && root.localName() == "sdt") { // without content in the file
+        std::string text = root.xml();
+        const bool isEmpty = text.ends_with("/>");
+        text.erase(isEmpty ? text.size() - 2 : text.rfind('<'));
+        result.head = text + (isEmpty ? "><w:sdtContent>" : "<w:sdtContent>");
+        result.tail = "</w:sdtContent></" + std::string(root.name()) + ">";
+        return result;
+    }
+    holder.appendText(contentMark);
+    const auto split = [&](std::string& head) {
+        const std::string text = root.xml();
+        const std::size_t at = text.find(contentMark);
+        head = text.substr(0, at);
+        result.tail = text.substr(at + contentMark.size());
+    };
+    split(result.head);
+    if (root.localName() == "sdt" && isBound(root)) {
+        const XmlElement props = root.child(wordUri, "sdtPr");
+        for (const std::string_view each : {"dataBinding", "showingPlcHdr"})
+            if (const XmlElement found = props.child(wordUri, each))
+                props.remove(found);
+        split(result.freeHead);
+    }
+    return result;
+}
+
+void PartWriting::startShell(const OpaqueXml& shell) {
+    Shell opened = shellOf(shell);
+    opened.rest = out.openRaw(opened.head, shell.namespaces);
+    opened.content = out.written().size();
+    shells_.push_back(std::move(opened));
+}
+
+void PartWriting::endShell() {
+    const Shell shell = std::move(shells_.back());
+    shells_.pop_back();
+    if (!shell.freeHead.empty()) {
+        std::vector<NamespaceBinding> around = document.namespaces();
+        for (const NamespaceBinding& each : shell.kept->namespaces)
+            if (std::ranges::find(around, each.prefix, &NamespaceBinding::prefix) == around.end())
+                around.push_back(each);
+        const auto content = parsed("<w:x>" + std::string(out.written().substr(shell.content)) + "</w:x>",
+                                    around, document.cancel);
+        document.checkStop();
+        if (!content || boundTextOf(childrenOf(content->root())) != shell.kept->plainText) {
+            if (shell.head.find("dataBinding") != std::string::npos)
+                document.add(LossSeverity::Lost, LossCode::UnknownElement, "w:dataBinding");
+            out.replace(shell.rest, shell.content,
+                        std::string_view(shell.freeHead).substr(shell.freeHead.find_first_of(" \t\r\n/>")));
+        }
+    }
+    out.closeRaw(shell.tail);
+}
+
+// ---- Changes ----
+
+void PartWriting::writeInfo(const std::string& id, const std::u16string& author, const std::string& date,
+                            const UnknownProps& unknown) {
+    out.attribute("w:id", id);
+    out.attribute("w:author", author);
+    const UnknownAttribute* old = nullptr;
+    for (const UnknownAttribute& each : unknown.attributes)
+        if (each.element.empty() && each.namespaceUri == wordUri && each.name.ends_with(":date"))
+            old = &each;
+    if (!date.empty() || old != nullptr)
+        out.attribute("w:date", old != nullptr ? old->value : localTimeOf(date));
+    // A time from a file without the one in UTC is the local one, and we do not know of where.
+    if (!date.empty() && (old == nullptr || old->value != date))
+        out.attribute("w16du:dateUtc", date);
+    for (const UnknownAttribute& each : unknown.attributes)
+        if (each.element.empty() && &each != old)
+            writeKeptAttribute(out, each.name, each.namespaceUri, each.value);
+}
+
+void PartWriting::finish(std::string contentType) {
+    const std::array<std::string, 4> named{
+        std::string(relationshipUri) + "/image", std::string(relationshipUri) + "/hyperlink",
+        std::string(relationshipUri) + "/header", std::string(relationshipUri) + "/footer"};
+    std::erase_if(relationships_, [&](const Relationship& each) {
+        return !used_.contains(each.id) && std::ranges::find(named, each.type) != named.end();
+    });
+    document.setPart(name, std::move(contentType), out.finish());
+    DocxWriting::check(document.package.setRelationships(name, std::move(relationships_)));
+}
+
+} // namespace de
