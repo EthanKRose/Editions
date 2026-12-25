@@ -114,20 +114,20 @@ constexpr std::array rulesOfTable{
     TableRule{"tblPrChange"}};
 
 constexpr std::array rulesOfTableBorders{TableRule{"top", tableBorder<&TableProps::borderTop>},
-                                         TableRule{"left", tableBorder<&TableProps::borderStart>},
                                          TableRule{"start", tableBorder<&TableProps::borderStart>},
+                                         TableRule{"left", tableBorder<&TableProps::borderStart>},
                                          TableRule{"bottom", tableBorder<&TableProps::borderBottom>},
-                                         TableRule{"right", tableBorder<&TableProps::borderEnd>},
                                          TableRule{"end", tableBorder<&TableProps::borderEnd>},
+                                         TableRule{"right", tableBorder<&TableProps::borderEnd>},
                                          TableRule{"insideH", tableBorder<&TableProps::borderInsideH>},
                                          TableRule{"insideV", tableBorder<&TableProps::borderInsideV>}};
 
 constexpr std::array rulesOfTableMargins{TableRule{"top", tableMargin<&TableProps::marginTop>},
-                                         TableRule{"left", tableMargin<&TableProps::marginStart>},
                                          TableRule{"start", tableMargin<&TableProps::marginStart>},
+                                         TableRule{"left", tableMargin<&TableProps::marginStart>},
                                          TableRule{"bottom", tableMargin<&TableProps::marginBottom>},
-                                         TableRule{"right", tableMargin<&TableProps::marginEnd>},
-                                         TableRule{"end", tableMargin<&TableProps::marginEnd>}};
+                                         TableRule{"end", tableMargin<&TableProps::marginEnd>},
+                                         TableRule{"right", tableMargin<&TableProps::marginEnd>}};
 
 constexpr std::uint32_t mostColumns = INT32_MAX; // the reader of the table refuses what is above the limit
 
@@ -170,22 +170,22 @@ constexpr std::array rulesOfCell{
     CellRule{"tcPrChange"}};
 
 constexpr std::array rulesOfCellBorders{CellRule{"top", cellBorder<&CellProps::borderTop>},
-                                        CellRule{"left", cellBorder<&CellProps::borderStart>},
                                         CellRule{"start", cellBorder<&CellProps::borderStart>},
+                                        CellRule{"left", cellBorder<&CellProps::borderStart>},
                                         CellRule{"bottom", cellBorder<&CellProps::borderBottom>},
-                                        CellRule{"right", cellBorder<&CellProps::borderEnd>},
                                         CellRule{"end", cellBorder<&CellProps::borderEnd>},
+                                        CellRule{"right", cellBorder<&CellProps::borderEnd>},
                                         CellRule{"insideH", cellBorder<&CellProps::borderInsideH>},
                                         CellRule{"insideV", cellBorder<&CellProps::borderInsideV>},
                                         CellRule{"tl2br", nullptr, false, true},
                                         CellRule{"tr2bl", nullptr, false, true}};
 
 constexpr std::array rulesOfCellMargins{CellRule{"top", cellMargin<&CellProps::marginTop>},
-                                        CellRule{"left", cellMargin<&CellProps::marginStart>},
                                         CellRule{"start", cellMargin<&CellProps::marginStart>},
+                                        CellRule{"left", cellMargin<&CellProps::marginStart>},
                                         CellRule{"bottom", cellMargin<&CellProps::marginBottom>},
-                                        CellRule{"right", cellMargin<&CellProps::marginEnd>},
-                                        CellRule{"end", cellMargin<&CellProps::marginEnd>}};
+                                        CellRule{"end", cellMargin<&CellProps::marginEnd>},
+                                        CellRule{"right", cellMargin<&CellProps::marginEnd>}};
 
 } // namespace
 
