@@ -100,6 +100,9 @@ struct Story {
     StoryKind kind = StoryKind::Body;
     BlockList blocks;
     std::string docxId = {}; // note ID or part name in the file, empty for a new story
+    // Of a footnote: the look of its number in front of its text. Null: that of a new note, which is in the
+    // style for them.
+    Ref<RunProps> numberLook = {};
 };
 bool operator==(const Story&, const Story&);
 

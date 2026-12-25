@@ -152,6 +152,16 @@ public:
         };
         changes.xml = [this](Ref<OpaqueXml>& xml) { xml = control(xml); };
         document = test::docx_law::changed(std::move(document), changes);
+        std::vector<Ref<Story>> stories; // a new note gets the look of its number in the file
+        for (Ref<Story> each : *document.stories) {
+            if (each->kind == StoryKind::Footnote) {
+                Story note = *each;
+                note.numberLook = ref(bold());
+                each = ref(std::move(note));
+            }
+            stories.push_back(std::move(each));
+        }
+        document.stories = ref(StoryMap(std::move(stories)));
 
         std::vector<AnchorRecord> anchors;
         std::set<CommentId> known;

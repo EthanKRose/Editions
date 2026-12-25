@@ -29,6 +29,8 @@ public:
     // Of an element such as w:body or w:hdr, without the w:sectPr at the end of a body. Once.
     // The caller reads the attributes of a note or a comment.
     BlockList read(const XmlElement& story);
+    // The look of the number that stood in front of the text of a note. After read().
+    const Ref<RunProps>& numberLook() const { return numberLook_; }
 
 private:
     // Where a list of blocks is.
@@ -126,6 +128,7 @@ private:
     BlockId paragraph_; // the one that is read, or was read last
     BlockId firstParagraph_;
     InlineBuilder content_;
+    Ref<RunProps> numberLook_;
     MoveRanges moves_;
     std::optional<ChangeMark> inserted_, deleted_; // around what is read now
     Ref<Link> link_;

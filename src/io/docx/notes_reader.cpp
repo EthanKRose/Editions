@@ -57,7 +57,9 @@ void NotesReader::readStories() {
         const Note note = notes_[used_[i]];
         Story story{note.story, StoryKind::Footnote, {}, note.id};
         if (note.element) {
-            story.blocks = StoryReader(part_->reading, StoryKind::Footnote).read(note.element);
+            StoryReader reader(part_->reading, StoryKind::Footnote);
+            story.blocks = reader.read(note.element);
+            story.numberLook = reader.numberLook();
         } else {
             Paragraph empty;
             empty.id = document_.newBlock();

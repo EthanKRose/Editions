@@ -11,18 +11,16 @@
 
 namespace de {
 
-namespace {} // namespace
-
 void StoryWriter::writeParagraph(const Paragraph& paragraph, const Block* next) {
     out_.start("w:p");
     if (paragraph.id == named_.first && !named_.second.empty())
         out_.attribute("w14:paraId", named_.second);
     writeLook(paragraph);
     if (!ownMark_.empty()) {
-        out_.start("w:r");
+        openRun({0, ownLook_, {}, {}});
         out_.start(std::exchange(ownMark_, {}));
         out_.end();
-        out_.end();
+        closeRun();
     }
     for (const FieldSpec* const each : std::exchange(begins_, {})) {
         writeFieldChar("begin", {}, each);

@@ -24,7 +24,10 @@ public:
 
     void write(const BlockList& blocks);
     // The mark of a note or comment itself, such as w:footnoteRef, in front of the text. Before write().
-    void setOwnMark(std::string_view element) { ownMark_ = element; }
+    void setOwnMark(std::string_view element, Ref<RunProps> look) {
+        ownMark_ = element;
+        ownLook_ = std::move(look);
+    }
     // The w14:paraId of one paragraph, by which the parts beside the comments know them.
     void setParagraphId(BlockId paragraph, std::string id) { named_ = {paragraph, std::move(id)}; }
     void writeSection(const Ref<SectionProps>& section); // as the last thing in a body
@@ -82,6 +85,7 @@ private:
     DocxWriting& document_;
     XmlWriter& out_;
     std::string ownMark_;
+    Ref<RunProps> ownLook_;
     std::pair<BlockId, std::string> named_;
     std::vector<const FieldSpec*> begins_;  // of contents lists, for the next paragraph
     std::unordered_map<BlockId, int> ends_; // of them, by the paragraph that has them behind its text

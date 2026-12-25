@@ -100,6 +100,8 @@ public:
         for (std::size_t i = 0; i < waiting_.size(); ++i) {
             const auto [old, id] = waiting_[i];
             Story copy{id, old->kind, BlockList(copyStory(old->blocks, Sections::Nowhere, old->kind)), {}};
+            if (isSame_)
+                copy.numberLook = old->numberLook;
             stories_.emplace_back(SetPart{SetStory{std::make_shared<const Story>(std::move(copy))}});
         }
         result.definitions = definitions_.steps();

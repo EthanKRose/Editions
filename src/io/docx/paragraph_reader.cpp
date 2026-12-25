@@ -234,6 +234,8 @@ bool StoryReader::readMention(const XmlElement& element, const Run& look) {
     if (!isMark || paragraph_ != firstParagraph_ || content_.size() != 0)
         return false;
     reportLeaf(element, document_);
+    if (kind_ == StoryKind::Footnote)
+        numberLook_ = look.props;
     return true;
 }
 

@@ -86,6 +86,17 @@ std::unique_ptr<OldNotes> oldNotesOf(const DocxWriting& document) {
     return result->root ? std::move(result) : nullptr;
 }
 
+// By the name of the style, which is the same in every language.
+Ref<RunProps> lookOfNewNumbers(const StyleSheet& styles) {
+    RunProps look;
+    for (const Ref<Style>& style : styles.styles)
+        if (style->kind == StyleKind::Character && toUtf8(style->name) == "footnote reference")
+            look.style = style->id;
+    if (!look.style)
+        look.verticalPosition = VerticalPosition::Superscript;
+    return std::make_shared<const RunProps>(std::move(look));
+}
+
 } // namespace
 
 void writeStyles(PartWriting& main) {
@@ -154,6 +165,7 @@ bool writeNotes(PartWriting& main) {
                 part.out.end();
         }
     }
+    const Ref<RunProps> newLook = lookOfNewNumbers(*document.document.styles);
     for (const StoryId id : document.notes()) {
         const Ref<Story> story = document.document.stories->find(id);
         if (!story)
@@ -162,7 +174,7 @@ bool writeNotes(PartWriting& main) {
         part.out.attribute("w:id", document.idOfNote({id, false}));
         StoryWriter writer(part);
         if (!document.hasOwnMark(id))
-            writer.setOwnMark("w:footnoteRef");
+            writer.setOwnMark("w:footnoteRef", story->numberLook ? story->numberLook : newLook);
         writer.write(story->blocks);
         part.out.end();
     }

@@ -123,7 +123,7 @@ private:
             part.out.attribute("w:initials", comment.initials);
         if (const Ref<Story> story = document_.document.stories->find(comment.story)) {
             StoryWriter writer(part);
-            writer.setOwnMark("w:annotationRef");
+            writer.setOwnMark("w:annotationRef", emptyOf<RunProps>());
             if (const auto id = paragraphs_.find(comment.id); id != paragraphs_.end())
                 writer.setParagraphId(lastParagraphOf(story->blocks), id->second);
             writer.write(story->blocks);
