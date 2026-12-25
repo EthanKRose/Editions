@@ -125,7 +125,7 @@ void StoryReader::readShell(const XmlElement& element, std::vector<Ref<OpaqueXml
     if (count() == before)
         document_.add(LossSeverity::Lost, LossCode::UnknownElement, element.name());
     else
-        *shell = shellOf(element, parts.holder, parts.children, part_);
+        *shell = shellOf(element, parts, part_);
 }
 
 // What is neither a row nor a cell.

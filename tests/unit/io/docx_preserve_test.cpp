@@ -233,3 +233,24 @@ TEST_CASE("docx writer: headers, links and pictures that are gone from the docum
         CHECK_FALSE((each.type.ends_with("/hyperlink") || each.type.ends_with("/image") ||
                      each.type.ends_with("/header")));
 }
+
+TEST_CASE("docx writer: a control of Word 2013 loses the link to its data, too") {
+    // A section that repeats, each time with the value from the data.
+    const std::string bound = "<w15:dataBinding w:xpath=\"/x\" w:storeItemID=\"{1}\"/>";
+    const std::string sdt =
+        "<w:sdt xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\"><w:sdtPr>" + bound +
+        "<w15:repeatingSection/></w:sdtPr><w:sdtContent><w:sdt><w:sdtPr><w15:repeatingSectionItem/></w:sdtPr>"
+        "<w:sdtContent><w:p><w:r><w:t>old "
+        "name</w:t></w:r></w:p></w:sdtContent></w:sdt></w:sdtContent></w:sdt>";
+    Editor editor(read(docx(sdt + "<w:p><w:r><w:t>beside</w:t></w:r></w:p>")).document);
+    replace(editor, u"beside", u"other");
+    const Written same = write(editor.document());
+    CHECK(linesOf(same.report) == Lines{});
+    CHECK(partOf(same.file, "word/document.xml").find(bound) != std::string::npos);
+    replace(editor, u"old", u"new");
+    const Written other = write(editor.document());
+    CHECK(linesOf(other.report) == Lines{"Lost UnknownElement w15:dataBinding"});
+    CHECK(partOf(other.file, "word/document.xml").find("dataBinding") == std::string::npos);
+    CHECK(partOf(other.file, "word/document.xml").find("<w15:repeatingSection/>") != std::string::npos);
+    CHECK(verified(editor.document(), other.file) == "");
+}

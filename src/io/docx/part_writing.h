@@ -81,6 +81,7 @@ private:
     struct Shell {
         std::string head, tail;
         std::string freeHead;    // without what binds it to other data. Empty: it is not bound
+        std::string binding;     // the name of the element that binds it
         std::size_t rest = 0;    // in what is written: behind the name and the declarations
         std::size_t content = 0; // and behind the head
         const OpaqueXml* kept = nullptr;

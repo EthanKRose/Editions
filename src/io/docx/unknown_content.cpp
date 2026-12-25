@@ -226,19 +226,23 @@ std::u16string boundTextOf(std::span<const XmlElement> children) {
     return legalUtf16(text);
 }
 
-bool isBound(const XmlElement& wrapper) {
-    const XmlElement props = wrapper.child(wordUri, "sdtPr");
-    return props && (props.child(wordUri, "dataBinding") || props.child(wordUri, "showingPlcHdr"));
+std::vector<XmlElement> bindingsOf(const XmlElement& wrapper) {
+    std::vector<XmlElement> result;
+    if (const XmlElement props = wrapper.child(wordUri, "sdtPr"))
+        for (const XmlElement& each :
+             {props.child(wordUri, "dataBinding"), props.child(word2012Uri, "dataBinding"),
+              props.child(wordUri, "showingPlcHdr")})
+            if (each)
+                result.push_back(each);
+    return result;
 }
 
-OpaqueXml shellOf(const XmlElement& wrapper, const XmlElement& holder, std::span<const XmlElement> children,
-                  const PartReading& part) {
-    const std::u16string text = isBound(wrapper) ? boundTextOf(children) : std::u16string();
-    part.document.countKept(2 * text.size());
-    for (const XmlElement& child : children)
-        holder.remove(child);
+OpaqueXml shellOf(const XmlElement& wrapper, const WrapperParts& parts, const PartReading& part) {
+    part.document.countKept(2 * parts.boundText.size());
+    for (const XmlElement& child : parts.children)
+        parts.holder.remove(child);
     OpaqueXml result = opaqueOf(wrapper, part);
-    result.plainText = text;
+    result.plainText = parts.boundText;
     return result;
 }
 
@@ -267,7 +271,7 @@ bool isWrapper(const XmlElement& element, bool isInParagraph) {
 
 WrapperParts partsOf(const XmlElement& wrapper) {
     const bool isControl = wrapper.localName() == "sdt";
-    WrapperParts result{isControl ? wrapper.child(wordUri, "sdtContent") : wrapper, {}};
+    WrapperParts result{isControl ? wrapper.child(wordUri, "sdtContent") : wrapper, {}, {}};
     for (XmlElement child = result.holder.firstChild(); child; child = child.next()) {
         const bool isAboutWrapper = !isControl && child.namespaceUri() == wordUri &&
                                     (child.localName() == "customXmlPr" ||
@@ -275,6 +279,8 @@ WrapperParts partsOf(const XmlElement& wrapper) {
         if (!isAboutWrapper)
             result.children.push_back(child);
     }
+    if (!bindingsOf(wrapper).empty())
+        result.boundText = boundTextOf(result.children);
     return result;
 }
 

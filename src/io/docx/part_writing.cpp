@@ -217,11 +217,12 @@ PartWriting::Shell PartWriting::shellOf(const OpaqueXml& kept) {
         result.tail = text.substr(at + contentMark.size());
     };
     split(result.head);
-    if (root.localName() == "sdt" && isBound(root)) {
-        const XmlElement props = root.child(wordUri, "sdtPr");
-        for (const std::string_view each : {"dataBinding", "showingPlcHdr"})
-            if (const XmlElement found = props.child(wordUri, each))
-                props.remove(found);
+    if (const std::vector<XmlElement> bindings = bindingsOf(root); !bindings.empty()) {
+        for (const XmlElement& each : bindings) {
+            if (each.localName() == "dataBinding")
+                result.binding = each.name();
+            root.child(wordUri, "sdtPr").remove(each);
+        }
         split(result.freeHead);
     }
     return result;
@@ -246,8 +247,8 @@ void PartWriting::endShell() {
                                     around, document.cancel);
         document.checkStop();
         if (!content || boundTextOf(childrenOf(content->root())) != shell.kept->plainText) {
-            if (shell.head.find("dataBinding") != std::string::npos)
-                document.add(LossSeverity::Lost, LossCode::UnknownElement, "w:dataBinding");
+            if (!shell.binding.empty())
+                document.add(LossSeverity::Lost, LossCode::UnknownElement, shell.binding);
             out.replace(shell.rest, shell.content,
                         std::string_view(shell.freeHead).substr(shell.freeHead.find_first_of(" \t\r\n/>")));
         }

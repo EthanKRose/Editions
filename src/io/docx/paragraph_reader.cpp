@@ -179,7 +179,7 @@ void StoryReader::readInlineWrapper(const XmlElement& element, std::size_t depth
         readInline(child, depth + 1);
     anchor.end = here();
     AnchorPayload payload;
-    payload.xml = std::make_shared<const OpaqueXml>(shellOf(element, parts.holder, parts.children, part_));
+    payload.xml = std::make_shared<const OpaqueXml>(shellOf(element, parts, part_));
     document_.anchors.push_back({anchor, std::make_shared<const AnchorPayload>(std::move(payload))});
 }
 

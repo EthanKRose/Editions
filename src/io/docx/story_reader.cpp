@@ -68,7 +68,7 @@ Block StoryReader::readWrapper(const XmlElement& element, Place place) {
     result.id = document_.newBlock();
     const WrapperParts parts = partsOf(element);
     result.children = BlockList(readBlocks(parts.children, {place.depth + 1, place.maySectionEnd}, element));
-    result.shell = std::make_shared<const OpaqueXml>(shellOf(element, parts.holder, parts.children, part_));
+    result.shell = std::make_shared<const OpaqueXml>(shellOf(element, parts, part_));
     return std::make_shared<const Wrapper>(std::move(result));
 }
 

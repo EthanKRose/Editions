@@ -38,11 +38,6 @@ bool isBesideRuns(const XmlElement& element);
 // too, so that it gets back to its wrong place: in a run it could become text, or part of a field.
 OpaqueXml opaqueBesideRuns(const XmlElement& element, const PartReading& part);
 
-// The same for a wrapper around these children, which are taken out of it and must not be used afterwards.
-// Their place is behind all that is left of `holder`, which is the wrapper or its w:sdtContent.
-OpaqueXml shellOf(const XmlElement& wrapper, const XmlElement& holder, std::span<const XmlElement> children,
-                  const PartReading& part);
-
 // Calls visit() for the element and all in it, in the order of the file, except what is in an element for
 // which it returns false.
 template <class Visit> void forEachElement(const XmlElement& top, const Visit& visit) {
@@ -60,9 +55,11 @@ template <class Visit> void forEachElement(const XmlElement& top, const Visit& v
 }
 
 // The text of a content control that Word overwrites or treats as a hint if it is that of the file, without
-// spaces: `shellOf` keeps it in plainText, and the writer compares.
+// spaces: shellOf() keeps it in plainText, and the writer compares.
 std::u16string boundTextOf(std::span<const XmlElement> children);
-bool isBound(const XmlElement& wrapper);
+// What in a content control makes Word show another text than the one in it: the links to other data, and the
+// flag that the text only stands for one.
+std::vector<XmlElement> bindingsOf(const XmlElement& wrapper);
 
 std::vector<XmlElement> childrenOf(const XmlElement& element);
 
@@ -74,9 +71,14 @@ std::vector<XmlElement> alternativeOf(const XmlElement& element);
 struct WrapperParts {
     XmlElement holder; // what the content is directly in; none if there is no place for any
     std::vector<XmlElement> children;
+    std::u16string boundText; // see boundTextOf(). Only if something binds it
 };
 bool isWrapper(const XmlElement& element, bool isInParagraph);
 WrapperParts partsOf(const XmlElement& wrapper);
+
+// The wrapper as opaqueOf() gives it, without the children, which are taken out of it and must not be used
+// afterwards. Their place is behind all that is left of the holder.
+OpaqueXml shellOf(const XmlElement& wrapper, const WrapperParts& parts, const PartReading& part);
 
 // Whether the element says nothing about the document itself, but how it was last edited or laid out. It is
 // left out without a report.
