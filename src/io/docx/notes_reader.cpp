@@ -60,6 +60,7 @@ void NotesReader::readStories() {
             StoryReader reader(part_->reading, StoryKind::Footnote);
             story.blocks = reader.read(note.element);
             story.numberLook = reader.numberLook();
+            story.hasNumber = story.numberLook != nullptr;
         } else {
             Paragraph empty;
             empty.id = document_.newBlock();

@@ -103,6 +103,8 @@ struct Story {
     // Of a footnote: the look of its number in front of its text. Null: that of a new note, which is in the
     // style for them.
     Ref<RunProps> numberLook = {};
+    // Whether it has that number. Not where the reference has a mark of its own, which the text then repeats.
+    bool hasNumber = true;
 };
 bool operator==(const Story&, const Story&);
 

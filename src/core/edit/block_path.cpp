@@ -158,10 +158,11 @@ std::vector<Ref<Node>> spliced(std::vector<Ref<Node>> list, std::size_t index, s
 
 // Puts the story with other blocks in its place. Does not copy the old list, which takes time in a long one.
 void replaceBlocks(Document& document, const Story& story, BlockList blocks) {
-    const auto& [id, kind, old, docxId, numberLook] =
-        story; // every member, so that a new one does not compile here
-    replaceStory(document, id,
-                 std::make_shared<const Story>(Story{id, kind, std::move(blocks), docxId, numberLook}));
+    // Every member, so that a new one does not compile here.
+    const auto& [id, kind, old, docxId, numberLook, hasNumber] = story;
+    replaceStory(
+        document, id,
+        std::make_shared<const Story>(Story{id, kind, std::move(blocks), docxId, numberLook, hasNumber}));
 }
 
 } // namespace

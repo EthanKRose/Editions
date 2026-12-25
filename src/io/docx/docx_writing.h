@@ -75,9 +75,7 @@ public:
     // Those of the thread, the first one first.
     std::span<const Comment* const> threadOf(CommentId root) const;
     const std::string& idOf(const Comment& comment) const { return commentIds_.at(comment.id); }
-    const std::string& idOfNote(const NoteRef& reference); // which is then written
-    // Whether a reference gives it a mark of its own, which stands in its text too.
-    bool hasOwnMark(StoryId note) const { return ownMarks_.contains(note); }
+    const std::string& idOfNote(StoryId note);         // which is then written
     void useNoteIds(std::span<const std::string> ids); // of the original part. Before the first note
     const std::vector<StoryId>& notes() const { return notes_; }
     // Whether something that is kept mentions the comment or the note with this ID, such as a text box.
@@ -143,7 +141,6 @@ private:
     std::set<std::string> usedNotes_{"-1", "0"}; // the separators of a new document
     std::uint64_t lastNote_ = 1;
     bool areNotesIndexed_ = false;
-    std::unordered_set<StoryId> ownMarks_;
     std::set<std::string> mentions_; // such as "commentReference 3"
     std::unordered_set<MoveId> wholeMoves_;
     std::map<StoryId, std::string> storyParts_;

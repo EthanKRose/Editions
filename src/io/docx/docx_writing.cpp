@@ -287,10 +287,7 @@ std::span<const Comment* const> DocxWriting::threadOf(CommentId root) const {
 
 void DocxWriting::useNoteIds(std::span<const std::string> ids) { usedNotes_.insert(ids.begin(), ids.end()); }
 
-const std::string& DocxWriting::idOfNote(const NoteRef& reference) {
-    const StoryId note = reference.story;
-    if (reference.customMark)
-        ownMarks_.insert(note);
+const std::string& DocxWriting::idOfNote(StoryId note) {
     if (const auto known = noteIds_.find(note); known != noteIds_.end())
         return known->second;
     if (!areNotesIndexed_) { // those of the file stay

@@ -142,7 +142,7 @@ bool writeNotes(PartWriting& main) {
     const std::unique_ptr<OldNotes> old = oldNotesOf(document);
     std::set<std::string> written;
     for (const StoryId id : document.notes())
-        written.insert(document.idOfNote({id, false}));
+        written.insert(document.idOfNote(id));
     if (old) {
         for (const XmlElement& note : childrenOf(old->root)) {
             const std::string id(note.attribute(wordUri, "id").value_or(""));
@@ -171,9 +171,9 @@ bool writeNotes(PartWriting& main) {
         if (!story)
             continue;
         part.out.start("w:footnote");
-        part.out.attribute("w:id", document.idOfNote({id, false}));
+        part.out.attribute("w:id", document.idOfNote(id));
         StoryWriter writer(part);
-        if (!document.hasOwnMark(id))
+        if (story->hasNumber)
             writer.setOwnMark("w:footnoteRef", story->numberLook ? story->numberLook : newLook);
         writer.write(story->blocks);
         part.out.end();

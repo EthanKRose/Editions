@@ -52,3 +52,10 @@ TEST_CASE("docx writer: the number in a note keeps its look, and a new one has t
     document.styles = ref(StyleSheet());
     CHECK(numberIn(document) == "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr>");
 }
+
+TEST_CASE("docx writer: a note without a number in its text does not get one") {
+    const Document opened = read(docx(reference, {notes(noteOf("<w:r><w:t>a</w:t></w:r>"))})).document;
+    const Written written = write(opened);
+    CHECK_FALSE(has(partOf(written.file, "word/notes.xml"), "w:footnoteRef/"));
+    CHECK(differenceOf(canonical(read(written.file).document), canonical(opened)) == "");
+}

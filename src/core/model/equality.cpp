@@ -100,8 +100,8 @@ auto members(const OpaqueBlock& v) {
     return std::tie(id, xml);
 }
 auto members(const Story& v) {
-    const auto& [id, kind, blocks, docxId, numberLook] = v;
-    return std::tie(id, kind, blocks, docxId, numberLook);
+    const auto& [id, kind, blocks, docxId, numberLook, hasNumber] = v;
+    return std::tie(id, kind, blocks, docxId, numberLook, hasNumber);
 }
 
 // Anchors

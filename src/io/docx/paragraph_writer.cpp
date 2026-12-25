@@ -333,7 +333,7 @@ void StoryWriter::writeObject(const Content& content, const Run& run, const Inli
         out_.start("w:footnoteReference");
         if ((*note)->customMark)
             out_.attribute("w:customMarkFollows", std::string_view("1"));
-        out_.attribute("w:id", document_.idOfNote(**note));
+        out_.attribute("w:id", document_.idOfNote((*note)->story));
         out_.end();
     } else if (const auto* pause = std::get_if<Ref<Break>>(&object)) {
         out_.start("w:br");

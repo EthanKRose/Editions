@@ -29,7 +29,7 @@ public:
     // Of an element such as w:body or w:hdr, without the w:sectPr at the end of a body. Once.
     // The caller reads the attributes of a note or a comment.
     BlockList read(const XmlElement& story);
-    // The look of the number that stood in front of the text of a note. After read().
+    // The look of the number that stood in front of the text of a note. Null: there was none. After read().
     const Ref<RunProps>& numberLook() const { return numberLook_; }
 
 private:
