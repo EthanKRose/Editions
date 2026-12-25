@@ -296,8 +296,23 @@ TEST_CASE("docx: the look of a run that only holds code or a mark is left out wi
         p(run(part("begin")) + run(look + code("PAGE")) + run(look + part("separate")) + text("1") +
           run(look + part("end")) + "<w:commentRangeStart w:id=\"1\"/>" + text("b") +
           "<w:commentRangeEnd w:id=\"1\"/>" + run(look + "<w:commentReference w:id=\"1\"/>"));
-    const ImportResult result = read(docx(
-        list + more,
-        {comments("<w:comment w:id=\"1\">" + p(run(look + "<w:annotationRef/>") + text("c")) + "</w:comment>")}));
+    const ImportResult result =
+        read(docx(list + more, {comments("<w:comment w:id=\"1\">" +
+                                         p(run(look + "<w:annotationRef/>") + text("c")) + "</w:comment>")}));
     CHECK(linesOf(result.report).empty());
+}
+
+TEST_CASE("docx: a section that ends inside a contents list whose end stands alone keeps it from being one") {
+    const std::string start = run(part("begin")) + run(code(listCode)) + run(part("separate"));
+    const ImportResult result = read(docx(p(start + text("a")) + "<w:p><w:pPr><w:sectPr/></w:pPr>" +
+                                          text("b") + "</w:p>" + p(text("c")) + p(run(part("end")))));
+    CHECK(body(result.document).size() == 4);
+    CHECK(rolesIn(paragraphAt(result, 0)) == Roles{FieldBegin, FieldSeparate});
+    CHECK(rolesIn(paragraphAt(result, 3)) == Roles{FieldEnd});
+}
+
+TEST_CASE("docx: a box to tick has a label") {
+    const ImportResult result = read(docx(p(run(part("begin", "<w:ffData><w:checkBox/></w:ffData>")) +
+                                            run(code("FORMCHECKBOX")) + run(part("end")))));
+    CHECK(opaque(paragraphAt(result, 0), 0).xml->label == u"Checkbox");
 }

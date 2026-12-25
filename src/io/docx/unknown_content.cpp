@@ -63,6 +63,7 @@ std::u16string_view labelOf(const XmlElement& element) {
                                        Label{"oMath", u"Equation"},
                                        Label{"oMathPara", u"Equation"},
                                        Label{"altChunk", u"Embedded document"},
+                                       Label{"checkBox", u"Checkbox"},
                                        Label{"endnoteReference", u"Endnote"},
                                        Label{"footnoteReference", u"Footnote"}};
     const auto found = std::ranges::find(labels, element.localName(), &Label::name);

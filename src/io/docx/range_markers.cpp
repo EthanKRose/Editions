@@ -45,7 +45,7 @@ std::optional<std::size_t> RangeMarkers::open(const XmlElement& marker, PartRead
             return {};
     }
     if (endsRange(marker)) {
-        if (const auto found = open_.find(key); found != open_.end()) {
+        if (const auto found = open_.lower_bound(key); found != open_.end() && found->first == key) {
             const std::size_t number = found->second;
             Range& range = ranges_[number];
             open_.erase(found);
@@ -82,7 +82,7 @@ std::optional<std::size_t> RangeMarkers::open(const XmlElement& marker, PartRead
         commentRanges_[*comment] = number;
     ranges_.push_back(std::move(range));
     if (!endsRange(marker))
-        open_.emplace(std::move(key), number); // a second start with this ID has no end of its own
+        open_.emplace(std::move(key), number); // a second start with this ID gets the second end
     return number;
 }
 

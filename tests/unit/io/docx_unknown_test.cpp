@@ -132,6 +132,19 @@ TEST_CASE("docx: bookmarks have a name and a range, and keep what we do not know
     CHECK(result.report.items.empty());
 }
 
+TEST_CASE("docx: of two bookmarks with one ID each has its name and an end") {
+    const auto text = [](std::string_view t) { return "<w:r><w:t>" + std::string(t) + "</w:t></w:r>"; };
+    const ImportResult result =
+        read(docx("<w:p><w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + text("a") +
+                  "<w:bookmarkStart w:id=\"1\" w:name=\"b\"/>" + text("b") + "<w:bookmarkEnd w:id=\"1\"/>" +
+                  text("c") + "<w:bookmarkEnd w:id=\"1\"/></w:p>"));
+    REQUIRE(result.document.anchors->size() == 2);
+    const BlockId block = paragraphAt(result, 0).id;
+    CHECK(result.document.anchors->at(0).anchor == Anchor{{1}, AnchorKind::Bookmark, {block, 0}, {block, 2}});
+    CHECK(result.document.anchors->at(1).anchor == Anchor{{2}, AnchorKind::Bookmark, {block, 1}, {block, 3}});
+    CHECK(result.document.anchors->at(1).payload->name == u"b");
+}
+
 TEST_CASE("docx: a marker without its partner stays at its place") {
     const ImportResult result =
         read(docx("<w:p><w:r><w:t>a</w:t></w:r><w:permEnd w:id=\"5\"/><w:permStart w:id=\"5\"/>"

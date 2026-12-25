@@ -5,6 +5,7 @@
 #include "io/docx/xml.h"
 
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -50,7 +51,7 @@ private:
     static void finishComment(const Range& range, std::size_t comment, DocxReading& document);
 
     std::vector<Range> ranges_;
-    std::unordered_map<std::string, std::size_t> open_; // by kind and w:id
+    std::multimap<std::string, std::size_t> open_; // by kind and w:id, the first one first
     std::vector<Waiting> waiting_;
     std::unordered_map<std::size_t, std::size_t> commentRanges_; // by comment: its last start
     std::unordered_map<std::size_t, Position> references_;       // by comment: the first one

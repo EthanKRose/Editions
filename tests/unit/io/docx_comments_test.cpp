@@ -57,7 +57,7 @@ TEST_CASE("docx: replies, whether a thread is done and the IDs come from the par
                  reference("2") + reference("3") + "</w:p>",
              {comments(all),
               extended("<c:commentEx c:paraId=\"0A\" c:done=\"1\" x:a=\"1\"/><c:commentEx c:paraId=\"0B\" "
-                       "c:paraIdParent=\"0A\"/>"
+                       "c:paraIdParent=\"0A\" c:done=\"1\"/>"
                        "<c:commentEx c:paraId=\"0C\" c:paraIdParent=\"0B\"/>"),
               ids("<c:commentId c:paraId=\"0B\" c:durableId=\"77\"/>"),
               extensible("<c:commentExtensible c:durableId=\"77\" c:dateUtc=\"2026-01-02T01:04:05Z\"/>")}));
@@ -66,6 +66,7 @@ TEST_CASE("docx: replies, whether a thread is done and the IDs come from the par
     CHECK((read[0].resolved && !read[0].parent));
     CHECK(keptIn(read[0].unknown) == Lines{"w15:commentEx x:a=1"});
     CHECK(read[1].parent == read[0].id);
+    CHECK_FALSE(read[1].resolved); // that is said of the whole thread
     CHECK(read[1].docxDurableId == "77");
     CHECK(read[1].dateText == "2026-01-02T01:04:05Z");
     CHECK(keptIn(read[1].unknown) == Lines{" w:date=2026-01-02T03:04:05Z"});
