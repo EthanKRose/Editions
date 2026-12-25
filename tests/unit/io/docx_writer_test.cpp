@@ -300,3 +300,17 @@ TEST_CASE("docx writer: what stood in a wrong place stays there and does not bec
     CHECK(verified(other, again.file) == "");
     CHECK(partOf(again.file, "word/notes.xml") == "<other/>");
 }
+
+TEST_CASE("docx writer: the old properties of a changed cell have the merge of now") {
+    const Document opened =
+        read(docx("<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"100\"/><w:gridCol "
+                  "w:w=\"100\"/></w:tblGrid><w:tr><w:tc>"
+                  "<w:tcPr><w:gridSpan w:val=\"2\"/><w:noWrap/><w:tcPrChange w:id=\"1\" "
+                  "w:author=\"A\"><w:tcPr><w:gridSpan "
+                  "w:val=\"1\"/><w:vAlign "
+                  "w:val=\"center\"/></w:tcPr></w:tcPrChange></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"
+                  "<w:p/>"))
+            .document;
+    CHECK(elementOf(mainXml(opened), "w:tcPrChange")
+              .find("<w:tcPr><w:gridSpan w:val=\"2\"/><w:vAlign w:val=\"center\"/>") != std::string::npos);
+}
