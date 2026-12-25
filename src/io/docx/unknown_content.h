@@ -48,4 +48,7 @@ void reportAttributes(const XmlElement& element, DocxReading& document,
 void reportLeaf(const XmlElement& element, DocxReading& document,
                 std::initializer_list<std::string_view> known = {});
 
+// The same for what is kept beside properties that have no place in the model.
+void reportUnknown(const UnknownProps& unknown, DocxReading& document);
+
 } // namespace de

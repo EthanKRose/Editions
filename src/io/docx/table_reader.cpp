@@ -205,6 +205,16 @@ void StoryReader::readCell(const XmlElement& element, RowParts& row) {
     const bool isHidden = joins && isEmpty(element);
     if (merge.goesOn && !isHidden)
         document_.add(LossSeverity::Approximated, LossCode::Repaired, "w:hMerge");
+    if (isHidden) {
+        for (const XmlElement& child : childrenOf(element)) {
+            if (!child.is(wordUri, "p"))
+                continue;
+            reportAttributes(child, document_);
+            const ParagraphLook look = readLook(child.child(wordUri, "pPr"), row.inCell);
+            reportUnknown(look.props->unknown, document_);
+            reportUnknown(look.mark->unknown, document_);
+        }
+    }
 
     Cell cell;
     if (!joins)
@@ -225,6 +235,7 @@ void StoryReader::readCell(const XmlElement& element, RowParts& row) {
         return;
     }
 
+    reportUnknown(cell.props->unknown, document_); // the one before it has its own
     Cell& first = row.cells.back();
     CellProps props = *first.props;
     const std::uint64_t span = spanOf(first) + spanOf(cell);

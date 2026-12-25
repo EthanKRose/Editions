@@ -171,4 +171,11 @@ void reportLeaf(const XmlElement& element, DocxReading& document,
             document.add(LossSeverity::Lost, LossCode::UnknownElement, child.name());
 }
 
+void reportUnknown(const UnknownProps& unknown, DocxReading& document) {
+    for (const OpaqueXml& element : unknown.elements)
+        document.add(LossSeverity::Lost, LossCode::UnknownElement, element.xml);
+    for (const UnknownAttribute& each : unknown.attributes)
+        document.add(LossSeverity::Lost, LossCode::UnknownElement, each.element + " " + each.name);
+}
+
 } // namespace de

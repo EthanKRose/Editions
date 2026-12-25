@@ -53,7 +53,10 @@ inline std::vector<RawEntry> richDocx() {
         "w:val=\"5\"/></w:trPr><w:tc>" +
         cell +
         "<w:p/></w:tc><w:sdt><w:sdtContent><w:tc><w:p/></w:tc></w:sdtContent></w:sdt></w:tr><w:sdt><w:sdtPr/>"
-        "<w:sdtContent><w:tr><w:tc><w:p/></w:tc></w:tr></w:sdtContent></w:sdt></w:tbl>";
+        "<w:sdtContent><w:tr><w:tc><w:tcPr><w:hMerge "
+        "w:val=\"restart\"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW "
+        "w:w=\"5\"/><w:hMerge/></w:tcPr><w:p><w:pPr><w:keepNext/></w:pPr></w:p></w:tc></w:tr></"
+        "w:sdtContent></w:sdt></w:tbl>";
     const std::string document =
         "<w:background w:color=\"FFFFFF\"/><w:body><w:p>" + look + "<w:rPr><w:b/></w:rPr><w:sectPr>" +
         references + size + "</w:sectPr></w:pPr><w:r>" + run +
