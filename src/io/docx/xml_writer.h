@@ -33,7 +33,7 @@ public:
 
 private:
     struct Declaration {
-        std::size_t depth;
+        std::size_t depth = 0;
         NamespaceBinding binding;
     };
 
