@@ -16,11 +16,11 @@ void DocxReading::add(LossSeverity severity, LossCode code, std::string_view det
 
 void DocxReading::checkStop() const {
     if (cancel.stop_requested())
-        throw ReadingStopped{cancelledError()};
+        throw ReadingStopped(cancelledError());
 }
 
 void DocxReading::refuse(const std::string& what, std::uint64_t most) const {
-    throw ReadingStopped{tooMany(what, most)};
+    throw ReadingStopped(tooMany(what, most));
 }
 
 void DocxReading::addDamaged(std::string_view part) {
@@ -39,7 +39,7 @@ std::optional<XmlDocument> DocxReading::xmlOf(const Part& part, std::string_view
     auto xml = OpcPackage::xmlOf(part, limits, cancel);
     checkStop();
     if (!xml && xml.error().code == ErrorCode::LimitExceeded)
-        throw ReadingStopped{xml.error()};
+        throw ReadingStopped(xml.error());
     if (!xml || std::ranges::none_of(roots, [&](auto name) { return xml.value().root().is(uri, name); })) {
         addDamaged(part.entry.name);
         return {};

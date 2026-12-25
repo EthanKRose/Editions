@@ -136,13 +136,13 @@ void repairChains(std::vector<Style>& styles, DocxReading& document) {
         for (std::size_t at = start;;) {
             path.push_back(at);
             isOnPath[at] = true;
-            const auto base = styles[at].basedOn ? byId.find(*styles[at].basedOn) : byId.end();
-            if (base == byId.end())
+            std::optional<StyleId>& basedOn = styles[at].basedOn;
+            const auto base = basedOn ? byId.find(*basedOn) : byId.end();
+            if (!basedOn || base == byId.end())
                 break;
             if (isOnPath[base->second]) {
-                document.add(LossSeverity::Approximated, LossCode::Repaired,
-                             "w:basedOn " + *styles[at].basedOn);
-                styles[at].basedOn.reset();
+                document.add(LossSeverity::Approximated, LossCode::Repaired, "w:basedOn " + *basedOn);
+                basedOn.reset();
                 break;
             }
             at = base->second;

@@ -33,7 +33,7 @@ void readList(PropElement& element, ParagraphProps& props) {
                                     std::string(element.element().name()) + " " + std::to_string(*id));
 }
 
-void readTab(PropElement& element, ParagraphProps& props) {
+void readTab(PropElement& element, std::vector<TabStop>& tabs) {
     const auto position = element.takeLength("pos", twip, -longest, longest);
     if (!position)
         return;
@@ -41,12 +41,13 @@ void readTab(PropElement& element, ParagraphProps& props) {
     stop.position = *position;
     stop.kind = element.takeName("val", tabKindNames).value_or(TabKind::Start);
     stop.leader = element.takeName("leader", tabLeaderNames).value_or(TabLeader::None);
-    props.tabs->push_back(stop);
+    tabs.push_back(stop);
 }
 
 void readTabs(PropElement& element, ParagraphProps& props) {
-    props.tabs = std::vector<TabStop>{};
-    element.children(tabRules(), props);
+    std::vector<TabStop> tabs;
+    element.children(tabRules(), tabs);
+    props.tabs = std::move(tabs);
 }
 
 void readSpacing(PropElement& element, ParagraphProps& props) {
@@ -129,14 +130,14 @@ constexpr std::array borderRules{Rule{"top", border<&ParagraphProps::borderTop>}
                                  Rule{"between", border<&ParagraphProps::borderBetween>},
                                  Rule{"bar"}};
 
-constexpr std::array oneTab{Rule{"tab", &readTab, true}};
+constexpr std::array oneTab{ChildRule<std::vector<TabStop>>{"tab", &readTab, true}};
 
 } // namespace
 
 std::span<const Rule> paragraphRules() { return rules; }
 std::span<const Rule> paragraphNumberRules() { return numberRules; }
 std::span<const Rule> paragraphBorderRules() { return borderRules; }
-std::span<const Rule> tabRules() { return oneTab; }
+std::span<const ChildRule<std::vector<TabStop>>> tabRules() { return oneTab; }
 
 Ref<ParagraphProps> readParagraphProps(const XmlElement& element, PartReading& part) {
     return readProps(element, part, paragraphRules());

@@ -63,7 +63,8 @@ std::optional<std::uint32_t> hexOf(std::string_view text) {
         const bool isLetter = (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
         if (!isLetter && !isDigit(c))
             return {};
-        value = value * 16 + static_cast<std::uint32_t>(isDigit(c) ? c - '0' : (c | 0x20) - 'a' + 10);
+        value =
+            value * 16 + static_cast<std::uint32_t>(isDigit(c) ? c - '0' : c - (c >= 'a' ? 'a' : 'A') + 10);
     }
     return value;
 }
@@ -81,8 +82,8 @@ OpaqueXml inside(std::string_view path, OpaqueXml kept) {
         std::string_view name = path.substr(start);
         name = name.substr(0, name.find('['));
         name.remove_prefix(2); // w:
-        const std::string tag = prefix + ":" + std::string(name) + ">";
-        kept.xml = "<" + tag + kept.xml + "</" + tag;
+        const std::string tag = std::string(prefix).append(":").append(name).append(">");
+        kept.xml.insert(0, "<" + tag).append("</").append(tag);
         path = path.substr(0, start == 0 ? 0 : start - 1);
     }
     return kept;

@@ -20,7 +20,7 @@ std::span<const ChildRule<RunProps>> runRules(); // w:rPr
 std::span<const ChildRule<ParagraphProps>> paragraphRules();       // w:pPr
 std::span<const ChildRule<ParagraphProps>> paragraphNumberRules(); // w:numPr
 std::span<const ChildRule<ParagraphProps>> paragraphBorderRules(); // w:pBdr
-std::span<const ChildRule<ParagraphProps>> tabRules();             // w:tabs
+std::span<const ChildRule<std::vector<TabStop>>> tabRules();       // w:tabs
 
 std::span<const ChildRule<std::vector<Emu>>> gridRules();  // w:tblGrid
 std::span<const ChildRule<TableProps>> tableRules();       // w:tblPr
@@ -45,8 +45,8 @@ std::span<const ChildRule<LevelOverride>> levelOverrideRules(); // w:lvlOverride
 
 std::span<const ChildRule<DocSettings>> documentRules(); // w:document: DocSettings::unknown is about that
 std::span<const ChildRule<SectionProps>> sectionRules(); // w:sectPr
-std::span<const ChildRule<SectionProps>> columnRules();  // w:cols
-std::span<const ChildRule<NoteNumbering>> noteRules();   // w:footnotePr
+std::span<const ChildRule<std::vector<Column>>> columnRules(); // w:cols
+std::span<const ChildRule<NoteNumbering>> noteRules();         // w:footnotePr
 
 // All of one element. Nothing gives the empty properties.
 Ref<ParagraphProps> readParagraphProps(const XmlElement& element, PartReading& part);

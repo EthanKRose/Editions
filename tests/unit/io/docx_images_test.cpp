@@ -89,12 +89,14 @@ TEST_CASE("docx: a floating picture") {
     wanted.allowOverlap = wanted.layoutInCell = false;
     wanted.lockAnchor = true;
     CHECK(image.layout == wanted);
-    CHECK(floating("behindDoc=\"1\"", "<wp:wrapNone/>").layout->wrap == WrapMode::Behind);
-    CHECK(floating("", "<wp:wrapNone/>").layout->wrap == WrapMode::InFront);
-    CHECK(floating("", "<wp:wrapTopAndBottom/>").layout->wrap == WrapMode::TopAndBottom);
+    CHECK(floating("behindDoc=\"1\"", "<wp:wrapNone/>").layout.value_or(FloatLayout{}).wrap ==
+          WrapMode::Behind);
+    CHECK(floating("", "<wp:wrapNone/>").layout.value_or(FloatLayout{}).wrap == WrapMode::InFront);
+    CHECK(floating("", "<wp:wrapTopAndBottom/>").layout.value_or(FloatLayout{}).wrap ==
+          WrapMode::TopAndBottom);
     const Image simple = floating("simplePos=\"1\"", "<wp:simplePos x=\"7\" y=\"8\"/>");
-    CHECK(simple.layout->horizontal == FloatPosition{FloatOrigin::Page, 7, {}});
-    CHECK(simple.layout->vertical == FloatPosition{FloatOrigin::Page, 8, {}});
+    CHECK(simple.layout.value_or(FloatLayout{}).horizontal == FloatPosition{FloatOrigin::Page, 7, {}});
+    CHECK(simple.layout.value_or(FloatLayout{}).vertical == FloatPosition{FloatOrigin::Page, 8, {}});
 }
 
 TEST_CASE("docx: a place of a picture that the model does not have is reported, and stays in its XML") {
@@ -103,7 +105,8 @@ TEST_CASE("docx: a place of a picture that the model does not have is reported, 
                     "relativeFrom=\"insideMargin\"><wp:align>left</wp:align></wp:positionH>"
                     "<wp:extent cx=\"0\" cy=\"99999999999999999\"/>" +
                     graphic("r:embed=\"i1\"") + "</wp:anchor></w:drawing>");
-    CHECK(imageOf(result).layout->horizontal == FloatPosition{FloatOrigin::Margin, 0, FloatAlignment::Start});
+    CHECK(imageOf(result).layout.value_or(FloatLayout{}).horizontal ==
+          FloatPosition{FloatOrigin::Margin, 0, FloatAlignment::Start});
     CHECK(imageOf(result).width == 1);
     CHECK(imageOf(result).height > 0);
     CHECK(linesOf(result.report) ==

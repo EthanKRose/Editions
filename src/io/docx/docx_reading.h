@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <map>
 #include <optional>
 #include <set>
@@ -28,7 +29,8 @@
 namespace de {
 
 // Internal to the .docx importer: ends the reading. DocxImporter::read() catches it and returns the error.
-struct ReadingStopped {
+struct ReadingStopped : std::exception {
+    explicit ReadingStopped(Error why) : error(std::move(why)) {}
     Error error;
 };
 

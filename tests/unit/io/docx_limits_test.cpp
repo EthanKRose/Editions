@@ -143,9 +143,11 @@ TEST_CASE("docx: nothing takes time by the square of its number") {
     std::string definitions, lists, references;
     for (std::size_t i = 0; i < count; ++i) {
         const std::string id = std::to_string(i + 1);
-        definitions += "<w:abstractNum w:abstractNumId=\"" + id + "\"/>";
-        lists += "<w:num w:numId=\"" + id + "\"><w:abstractNumId w:val=\"" + id + "\"/></w:num>";
-        references += "<w:p><w:pPr><w:numPr><w:numId w:val=\"" + id + "\"/></w:numPr></w:pPr></w:p>";
+        definitions.append("<w:abstractNum w:abstractNumId=\"").append(id).append("\"/>");
+        lists.append("<w:num w:numId=\"").append(id).append("\"><w:abstractNumId w:val=\"").append(id);
+        lists.append("\"/></w:num>");
+        references.append("<w:p><w:pPr><w:numPr><w:numId w:val=\"").append(id);
+        references.append("\"/></w:numPr></w:pPr></w:p>");
     }
     const std::string tabs =
         "<w:p><w:pPr><w:tabs>" + repeated("<w:tab w:pos=\"1\"/>", count) + "</w:tabs></w:pPr></w:p>";

@@ -21,7 +21,7 @@ std::string reference(std::string_view kind, std::string_view type, std::string_
 
 std::u16string textIn(const Document& document, std::optional<StoryId> story) {
     REQUIRE(story.has_value());
-    return get<Paragraph>(document.stories->find(*story)->blocks, 0).text;
+    return get<Paragraph>(document.stories->find(story.value_or(StoryId{}))->blocks, 0).text;
 }
 
 constexpr std::string_view one = "<w:p><w:r><w:t>one</w:t></w:r></w:p>";
@@ -103,8 +103,9 @@ TEST_CASE("docx: headers and footers are stories, one for each part") {
     CHECK_FALSE(section.footerFirst.has_value());
     CHECK(result.document.finalSection->headerDefault == section.headerDefault);
     CHECK(result.document.stories->size() == 4);
-    CHECK(result.document.stories->find(*section.headerDefault)->docxId == "word/h1.xml");
-    CHECK(result.document.stories->find(*section.headerDefault)->kind == StoryKind::Header);
+    CHECK(result.document.stories->find(section.headerDefault.value_or(StoryId{}))->docxId == "word/h1.xml");
+    CHECK(result.document.stories->find(section.headerDefault.value_or(StoryId{}))->kind ==
+          StoryKind::Header);
     CHECK(result.report.items.empty());
 }
 
@@ -117,7 +118,8 @@ TEST_CASE("docx: relationships in a header are its own") {
     entries.push_back(
         {"word/_rels/h1.xml.rels", relationshipsPart({relationshipTo("rId9", "chart", "right.xml")})});
     const ImportResult result = read(zipOf(entries));
-    const Ref<Story> header = result.document.stories->find(*result.document.finalSection->headerDefault);
+    const Ref<Story> header =
+        result.document.stories->find(result.document.finalSection->headerDefault.value_or(StoryId{}));
     const auto& object = std::get<Ref<OpaqueInline>>(get<Paragraph>(header->blocks, 0).objects.at(0));
     CHECK(object->xml->relationships.at(0).target == "/word/right.xml");
 }
@@ -130,7 +132,8 @@ TEST_CASE("docx: a part that is used as a header and as a footer gives two stori
     CHECK(textIn(result.document, section.headerDefault) == u"one");
     CHECK(textIn(result.document, section.footerDefault) == u"one");
     CHECK(section.headerDefault != section.footerDefault);
-    CHECK(result.document.stories->find(*section.footerDefault)->docxId.empty()); // a new part when saved
+    CHECK(result.document.stories->find(section.footerDefault.value_or(StoryId{}))
+              ->docxId.empty()); // a new part when saved
 }
 
 TEST_CASE("docx: a reference to a header that is not there is kept as it was") {

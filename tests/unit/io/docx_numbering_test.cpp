@@ -67,7 +67,7 @@ TEST_CASE("docx: list definitions are read") {
     REQUIRE(read.instances[0].overrides.size() == 2);
     CHECK(read.instances[0].overrides[0].start == 7U);
     CHECK(read.instances[0].overrides[1].level == 1);
-    CHECK(read.instances[0].overrides[1].definition->text == u"x");
+    CHECK(read.instances[0].overrides[1].definition.value_or(NumberingLevel{}).text == u"x");
     CHECK(paragraphAt(result, 0).props->numbering == NumId{4});
     CHECK(linesOf(result.report) == Lines{"Approximated UnsupportedValue w:numFmt val=chicago"});
 }

@@ -153,11 +153,11 @@ private:
     }
 
     template <class T> T named(std::string_view text, const std::string& where, const ValueNames<T>& names) {
-        const auto value = names.find(text);
-        if (!value)
-            part_.document.add(LossSeverity::Approximated, LossCode::UnsupportedValue,
-                               where + "=" + std::string(text));
-        return value.value_or(*names.nearest);
+        if (const auto value = names.find(text))
+            return *value;
+        part_.document.add(LossSeverity::Approximated, LossCode::UnsupportedValue,
+                           where + "=" + std::string(text));
+        return names.nearest.value_or(T{});
     }
 
     template <class T>

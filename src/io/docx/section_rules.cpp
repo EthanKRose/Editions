@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace de {
@@ -75,11 +76,11 @@ void readPageNumbers(PropElement& element, SectionProps& props) {
         props.pageNumberStart = static_cast<std::uint32_t>(*start);
 }
 
-void readColumn(PropElement& element, SectionProps& props) {
+void readColumn(PropElement& element, std::vector<Column>& columns) {
     Column column;
     column.width = element.takeLength("w", twip, 0, longest).value_or(0);
     column.spaceAfter = element.takeLength("space", twip, 0, longest).value_or(0);
-    props.unequalColumns->push_back(column);
+    columns.push_back(column);
 }
 
 void readColumns(PropElement& element, SectionProps& props) {
@@ -89,10 +90,10 @@ void readColumns(PropElement& element, SectionProps& props) {
     props.columnSeparator = element.takeFlag("sep");
     if (element.takeFlag("equalWidth") != false)
         return; // widths that do not count then stay as they are
-    props.unequalColumns = std::vector<Column>{};
-    element.children(columnRules(), props);
-    if (props.unequalColumns->empty())
-        props.unequalColumns.reset();
+    std::vector<Column> columns;
+    element.children(columnRules(), columns);
+    if (!columns.empty())
+        props.unequalColumns = std::move(columns);
 }
 
 void readNotes(PropElement& element, SectionProps& props) { element.children(noteRules(), props.footnotes); }
@@ -121,7 +122,7 @@ constexpr std::array rulesOfSection{
     SectionRule{"printerSettings"},
     SectionRule{"sectPrChange"}};
 
-constexpr std::array oneColumn{SectionRule{"col", &readColumn, true}};
+constexpr std::array oneColumn{ChildRule<std::vector<Column>>{"col", &readColumn, true}};
 
 constexpr std::array rulesOfNotes{
     NoteRule{"pos"},
@@ -136,7 +137,7 @@ constexpr std::array rulesOfDocument{ChildRule<DocSettings>{"background"}, Child
 
 std::span<const ChildRule<DocSettings>> documentRules() { return rulesOfDocument; }
 std::span<const SectionRule> sectionRules() { return rulesOfSection; }
-std::span<const SectionRule> columnRules() { return oneColumn; }
+std::span<const ChildRule<std::vector<Column>>> columnRules() { return oneColumn; }
 std::span<const NoteRule> noteRules() { return rulesOfNotes; }
 
 Ref<SectionProps> readSectionProps(const XmlElement& element, PartReading& part) {

@@ -70,8 +70,9 @@ void readStyleName(PropElement& element, P& props) {
     const auto id = element.take("val");
     if (!id)
         return;
-    props.*Field = legalUtf8(*id);
-    reportUnknownStyle(element, *(props.*Field), Kind);
+    const std::string name = legalUtf8(*id);
+    reportUnknownStyle(element, name, Kind);
+    props.*Field = name;
 }
 
 std::optional<Border> borderOf(PropElement& element);

@@ -70,8 +70,8 @@ ImportResult readDocument(const std::shared_ptr<const OpcPackage>& package, cons
 
     const std::optional<XmlDocument> xml = reading.xmlOf(main, wordUri, {"document"});
     const XmlElement body = xml ? xml->root().child(wordUri, "body") : XmlElement();
-    if (!body)
-        throw ReadingStopped{noDocument(main)};
+    if (!xml || !body)
+        throw ReadingStopped(noDocument(main));
     PropElement around(xml->root(), part, settings.unknown);
     around.children(documentRules(), settings, {"body"});
     around.finish();
