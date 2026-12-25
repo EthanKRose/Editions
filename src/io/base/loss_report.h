@@ -27,6 +27,9 @@ enum class LossCode : std::uint8_t {
     MissingTarget,     // a style, list or part that does not exist; the detail says where and which
     LinkedPicture,     // not in the file and not fetched; the detail is where it is
     NotShown,          // kept, but the document looks another way than it should; the detail is its name
+    NotInFormat,       // the format has no place for it; the detail says what
+    Encoding,          // characters that are read or will be saved another way; the detail says how
+    MarkupAsText,      // stands in the document as text; the detail says which
     More,              // more kinds of things than a report lists
 };
 

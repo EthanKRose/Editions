@@ -61,6 +61,11 @@ inline std::vector<std::string> linesOf(const LossReport& report) {
         case LossCode::More:
             line += " More ";
             break;
+        case LossCode::NotInFormat: // these three are of text files
+        case LossCode::Encoding:
+        case LossCode::MarkupAsText:
+            line += " OfTextFiles ";
+            break;
         case LossCode::OutOfRange:
             line += " OutOfRange ";
             break;

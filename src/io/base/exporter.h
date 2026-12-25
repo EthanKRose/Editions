@@ -5,7 +5,9 @@
 #include "core/model/document.h"
 #include "io/base/byte_stream.h"
 #include "io/base/cancel_token.h"
+#include "io/base/file_format.h"
 #include "io/base/loss_report.h"
+#include "io/base/text_form.h"
 
 #include <string>
 
@@ -19,6 +21,9 @@ struct ExportContext {
     // known, and the file does not tell.
     std::u16string author = {};
     std::string time = {};
+    // For whoever chooses the exporter, and how the text file was that this one follows.
+    FileFormat format = FileFormat::Docx;
+    TextForm form = {};
 };
 
 // Writes one format to a sink, never to the file of the user. Runs on a worker.

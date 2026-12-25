@@ -6,6 +6,7 @@
 #include "io/base/cancel_token.h"
 #include "io/base/limits.h"
 #include "io/base/loss_report.h"
+#include "io/base/text_form.h"
 
 namespace de {
 
@@ -17,6 +18,7 @@ struct ImportResult {
     bool isPartial = false;
     // A template: it opens as a new document without a file of its own.
     bool isTemplate = false;
+    TextForm form = {}; // of a text file, for ExportContext
 };
 
 // Reads one format. The file is hostile input. Runs on a worker.

@@ -33,6 +33,12 @@ QString nameOf(LossCode code) {
         return ListDialog::tr("A picture that is not in the file");
     case LossCode::NotShown:
         return ListDialog::tr("Formatting that is not shown yet");
+    case LossCode::NotInFormat:
+        return ListDialog::tr("Not possible in this kind of file");
+    case LossCode::Encoding:
+        return ListDialog::tr("Characters of the file");
+    case LossCode::MarkupAsText:
+        return ListDialog::tr("Markup that is not read as such");
     case LossCode::More:
         return ListDialog::tr("More of this kind");
     default: // a code that is newer than this list

@@ -6,28 +6,20 @@
 
 namespace de {
 
-namespace {
-
-std::optional<FileFormat> formatOf(std::string_view content, std::string extension) {
-    if (content.starts_with("PK\x03\x04") || content == "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1")
-        return FileFormat::Docx;
-    if (content.starts_with("{\\rtf"))
-        return FileFormat::Rtf;
-
-    std::ranges::transform(extension, extension.begin(),
+std::optional<FileFormat> formatOfExtension(std::string_view extension) {
+    std::string name(extension);
+    std::ranges::transform(name, name.begin(),
                            [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
-    if (extension == "docx")
+    if (name == "docx")
         return FileFormat::Docx;
-    if (extension == "rtf")
+    if (name == "rtf")
         return FileFormat::Rtf;
-    if (extension == "md" || extension == "markdown")
+    if (name == "md" || name == "markdown")
         return FileFormat::Markdown;
-    if (extension == "txt")
+    if (name == "txt")
         return FileFormat::Text;
     return {};
 }
-
-} // namespace
 
 Result<std::optional<FileFormat>> recognizeFormat(ByteSource& source, std::string_view extension) {
     std::array<std::byte, 8> start{};
@@ -43,7 +35,11 @@ Result<std::optional<FileFormat>> recognizeFormat(ByteSource& source, std::strin
     std::string content;
     for (const std::byte byte : std::span(start).first(length))
         content += static_cast<char>(byte);
-    return formatOf(content, std::string(extension));
+    if (content.starts_with("PK\x03\x04") || content == "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1")
+        return std::optional(FileFormat::Docx);
+    if (content.starts_with("{\\rtf"))
+        return std::optional(FileFormat::Rtf);
+    return formatOfExtension(extension);
 }
 
 } // namespace de
