@@ -222,7 +222,6 @@ bool StoryReader::readMention(const XmlElement& element, const Run& look) {
         reportLeaf(element, document_, {"id"});
         if (const auto comment = document_.comments->find(element, document_))
             markers_.addReference(*comment, here());
-        reportUnknown(look.props->unknown, document_);
         return true;
     }
     // The mark of the note or comment itself, which stands in front of its text.
@@ -231,7 +230,6 @@ bool StoryReader::readMention(const XmlElement& element, const Run& look) {
     if (!isMark || paragraph_ != firstParagraph_ || content_.size() != 0)
         return false;
     reportLeaf(element, document_);
-    reportUnknown(look.props->unknown, document_);
     return true;
 }
 

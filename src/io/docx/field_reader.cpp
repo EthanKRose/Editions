@@ -59,14 +59,6 @@ void StoryReader::readSimpleField(const XmlElement& element, std::size_t depth) 
     finishField();
 }
 
-// The code of a field is in runs that show nothing, so their look is reported if we do not know all of it.
-void StoryReader::reportCode(const XmlElement& part, const RunLook& look) {
-    reportLeaf(part, document_, {"fldCharType"});
-    reportUnknown(look.props->unknown, document_);
-    if (look.change)
-        document_.add(LossSeverity::Lost, LossCode::UnknownElement, "w:rPrChange");
-}
-
 void StoryReader::addMarker(OpaqueXml xml, MarkerRole role, const FieldPlan& plan, const Run& look) {
     OpaqueInline object;
     object.xml = std::make_shared<const OpaqueXml>(std::move(xml));
@@ -106,7 +98,7 @@ bool StoryReader::readFieldPart(const XmlElement& run, const XmlElement& child, 
     }
     if (child.is(wordUri, "instrText") || child.is(wordUri, "delInstrText")) {
         if (isInCode_)
-            reportCode(child, own);
+            reportLeaf(child, document_); // but not the look of the run, which shows nothing
         return isInCode_;
     }
     const FieldPlan* const plan = child.is(wordUri, "fldChar") ? plans_.find(child) : nullptr;
@@ -131,9 +123,7 @@ bool StoryReader::readFieldPart(const XmlElement& run, const XmlElement& child, 
         finishField();
     // What the model has of the begin of a Field, it has whole.
     if (!isBegin)
-        reportCode(child, own);
-    else if (plan->form != FieldForm::Field)
-        reportUnknown(own.props->unknown, document_);
+        reportLeaf(child, document_, {"fldCharType"});
     return true;
 }
 

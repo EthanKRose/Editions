@@ -104,7 +104,6 @@ private:
     void readSimpleField(const XmlElement& element, std::size_t depth);
     // Whether the child of the run belongs to a field and was read as such.
     bool readFieldPart(const XmlElement& run, const XmlElement& child, const RunLook& own);
-    void reportCode(const XmlElement& part, const RunLook& look);
     void keepCode(const XmlElement& run, const XmlElement& child);
     void addMarker(OpaqueXml xml, MarkerRole role, const FieldPlan& plan, const Run& look);
     Block readFieldBlock(const std::vector<XmlElement>& elements, const FieldPlan& plan, Place place,

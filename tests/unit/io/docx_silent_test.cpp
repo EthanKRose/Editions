@@ -4,6 +4,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -29,6 +31,20 @@ std::vector<std::size_t> endsOfTags(std::string_view xml) {
 std::string nameAt(std::string_view xml, std::size_t end) {
     const std::size_t start = xml.rfind('<', end);
     return std::string(xml.substr(start, end - start));
+}
+
+// Whether the tag is in the w:rPr of a run that has only code of a field, or the mark of a note or comment. Such
+// a run shows nothing, so its look is the one thing that is left out without a word (SPEC 8.2).
+bool isLookOfNothing(std::string_view xml, std::size_t end) {
+    const std::size_t start = xml.rfind("<w:r>", end);
+    const std::size_t lookEnd = start == std::string_view::npos ? start : xml.find("</w:rPr>", start);
+    if (lookEnd == std::string_view::npos || lookEnd < end || !xml.substr(start).starts_with("<w:r><w:rPr"))
+        return false;
+    const std::string_view inside = xml.substr(lookEnd + std::string_view("</w:rPr>").size());
+    return std::ranges::any_of(
+        std::array<std::string_view, 5>{"<w:fldChar", "<w:instrText", "<w:commentReference",
+                                        "<w:annotationRef", "<w:footnoteRef/"},
+        [&](std::string_view name) { return inside.starts_with(name); });
 }
 
 // Whether the result has the word "probe" in something that is kept, or in the report.
@@ -59,6 +75,8 @@ TEST_CASE("docx: an unknown element or attribute is kept or reported, wherever i
         std::string& part = entryNamed(changed, name).packed;
         const std::string xml = part;
         for (const std::size_t end : endsOfTags(xml)) {
+            if (isLookOfNothing(xml, end))
+                continue;
             CAPTURE(name, nameAt(xml, end));
             part = xml.substr(0, end) + " x:probe=\"1\"" + xml.substr(end);
             CHECK(isFound(read(zipOf(changed))));

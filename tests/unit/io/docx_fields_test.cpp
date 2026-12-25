@@ -286,3 +286,18 @@ TEST_CASE("docx: a prefix that means two things in a field that is kept keeps bo
     CHECK(both.xml.find("<y:c xmlns:y=\"urn:two&amp;\"") != std::string::npos);
     CHECK(both.namespaces.size() == 2); // w and the first y
 }
+
+TEST_CASE("docx: the look of a run that only holds code or a mark is left out without a report") {
+    const std::string look = "<w:rPr><w:webHidden/><w14:ligatures w14:val=\"none\"/>"
+                             "<w:rPrChange w:author=\"Ann\"><w:rPr/></w:rPrChange></w:rPr>";
+    const std::string list = p(run(look + part("begin")) + run(look + code(listCode)) +
+                               run(look + part("separate")) + text("a") + run(look + part("end")));
+    const std::string more =
+        p(run(part("begin")) + run(look + code("PAGE")) + run(look + part("separate")) + text("1") +
+          run(look + part("end")) + "<w:commentRangeStart w:id=\"1\"/>" + text("b") +
+          "<w:commentRangeEnd w:id=\"1\"/>" + run(look + "<w:commentReference w:id=\"1\"/>"));
+    const ImportResult result = read(docx(
+        list + more,
+        {comments("<w:comment w:id=\"1\">" + p(run(look + "<w:annotationRef/>") + text("c")) + "</w:comment>")}));
+    CHECK(linesOf(result.report).empty());
+}
