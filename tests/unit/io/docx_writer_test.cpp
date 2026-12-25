@@ -314,3 +314,29 @@ TEST_CASE("docx writer: the old properties of a changed cell have the merge of n
     CHECK(elementOf(mainXml(opened), "w:tcPrChange")
               .find("<w:tcPr><w:gridSpan w:val=\"2\"/><w:vAlign w:val=\"center\"/>") != std::string::npos);
 }
+
+TEST_CASE("docx writer: a changed setting is written among the others, which stay") {
+    const std::string start = "<w:settings xmlns:w=\"" + std::string(wordUri) + "\" xmlns:x=\"urn:x\">";
+    const std::string zoom = "<w:zoom w:percent=\"90\"/>";
+    const std::string notes = "<w:footnotePr><w:footnote w:id=\"-1\"/></w:footnotePr>";
+    const std::string rest =
+        "<w:compat><w:compatSetting w:name=\"n\" w:val=\"14\"/></w:compat><x:own a=\"1\"/>";
+    const auto with = [&](const std::string& own, const std::string& after) {
+        return start + zoom + own + "<w:characterSpacingControl w:val=\"doNotCompress\"/>" + after + rest +
+               "</w:settings>";
+    };
+    std::vector<RawEntry> entries = fullDocx();
+    entryNamed(entries, "word/settings.xml").packed = with("<w:defaultTabStop w:val=\"720\"/>", notes);
+    Document document = read(zipOf(entries)).document;
+    DocSettings settings = *document.settings;
+    settings.trackChanges = settings.evenAndOddHeaders = true;
+    settings.defaultTabStop = 1270 * 635; // twips
+    settings.footnotes.start = 3;
+    document.settings = ref(settings);
+    const Written written = write(document);
+    const std::string xml = partOf(written.file, "word/settings.xml");
+    CHECK(xml.substr(xml.find("<w:settings")) ==
+          with("<w:trackRevisions/><w:defaultTabStop w:val=\"1270\"/><w:evenAndOddHeaders/>",
+               "<w:footnotePr><w:numStart w:val=\"3\"/><w:footnote w:id=\"-1\"/></w:footnotePr>"));
+    CHECK(*read(written.file).document.settings == *document.settings);
+}

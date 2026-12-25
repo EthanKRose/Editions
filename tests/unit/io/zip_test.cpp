@@ -124,6 +124,10 @@ TEST_CASE("packed bytes come back the same, and are stored if packing does not h
     }
     CHECK(de::pack("name", bytes(noise)).value().method == 0);
     CHECK(de::pack("name", bytes(even)).value().packedSize < 1000);
+    // No time is spent on a photo.
+    const auto photo = de::pack("name", bytes("\xFF\xD8\xFF" + even)).value();
+    CHECK(photo.method == 0);
+    CHECK(text(de::unpack(photo, 1'000'000).value()) == "\xFF\xD8\xFF" + even);
 }
 
 TEST_CASE("unpacking stops at the limit, whatever size the entry claims") {

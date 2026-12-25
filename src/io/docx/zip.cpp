@@ -302,8 +302,14 @@ Result<ZipEntry> pack(std::string name, std::vector<std::byte> bytes, const Canc
     std::vector<std::byte> packed, piece(pieceSize);
     std::span<const std::byte> rest = bytes;
     std::uint32_t crc = MZ_CRC32_INIT;
+    // PNG and JPEG are packed already; trying takes most of the time of a save.
+    const auto startsWith = [&](std::string_view start) {
+        const auto first = std::as_bytes(std::span(start));
+        return bytes.size() > first.size() && std::ranges::equal(std::span(bytes).first(first.size()), first);
+    };
+    const bool isPicture = startsWith("\x89PNG") || startsWith("\xFF\xD8\xFF");
     for (tdefl_status status = TDEFL_STATUS_OKAY;
-         status != TDEFL_STATUS_DONE && packed.size() < bytes.size();) {
+         !isPicture && status != TDEFL_STATUS_DONE && packed.size() < bytes.size();) {
         if (cancel.stop_requested())
             return cancelledError();
         std::size_t inLength = std::min(rest.size(), pieceSize), outLength = piece.size();
@@ -322,7 +328,7 @@ Result<ZipEntry> pack(std::string name, std::vector<std::byte> bytes, const Canc
     if (cancel.stop_requested())
         return cancelledError();
     entry.crc = crc;
-    entry.method = packed.size() < bytes.size() ? deflated : stored;
+    entry.method = !isPicture && packed.size() < bytes.size() ? deflated : stored;
     if (entry.method == deflated)
         packed.shrink_to_fit();
     entry.storage =
