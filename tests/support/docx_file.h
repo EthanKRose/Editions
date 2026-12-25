@@ -3,6 +3,7 @@
 #include "io/docx/docx_importer.h"
 #include "support/package.h"
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -55,6 +56,18 @@ inline DocxPart footerPart(const std::string& id, std::string_view inside) {
 }
 inline DocxPart media(const std::string& id, std::string content) {
     return {id, "image", "word/media/" + id + ".png", "image/png", std::move(content)};
+}
+
+// A picture of one red pixel.
+inline std::string pngFile() {
+    constexpr std::string_view digits =
+        "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63f8cfc0000003"
+        "010100c9fe92ef0000000049454e44ae426082";
+    const auto valueOf = [](char digit) { return digit <= '9' ? digit - '0' : digit - 'a' + 10; };
+    std::string result;
+    for (std::size_t i = 0; i < digits.size(); i += 2)
+        result += static_cast<char>(valueOf(digits[i]) * 16 + valueOf(digits[i + 1]));
+    return result;
 }
 
 inline DocxPart comments(std::string_view inside) {

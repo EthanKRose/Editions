@@ -242,13 +242,12 @@ void StoryWriter::writeRangeEnd(const DocxWriting::AnchorEnd& end) {
                 writeKeptAttribute(out_, each.name, each.namespaceUri, each.value);
         out_.end();
     } else {
+        // As Word writes them, replies too: each end with its reference.
         for (const Comment* const each : document_.threadOf(payload.comment)) {
             marker(end.isStart ? "w:commentRangeStart" : "w:commentRangeEnd", document_.idOf(*each));
             out_.end();
-        }
-        for (const Comment* const each : document_.threadOf(payload.comment)) {
             if (end.isStart)
-                break;
+                continue;
             out_.start("w:r");
             marker("w:commentReference", document_.idOf(*each));
             out_.end();
@@ -313,16 +312,25 @@ void StoryWriter::writePiece(const Content& content, const Run& run, std::uint32
     const Ref<RevisionMarks>& marks = content.marks != nullptr ? *content.marks : run.marks;
     setMarks(marks ? marks->inserted : std::nullopt, marks ? marks->deleted : std::nullopt);
     std::u16string_view rest = std::u16string_view(content.text).substr(from, to - from);
-    openRun(run);
     while (!rest.empty()) {
-        const std::size_t size = std::min(rest.find(objectCharacter), rest.size());
-        writeText(rest.substr(0, size));
-        rest.remove_prefix(size);
-        if (rest.empty())
-            break;
-        writeObject(content, run, content.objects[object++], to - static_cast<std::uint32_t>(rest.size()));
+        if (rest.front() != objectCharacter) {
+            const std::size_t size = std::min(rest.find(objectCharacter), rest.size());
+            if (!isRunOpen_)
+                openRun(run);
+            writeText(rest.substr(0, size));
+            rest.remove_prefix(size);
+            continue;
+        }
+        const InlineObject& held = content.objects[object++];
+        // Others take the text beside a note for its own mark, for example. Only a break is like a character.
+        const bool isBreak = std::holds_alternative<Ref<Break>>(held);
+        if (!isBreak)
+            closeRun();
         if (!isRunOpen_)
             openRun(run);
+        writeObject(content, run, held, to - static_cast<std::uint32_t>(rest.size()));
+        if (!isBreak)
+            closeRun();
         rest.remove_prefix(1);
     }
     closeRun();

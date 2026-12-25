@@ -3,6 +3,8 @@
 #include "core/model/document.h"
 #include "io/docx/word_names.h"
 #include "support/build.h"
+#include "support/docx_file.h"
+#include "support/xml.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -321,7 +323,9 @@ private:
             if (const auto* image = std::get_if<Ref<Image>>(&held)) {
                 Image picture = **image;
                 picture.original = nullptr;
-                picture.blob = Blob(png());
+                const std::string file = pngFile();
+                const auto bytes = bytesOf(file);
+                picture.blob = Blob({bytes.begin(), bytes.end()});
                 picture.pixelWidth = picture.pixelHeight = 0; // the importer does not decode it
                 held = ref(std::move(picture));
             } else if (const auto* marker = std::get_if<Ref<OpaqueInline>>(&held);
@@ -393,19 +397,6 @@ private:
         }
     }
 
-public:
-    static std::vector<std::byte> png() { // of one pixel
-        constexpr std::string_view digits = "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753"
-                                            "de0000000c49444154789c63606060000000"
-                                            "040001f61738550000000049454e44ae426082";
-        std::vector<std::byte> result;
-        for (std::size_t i = 0; i < digits.size(); i += 2)
-            result.push_back(
-                static_cast<std::byte>(std::stoi(std::string(digits.substr(i, 2)), nullptr, 16)));
-        return result;
-    }
-
-private:
     bool keepsMarkers_;
     std::vector<std::pair<BlockId, PairId>> ends_;       // of contents lists, by their last paragraph
     std::vector<std::pair<PairId, MarkerRole>> markers_; // in the order of reading
