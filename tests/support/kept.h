@@ -29,6 +29,31 @@ private:
         for (const UnknownAttribute& each : unknown.attributes)
             text_ += each.element + ' ' + each.name + "=\"" + each.value + "\"\n";
     }
+    void add(const Ref<RevisionInfo>& info) {
+        if (info)
+            add(info->unknown);
+    }
+    template <class P> void add(const Ref<PropsChange<P>>& change) {
+        if (!change)
+            return;
+        add(change->info);
+        add(change->old);
+    }
+    void add(const Ref<RevisionMarks>& marks) {
+        if (!marks)
+            return;
+        if (marks->inserted)
+            add(marks->inserted->info);
+        if (marks->deleted)
+            add(marks->deleted->info);
+        add(marks->formatted);
+    }
+    void add(const Ref<SectionProps>& section) {
+        if (!section)
+            return;
+        add(section->unknown);
+        add(section->propsChange);
+    }
     template <class P> void add(const Ref<P>& props) {
         if (props)
             add(props->unknown);
@@ -37,9 +62,15 @@ private:
     void addParagraph(const Paragraph& paragraph) {
         add(paragraph.props);
         add(paragraph.mark.props);
+        add(paragraph.propsChange);
         add(paragraph.mark.sectionBreak);
-        for (const Run& run : paragraph.runs)
+        add(paragraph.mark.marks);
+        for (const Run& run : paragraph.runs) {
             add(run.props);
+            add(run.marks);
+            if (run.link)
+                add(run.link->unknown);
+        }
         for (const InlineObject& object : paragraph.objects) {
             if (const auto* image = std::get_if<Ref<Image>>(&object))
                 add((*image)->original);
@@ -59,12 +90,17 @@ private:
                 add((*opaque)->xml);
             } else if (const auto* table = std::get_if<Ref<Table>>(&block)) {
                 add((*table)->props);
+                add((*table)->propsChange);
                 for (const Ref<Row>& row : (*table)->rows) {
                     add(row->props);
+                    add(row->propsChange);
+                    add(row->marks);
                     for (const Ref<OpaqueXml>& shell : row->shells)
                         add(shell);
                     for (const Ref<Cell>& cell : row->cells) {
                         add(cell->props);
+                        add(cell->propsChange);
+                        add(cell->marks);
                         for (const Ref<OpaqueXml>& shell : cell->shells)
                             add(shell);
                         addBlocks(cell->children);

@@ -90,8 +90,8 @@ TEST_CASE("docx: content controls around blocks keep what is in them editable") 
 
 TEST_CASE("docx: wrappers in a paragraph keep what is in them editable") {
     const ImportResult result =
-        read(docx("<w:p><w:r><w:t>a</w:t></w:r><w:hyperlink w:anchor=\"b\"><w:sdt><w:sdtPr/><w:sdtContent>"
-                  "<w:r><w:t>link</w:t></w:r></w:sdtContent></w:sdt></w:hyperlink><w:smartTag/></w:p>"));
+        read(docx("<w:p><w:r><w:t>a</w:t></w:r><w:smartTag w:uri=\"b\"><w:sdt><w:sdtPr/><w:sdtContent>"
+                  "<w:r><w:t>link</w:t></w:r></w:sdtContent></w:sdt></w:smartTag><w:smartTag/></w:p>"));
     const BlockId id = paragraphAt(result, 0).id;
     CHECK(paragraphAt(result, 0).text == u"alink");
     REQUIRE(result.document.anchors->size() == 3);
@@ -99,7 +99,7 @@ TEST_CASE("docx: wrappers in a paragraph keep what is in them editable") {
     const AnchorRecord inner = result.document.anchors->at(1);
     CHECK(outer.anchor == Anchor{{1}, AnchorKind::InlineWrapper, {id, 1}, {id, 5}});
     CHECK(inner.anchor == Anchor{{2}, AnchorKind::InlineWrapper, {id, 1}, {id, 5}});
-    CHECK(xmlOf(outer) == "<w:hyperlink w:anchor=\"b\"/>");
+    CHECK(xmlOf(outer) == "<w:smartTag w:uri=\"b\"/>");
     CHECK(xmlOf(inner) == "<w:sdt><w:sdtPr/><w:sdtContent/></w:sdt>");
     CHECK(result.document.anchors->at(2).anchor.start == Position{id, 5});
 }
@@ -132,20 +132,6 @@ TEST_CASE("docx: a marker without its partner stays at its place") {
         CHECK(xmlOf(record) == (i == 0 ? "<w:permEnd w:id=\"5\"/>" : "<w:permStart w:id=\"5\"/>"));
         CHECK(record.payload->unknown.elements.empty());
     }
-}
-
-TEST_CASE("docx: what part B will read is kept until then") {
-    const ImportResult result = read(docx(
-        "<w:p><w:pPr><w:rPr><w:ins w:id=\"1\" w:author=\"Ann\"/></w:rPr><w:pPrChange w:id=\"2\"/></w:pPr>"
-        "<w:ins w:id=\"3\"><w:r><w:t>new</w:t></w:r></w:ins>"
-        "<w:del w:id=\"4\"><w:r><w:delText>old</w:delText></w:r></w:del>"
-        "<w:r><w:fldChar w:fldCharType=\"begin\"/><w:footnoteReference w:id=\"2\"/></w:r></w:p>"));
-    const Paragraph& paragraph = paragraphAt(result, 0);
-    CHECK(paragraph.text == u"new\uFFFC\uFFFC\uFFFC");
-    CHECK(keptIn(paragraph.props->unknown) == Lines{"<w:pPrChange w:id=\"2\"/>"});
-    CHECK(keptIn(paragraph.mark.props->unknown) == Lines{"<w:ins w:id=\"1\" w:author=\"Ann\"/>"});
-    CHECK(result.document.anchors->size() == 1);
-    CHECK(opaqueAt(paragraph, 0).xml == "<w:del w:id=\"4\"><w:r><w:delText>old</w:delText></w:r></w:del>");
 }
 
 TEST_CASE("docx: attributes that have no place are reported") {

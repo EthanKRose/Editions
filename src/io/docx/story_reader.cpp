@@ -40,8 +40,8 @@ std::vector<Block> StoryReader::readBlocks(const std::vector<XmlElement>& elemen
             blocks.push_back(readTable(element, place));
         else if (isWrapper(element, false))
             blocks.push_back(readWrapper(element, place));
-        else if (RangeMarkers::isMarker(element))
-            markers_.addBetween(element, part_);
+        else if (isMarker(element))
+            readMarker(element, true);
         else if (!isPassing(element))
             blocks.push_back(opaqueBlock(element));
     }
@@ -82,6 +82,19 @@ void StoryReader::checkDepth(std::size_t depth) const {
     const std::size_t most = document_.limits.document.blockNesting;
     if (depth > most)
         document_.refuse("nesting of tables and content controls", most);
+}
+
+bool StoryReader::isMarker(const XmlElement& element) {
+    return MoveRanges::isMarker(element) || RangeMarkers::isMarker(element);
+}
+
+void StoryReader::readMarker(const XmlElement& marker, bool isBetween) {
+    if (MoveRanges::isMarker(marker))
+        moves_.add(marker, part_);
+    else if (isBetween)
+        markers_.addBetween(marker, part_);
+    else
+        markers_.add(marker, part_, here());
 }
 
 std::optional<StoryId> readHeader(PartReading& main, std::string_view relationship, StoryKind kind) {

@@ -1,5 +1,6 @@
 #include "io/docx/property_readers.h"
 #include "io/docx/property_rules.h"
+#include "io/docx/revision_reader.h"
 
 #include <array>
 #include <string>
@@ -106,14 +107,19 @@ constexpr std::array rules{
 std::span<const ChildRule<RunProps>> runRules() { return rules; }
 
 Ref<RunProps> readRunProps(const XmlElement& element, PartReading& part) {
+    return readProps(element, part, runRules());
+}
+
+RunLook readRunLook(const XmlElement& element, PartReading& part) {
     if (!element)
-        return emptyOf<RunProps>();
+        return {};
     std::string xml = element.xml();
     const auto known = part.runs.find(xml);
     if (known != part.runs.end())
         return known->second;
     const std::size_t before = part.document.reported;
-    const Ref<RunProps> result = readProps(element, part, runRules());
+    RunLook result{readProps(element, part, runRules(), {"rPrChange"}),
+                   readChange(element, "rPrChange", part, runRules())};
     if (part.document.reported == before)
         part.runs.emplace(std::move(xml), result);
     return result;

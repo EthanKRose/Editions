@@ -135,8 +135,8 @@ std::vector<XmlElement> alternativeOf(const XmlElement& element) {
 bool isWrapper(const XmlElement& element, bool isInParagraph) {
     if (element.namespaceUri() != wordUri)
         return false;
-    static constexpr std::array<std::string_view, 9> names{
-        "sdt", "customXml", "smartTag", "hyperlink", "fldSimple", "ins", "moveTo", "dir", "bdo"};
+    static constexpr std::array<std::string_view, 6> names{"sdt",       "customXml", "smartTag",
+                                                           "fldSimple", "dir",       "bdo"};
     const auto end = isInParagraph ? names.end() : names.begin() + 2;
     return std::find(names.begin(), end, element.localName()) != end;
 }

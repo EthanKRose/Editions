@@ -48,14 +48,15 @@ std::span<const ChildRule<SectionProps>> sectionRules(); // w:sectPr
 std::span<const ChildRule<std::vector<Column>>> columnRules(); // w:cols
 std::span<const ChildRule<NoteNumbering>> noteRules();         // w:footnotePr
 
-// All of one element. Nothing gives the empty properties.
+// All of one element. Nothing gives the empty properties. Tracked changes stay among what is unknown.
 Ref<ParagraphProps> readParagraphProps(const XmlElement& element, PartReading& part);
-// The same object for elements with the same XML in one part.
 Ref<RunProps> readRunProps(const XmlElement& element, PartReading& part);
+// With the tracked change. The same objects for elements with the same XML in one part.
+RunLook readRunLook(const XmlElement& element, PartReading& part);
 Ref<TableProps> readTableProps(const XmlElement& element, PartReading& part);
 Ref<RowProps> readRowProps(const XmlElement& element, PartReading& part);
 Ref<CellProps> readCellProps(const XmlElement& element, PartReading& part);
-// With its headers and footers, which become stories.
+// With its tracked change, and its headers and footers, which become stories.
 Ref<SectionProps> readSectionProps(const XmlElement& element, PartReading& part);
 
 // Those of a whole part, with the repairs of SPEC 8.3. Both also tell the DocxReading which styles and lists

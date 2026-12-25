@@ -10,6 +10,11 @@ void reportUnknownStyle(PropElement& element, const StyleId& id, StyleKind kind)
                      std::string(element.element().name()) + " " + id);
 }
 
+std::string takeDate(PropElement& element) {
+    const auto utc = element.take("dateUtc", dateUtcUri);
+    return legalUtf8(utc ? *utc : element.take("date").value_or(""));
+}
+
 std::optional<Border> borderOf(PropElement& element) {
     const auto style = element.takeName("val", borderStyleNames);
     if (!style)

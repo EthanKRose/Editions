@@ -4,6 +4,7 @@
 #include "io/docx/docx_reading.h"
 #include "io/docx/inline_builder.h"
 #include "io/docx/range_markers.h"
+#include "io/docx/revision_reader.h"
 #include "io/docx/xml.h"
 
 #include <cstddef>
@@ -39,6 +40,9 @@ private:
     Ref<Paragraph> emptyParagraph();
     void checkDepth(std::size_t depth) const; // before something is put at this depth
 
+    static bool isMarker(const XmlElement& element);
+    void readMarker(const XmlElement& marker, bool isBetween); // blocks, rows or cells
+
     // table_reader.cpp
     struct TableParts {
         Place inCell;
@@ -67,11 +71,22 @@ private:
     ParagraphLook readLook(const XmlElement& element, Place place); // of w:pPr, or none
     ParagraphLook readLookOf(const XmlElement& element, std::initializer_list<std::string_view> others);
     void readInline(const XmlElement& element, std::size_t depth);
+    void readLink(const XmlElement& element, std::size_t depth);
     void readInlineWrapper(const XmlElement& element, std::size_t depth);
     void readRun(const XmlElement& element);
-    void readBreak(const XmlElement& element, const Ref<RunProps>& props);
-    void addOpaque(const XmlElement& element, const Ref<RunProps>& props);
+    void readBreak(const XmlElement& element, const Run& look);
+    void addOpaque(const XmlElement& element, const Run& look);
+    Run lookOf(const RunLook& own) const; // of a run here: with the changes and the link that it is in
     Position here() const { return {paragraph_, content_.size()}; }
+
+    // story_revisions.cpp
+    static bool isChange(const XmlElement& element); // w:ins and its like
+    ChangeMark readChangeMark(const XmlElement& element, bool isParagraphEnd);
+    void readChanged(const XmlElement& element, std::size_t depth); // what w:ins and its like are around
+    // The marks that two children of the element are. Null if it has neither, or is none.
+    Ref<RevisionMarks> readMarks(const XmlElement& owner, std::string_view inserted,
+                                 std::string_view deleted);
+    Ref<RevisionMarks> readParagraphEnd(const XmlElement& paragraph); // after its content
 
     PartReading& part_;
     DocxReading& document_;
@@ -79,6 +94,9 @@ private:
     RangeMarkers markers_;
     BlockId paragraph_; // the one that is read, or was read last
     InlineBuilder content_;
+    MoveRanges moves_;
+    std::optional<ChangeMark> inserted_, deleted_; // around what is read now
+    Ref<Link> link_;
     std::uint32_t lastSize_ = 0; // of the paragraph read last
 };
 

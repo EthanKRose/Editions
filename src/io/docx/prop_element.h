@@ -101,9 +101,10 @@ public:
     void children(std::span<const ChildRule<P>> rules, P& props,
                   std::initializer_list<std::string_view> others = {});
 
-    void keep();                  // the whole element, as if no rule knew it
-    const XmlElement& handOver(); // to a reader that takes care of all in it
-    void finish();                // keeps what is left. Once, at the end
+    void leaveChildren() { areChildrenRead_ = true; } // somebody else reads them
+    void keep();                                      // the whole element, as if no rule knew it
+    const XmlElement& handOver();                     // to a reader that takes care of all in it
+    void finish();                                    // keeps what is left. Once, at the end
 
 private:
     struct Attribute {

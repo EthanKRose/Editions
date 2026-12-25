@@ -3,10 +3,12 @@
 #include "io/docx/prop_element.h"
 #include "io/docx/unknown_content.h"
 
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace de {
@@ -18,14 +20,15 @@ inline constexpr Emu twip = emuPerTwip;
 inline constexpr Emu halfPoint = emuPerPoint / 2;
 inline constexpr Emu longest = Emu{22} * 914400; // 22 inches, for indents, spaces and pages (SPEC 8.6)
 
-// All of an element. Nothing gives the empty properties.
+// All of an element, but for the children that the caller reads. Nothing gives the empty properties.
 template <class P>
-Ref<P> readProps(const XmlElement& element, PartReading& part, std::span<const ChildRule<P>> rules) {
+Ref<P> readProps(const XmlElement& element, PartReading& part, std::span<const ChildRule<P>> rules,
+                 std::initializer_list<std::string_view> others = {}) {
     if (!element)
         return emptyOf<P>();
     P result;
     PropElement all(element, part, result.unknown);
-    all.children(rules, result);
+    all.children(rules, result, others);
     all.finish();
     return std::make_shared<const P>(std::move(result));
 }
@@ -74,6 +77,10 @@ void readStyleName(PropElement& element, P& props) {
     reportUnknownStyle(element, name, Kind);
     props.*Field = name;
 }
+
+// When something was done: w16du:dateUtc if there is one, and w:date then stays. Otherwise w:date, which is
+// the local time. As the file has it, or empty.
+std::string takeDate(PropElement& element);
 
 std::optional<Border> borderOf(PropElement& element);
 template <class P, std::optional<Border> P::* Field> void readBorder(PropElement& element, P& props) {

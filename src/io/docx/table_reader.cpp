@@ -1,5 +1,6 @@
 #include "core/commands/tables.h"
 #include "io/docx/property_rules.h"
+#include "io/docx/revision_reader.h"
 #include "io/docx/story_reader.h"
 #include "io/docx/unknown_content.h"
 #include "io/docx/word_names.h"
@@ -52,7 +53,9 @@ Block StoryReader::readTable(const XmlElement& element, Place place) {
     reportAttributes(element, document_);
     Table table;
     table.id = document_.newBlock();
-    TableProps props = *readTableProps(element.child(wordUri, "tblPr"), part_);
+    const XmlElement look = element.child(wordUri, "tblPr");
+    TableProps props = *readProps(look, part_, tableRules(), {"tblPrChange"});
+    table.propsChange = readChange(look, "tblPrChange", part_, tableRules());
     if (const XmlElement grid = element.child(wordUri, "tblGrid")) {
         PropElement columns(grid, part_, props.unknown, "w:tblGrid");
         columns.children(gridRules(), table.grid);
@@ -127,8 +130,8 @@ void StoryReader::readShell(const XmlElement& element, std::vector<Ref<OpaqueXml
 
 // What is neither a row nor a cell.
 void StoryReader::readBetween(const XmlElement& element) {
-    if (RangeMarkers::isMarker(element))
-        markers_.addBetween(element, part_);
+    if (isMarker(element))
+        readMarker(element, true);
     else if (!isPassing(element))
         document_.add(LossSeverity::Lost, LossCode::UnknownElement, element.name());
 }
@@ -159,7 +162,10 @@ void StoryReader::readRow(const XmlElement& element, TableParts& table) {
     Row row;
     row.id = document_.newBlock();
     row.shells = table.shells;
-    row.props = readRowProps(element.child(wordUri, "trPr"), part_);
+    const XmlElement look = element.child(wordUri, "trPr");
+    row.props = readProps(look, part_, rowRules(), {"ins", "del", "trPrChange"});
+    row.propsChange = readChange(look, "trPrChange", part_, rowRules());
+    row.marks = readMarks(look, "ins", "del");
     if (const XmlElement exception = element.child(wordUri, "tblPrEx")) {
         RowProps props = *row.props;
         props.unknown.elements.push_back(opaqueOf(exception, part_));
@@ -214,13 +220,18 @@ void StoryReader::readCell(const XmlElement& element, RowParts& row) {
             const ParagraphLook look = readLook(child.child(wordUri, "pPr"), row.inCell);
             reportUnknown(look.props->unknown, document_);
             reportUnknown(look.mark->unknown, document_);
+            if (look.change || readParagraphEnd(child))
+                document_.add(LossSeverity::Lost, LossCode::UnknownElement, "w:hMerge w:pPrChange");
         }
     }
 
     Cell cell;
     if (!joins)
         cell.id = document_.newBlock();
-    cell.props = readCellProps(element.child(wordUri, "tcPr"), part_);
+    const XmlElement look = element.child(wordUri, "tcPr");
+    cell.props = readProps(look, part_, cellRules(), {"cellIns", "cellDel", "tcPrChange"});
+    cell.propsChange = readChange(look, "tcPrChange", part_, cellRules());
+    cell.marks = readMarks(look, "cellIns", "cellDel");
     cell.shells = row.shells;
     std::vector<Block> blocks;
     if (!isHidden) {
@@ -237,6 +248,8 @@ void StoryReader::readCell(const XmlElement& element, RowParts& row) {
     }
 
     reportUnknown(cell.props->unknown, document_); // the one before it has its own
+    if (cell.marks || cell.propsChange)
+        document_.add(LossSeverity::Lost, LossCode::UnknownElement, "w:hMerge w:tcPrChange");
     Cell& first = row.cells.back();
     if (cell.shells != first.shells) // what wraps around one of the two only
         document_.add(LossSeverity::Lost, LossCode::UnknownElement, "w:hMerge");

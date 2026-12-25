@@ -15,21 +15,19 @@ public:
     std::uint32_t size() const { return static_cast<std::uint32_t>(content_.text.size()); }
 
     // Legal text (SPEC 4.1) without object characters.
-    void add(std::u16string_view text, const Ref<RunProps>& props) {
+    void add(std::u16string_view text, Run look) {
         if (text.empty())
             return;
         content_.text += text;
-        Run run;
-        run.end = size();
-        run.props = props;
-        if (!content_.runs.empty() && sameAttributes(content_.runs.back(), run))
-            content_.runs.back().end = run.end;
+        look.end = size();
+        if (!content_.runs.empty() && sameAttributes(content_.runs.back(), look))
+            content_.runs.back().end = look.end;
         else
-            content_.runs.push_back(std::move(run));
+            content_.runs.push_back(std::move(look));
     }
-    void add(InlineObject object, const Ref<RunProps>& props) {
+    void add(InlineObject object, Run look) {
         content_.objects.push_back(std::move(object));
-        add(std::u16string_view(&objectCharacter, 1), props);
+        add(std::u16string_view(&objectCharacter, 1), std::move(look));
     }
 
     InlineSlice take() { return std::move(content_); }

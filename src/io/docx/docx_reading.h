@@ -5,6 +5,7 @@
 #include "core/model/ids.h"
 #include "core/model/inline.h"
 #include "core/model/nodes.h"
+#include "core/model/revisions.h"
 #include "core/style/stylesheet.h"
 #include "io/base/cancel_token.h"
 #include "io/base/limits.h"
@@ -54,6 +55,10 @@ struct DocxReading {
     std::map<std::string, Blob, std::less<>> media{};                              // by part
     std::size_t gridColumns = 0; // of all tables: a few bytes can ask for a thousand
 
+    std::unordered_map<std::string, Ref<RevisionInfo>> revisions{}; // one for each author and time
+    std::unordered_map<std::string, MoveId> moves{};                // by the name of their ranges
+    MoveId lastMove{};
+
     ThemeFonts theme{};
     std::unordered_map<std::string, StyleKind> styles{};
     bool areStylesKnown = false; // before that, no name of a style is called unknown
@@ -82,10 +87,17 @@ struct DocxReading {
     void addUnreadDamage();
 };
 
-// What a paragraph says about itself. The pointers are never null, except that of the section.
+// What a w:rPr says: the properties, which are never null, and their tracked change, if there is one.
+struct RunLook {
+    Ref<RunProps> props = emptyOf<RunProps>();
+    Ref<PropsChange<RunProps>> change{};
+};
+
+// What a paragraph says about itself. Only the change and the section can be null.
 struct ParagraphLook {
     Ref<ParagraphProps> props = emptyOf<ParagraphProps>();
-    Ref<RunProps> mark = emptyOf<RunProps>();
+    Ref<PropsChange<ParagraphProps>> change{};
+    Ref<RunProps> mark = emptyOf<RunProps>(); // its changes are read with the end of the paragraph
     Ref<SectionProps> section{};
 };
 
@@ -100,7 +112,7 @@ struct PartReading {
 
     // By their XML, so that runs and paragraphs that look the same share an object. Only what was read
     // without a report, which would be missing the second time.
-    std::unordered_map<std::string, Ref<RunProps>> runs;
+    std::unordered_map<std::string, RunLook> runs;
     std::unordered_map<std::string, ParagraphLook> paragraphs;
 
     const Relationship* find(std::string_view id) const; // null if there is none

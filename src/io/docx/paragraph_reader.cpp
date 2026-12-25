@@ -1,5 +1,6 @@
 #include "io/docx/drawing_reader.h"
 #include "io/docx/property_rules.h"
+#include "io/docx/revision_reader.h"
 #include "io/docx/story_reader.h"
 #include "io/docx/unknown_content.h"
 #include "io/docx/word_names.h"
@@ -43,9 +44,11 @@ Ref<Paragraph> StoryReader::readParagraph(const XmlElement& element, Place place
     Paragraph result;
     result.id = paragraph_ = document_.newBlock();
     markers_.startParagraph(paragraph_);
+    moves_.startParagraph();
     reportAttributes(element, document_);
     ParagraphLook look = readLook(element.child(wordUri, "pPr"), place);
     result.props = std::move(look.props);
+    result.propsChange = std::move(look.change);
     result.mark.props = std::move(look.mark);
     result.mark.sectionBreak = std::move(look.section);
 
@@ -57,6 +60,7 @@ Ref<Paragraph> StoryReader::readParagraph(const XmlElement& element, Place place
         if (!isLook)
             readInline(child, 0);
     }
+    result.mark.marks = readParagraphEnd(element);
     lastSize_ = content_.size();
     InlineSlice content = std::exchange(content_, {}).take();
     result.text = std::move(content.text);
@@ -71,7 +75,7 @@ ParagraphLook StoryReader::readLook(const XmlElement& element, Place place) {
     // Where no section can end, w:sectPr is kept without a meaning.
     const XmlElement section = place.maySectionEnd ? element.child(wordUri, "sectPr") : XmlElement();
     if (section) {
-        ParagraphLook look = readLookOf(element, {"rPr", "sectPr"});
+        ParagraphLook look = readLookOf(element, {"rPr", "pPrChange", "sectPr"});
         look.section = readSectionProps(section, part_);
         return look;
     }
@@ -80,7 +84,7 @@ ParagraphLook StoryReader::readLook(const XmlElement& element, Place place) {
     if (known != part_.paragraphs.end())
         return known->second;
     const std::size_t before = document_.reported;
-    ParagraphLook look = readLookOf(element, {"rPr"});
+    ParagraphLook look = readLookOf(element, {"rPr", "pPrChange"});
     if (document_.reported == before)
         part_.paragraphs.emplace(std::move(xml), look);
     return look;
@@ -94,19 +98,61 @@ ParagraphLook StoryReader::readLookOf(const XmlElement& element,
     all.finish();
     ParagraphLook look;
     look.props = std::make_shared<const ParagraphProps>(std::move(props));
-    look.mark = readRunProps(element.child(wordUri, "rPr"), part_);
+    look.change = readChange(element, "pPrChange", part_, paragraphRules());
+    look.mark = readProps(element.child(wordUri, "rPr"), part_, runRules(),
+                          {"ins", "del", "moveFrom", "moveTo", "rPrChange"});
     return look;
 }
 
 void StoryReader::readInline(const XmlElement& element, std::size_t depth) {
     if (element.is(wordUri, "r"))
         readRun(element);
+    else if (isChange(element))
+        readChanged(element, depth);
+    else if (element.is(wordUri, "hyperlink"))
+        readLink(element, depth);
     else if (isWrapper(element, true))
         readInlineWrapper(element, depth);
-    else if (RangeMarkers::isMarker(element))
-        markers_.add(element, part_, here());
+    else if (isMarker(element))
+        readMarker(element, false);
     else if (!isPassing(element))
-        addOpaque(element, emptyOf<RunProps>());
+        addOpaque(element, lookOf({}));
+}
+
+Run StoryReader::lookOf(const RunLook& own) const {
+    Run result;
+    result.props = own.props;
+    result.link = link_;
+    if (inserted_ || deleted_ || own.change)
+        result.marks = std::make_shared<const RevisionMarks>(RevisionMarks{inserted_, deleted_, own.change});
+    return result;
+}
+
+void StoryReader::readLink(const XmlElement& element, std::size_t depth) {
+    checkDepth(depth + 1);
+    Link link;
+    PropElement all(element, part_, link.unknown);
+    all.leaveChildren();
+    if (const auto id = all.take("id", relationshipUri)) {
+        const Relationship* const target = part_.find(*id);
+        if (target != nullptr && target->external) {
+            document_.countKept(2 * target->target.size());
+            link.url = legalUtf16(target->target);
+        } else {
+            document_.add(LossSeverity::Lost, LossCode::MissingTarget,
+                          std::string(element.name()) + " " + std::string(*id));
+        }
+    }
+    link.anchor = all.takeText("anchor").value_or(u"");
+    link.tooltip = all.takeText("tooltip").value_or(u"");
+    all.finish();
+    const Ref<Link> outer = std::exchange(link_, std::make_shared<const Link>(std::move(link)));
+    const std::uint32_t before = content_.size();
+    for (const XmlElement& child : childrenOf(element))
+        readInline(child, depth + 1);
+    link_ = outer;
+    if (content_.size() == before)
+        document_.add(LossSeverity::Lost, LossCode::UnknownElement, element.name());
 }
 
 // The outer one of two around the same text has the smaller ID.
@@ -124,36 +170,36 @@ void StoryReader::readInlineWrapper(const XmlElement& element, std::size_t depth
 
 void StoryReader::readRun(const XmlElement& element) {
     reportAttributes(element, document_);
-    const Ref<RunProps> props = readRunProps(element.child(wordUri, "rPr"), part_);
+    const Run look = lookOf(readRunLook(element.child(wordUri, "rPr"), part_));
     bool isFirst = true;
     for (XmlElement child = element.firstChild(); child; child = child.next()) {
         if (child.is(wordUri, "rPr")) {
             if (!std::exchange(isFirst, false))
                 document_.add(LossSeverity::Approximated, LossCode::Repeated, child.name());
-        } else if (child.is(wordUri, "t")) {
+        } else if (child.is(wordUri, "t") || child.is(wordUri, "delText")) {
             reportLeaf(child, document_);
-            content_.add(textOf(child), props);
+            content_.add(textOf(child), look);
         } else if (const char16_t character = characterOf(child); character != 0) {
             reportLeaf(child, document_);
-            content_.add(std::u16string_view(&character, 1), props);
+            content_.add(std::u16string_view(&character, 1), look);
         } else if (child.is(wordUri, "br")) {
-            readBreak(child, props);
+            readBreak(child, look);
         } else if (const Ref<Image> image =
                        child.is(wordUri, "drawing") ? readPicture(child, part_) : nullptr) {
-            content_.add(image, props);
+            content_.add(image, look);
         } else if (!isPassing(child)) {
-            addOpaque(child, props);
+            addOpaque(child, look);
         }
     }
 }
 
-void StoryReader::readBreak(const XmlElement& element, const Ref<RunProps>& props) {
+void StoryReader::readBreak(const XmlElement& element, const Run& look) {
     const std::string_view type = element.attribute(wordUri, "type").value_or("textWrapping");
     reportLeaf(element, document_, {"type", "clear"});
     if (type == "page" || type == "column") {
         Break object;
         object.kind = type == "page" ? BreakKind::Page : BreakKind::Column;
-        content_.add(std::make_shared<const Break>(object), props);
+        content_.add(std::make_shared<const Break>(object), look);
         return;
     }
     // Where the text goes on beside a picture, or another kind that we do not know: an ordinary line break.
@@ -161,14 +207,14 @@ void StoryReader::readBreak(const XmlElement& element, const Ref<RunProps>& prop
     if (type != "textWrapping" || (clear && *clear != "none"))
         document_.add(LossSeverity::Lost, LossCode::UnsupportedValue,
                       std::string(element.name()) + " " + std::string(clear.value_or(type)));
-    content_.add(u"\n", props);
+    content_.add(u"\n", look);
 }
 
-void StoryReader::addOpaque(const XmlElement& element, const Ref<RunProps>& props) {
+void StoryReader::addOpaque(const XmlElement& element, const Run& look) {
     OpaqueInline object;
     object.xml = std::make_shared<const OpaqueXml>(opaqueOf(element, part_));
     document_.add(LossSeverity::Preserved, LossCode::UnknownElement, element.name(), here());
-    content_.add(std::make_shared<const OpaqueInline>(std::move(object)), props);
+    content_.add(std::make_shared<const OpaqueInline>(std::move(object)), look);
 }
 
 } // namespace de

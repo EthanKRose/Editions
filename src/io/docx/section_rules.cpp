@@ -1,5 +1,6 @@
 #include "io/docx/property_readers.h"
 #include "io/docx/property_rules.h"
+#include "io/docx/revision_reader.h"
 #include "io/docx/story_reader.h"
 
 #include <array>
@@ -141,7 +142,11 @@ std::span<const ChildRule<std::vector<Column>>> columnRules() { return oneColumn
 std::span<const NoteRule> noteRules() { return rulesOfNotes; }
 
 Ref<SectionProps> readSectionProps(const XmlElement& element, PartReading& part) {
-    return readProps(element, part, sectionRules());
+    if (!element)
+        return emptyOf<SectionProps>();
+    SectionProps props = *readProps(element, part, sectionRules(), {"sectPrChange"});
+    props.propsChange = readChange(element, "sectPrChange", part, sectionRules());
+    return std::make_shared<const SectionProps>(std::move(props));
 }
 
 DocSettings readSettings(const XmlElement& root, PartReading& part) {

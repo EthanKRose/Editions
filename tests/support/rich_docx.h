@@ -11,6 +11,11 @@ namespace de::test {
 // the archive: content types, relationships, the main part and its relationships, then the others.
 inline std::vector<RawEntry> richDocx() {
     const std::string border = "<w:top w:val=\"single\" w:sz=\"4\"/><w:left w:val=\"single\"/>";
+    // A change of properties, with the old ones.
+    const auto change = [](const std::string& name, const std::string& inside) {
+        return "<w:" + name + "Change w:id=\"9\" w:author=\"Ann\"><w:" + name + ">" + inside + "</w:" + name +
+               "></w:" + name + "Change>";
+    };
     const std::string look =
         "<w:pPr><w:pStyle w:val=\"A\"/><w:keepNext/><w:framePr w:w=\"5\"/><w:numPr><w:ilvl "
         "w:val=\"0\"/><w:numId "
@@ -44,29 +49,38 @@ inline std::vector<RawEntry> richDocx() {
     const std::string tableLook =
         "<w:tblPr><w:tblStyle w:val=\"T\"/><w:tblW w:w=\"5\" w:type=\"dxa\"/><w:tblBorders>" + border +
         "</w:tblBorders><w:tblLayout w:type=\"fixed\"/><w:tblCellMar><w:left w:w=\"5\" "
-        "w:type=\"dxa\"/></w:tblCellMar><w:tblLook w:val=\"04A0\"/></w:tblPr>";
+        "w:type=\"dxa\"/></w:tblCellMar><w:tblLook w:val=\"04A0\"/>" +
+        change("tblPr", "<w:tblInd w:w=\"5\"/>") + "</w:tblPr>";
     const std::string table =
         "<w:tbl>" + tableLook +
         "<w:tblGrid><w:gridCol w:w=\"5\"/><w:gridCol w:w=\"5\"/></w:tblGrid><w:bookmarkStart "
         "w:id=\"1\"/><w:tr>"
         "<w:tblPrEx><w:tblW w:w=\"1\"/></w:tblPrEx><w:trPr><w:cantSplit/><w:trHeight "
-        "w:val=\"5\"/></w:trPr><w:tc>" +
-        cell +
-        "<w:p/></w:tc><w:sdt><w:sdtContent><w:tc><w:p/></w:tc></w:sdtContent></w:sdt></w:tr><w:sdt><w:sdtPr/>"
+        "w:val=\"5\"/><w:ins w:id=\"4\"/><w:del w:id=\"5\"/>" +
+        change("trPr", "<w:hidden/>") + "</w:trPr><w:tc>" + cell +
+        "<w:p/></w:tc><w:sdt><w:sdtContent><w:tc><w:tcPr><w:cellIns w:id=\"4\"/><w:cellDel w:id=\"5\"/>" +
+        change("tcPr", "<w:noWrap/>") +
+        "</w:tcPr><w:p/></w:tc></w:sdtContent></w:sdt></w:tr><w:sdt><w:sdtPr/>"
         "<w:sdtContent><w:tr><w:tc><w:tcPr><w:hMerge "
         "w:val=\"restart\"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW "
         "w:w=\"5\"/><w:hMerge/></w:tcPr><w:p><w:pPr><w:keepNext/></w:pPr></w:p></w:tc></w:tr></"
         "w:sdtContent></w:sdt></w:tbl>";
     const std::string document =
-        "<w:background w:color=\"FFFFFF\"/><w:body><w:p>" + look + "<w:rPr><w:b/></w:rPr><w:sectPr>" +
-        references + size + "</w:sectPr></w:pPr><w:r>" + run +
-        "<w:t>text</w:t><w:tab/><w:br w:type=\"page\"/><w:sym w:font=\"x\"/>" + drawing +
+        "<w:background w:color=\"FFFFFF\"/><w:body><w:p>" + look +
+        "<w:rPr><w:ins w:id=\"2\"/><w:moveFrom w:id=\"3\"/><w:b/>" + change("rPr", "<w:i/>") +
+        "</w:rPr><w:sectPr>" + references + size + change("sectPr", "<w:titlePg/>") + "</w:sectPr>" +
+        change("pPr", "<w:keepLines/>") +
+        "</w:pPr><w:moveFromRangeStart w:id=\"7\" w:name=\"m\"/><w:moveFrom "
+        "w:id=\"8\"><w:r><w:delText>m</w:delText>"
+        "</w:r></w:moveFrom><w:moveFromRangeEnd w:id=\"7\"/><w:r>" +
+        run + "<w:t>text</w:t><w:tab/><w:br w:type=\"page\"/><w:sym w:font=\"x\"/>" + drawing +
         "</w:r><w:hyperlink "
         "w:anchor=\"b\"><w:r><w:t>l</w:t></w:r></w:hyperlink><w:sdt><w:sdtPr/><w:sdtContent>"
         "<w:r><w:t>s</w:t></w:r></w:sdtContent></w:sdt><w:permStart w:id=\"1\"/><w:permEnd w:id=\"1\"/>"
-        "<w:del w:id=\"5\"><w:r><w:delText>d</w:delText></w:r></w:del></w:p>" +
-        table +
-        "<w:bookmarkEnd w:id=\"1\"/><w:sdt><w:sdtPr><w:alias w:val=\"a\"/></w:sdtPr><w:sdtContent><w:p/>"
+        "<w:del w:id=\"5\"><w:r><w:rPr>" +
+        change("rPr", "<w:b/>") + "</w:rPr><w:delText>d</w:delText></w:r></w:del></w:p>" + table +
+        "<w:moveToRangeStart w:id=\"8\" w:name=\"m\"/><w:moveToRangeEnd w:id=\"8\"/><w:bookmarkEnd "
+        "w:id=\"1\"/><w:sdt><w:sdtPr><w:alias w:val=\"a\"/></w:sdtPr><w:sdtContent><w:p/>"
         "</w:sdtContent></w:sdt><w:altChunk r:id=\"none\"/><w:p/><w:sectPr>" +
         size +
         "<w:footnotePr><w:numFmt w:val=\"decimal\"/></w:footnotePr><w:type w:val=\"oddPage\"/><w:cols "
