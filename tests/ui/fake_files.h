@@ -74,6 +74,7 @@ public:
     FileTools tools() const {
         FileTools result;
         result.ownFolder = path("own");
+        result.recoveryFolder = path("recovery");
         result.import = [chosen = fate](FileFormat, ByteSource& source, const Limits& limits,
                                         const CancelToken& cancel) -> Result<ImportResult> {
             wait(*chosen, cancel);

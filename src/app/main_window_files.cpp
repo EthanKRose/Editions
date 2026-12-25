@@ -1,11 +1,14 @@
 // What the MainWindow does with files and other windows.
 #include "app/action_registry.h"
+#include "app/autosave.h"
 #include "app/file_opener.h"
 #include "app/file_saver.h"
 #include "app/loss_texts.h"
 #include "app/main_window.h"
 #include "app/message_bar.h"
 #include "app/page_canvas.h"
+#include "app/recovery_dialog.h"
+#include "app/recovery_entry.h"
 
 #include <QApplication>
 #include <QCloseEvent>
@@ -50,7 +53,17 @@ void MainWindow::connectFiles() {
         showWork();
     });
     connect(saver_, &FileSaver::done, this, &MainWindow::tellWritten);
-    for (const MessageBar* bar : {work_, notice_})
+    connect(saver_, &FileSaver::snapshotTaken, autosave_, &Autosave::saveBegins);
+    connect(saver_, &FileSaver::saved, autosave_, &Autosave::saveSucceeded);
+    connect(autosave_, &Autosave::works, warning_, &QWidget::hide);
+    connect(autosave_, &Autosave::failed, this, [this](const QString& why) {
+        warning_->say(
+            tr("Editions cannot keep a copy of your changes: %1. If it ended unexpectedly now, they "
+               "would be lost. Save the document.")
+                .arg(why),
+            {{tr("Save"), [this] { act(FileAction::Save); }}, {tr("Close"), [this] { warning_->hide(); }}});
+    });
+    for (const MessageBar* bar : {work_, notice_, warning_})
         connect(bar, &MessageBar::left, this, [this] { canvas_->setFocus(); });
     patience_.setSingleShot(true);
     patience_.setInterval(std::chrono::milliseconds{300});
@@ -81,7 +94,7 @@ void MainWindow::showWork() {
     if (opener_->current().isEmpty() && !saver_->isBusy()) {
         patience_.stop();
         work_->hide();
-        if (hasOpenedOthers_ && isBlank())
+        if (hasOpenedOthers_ && isBlank() && !QApplication::activeModalWidget()) // which would go with it
             close();
     } else if (work_->isVisible()) {
         patience_.start(0); // another file
@@ -159,6 +172,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     canvas_->endComposition();
     if (hasAgreedToClose_ || !saver_->hasToFinish()) {
         opener_->cancel();
+        autosave_->discard();
         return;
     }
     // It asks and waits later: Qt takes a window as closed that is still inside this event, and would let
@@ -241,22 +255,24 @@ void MainWindow::present(const OpenedFile& file) {
     }
     FileState state;
     if (!file.content.isTemplate)
-        state = {file.path, file.stamp, file.content.isPartial, {}};
+        state = {file.path, file.stamp, file.content.isPartial, {}, {}};
     MainWindow& window = openWindow(file.content.document, std::move(state));
     addRecentFile(file.path);
     window.actions_->readRecent();
     actions_->readRecent();
     hasOpenedOthers_ = true;
-    if (const QString text = openingNotice(file.content); !text.isEmpty()) {
-        MessageBar* bar = window.notice_;
-        std::vector<MessageBar::Button> buttons;
-        if (!file.content.report.items.empty())
-            buttons.emplace_back(tr("Details…"), [&window, text, report = file.content.report] {
-                window.showItems(tr("About This File"), text, report);
-            });
-        buttons.emplace_back(tr("Close"), [bar] { bar->hide(); });
-        bar->say(text, buttons);
-    }
+    window.sayAtOpening(openingNotice(file.content), file.content.report);
+}
+
+void MainWindow::sayAtOpening(const QString& text, const LossReport& report) {
+    if (text.isEmpty())
+        return;
+    std::vector<MessageBar::Button> buttons;
+    if (!report.items.empty())
+        buttons.emplace_back(tr("Details…"),
+                             [this, text, report] { showItems(tr("About This File"), text, report); });
+    buttons.emplace_back(tr("Close"), [this] { notice_->hide(); });
+    notice_->say(text, buttons);
 }
 
 void MainWindow::showItems(const QString& title, const QString& text, const LossReport& report) {
@@ -289,6 +305,48 @@ void MainWindow::tellWritten(const QString& text, const LossReport& missing) {
     notice_->say(more, {{tr("Details…"),
                          [this, more, all = missing] { showItems(tr("Missing in the File"), more, all); }},
                         {tr("Close"), [this] { notice_->hide(); }}});
+}
+
+// ---- After a crash ----
+
+void MainWindow::offerRecovery() {
+    std::vector<std::shared_ptr<RecoveryEntry>> found = RecoveryEntry::findAll(fileTools_.recoveryFolder);
+    if (found.empty())
+        return;
+    {
+        RecoveryDialog dialog(std::move(found), fileTools_, this);
+        connect(&dialog, &RecoveryDialog::opened, this, &MainWindow::presentRecovered);
+        dialog.exec();
+    }
+    showWork(); // it closes if it is not needed
+}
+
+void MainWindow::presentRecovered(const std::shared_ptr<RecoveryEntry>& entry, const OpenedFile& file) {
+    FileState state = entry->file();
+    state.isPartial = state.isPartial || file.content.isPartial;
+    QString text =
+        tr("Editions ended unexpectedly. This is the copy that it had kept of “%1”. It is not saved "
+           "yet.")
+            .arg(state.path.isEmpty() ? tr("Untitled") : shownName(state.path));
+    if (showing(state.path)) { // so it cannot have that file as well
+        state.path.clear();
+        state.stamp.reset();
+        text += QChar(' ') + tr("The file itself is open in another window, so this is a new document.");
+    }
+    if (!entry->belongsTo(file.stamp.hash))
+        text += QChar(' ') + tr("It ended while it was writing the copy, so something may be missing that is "
+                                "not named here.");
+    ImportResult content = file.content;
+    content.report.items.insert(content.report.items.end(), state.missing.begin(), state.missing.end());
+    if (const QString more = openingNotice(content); !more.isEmpty())
+        text += QChar(' ') + more;
+
+    MainWindow& window = openWindow(content.document, std::move(state));
+    window.session_.editor().markSaved({}); // no version is
+    window.autosave_->goOnWith(entry);
+    window.showView();
+    window.sayAtOpening(text, content.report);
+    hasOpenedOthers_ = true;
 }
 
 // ---- Files that are dropped beside the pages ----

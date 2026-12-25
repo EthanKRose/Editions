@@ -23,6 +23,9 @@ struct FileState {
     // A damaged part of the file is missing here, and the user has not agreed yet to save over the file.
     bool isPartial = false;
     std::vector<LossItem> acceptedLosses; // about which the user does not want to be asked again
+    // What the file has and the document does not, because the copy for recovery could not hold it. No writer
+    // knows of it, so it is told with what the writer reports.
+    std::vector<LossItem> missing;
 };
 
 // One open document: owns its editor and its pages, which follow every change, and knows its file. For the

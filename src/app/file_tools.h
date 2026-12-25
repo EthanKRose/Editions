@@ -11,6 +11,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <chrono>
 #include <functional>
 
 class QMimeData;
@@ -34,6 +35,11 @@ struct FileTools {
     std::function<bool(QPrinter&, int pages, QWidget*)> askForPrinter;
     Limits limits;
     QString ownFolder; // where files are written and checked before they go to their place
+    // Where changed documents are kept in case the app ends unexpectedly. Empty: nowhere.
+    QString recoveryFolder;
+    std::chrono::milliseconds autosaveDelay{15'000}; // after the first change, and then between two copies
+    // For tests: on the worker, right before a file for recovery takes its place.
+    std::function<void(const QString& path)> beforeRecoveryRename;
 
     bool canSave() const { return write != nullptr; }
 };

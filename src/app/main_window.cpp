@@ -1,6 +1,7 @@
 #include "app/main_window.h"
 
 #include "app/action_registry.h"
+#include "app/autosave.h"
 #include "app/file_opener.h"
 #include "app/file_saver.h"
 #include "app/find_bar.h"
@@ -27,8 +28,10 @@ MainWindow::MainWindow(Document document, LayoutTools tools, FileTools files)
       toolbar_(new FormatToolbar(*actions_, session_, *canvas_, this)),
       headerBar_(new HeaderBar(*actions_, *canvas_, this)), findBar_(new FindBar(session_, *canvas_, this)),
       opener_(new FileOpener(fileTools_, this)), saver_(new FileSaver(session_, fileTools_, this)),
-      work_(new MessageBar(tr("Work on files"), this)), notice_(new MessageBar(tr("About this file"), this)),
-      page_(new QLabel(this)), zoom_(new QLabel(this)) {
+      autosave_(new Autosave(session_, fileTools_)), work_(new MessageBar(tr("Work on files"), this)),
+      notice_(new MessageBar(tr("About this file"), this)),
+      warning_(new MessageBar(tr("Copy for recovery"), this)), page_(new QLabel(this)),
+      zoom_(new QLabel(this)) {
     setAcceptDrops(true);
     resize(1024, 768);
     auto* content = new QWidget(this);
@@ -36,6 +39,7 @@ MainWindow::MainWindow(Document document, LayoutTools tools, FileTools files)
     layout->setContentsMargins({});
     layout->setSpacing(0);
     layout->addWidget(work_);
+    layout->addWidget(warning_);
     layout->addWidget(notice_);
     layout->addWidget(canvas_, 1);
     layout->addWidget(headerBar_);
@@ -79,6 +83,7 @@ MainWindow::MainWindow(Document document, LayoutTools tools, FileTools files)
 
 // What shows the session goes before it.
 MainWindow::~MainWindow() {
+    autosave_->retire();
     delete saver_;
     delete opener_;
     delete findBar_;

@@ -163,6 +163,7 @@ void FileSaver::begin(Kind kind, const QString& target) {
     } else {
         const SaveSnapshot snapshot = session_.editor().takeSaveSnapshot();
         task->state = snapshot.state;
+        Q_EMIT snapshotTaken();
         task->write = [document = snapshot.document, write = tools_.write,
                        name = title()](ByteSink& sink, const CancelToken& cancel) {
             return write(document, {computeFieldValues(document), name.toStdU16String()}, sink, cancel);
@@ -244,8 +245,10 @@ void FileSaver::afterReplacing() {
         file.path = task->target;
         file.stamp = task->replaced->now;
         file.isPartial = false;
+        file.missing.clear();
         session_.editor().markSaved(task->state);
         addRecentFile(file.path);
+        Q_EMIT saved();
     }
     end();
     Q_EMIT done((task->kind == Kind::Pdf    ? tr("“%1” was written.")
@@ -303,7 +306,8 @@ bool FileSaver::agreesToLosses() {
             return each.code == item.code && each.detail == item.detail;
         });
     };
-    const std::vector<LossItem> lost = itemsOf(task_->written->report, LossSeverity::Lost);
+    std::vector<LossItem> lost = itemsOf(task_->written->report, LossSeverity::Lost);
+    lost.insert(lost.end(), session_.file().missing.begin(), session_.file().missing.end());
     if (std::ranges::all_of(lost, isKnown))
         return true;
 

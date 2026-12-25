@@ -58,7 +58,9 @@ Result<LossReport> exportDocx(const Document& document, const ExportContext& con
 FileTools::FileTools()
     : import(importFile), write(exportDocx), verify(verifyDocx), askForPrinter(askTheSystem),
       ownFolder(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
-                QStringLiteral("/writing")) {}
+                QStringLiteral("/writing")),
+      recoveryFolder(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                     QStringLiteral("/recovery")) {}
 
 QString shownName(const QString& path) { return QFileInfo(path).fileName().simplified(); }
 
