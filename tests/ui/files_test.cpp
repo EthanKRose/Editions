@@ -500,6 +500,35 @@ private slots:
         QVERIFY(answers.areDone());
     }
 
+    void filesAreTheSameByTheirPlaceAlsoIfTheyAreGone() {
+        const FakeFiles files;
+        QVERIFY(QDir().mkpath(files.path("sub")));
+        const QString there = files.put("a.docx", before);
+        const QString gone = files.path("b.docx");
+        QVERIFY(isSameFile(there, files.path("sub/../a.docx")));
+        QVERIFY(isSameFile(gone, gone));
+        QVERIFY(isSameFile(gone, files.path("sub/../b.docx")));
+        QVERIFY(!isSameFile(gone, files.path("c.docx")));
+        QVERIFY(!isSameFile(gone, files.path("sub/b.docx")));
+        QVERIFY(!isSameFile(gone, there));
+        QVERIFY(!isSameFile(files.path("none/a.docx"), files.path("no/a.docx")));
+        QVERIFY(!isSameFile({}, gone));
+    }
+
+    void aCopyOfAFileThatIsGoneIsACopy() {
+        Edited it;
+        QVERIFY(it.open());
+        QVERIFY(QFile::remove(it.path));
+        Answers answers;
+        answers.choose(it.files.path("copy.docx"));
+        use(*it.window, "saveCopy");
+        QVERIFY(waitForSave(*it.window));
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.contentOf("copy.docx"), QByteArray(after));
+        QCOMPARE(it.window->session().file().path, it.path);
+        QVERIFY(isModified(*it.window));
+    }
+
     void aFileThatIsOpenElsewhereIsNotReplaced() {
         Edited it;
         QVERIFY(it.open());

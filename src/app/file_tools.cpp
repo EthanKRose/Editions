@@ -3,6 +3,7 @@
 #include "app/new_images.h"
 #include "io/docx/docx_importer.h"
 
+#include <QDir>
 #include <QFileInfo>
 #include <QMimeData>
 #include <QPrintDialog>
@@ -51,7 +52,22 @@ FileTools::FileTools()
 QString shownName(const QString& path) { return QFileInfo(path).fileName().simplified(); }
 
 bool isSameFile(const QString& a, const QString& b) {
-    return !a.isEmpty() && !b.isEmpty() && (a == b || QFileInfo(a) == QFileInfo(b));
+    if (a.isEmpty() || b.isEmpty() || a == b)
+        return !a.isEmpty() && !b.isEmpty();
+    const QFileInfo first(a), second(b);
+    if (first.exists() || second.exists())
+        return first.exists() && second.exists() && first == second;
+    // Qt takes any two that do not exist for the same.
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+    constexpr Qt::CaseSensitivity rule = Qt::CaseInsensitive; // as most disks there
+#else
+    constexpr Qt::CaseSensitivity rule = Qt::CaseSensitive;
+#endif
+    const auto folderOf = [](const QFileInfo& file) {
+        const QString real = file.absoluteDir().canonicalPath();
+        return real.isEmpty() ? file.absolutePath() : real;
+    };
+    return first.fileName().compare(second.fileName(), rule) == 0 && folderOf(first) == folderOf(second);
 }
 
 QStringList documentsIn(const QMimeData& data) {
