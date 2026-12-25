@@ -181,5 +181,5 @@ TEST_CASE("docx: what is kept but does not show as it should is reported, what i
     CHECK(linesOf(read(docx("<w:p/>", {settings("<w:mirrorMargins/>"),
                                        numbering("<w:abstractNum w:abstractNumId=\"1\"><w:lvl w:ilvl=\"0\">"
                                                  "<w:lvlPicBulletId w:val=\"0\"/></w:lvl></w:abstractNum>")}))
-                      .report) == Lines{shown("lvlPicBulletId"), shown("mirrorMargins")});
+                      .report) == Lines{shown("mirrorMargins"), shown("lvlPicBulletId")});
 }

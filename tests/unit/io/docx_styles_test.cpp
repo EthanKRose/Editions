@@ -165,3 +165,23 @@ TEST_CASE("docx: fonts of the theme are resolved and stay named") {
                 "w:rFonts w:eastAsiaTheme=minorEastAsia", "w:rFonts w:cstheme=minorBidi"});
     CHECK(result.report.items.empty());
 }
+
+TEST_CASE("docx: a font of the theme for other scripts depends on the languages in the settings") {
+    const auto fonts = [](std::string_view languages) {
+        const std::string body = "<w:p><w:r><w:rPr><w:rFonts w:eastAsiaTheme=\"minorEastAsia\" "
+                                 "w:cstheme=\"minorBidi\"/></w:rPr><w:t>a</w:t></w:r></w:p>";
+        const DocxPart part =
+            theme("<a:minorFont><a:latin typeface=\"L\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/>"
+                  "<a:font script=\"Jpan\" typeface=\"Yu Mincho\"/><a:font script=\"Hant\" "
+                  "typeface=\"PMingLiU\"/><a:font script=\"Hans\" typeface=\"SimSun\"/>"
+                  "<a:font script=\"Hebr\" typeface=\"Arial\"/></a:minorFont>");
+        const ImportResult result =
+            read(docx(body, {part, settings("<w:themeFontLang " + std::string(languages) + "/>")}));
+        const RunProps& props = *paragraphAt(result, 0).runs.at(0).props;
+        return props.fontEastAsia.value_or(u"-") + u"/" + props.fontComplex.value_or(u"-");
+    };
+    CHECK(fonts("w:eastAsia=\"ja-JP\" w:bidi=\"he-IL\"") == u"Yu Mincho/Arial");
+    CHECK(fonts("w:eastAsia=\"zh-TW\" w:bidi=\"th-TH\"") == u"PMingLiU/-"); // the theme has none for Thai
+    CHECK(fonts("w:eastAsia=\"zh-CN\"") == u"SimSun/-");
+    CHECK(fonts("w:val=\"en-US\"") == u"-/-");
+}

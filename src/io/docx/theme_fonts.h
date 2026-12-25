@@ -19,7 +19,8 @@ struct ThemeFonts {
     std::u16string_view find(std::string_view name) const;
 };
 
-// The root is a:theme.
-ThemeFonts themeFontsOf(const XmlElement& root);
+// The root is a:theme. A theme can name a font for a script only; the languages, which are those of
+// w:themeFontLang such as ja-JP, tell then which script is meant.
+ThemeFonts themeFontsOf(const XmlElement& root, std::string_view eastAsia, std::string_view complex);
 
 } // namespace de

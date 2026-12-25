@@ -55,8 +55,19 @@ ImportResult readDocument(const std::shared_ptr<const OpcPackage>& package, cons
     result.isTemplate = main.contentType.find("template") != std::string::npos;
 
     PartReading part(reading, main);
-    readPartOf(part, "theme", drawingUri, "theme",
-               [&](const XmlElement& root, PartReading& /*inside*/) { reading.theme = themeFontsOf(root); });
+    DocSettings settings;
+    std::string eastAsia;
+    std::string complex;
+    readPartOf(part, "settings", wordUri, "settings", [&](const XmlElement& root, PartReading& inside) {
+        settings = readSettings(root, inside);
+        if (const XmlElement languages = root.child(wordUri, "themeFontLang")) {
+            eastAsia = languages.attribute(wordUri, "eastAsia").value_or("");
+            complex = languages.attribute(wordUri, "bidi").value_or("");
+        }
+    });
+    readPartOf(part, "theme", drawingUri, "theme", [&](const XmlElement& root, PartReading& /*inside*/) {
+        reading.theme = themeFontsOf(root, eastAsia, complex);
+    });
     readPartOf(part, "numbering", wordUri, "numbering", [&](const XmlElement& root, PartReading& inside) {
         document.numbering = std::make_shared<const Numbering>(readNumbering(root, inside));
     });
@@ -64,9 +75,6 @@ ImportResult readDocument(const std::shared_ptr<const OpcPackage>& package, cons
         document.styles = std::make_shared<const StyleSheet>(readStyles(root, inside));
     });
     reading.areStylesKnown = true;
-    DocSettings settings;
-    readPartOf(part, "settings", wordUri, "settings",
-               [&](const XmlElement& root, PartReading& inside) { settings = readSettings(root, inside); });
 
     const std::optional<XmlDocument> xml = reading.xmlOf(main, wordUri, {"document"});
     const XmlElement body = xml ? xml->root().child(wordUri, "body") : XmlElement();
