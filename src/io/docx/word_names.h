@@ -94,7 +94,8 @@ inline constexpr std::array tabKindList{
     ValueName<TabKind>{"left", TabKind::Start},    ValueName<TabKind>{"start", TabKind::Start},
     ValueName<TabKind>{"center", TabKind::Center}, ValueName<TabKind>{"right", TabKind::End},
     ValueName<TabKind>{"end", TabKind::End},       ValueName<TabKind>{"decimal", TabKind::Decimal},
-    ValueName<TabKind>{"bar", TabKind::Bar},       ValueName<TabKind>{"clear", TabKind::Clear}};
+    ValueName<TabKind>{"bar", TabKind::Bar},       ValueName<TabKind>{"clear", TabKind::Clear},
+    ValueName<TabKind>{"num", TabKind::Start}}; // the tab of a list in older files, which is the same
 inline constexpr ValueNames<TabKind> tabKindNames{tabKindList, TabKind::Start};
 
 inline constexpr std::array tabLeaderList{ValueName<TabLeader>{"none", TabLeader::None},

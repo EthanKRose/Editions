@@ -186,6 +186,7 @@ if(BUILD_TESTING)
         tests/fuzz/seeds.cpp
         tests/unit/io/byte_stream_test.cpp
         tests/unit/io/docx_damage_test.cpp
+        tests/unit/io/docx_files_test.cpp
         tests/unit/io/docx_images_test.cpp
         tests/unit/io/docx_limits_test.cpp
         tests/unit/io/docx_numbering_test.cpp
@@ -206,6 +207,7 @@ if(BUILD_TESTING)
         tests/unit/io/xml_writer_test.cpp
         tests/unit/io/zip_test.cpp)
     target_include_directories(de_io_tests PRIVATE tests)
+    target_compile_definitions(de_io_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
     target_link_libraries(de_io_tests PRIVATE de_io_docx Catch2::Catch2WithMain)
     de_set_warnings(de_io_tests)
     catch_discover_tests(de_io_tests TEST_PREFIX "io: " EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
