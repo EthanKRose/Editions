@@ -116,6 +116,19 @@ TEST_CASE("pdf: fonts are embedded as subsets") {
     CHECK(fonts.front().size() < 20'000); // all of Noto Sans has over 500,000
 }
 
+TEST_CASE("pdf: a large bold that is imitated is no thicker than a small one") {
+    const auto timesOf = [](double size) {
+        RunProps props = only(&RunProps::size, pt(size));
+        props.bold = true; // Noto Sans is bundled without a bold face
+        const std::string text = textOf(written(laidOut(doc(p({r(u"ab", props)})))).file, 0);
+        std::size_t times = 0;
+        for (std::size_t at = text.find("ab"); at != std::string::npos; at = text.find("ab", at + 1))
+            ++times;
+        return times;
+    };
+    CHECK(timesOf(80) == timesOf(8)); // letters become outlines in between
+}
+
 TEST_CASE("pdf: the title is in the file, and nothing of the person") {
     const PdfFile file = written(laidOut(doc(p(u"abc"))), u"Über uns").file;
     const QByteArray info = file.bytes().mid(file.bytes().indexOf("/Title"));

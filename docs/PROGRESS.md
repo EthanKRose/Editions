@@ -148,6 +148,7 @@ The milestone review confirmed 8 minor findings. All are fixed.
 - A page number in a repeated header row of a table is that of the first page of the table.
 - In the sanitizer build, the random test of incremental layout leaves out the last versions of its longest documents (13 of 224); all other builds check them.
 - With tracking on, a section whose own break is marked as deleted can lose a header that only a tracked new break had brought, until the changes are accepted or rejected (SPEC 6.4). Replacing over an own tracked break by a new one can leave a section without its header after rejecting. Decide in M6.
+- In exported PDFs, typed Arabic is not found by a search and some of its letters are missing when copied; emoji cannot be copied (Qt, SPEC 16). Tracked changes show as on the screen.
 - A pasted section often loses a header of its own; the paste reports it (SPEC 5.5).
 - One table row is one step of layout: in a cell of 10,000 paragraphs a key takes 0.1 s and opening it 0.7 s.
 - Not supported in tables: space between cells, alignment of single rows, `widthBefore` and `widthAfter`, keep-with-next between rows, page breaks in cells. Vertical merges over a page break are finished in M5.

@@ -10,6 +10,7 @@
 #include <QGlyphRun>
 #include <QLineF>
 #include <QList>
+#include <QPaintEngine>
 #include <QPainter>
 #include <QPen>
 #include <QPointF>
@@ -376,8 +377,8 @@ private:
         painter_.scale(across, font.scale);
         const QPointF place(origin.x() / across, origin.y() / font.scale);
         painter_.drawGlyphRun(place, run);
-        // Qt goes by the area of a letter.
-        if (font.boldShift > 0 &&
+        // Qt goes by the area of a letter. In a PDF it makes outlines bold itself.
+        if (font.boldShift > 0 && painter_.paintEngine()->type() != QPaintEngine::Pdf &&
             font.font.pixelSize() * font.scale * std::sqrt(stretch) >= outlinesFrom() * pixel_)
             painter_.drawGlyphRun(place + QPointF(font.boldShift, 0), run);
         painter_.setTransform(before);
