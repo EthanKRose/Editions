@@ -90,6 +90,19 @@ std::string PartWriting::relationshipTo(std::string_view type, std::string_view 
         used_.insert(found->id);
         return found->id;
     }
+    if (isExternal) { // Word calls a file damaged for an address with such a character
+        std::string legal;
+        for (const char c : target) {
+            constexpr std::string_view digits = "0123456789ABCDEF";
+            const auto code = static_cast<unsigned char>(c);
+            if (code <= ' ' || std::string_view("\"<>\\^`{|}").find(c) != std::string_view::npos)
+                (legal += '%').append({digits[code >> 4U], digits[code & 15U]});
+            else
+                legal += c;
+        }
+        if (legal != target)
+            return relationshipTo(type, legal, true, preferred);
+    }
     std::string id(preferred);
     while (id.empty() || ids_.contains(id))
         id = "rId" + std::to_string(lastId_++);
