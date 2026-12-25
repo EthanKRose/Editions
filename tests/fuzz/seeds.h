@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Good input for each entry of fuzz_entries.h: what the normal tests change and libFuzzer starts from.
@@ -9,5 +11,10 @@ namespace fuzz {
 std::vector<std::string> zipSeeds();
 std::vector<std::string> descriptionSeeds();
 std::vector<std::string> xmlSeeds();
+std::vector<std::string> docxSeeds();
+
+// The parts that an input of fuzz::docx() has, in this order.
+inline constexpr std::array<std::string_view, 4> docxParts{"word/document.xml", "word/styles.xml",
+                                                           "word/numbering.xml", "word/h1.xml"};
 
 } // namespace fuzz

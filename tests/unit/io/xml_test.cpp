@@ -153,6 +153,14 @@ TEST_CASE("an attribute and a text can be changed in place") {
           "</b></a>");
 }
 
+TEST_CASE("a child can be taken out, with all that is in it") {
+    const auto document = parseXml("<a><b><c/></b>text<b/></a>");
+    REQUIRE(document.ok());
+    const de::XmlElement root = document.value().root();
+    root.remove(root.firstChild());
+    CHECK(root.xml() == "<a>text<b/></a>");
+}
+
 TEST_CASE("a carriage return is kept if it was written as a reference, and only then") {
     const auto document = parseXml("<a b='1&#13;2'>1&#13;2\r\n3\r4<!--\r--><![CDATA[\r\n]]><?p x\r?></a>");
     REQUIRE(document.ok());

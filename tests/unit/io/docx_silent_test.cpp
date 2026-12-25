@@ -1,3 +1,4 @@
+#include "support/docx.h"
 #include "support/kept.h"
 #include "support/rich_docx.h"
 

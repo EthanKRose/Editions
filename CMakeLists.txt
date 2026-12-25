@@ -220,7 +220,7 @@ if(BUILD_TESTING)
     catch_discover_tests(de_io_pdf_tests TEST_PREFIX "io: " PROPERTIES TIMEOUT 120)
 
     if(DE_FUZZ)
-        foreach(target IN ITEMS zip description xml)
+        foreach(target IN ITEMS zip description xml docx)
             add_executable(fuzz_${target} tests/fuzz/fuzz_main.cpp tests/fuzz/fuzz_entries.cpp)
             target_include_directories(fuzz_${target} PRIVATE tests)
             target_compile_definitions(fuzz_${target} PRIVATE DE_FUZZ_ENTRY=${target})

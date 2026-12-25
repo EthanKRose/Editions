@@ -2,7 +2,13 @@
 
 #include "io/base/importer.h"
 
+#include <string_view>
+
 namespace de {
+
+// The message of the error for a file from which the importer made a document that breaks the rules of the
+// model: a mistake of ours, which random tests look for.
+inline constexpr std::string_view invalidDocument = "the document cannot be read";
 
 // Reads .docx and .dotx files (SPEC 8.2 to 8.4). Any file gives a valid document or an error.
 class DocxImporter : public Importer {

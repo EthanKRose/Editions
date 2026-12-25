@@ -1,6 +1,6 @@
 #pragma once
 
-#include "support/docx.h"
+#include "support/docx_file.h"
 
 #include <string>
 #include <vector>

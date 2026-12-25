@@ -1,9 +1,13 @@
 #include "fuzz/fuzz_entries.h"
 
+#include "core/model/validate.h"
+#include "fuzz/seeds.h"
+#include "io/docx/docx_importer.h"
 #include "io/docx/opc_package.h"
 #include "io/docx/part_name.h"
 #include "io/docx/xml_writer.h"
 #include "support/package.h"
+#include "support/rich_docx.h"
 #include "support/xml.h"
 
 #include <algorithm>
@@ -134,6 +138,26 @@ void xml(std::span<const std::byte> part) {
         for (de::XmlElement child = element.firstChild(); child; child = child.next())
             open.push_back(child);
     }
+}
+
+void docx(std::span<const std::byte> parts) {
+    static const std::vector<RawEntry> fixture = de::test::richDocx();
+    std::vector<RawEntry> entries = fixture;
+    std::string text;
+    for (const std::byte byte : parts)
+        text += static_cast<char>(byte);
+    std::size_t start = 0;
+    for (const std::string_view name : docxParts) {
+        const std::size_t end = std::min(text.find('\0', start), text.size());
+        entryNamed(entries, name).packed = text.substr(start, end - start);
+        start = std::min(end + 1, text.size());
+    }
+    const std::string file = zipOf(entries);
+    de::MemorySource source(bytesOf(file));
+    const auto result = de::DocxImporter().read(source, smallLimits(), {});
+    // The importer refuses what it made itself if that breaks a rule. That must never be needed.
+    require(result.ok() || result.error().message != de::invalidDocument, "the importer broke a rule");
+    require(!result.ok() || de::validate(result.value().document).empty(), "an invalid document");
 }
 
 } // namespace fuzz

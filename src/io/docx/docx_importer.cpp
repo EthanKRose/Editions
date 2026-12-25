@@ -107,7 +107,7 @@ Result<ImportResult> DocxImporter::read(ByteSource& source, const Limits& limits
         // Whatever the file, nobody gets a document that breaks the rules of the model.
         const std::vector<Violation> violations = validate(result.document);
         if (!violations.empty())
-            return Error{ErrorCode::InvalidArgument, "the document cannot be read",
+            return Error{ErrorCode::InvalidArgument, std::string(invalidDocument),
                          violations.front().message};
         return result;
     } catch (const ReadingStopped& stopped) {

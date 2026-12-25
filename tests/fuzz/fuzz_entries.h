@@ -12,4 +12,8 @@ void zip(std::span<const std::byte> file);        // a whole package
 void description(std::span<const std::byte> xml); // [Content_Types].xml, a zero byte, and _rels/.rels
 void xml(std::span<const std::byte> part);
 
+// Main part, styles, lists and a header of a .docx file with a zero byte between them. If the importer
+// accepts it, the document keeps the rules of the model.
+void docx(std::span<const std::byte> parts);
+
 } // namespace fuzz

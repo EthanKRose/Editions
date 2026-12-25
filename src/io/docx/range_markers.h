@@ -31,8 +31,8 @@ private:
     void place(std::size_t range, bool isEnd, Position at);
 
     struct Waiting {
-        std::size_t range;
-        bool isEnd;
+        std::size_t range = 0;
+        bool isEnd = false;
     };
 
     std::vector<Anchor> ranges_;

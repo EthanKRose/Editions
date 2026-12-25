@@ -2,6 +2,7 @@
 
 #include "io/docx/zip.h"
 #include "support/package.h"
+#include "support/rich_docx.h"
 #include "support/xml.h"
 
 namespace fuzz {
@@ -27,6 +28,14 @@ std::vector<std::string> zipSeeds() {
 std::vector<std::string> descriptionSeeds() {
     const auto entries = smallPackage();
     return {entries[0].packed + '\0' + entries[1].packed};
+}
+
+std::vector<std::string> docxSeeds() {
+    std::vector<RawEntry> entries = de::test::richDocx();
+    std::string seed;
+    for (const std::string_view name : docxParts)
+        seed += (seed.empty() ? "" : std::string(1, '\0')) + entryNamed(entries, name).packed;
+    return {seed};
 }
 
 std::vector<std::string> xmlSeeds() {
