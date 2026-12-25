@@ -94,6 +94,17 @@ QByteArray typed(qsizetype count) {
     return result;
 }
 
+// How long before the end the first letter was typed that is not among these.
+qint64 lossOf(const App& app, qsizetype length) {
+    const QList<QByteArray> letters = app.all("typed");
+    const auto timeOf = [&](qsizetype letter) { return letters[letter].split(' ').last().toLongLong(); };
+    const qint64 loss = length < letters.size() ? timeOf(letters.size() - 1) - timeOf(length) : 0;
+    qInfo("lost: %lld of %lld letters, from the last %lld ms",
+          static_cast<long long>(std::max<qsizetype>(letters.size() - length, 0)),
+          static_cast<long long>(letters.size()), static_cast<long long>(loss));
+    return loss;
+}
+
 struct Recovered {
     bool isOffered = false;
     QByteArray path, text;
@@ -163,14 +174,8 @@ private slots:
         // When a copy begins, the one before is complete.
         const QList<QByteArray> copies = app.all("writing");
         QVERIFY(recovered.text.size() >= copies[copies.size() - 2].toLongLong());
-        const QList<QByteArray> letters = app.all("typed");
-        QVERIFY(length <= letters.size() + 1); // one can be typed and not yet told
-        const auto timeOf = [&](qsizetype letter) { return letters[letter].split(' ').last().toLongLong(); };
-        const qint64 loss = length < letters.size() ? timeOf(letters.size() - 1) - timeOf(length) : 0;
-        qInfo("lost: %lld of %lld letters, from the last %lld ms",
-              static_cast<long long>(std::max<qsizetype>(letters.size() - length, 0)),
-              static_cast<long long>(letters.size()), static_cast<long long>(loss));
-        QVERIFY(loss < 60'000);
+        QVERIFY(length <= app.all("typed").size() + 1); // one can be typed and not yet told
+        QVERIFY(lossOf(app, length) < 60'000);
         if (isFile)
             QCOMPARE(contentOf(path), before);
     }
@@ -203,8 +208,9 @@ private slots:
         QCOMPARE(contentOf(path), before);
         if (copy == 0)
             return;
-        const qsizetype length = app.all("writing")[copy - 1].toLongLong();
-        QCOMPARE(recovered.text, typed(length - QByteArray(original).size()) + original);
+        const qsizetype length = app.all("writing")[copy - 1].toLongLong() - QByteArray(original).size();
+        QCOMPARE(recovered.text, typed(length) + original);
+        QVERIFY(lossOf(app, length) < 60'000); // the most that can be lost: an interval and one write
         // Without its first note, nobody knows whose document it is.
         QCOMPARE(QString::fromUtf8(recovered.path), at == 1 ? QString() : path);
     }

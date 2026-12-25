@@ -83,8 +83,9 @@ FileStamp stampOf(const QString& path) {
         qFatal("no file");
     return source.value()->stamp({}).value();
 }
-FileWriter writing(const QByteArray& bytes, const LossReport& report = {}) {
-    return [bytes, report](ByteSink& sink, const CancelToken&) -> Result<LossReport> {
+FileWriter writing(QByteArray bytes, LossReport report = {}) {
+    return [bytes = std::move(bytes), report = std::move(report)](ByteSink& sink,
+                                                                  const CancelToken&) -> Result<LossReport> {
         if (const auto done = sink.write(std::as_bytes(std::span(bytes))); !done)
             return done.error();
         return report;

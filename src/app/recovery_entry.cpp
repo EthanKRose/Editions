@@ -38,7 +38,7 @@ QJsonArray toJson(const std::vector<LossItem>& items) {
 // Only what is lost is kept there.
 std::vector<LossItem> itemsFrom(const QJsonValue& value) {
     std::vector<LossItem> result;
-    for (const QJsonValue& each : value.toArray()) {
+    for (const auto each : value.toArray()) {
         const int code = std::clamp(each[QStringLiteral("code")].toInt(), 0, 255);
         result.push_back({LossSeverity::Lost, static_cast<LossCode>(code),
                           each[QStringLiteral("detail")].toString().toStdU16String(),
