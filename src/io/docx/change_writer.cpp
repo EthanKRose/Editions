@@ -49,7 +49,7 @@ void StoryWriter::setMove(bool isFrom, const std::optional<ChangeMark>& mark) {
         out_.end();
         open.reset();
     }
-    if (!wanted)
+    if (!wanted || !mark)
         return;
     open = OpenMove{*wanted, document_.newId()};
     out_.start(name + "Start");

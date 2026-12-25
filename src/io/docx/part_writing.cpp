@@ -133,7 +133,7 @@ void PartWriting::repair(const XmlElement& root, const std::vector<RelationshipR
             } else {
                 // It led nowhere in the file, and still does.
                 while (ids_.contains(id))
-                    id += "x";
+                    id += 'x';
             }
             if (id != attribute.value)
                 changed.emplace_back(attribute.name, std::move(id));

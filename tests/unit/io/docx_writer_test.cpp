@@ -149,8 +149,10 @@ TEST_CASE("docx writer: the times of changes are local ones with the one in UTC 
           start + " w:date=\"2026-01-02T05:04:05Z\" w16du:dateUtc=\"2026-01-02T03:04:05Z\"");
     const std::string local = localTimeOf("2026-01-02T03:04:05Z"); // of this computer, whatever that is
     CHECK(local.size() == 20);
-    CHECK(xmlOf("2026-01-02T03:04:05Z", "") ==
-          start + " w:date=\"" + local + "\" w16du:dateUtc=\"2026-01-02T03:04:05Z\"");
+    CHECK(xmlOf("2026-01-02T03:04:05Z", "") == std::string(start)
+                                                   .append(" w:date=\"")
+                                                   .append(local)
+                                                   .append("\" w16du:dateUtc=\"2026-01-02T03:04:05Z\""));
     CHECK(localTimeOf("2026-13-02T03:04:05Z") == "2026-13-02T03:04:05Z");
     CHECK(localTimeOf("2026-01-02T25:04:05Z") == "2026-01-02T25:04:05Z");
 }
@@ -256,7 +258,7 @@ TEST_CASE("docx: the check before a save finds a file that is damaged or says so
           "the file that was written is wrong: its text is another one: ");
     CHECK(verified(document, file.substr(0, file.size() / 2)) != "");
     std::string flipped = file;
-    flipped[file.size() / 2] = static_cast<char>(flipped[file.size() / 2] ^ 1);
+    ++flipped[file.size() / 2];
     CHECK(verified(document, flipped) != "");
 
     const auto with = [&](std::string_view old, std::string_view now) {
@@ -332,7 +334,7 @@ TEST_CASE("docx writer: a changed setting is written among the others, which sta
     Document document = read(zipOf(entries)).document;
     DocSettings settings = *document.settings;
     settings.trackChanges = settings.evenAndOddHeaders = true;
-    settings.defaultTabStop = 1270 * 635; // twips
+    settings.defaultTabStop = Emu{1270} * 635; // twips
     settings.footnotes.start = 3;
     document.settings = ref(settings);
     const Written written = write(document);

@@ -30,32 +30,32 @@ void writeInside(const P& props, PropDraft& around, std::string_view name) {
 
 template <class P, std::optional<bool> P::* Field>
 void writeFlag(const P& props, PropDraft& around, std::string_view name) {
-    if (props.*Field)
-        writeOnOff(around, name, *(props.*Field));
+    if (const auto& value = props.*Field)
+        writeOnOff(around, name, *value);
 }
 
 template <class P, std::optional<Emu> P::* Field, Emu Unit>
 void writeLength(const P& props, PropDraft& around, std::string_view name) {
-    if (props.*Field)
-        around.add(name).attribute("val", inUnits(*(props.*Field), Unit));
+    if (const auto& value = props.*Field)
+        around.add(name).attribute("val", inUnits(*value, Unit));
 }
 
 template <class P, std::optional<std::uint32_t> P::* Field>
 void writeCount(const P& props, PropDraft& around, std::string_view name) {
-    if (props.*Field)
-        around.add(name).attribute("val", std::int64_t{*(props.*Field)});
+    if (const auto& value = props.*Field)
+        around.add(name).attribute("val", std::int64_t{*value});
 }
 
 template <class P, class T, std::optional<T> P::* Field, const ValueNames<T>& Names>
 void writeName(const P& props, PropDraft& around, std::string_view name) {
-    if (props.*Field)
-        writeValue(around, name, nameOf(*(props.*Field), Names));
+    if (const auto& value = props.*Field)
+        writeValue(around, name, nameOf(*value, Names));
 }
 
 template <class P, std::optional<StyleId> P::* Field>
 void writeId(const P& props, PropDraft& around, std::string_view name) {
-    if (props.*Field)
-        writeValue(around, name, *(props.*Field));
+    if (const auto& value = props.*Field)
+        writeValue(around, name, *value);
 }
 
 // RRGGBB. An automatic color is left out where that says the same, so that a theme's can be told from it.

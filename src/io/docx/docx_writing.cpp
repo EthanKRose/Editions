@@ -417,7 +417,7 @@ bool DocxWriting::makeIdsUnique(const XmlElement& kept) {
             return true;
         for (const XmlAttribute& attribute : holder.attributes())
             if (attribute.localName == name && attribute.namespaceUri == uri) {
-                holder.setAttribute(std::string(attribute.name), known->second);
+                holder.setAttribute(attribute.name, known->second);
                 break;
             }
         isChanged = true;

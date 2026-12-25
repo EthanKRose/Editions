@@ -145,7 +145,8 @@ void PropDraft::place(const XmlElement& element, const OpaqueXml& source, const 
         if (!replaced.empty())
             choices.push_back({path, {}, {}, keptOf(child), std::move(replaced)});
         else if (PropDraft* const inner = find(name)) // otherwise that value was taken away
-            inner->place(child, source, path + (path.empty() ? "w:" : "/w:") + name, choices);
+            inner->place(child, source, std::string(path).append(path.empty() ? "w:" : "/w:").append(name),
+                         choices);
     }
 }
 

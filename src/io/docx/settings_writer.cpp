@@ -116,9 +116,8 @@ PropDraft draftOf(DocxWriting& document, std::string_view name, const XmlElement
                   bool hasNewSeparators) {
     const DocSettings& settings = *document.document.settings;
     PropDraft around(document.props, "settings");
-    if (name == "trackRevisions" && settings.trackChanges) {
-        writeOnOff(around, name, true);
-    } else if (name == "evenAndOddHeaders" && settings.evenAndOddHeaders) {
+    if ((name == "trackRevisions" && settings.trackChanges) ||
+        (name == "evenAndOddHeaders" && settings.evenAndOddHeaders)) {
         writeOnOff(around, name, true);
     } else if (name == "defaultTabStop") {
         around.add(name).attribute("val", inUnits(settings.defaultTabStop, twip));

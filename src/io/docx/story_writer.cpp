@@ -7,7 +7,7 @@ namespace de {
 BlockId lastParagraphOf(const BlockList& blocks) {
     if (blocks.size() == 0)
         return {};
-    const Block last = blocks.at(blocks.size() - 1);
+    const Block& last = blocks.at(blocks.size() - 1);
     if (const auto* paragraph = std::get_if<Ref<Paragraph>>(&last))
         return (*paragraph)->id;
     if (const auto* wrapper = std::get_if<Ref<Wrapper>>(&last))

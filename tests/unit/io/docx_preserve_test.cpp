@@ -50,7 +50,7 @@ std::set<std::string> changedParts(const OpcPackage& before, const OpcPackage& n
     return result;
 }
 
-void swap(std::string& text, std::string_view old, std::string_view now) {
+void change(std::string& text, std::string_view old, std::string_view now) {
     const std::size_t at = text.find(old);
     REQUIRE(at != std::string::npos);
     text.replace(at, old.size(), now);
@@ -196,14 +196,14 @@ TEST_CASE("docx writer: signatures go, a template becomes a document, and damage
     std::vector<RawEntry> entries = fullDocx();
     entries.push_back({"_xmlsignatures/sig1.xml", "<Signature/>"});
     std::string& types = entryNamed(entries, "[Content_Types].xml").packed;
-    swap(types, "document.main+xml", "template.main+xml");
-    swap(types, "<Override",
-         "<Override PartName=\"/_xmlsignatures/sig1.xml\" "
-         "ContentType=\"application/vnd.openxmlformats-package.digital-signature-xmlsignature+xml\"/>"
-         "<Override");
-    swap(entryNamed(entries, "_rels/.rels").packed, "</Rel",
-         "<Relationship Id=\"rId9\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/"
-         "digital-signature/origin\" Target=\"_xmlsignatures/sig1.xml\"/></Rel");
+    change(types, "document.main+xml", "template.main+xml");
+    change(types, "<Override",
+           "<Override PartName=\"/_xmlsignatures/sig1.xml\" "
+           "ContentType=\"application/vnd.openxmlformats-package.digital-signature-xmlsignature+xml\"/>"
+           "<Override");
+    change(entryNamed(entries, "_rels/.rels").packed, "</Rel",
+           "<Relationship Id=\"rId9\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/"
+           "digital-signature/origin\" Target=\"_xmlsignatures/sig1.xml\"/></Rel");
     entryNamed(entries, "word/numbering.xml").packed = "<broken";
     entryNamed(entries, "word/mystery/data.bin").crc = 5;
     const Document opened = read(zipOf(entries)).document;

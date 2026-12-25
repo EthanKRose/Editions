@@ -34,10 +34,11 @@ template <class P, std::optional<Emu> P::* Field, Emu Least> void readWidth(Prop
 }
 template <class P, std::optional<Emu> P::* Field>
 void writeWidth(const P& props, PropDraft& around, std::string_view name) {
-    if (!(props.*Field))
+    const std::optional<Emu>& value = props.*Field;
+    if (!value)
         return;
     PropDraft& width = around.add(name);
-    width.attribute("w", inUnits(*(props.*Field), twip));
+    width.attribute("w", inUnits(*value, twip));
     width.attribute("type", "dxa");
 }
 template <std::optional<Emu> TableProps::* Field>
@@ -51,9 +52,10 @@ template <class P, std::optional<TableWidth> P::* Field> void readAnyWidth(PropE
 }
 template <class P, std::optional<TableWidth> P::* Field>
 void writeAnyWidth(const P& props, PropDraft& around, std::string_view name) {
-    if (!(props.*Field))
+    const std::optional<TableWidth>& given = props.*Field;
+    if (!given)
         return;
-    const TableWidth& value = *(props.*Field);
+    const TableWidth& value = *given;
     PropDraft& width = around.add(name);
     width.attribute("w", value.kind == WidthKind::Length    ? inUnits(value.value, twip)
                          : value.kind == WidthKind::Percent ? value.value

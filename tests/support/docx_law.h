@@ -214,7 +214,7 @@ private:
     void add(PairId pair, MarkerRole role) { markers_.emplace_back(pair, role); }
 
     static BlockId lastIn(const BlockList& blocks) {
-        const Block last = blocks.at(blocks.size() - 1);
+        const Block& last = blocks.at(blocks.size() - 1);
         if (const auto* wrapper = std::get_if<Ref<Wrapper>>(&last))
             return lastIn((*wrapper)->children);
         if (const auto* contents = std::get_if<Ref<FieldBlock>>(&last))
@@ -387,11 +387,10 @@ private:
             return;
         const Ref<Link> own = ref(Link(*old));
         const std::uint32_t before = after == runs.begin() ? 0 : std::prev(after)->end;
-        const Run whole = *after;
+        Run head = *after;
         for (auto run = after; run != last; ++run)
             run->link = own;
         if (before < cut) {
-            Run head = whole;
             head.end = cut;
             runs.insert(after, head);
         }
@@ -520,7 +519,7 @@ private:
         RevisionInfo result = *info;
         std::erase_if(result.unknown.attributes, isDate);
         const auto known = std::ranges::find_if(infos_, [&](const auto& each) { return *each == result; });
-        info = known != infos_.end() ? *known : infos_.emplace_back(ref(std::move(result)));
+        info = known != infos_.end() ? *known : infos_.emplace_back(ref(result));
     }
     template <class P> void clean(Ref<PropsChange<P>>& change) {
         if (!change)
@@ -550,8 +549,8 @@ private:
         for (auto SectionProps::* const each :
              {&SectionProps::headerDefault, &SectionProps::headerFirst, &SectionProps::headerEven,
               &SectionProps::footerDefault, &SectionProps::footerFirst, &SectionProps::footerEven})
-            if (result.*each)
-                result.*each = storyId(*(result.*each));
+            if (auto& id = result.*each)
+                id = storyId(*id);
         clean(result.propsChange);
         section = ref(std::move(result));
     }

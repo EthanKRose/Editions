@@ -69,12 +69,13 @@ void writeSheet(PartWriting& main, const P& sheet, bool hasContent, std::string_
 struct OldNotes {
     OldNotes(const DocxWriting& document, const Part& part)
         : reading{*document.document.original, limits, document.cancel}, inside(reading, part),
-          xml(reading.xmlOf(part, wordUri, {"footnotes"})) {}
+          xml(reading.xmlOf(part, wordUri, {"footnotes"})), root(xml ? xml->root() : XmlElement()) {}
 
     Limits limits;
     DocxReading reading;
     PartReading inside;
     std::optional<XmlDocument> xml;
+    XmlElement root;
 };
 std::unique_ptr<OldNotes> oldNotesOf(const DocxWriting& document) {
     const Part* const part =
@@ -82,7 +83,7 @@ std::unique_ptr<OldNotes> oldNotesOf(const DocxWriting& document) {
     if (part == nullptr || part->isDamaged)
         return nullptr;
     auto result = std::make_unique<OldNotes>(document, *part);
-    return result->xml ? std::move(result) : nullptr;
+    return result->root ? std::move(result) : nullptr;
 }
 
 } // namespace
@@ -113,7 +114,7 @@ void useNoteIds(DocxWriting& document) {
     const std::unique_ptr<OldNotes> old = oldNotesOf(document);
     std::vector<std::string> ids;
     if (old)
-        for (const XmlElement& note : childrenOf(old->xml->root()))
+        for (const XmlElement& note : childrenOf(old->root))
             ids.emplace_back(note.attribute(wordUri, "id").value_or(""));
     document.useNoteIds(ids);
 }
@@ -132,7 +133,7 @@ bool writeNotes(PartWriting& main) {
     for (const StoryId id : document.notes())
         written.insert(document.idOfNote({id, false}));
     if (old) {
-        for (const XmlElement& note : childrenOf(old->xml->root())) {
+        for (const XmlElement& note : childrenOf(old->root)) {
             const std::string id(note.attribute(wordUri, "id").value_or(""));
             // Beside the separators, what only something kept refers to, such as a text box.
             if (note.is(wordUri, "footnote") &&
