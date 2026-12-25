@@ -297,6 +297,13 @@ std::size_t Draft::placeNewSections(const Document& before, bool hasTextBefore, 
     std::array<std::optional<StoryId>, storyFields.size()> shownThere; // before the edit, where they come
     for (std::size_t i = 0; i < storyFields.size(); ++i)
         shownThere.at(i) = shownIn(old, behind, storyFields.at(i));
+    // Whether a section that went showed another one, which keepHeaders() would give to the first new one.
+    const auto hasOtherGone = [&](StoryField field, const std::optional<StoryId>& shown) {
+        for (std::size_t i = first; i < behind; ++i)
+            if (const std::optional<StoryId>& own = (*old[i].props).*field; own && own != shown)
+                return true;
+        return first < behind && shownIn(old, first, field) != shown;
+    };
     std::array<std::optional<StoryId>, storyFields.size()> moved; // from the first new one to the second
     for (std::size_t i = first; i < end; ++i) {
         SectionProps props = *findParagraph(document_, sections[i].paragraph)->mark.sectionBreak;
@@ -314,8 +321,8 @@ std::size_t Draft::placeNewSections(const Document& before, bool hasTextBefore, 
                 if (own && (!hasTextBefore || own == shown))
                     continue;
                 moved.at(j) = std::exchange(own, std::nullopt);
-                // One that went may have shown another, which keepHeaders() would give to this one.
-                if (shown && (losesSection_ || first == 0 || shown != shownIn(sections, first - 1, field)))
+                if (shown && (first == 0 || shown != shownIn(sections, first - 1, field) ||
+                              hasOtherGone(field, shown)))
                     own = shown;
             } else if (i == first + 1 && !own) {
                 own = moved.at(j);

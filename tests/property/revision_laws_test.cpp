@@ -26,6 +26,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -48,6 +49,14 @@ using CommandsFor = std::function<Commands(const Document& start)>;
 
 Document withRevisions(std::uint32_t seed) { return startDocument(seed, true); }
 Document withoutRevisions(std::uint32_t seed) { return startDocument(seed, false); }
+
+Document withSharedHeaders(std::uint32_t seed) {
+    Editor editor(startDocumentWithSections(seed));
+    const Transaction accepting = resolveRevisions(editor.context(), {}, Resolution::Accept);
+    if (!accepting.steps.empty() && !editor.run(accepting))
+        throw std::logic_error("withSharedHeaders: the changes cannot be accepted");
+    return editor.document();
+}
 
 // Runs the sequences of one part; each has its own commands. Returns how often each command did anything.
 std::map<std::string, std::size_t> runSequences(std::uint32_t part, const StartFor& startFor, bool isTracking,
@@ -1017,8 +1026,12 @@ TEST_CASE("the accept law allows a new name when cells are pasted at a caret ove
 }
 
 TEMPLATE_TEST_CASE_SIG("rejecting all tracked edits gives the document from before", "",
-                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
-    const auto effects = runSequences(part, withoutRevisions, true, 40, [](const Document& start) {
+                       ((std::uint32_t part, bool hasSharedHeaders), part, hasSharedHeaders), (0, false),
+                       (1, false), (2, false), (3, false), (4, false), (5, false), (6, false), (7, false),
+                       (0, true), (1, true), (2, true), (3, true), (4, true), (5, true), (6, true),
+                       (7, true)) {
+    const StartFor& startFor = hasSharedHeaders ? withSharedHeaders : withoutRevisions;
+    const auto effects = runSequences(part, startFor, true, 40, [](const Document& start) {
         static constexpr std::array<std::string_view, 10> notTracked{
             "table width",    "column widths",  "edit a header",  "link a header",   "even pages",
             "create a style", "change a style", "delete a style", "resize an image", "describe an image"};

@@ -111,10 +111,11 @@ public:
 
     // Breaks sections at more paragraphs of the body, tracks half of the breaks, and gives each section some
     // headers and footers of these, in order of parts.
-    void decorateSections(Document& document, const std::array<StoryId, 6>& stories) {
+    void decorateSections(Document& document, const std::array<StoryId, 12>& stories) {
         const auto decorated = [&](SectionProps props) {
             const std::array fields{&SectionProps::headerDefault, &SectionProps::headerFirst,
-                                    &SectionProps::footerDefault};
+                                    &SectionProps::headerEven,    &SectionProps::footerDefault,
+                                    &SectionProps::footerFirst,   &SectionProps::footerEven};
             for (std::size_t i = 0; i < fields.size(); ++i)
                 if (const std::size_t kind = pick(4); kind < 2)
                     props.*fields.at(i) = stories.at(i * 2 + kind);
@@ -433,14 +434,14 @@ Document startDocument(std::uint32_t seed, bool hasRevisions) {
 
 Document startDocumentWithSections(std::uint32_t seed) {
     Document result = startDocument(seed);
-    std::array<StoryId, 6> stories; // two for each of three parts, the last of which is a footer
+    std::array<StoryId, 12> stories; // two for each of six parts, the first three of which are headers
     for (std::size_t i = 0; i < stories.size(); ++i) {
         stories.at(i) = {900'000 + i};
         Paragraph paragraph = p(std::u16string(1, static_cast<char16_t>(u'A' + i)));
         paragraph.id = {900'000 + i};
         result = withStory(
             std::move(result),
-            {stories.at(i), i < 4 ? StoryKind::Header : StoryKind::Footer, blocks(std::move(paragraph)), {}});
+            {stories.at(i), i < 6 ? StoryKind::Header : StoryKind::Footer, blocks(std::move(paragraph)), {}});
     }
     Decorator(seed).decorateSections(result, stories);
     // Nobody may see a story that no section names.

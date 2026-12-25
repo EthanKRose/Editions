@@ -625,6 +625,21 @@ TEST_CASE("a new section over a break shows the header of the section behind, al
     }
 }
 
+TEST_CASE("a new section over a break inherits its header if the section that went showed the same") {
+    Session s(u"{a}S {b[}S {]c}S {d}");
+    const Selection selection = s.editor->selection();
+    s.edit(0);
+    s.type(u"x");
+    s.start(s.document(), selection, {});
+    const Document source = parse(u"{p}S {q}").document;
+    s.run(pasteSlice(s.editor->context(), copySlice(source, {{{1}, 0}, {{2}, 1}})).value());
+    CHECK(s.headers() == u"x x x x");
+    const std::vector<SectionEnd> sections = sectionsOf(s.document());
+    CHECK(std::ranges::count_if(sections, [](const SectionEnd& section) {
+              return section.props->headerDefault.has_value();
+          }) == 1);
+}
+
 TEST_CASE("only rejecting leaves out a header that a tracked new section has brought") {
     SECTION("deleting the break keeps it") {
         for (const std::u16string_view author : {u"", u"Ann"}) {
