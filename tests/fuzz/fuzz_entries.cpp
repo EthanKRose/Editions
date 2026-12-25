@@ -2,7 +2,9 @@
 
 #include "core/model/validate.h"
 #include "fuzz/seeds.h"
+#include "io/docx/docx_exporter.h"
 #include "io/docx/docx_importer.h"
+#include "io/docx/docx_verifier.h"
 #include "io/docx/opc_package.h"
 #include "io/docx/part_name.h"
 #include "io/docx/xml_writer.h"
@@ -158,6 +160,16 @@ void docx(std::span<const std::byte> parts) {
     // The importer refuses what it made itself if that breaks a rule. That must never be needed.
     require(result.ok() || result.error().message != de::invalidDocument, "the importer broke a rule");
     require(!result.ok() || de::validate(result.value().document).empty(), "an invalid document");
+    if (!result.ok())
+        return;
+
+    // What can be opened can be saved.
+    const de::Document& document = result.value().document;
+    de::MemorySink sink;
+    require(de::DocxExporter().write(document, {}, sink, {}).ok(), "a document cannot be written");
+    de::MemorySource written(sink.bytes());
+    const auto check = de::verifyDocx(document, written, {});
+    require(check.ok(), check.ok() ? "" : check.error().message.c_str());
 }
 
 } // namespace fuzz
