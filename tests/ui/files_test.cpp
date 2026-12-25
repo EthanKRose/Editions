@@ -1075,6 +1075,26 @@ private slots:
         QVERIFY(std::abs(pdf.sizeOf(0).width() - 120) < 1 && std::abs(pdf.sizeOf(0).height() - 80) < 1);
     }
 
+    void printingNoneOfThePagesSaysSo() {
+        FakeFiles files;
+        FileTools tools = files.tools();
+        tools.askForPrinter = [&](QPrinter& printer, int, QWidget*) {
+            printer.setOutputFormat(QPrinter::PdfFormat);
+            printer.setOutputFileName(files.path("printed.pdf"));
+            printer.setPageRanges(QPageRanges::fromString("7-9"));
+            return true;
+        };
+        MainWindow window(text({u"mine"}), fakeTools(), tools);
+        QVERIFY(isReady(window));
+        Answers answers;
+        answers.press("OK");
+        use(window, "print");
+        QVERIFY(answers.areDone());
+        QVERIFY(
+            answers.said.constFirst().startsWith("Nothing was printed. The last page of the document is 1."));
+        QVERIFY(files.names().isEmpty());
+    }
+
     void printingCanBeStoppedAndUsesThePaperThatWasChosen() {
         const FakeFiles files;
         MainWindow window(manyPages(5), fakeTools(), files.tools());

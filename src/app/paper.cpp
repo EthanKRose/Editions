@@ -98,7 +98,7 @@ Printing printPages(QPrinter& printer, const LayoutState& layout,
         if (ranges.isEmpty() || ranges.contains(static_cast<int>(i) + 1))
             pages.push_back(layout.pages[i].get());
     if (pages.empty())
-        return Printing::Done;
+        return Printing::NoPages;
 
     // One that the user has chosen instead counts for all pages.
     const QPageLayout chosen = printer.pageLayout();
@@ -169,6 +169,11 @@ void printDocument(DocumentSession& session, const FileTools& tools, const QStri
         QMessageBox::warning(window, MessageBar::tr("Print"),
                              MessageBar::tr("The printer did not take the pages. The document is as it was. "
                                             "Look at the printer, then print again."));
+    else if (end == Printing::NoPages)
+        QMessageBox::information(
+            window, MessageBar::tr("Print"),
+            MessageBar::tr("Nothing was printed. The last page of the document is %1. Choose others.")
+                .arg(layout.pages.size()));
 }
 
 } // namespace de

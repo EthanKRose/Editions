@@ -19,7 +19,7 @@ class DocumentSession;
 // that takes long. False if they cannot be made, which it says, or if the user does not want to wait.
 bool waitForPages(DocumentSession& session, QWidget* window);
 
-enum class Printing : std::uint8_t { Done, Stopped, Failed };
+enum class Printing : std::uint8_t { Done, Stopped, Failed, NoPages }; // of the chosen ones
 
 // Draws the pages that the printer is set to, each on paper of its own size, or if another paper is set than
 // that of the first page, on that one, made smaller if need be. `goOn` hears before each page how many are
