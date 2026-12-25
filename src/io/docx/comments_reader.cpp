@@ -125,9 +125,6 @@ void CommentsReader::readExtensible(const XmlElement& root, PartReading& part) {
         leaveChildren(all, document_);
         all.take("durableId", commentsExtensibleUri);
         if (const auto utc = all.take("dateUtc", commentsExtensibleUri)) {
-            // As with w16du:dateUtc: the local time stays beside the other one.
-            if (!comment.dateText.empty() && !entry->element.attribute(dateUtcUri, "dateUtc"))
-                comment.unknown.attributes.push_back({"", "w:date", comment.dateText, std::string(wordUri)});
             comment.dateText = legalUtf8(*utc);
         }
         all.finish();

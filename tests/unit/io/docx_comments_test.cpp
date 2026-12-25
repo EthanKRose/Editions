@@ -64,7 +64,7 @@ TEST_CASE("docx: replies, whether a thread is done and the IDs come from the par
     const auto read = result.document.comments->all();
     REQUIRE(read.size() == 3);
     CHECK((read[0].resolved && !read[0].parent));
-    CHECK(keptIn(read[0].unknown) == Lines{"w15:commentEx x:a=1"});
+    CHECK(keptIn(read[0].unknown) == Lines{" w:date=2026-01-02T03:04:05Z", "w15:commentEx x:a=1"});
     CHECK(read[1].parent == read[0].id);
     CHECK_FALSE(read[1].resolved); // that is said of the whole thread
     CHECK(read[1].docxDurableId == "77");

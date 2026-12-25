@@ -1,6 +1,9 @@
 #include "core/style/list_level.h"
+#include "io/base/unicode.h"
+#include "io/docx/prop_writing.h"
 #include "io/docx/property_readers.h"
 #include "io/docx/property_rules.h"
+#include "io/docx/property_writers.h"
 
 #include <algorithm>
 #include <array>
@@ -53,19 +56,50 @@ void readRun(PropElement& element, NumberingLevel& level) {
     level.run = readRunProps(element.handOver(), element.part());
 }
 
+void writeStart(const NumberingLevel& level, PropDraft& around, std::string_view name) {
+    around.add(name).attribute("val", std::int64_t{level.start});
+}
+void writeFormat(const NumberingLevel& level, PropDraft& around, std::string_view name) {
+    writeValue(around, name, nameOf(level.format, numberFormatNames));
+}
+void writeLegal(const NumberingLevel& level, PropDraft& around, std::string_view name) {
+    if (level.legal)
+        writeOnOff(around, name, true);
+}
+void writeSuffix(const NumberingLevel& level, PropDraft& around, std::string_view name) {
+    if (level.suffix != LabelSuffix::Tab)
+        writeValue(around, name, nameOf(level.suffix, labelSuffixNames));
+}
+void writeLabel(const NumberingLevel& level, PropDraft& around, std::string_view name) {
+    writeValue(around, name, toUtf8(level.text));
+}
+void writeAlignment(const NumberingLevel& level, PropDraft& around, std::string_view name) {
+    writeValue(around, name, nameOf(level.alignment, alignmentNames));
+}
+void writeParagraph(const NumberingLevel& level, PropDraft& around, std::string_view name) {
+    around.addProps<ParagraphProps, &paragraphRules>(name, *level.paragraph);
+}
+void writeRun(const NumberingLevel& level, PropDraft& around, std::string_view name) {
+    around.addProps<RunProps, &runRules>(name, *level.run);
+}
+
 constexpr std::array rulesOfLevel{
-    LevelRule{"start", &readStart},
-    LevelRule{"numFmt", &readFormat},
-    LevelRule{"lvlRestart", &readCount<NumberingLevel, &NumberingLevel::restartAfter, 0, maxListLevel + 1>},
-    LevelRule{"pStyle", &readId<NumberingLevel, &NumberingLevel::paragraphStyle>},
-    LevelRule{"isLgl", &readLegal},
-    LevelRule{"suff", &readSuffix},
-    LevelRule{"lvlText", &readLabel},
-    LevelRule{"lvlPicBulletId", nullptr, false, true},
+    LevelRule{"start", {&readStart, &writeStart}},
+    LevelRule{"numFmt", {&readFormat, &writeFormat}},
+    LevelRule{"lvlRestart",
+              {&readCount<NumberingLevel, &NumberingLevel::restartAfter, 0, maxListLevel + 1>,
+               &writeCount<NumberingLevel, &NumberingLevel::restartAfter>}},
+    LevelRule{"pStyle",
+              {&readId<NumberingLevel, &NumberingLevel::paragraphStyle>,
+               &writeId<NumberingLevel, &NumberingLevel::paragraphStyle>}},
+    LevelRule{"isLgl", {&readLegal, &writeLegal}},
+    LevelRule{"suff", {&readSuffix, &writeSuffix}},
+    LevelRule{"lvlText", {&readLabel, &writeLabel}},
+    LevelRule{"lvlPicBulletId", {}, false, true},
     LevelRule{"legacy"},
-    LevelRule{"lvlJc", &readAlignment},
-    LevelRule{"pPr", &readParagraph},
-    LevelRule{"rPr", &readRun}};
+    LevelRule{"lvlJc", {&readAlignment, &writeAlignment}},
+    LevelRule{"pPr", {&readParagraph, &writeParagraph}},
+    LevelRule{"rPr", {&readRun, &writeRun}}};
 
 // The number of the level that the element is for. Nothing if there is no such level.
 std::optional<std::uint32_t> levelOf(const PropElement& element) {
@@ -96,14 +130,28 @@ void readLevelOf(PropElement& element, AbstractNumbering& definition) {
         definition.levels.push_back(readLevel(element.handOver(), element.part(), *number));
 }
 
+void writeLevel(const NumberingLevel& level, PropDraft& around, std::string_view name) {
+    PropDraft& element = around.add(name, &placeIn<&levelRules>);
+    element.attribute("ilvl", std::int64_t{level.level});
+    element.writing().fill<NumberingLevel, &levelRules>(element, level);
+}
+void writeLevels(const AbstractNumbering& definition, PropDraft& around, std::string_view name) {
+    for (const NumberingLevel& level : definition.levels)
+        writeLevel(level, around, name);
+}
+
 constexpr std::array rulesOfAbstract{
     AbstractRule{"nsid"},
     AbstractRule{"multiLevelType"},
     AbstractRule{"tmpl"},
     AbstractRule{"name"},
-    AbstractRule{"styleLink", &readId<AbstractNumbering, &AbstractNumbering::styleLink>},
-    AbstractRule{"numStyleLink", &readId<AbstractNumbering, &AbstractNumbering::numStyleLink>},
-    AbstractRule{"lvl", &readLevelOf, true}};
+    AbstractRule{"styleLink",
+                 {&readId<AbstractNumbering, &AbstractNumbering::styleLink>,
+                  &writeId<AbstractNumbering, &AbstractNumbering::styleLink>}},
+    AbstractRule{"numStyleLink",
+                 {&readId<AbstractNumbering, &AbstractNumbering::numStyleLink>,
+                  &writeId<AbstractNumbering, &AbstractNumbering::numStyleLink>}},
+    AbstractRule{"lvl", {&readLevelOf, &writeLevels}, true}};
 
 // ---- Lists ----
 
@@ -115,8 +163,17 @@ void readDefinition(PropElement& element, LevelOverride& changed) {
     changed.definition = readLevel(element.handOver(), element.part(), changed.level);
 }
 
-constexpr std::array rulesOfOverride{OverrideRule{"startOverride", &readStartOverride},
-                                     OverrideRule{"lvl", &readDefinition}};
+void writeStartOverride(const LevelOverride& changed, PropDraft& around, std::string_view name) {
+    if (changed.start)
+        around.add(name).attribute("val", std::int64_t{*changed.start});
+}
+void writeDefinition(const LevelOverride& changed, PropDraft& around, std::string_view name) {
+    if (changed.definition)
+        writeLevel(*changed.definition, around, name);
+}
+
+constexpr std::array rulesOfOverride{OverrideRule{"startOverride", {&readStartOverride, &writeStartOverride}},
+                                     OverrideRule{"lvl", {&readDefinition, &writeDefinition}}};
 
 void readAbstractId(PropElement& element, NumberingInstance& /*list*/) { element.take("val"); }
 
@@ -139,8 +196,20 @@ void readOverride(PropElement& element, NumberingInstance& list) {
     list.overrides.push_back(std::move(changed));
 }
 
-constexpr std::array rulesOfInstance{InstanceRule{"abstractNumId", &readAbstractId}, // readInstance()
-                                     InstanceRule{"lvlOverride", &readOverride, true}};
+void writeAbstractId(const NumberingInstance& list, PropDraft& around, std::string_view name) {
+    around.add(name).attribute("val", static_cast<std::int64_t>(list.abstractId.value));
+}
+void writeOverrides(const NumberingInstance& list, PropDraft& around, std::string_view name) {
+    for (const LevelOverride& each : list.overrides) {
+        PropDraft& element = around.add(name, &placeIn<&levelOverrideRules>);
+        element.attribute("ilvl", std::int64_t{each.level});
+        element.writing().fill<LevelOverride, &levelOverrideRules>(element, each);
+    }
+}
+
+constexpr std::array rulesOfInstance{
+    InstanceRule{"abstractNumId", {&readAbstractId, &writeAbstractId}}, // readInstance()
+    InstanceRule{"lvlOverride", {&readOverride, &writeOverrides}, true}};
 
 std::optional<std::uint32_t> abstractOf(const XmlElement& list) {
     const XmlElement id = list.child(wordUri, "abstractNumId");
@@ -204,10 +273,25 @@ void readInstance(PropElement& element, Numbering& numbering, Ids& seen) {
     numbering.instances.push_back(std::move(list));
 }
 
-constexpr std::array rulesOfNumbering{NumberingRule{"numPicBullet", nullptr, true},
-                                      NumberingRule{"abstractNum", nullptr, true}, // readNumbering()
-                                      NumberingRule{"num", nullptr, true},
-                                      NumberingRule{"numIdMacAtCleanup"}};
+void writeAbstracts(const Numbering& numbering, PropDraft& around, std::string_view name) {
+    for (const AbstractNumbering& each : numbering.abstracts) {
+        PropDraft& element = around.add(name, &placeIn<&abstractRules>);
+        element.attribute("abstractNumId", static_cast<std::int64_t>(each.id.value));
+        element.writing().fill<AbstractNumbering, &abstractRules>(element, each);
+    }
+}
+void writeInstances(const Numbering& numbering, PropDraft& around, std::string_view name) {
+    for (const NumberingInstance& each : numbering.instances) {
+        PropDraft& element = around.add(name, &placeIn<&instanceRules>);
+        element.attribute("numId", static_cast<std::int64_t>(each.id.value));
+        element.writing().fill<NumberingInstance, &instanceRules>(element, each);
+    }
+}
+
+constexpr std::array rulesOfNumbering{
+    NumberingRule{"numPicBullet", {}, true},
+    NumberingRule{"abstractNum", {nullptr, &writeAbstracts}, true}, // readNumbering()
+    NumberingRule{"num", {nullptr, &writeInstances}, true}, NumberingRule{"numIdMacAtCleanup"}};
 
 } // namespace
 

@@ -1,5 +1,6 @@
 #include "io/docx/property_readers.h"
 #include "io/docx/property_rules.h"
+#include "io/docx/property_writers.h"
 #include "io/docx/revision_reader.h"
 #include "io/docx/story_reader.h"
 
@@ -99,37 +100,108 @@ void readColumns(PropElement& element, SectionProps& props) {
 
 void readNotes(PropElement& element, SectionProps& props) { element.children(noteRules(), props.footnotes); }
 
+void writeStart(const SectionProps& props, PropDraft& around, std::string_view name) {
+    if (props.start)
+        writeValue(around, name, nameOf(*props.start, sectionStartNames));
+}
+
+void writeLengths(PropDraft& element,
+                  std::initializer_list<std::pair<std::string_view, std::optional<Emu>>> lengths) {
+    for (const auto& [name, length] : lengths)
+        if (length)
+            element.attribute(name, inUnits(*length, twip));
+}
+
+void writePageSize(const SectionProps& props, PropDraft& around, std::string_view name) {
+    PropDraft& size = around.add(name);
+    writeLengths(size, {{"w", props.pageWidth}, {"h", props.pageHeight}});
+    if (props.landscape)
+        size.attribute("orient", *props.landscape ? "landscape" : "portrait");
+}
+
+void writeMargins(const SectionProps& props, PropDraft& around, std::string_view name) {
+    writeLengths(around.add(name), {{"top", props.marginTop},
+                                    {"right", props.marginRight},
+                                    {"bottom", props.marginBottom},
+                                    {"left", props.marginLeft},
+                                    {"header", props.marginHeader},
+                                    {"footer", props.marginFooter},
+                                    {"gutter", props.gutter}});
+}
+
+void writePageNumbers(const SectionProps& props, PropDraft& around, std::string_view name) {
+    PropDraft& numbers = around.add(name);
+    if (props.pageNumberFormat)
+        numbers.attribute("fmt", nameOf(*props.pageNumberFormat, numberFormatNames));
+    if (props.pageNumberStart)
+        numbers.attribute("start", std::int64_t{*props.pageNumberStart});
+}
+
+void writeColumnList(const std::vector<Column>& columns, PropDraft& around, std::string_view name) {
+    for (const Column& column : columns) {
+        PropDraft& element = around.add(name);
+        element.attribute("w", inUnits(column.width, twip));
+        if (column.spaceAfter != 0)
+            element.attribute("space", inUnits(column.spaceAfter, twip));
+    }
+}
+
+void writeColumns(const SectionProps& props, PropDraft& around, std::string_view name) {
+    PropDraft& columns = around.add(name, &placeIn<&columnRules>);
+    if (props.columnCount)
+        columns.attribute("num", std::int64_t{*props.columnCount});
+    writeLengths(columns, {{"space", props.columnSpacing}});
+    if (props.columnSeparator)
+        columns.attribute("sep", *props.columnSeparator ? "1" : "0");
+    if (props.unequalColumns && !props.unequalColumns->empty()) {
+        columns.attribute("equalWidth", "0");
+        columns.children(columnRules(), *props.unequalColumns);
+    }
+}
+
+void writeNotes(const SectionProps& props, PropDraft& around, std::string_view name) {
+    around.add(name, &placeIn<&noteRules>).children(noteRules(), props.footnotes);
+}
+
 constexpr std::array rulesOfSection{
-    SectionRule{"headerReference", &readReference<StoryKind::Header>, true},
-    SectionRule{"footerReference", &readReference<StoryKind::Footer>, true}, // the two in any order
-    SectionRule{"footnotePr", &readNotes},
+    SectionRule{"headerReference", {&readReference<StoryKind::Header>}, true},
+    SectionRule{"footerReference", {&readReference<StoryKind::Footer>}, true}, // the two in any order
+    SectionRule{"footnotePr", {&readNotes, &writeNotes}},
     SectionRule{"endnotePr"},
-    SectionRule{"type", &readStart},
-    SectionRule{"pgSz", &readPageSize},
-    SectionRule{"pgMar", &readMargins},
+    SectionRule{"type", {&readStart, &writeStart}},
+    SectionRule{"pgSz", {&readPageSize, &writePageSize}},
+    SectionRule{"pgMar", {&readMargins, &writeMargins}},
     SectionRule{"paperSrc"},
-    SectionRule{"pgBorders", nullptr, false, true},
-    SectionRule{"lnNumType", nullptr, false, true},
-    SectionRule{"pgNumType", &readPageNumbers},
-    SectionRule{"cols", &readColumns},
+    SectionRule{"pgBorders", {}, false, true},
+    SectionRule{"lnNumType", {}, false, true},
+    SectionRule{"pgNumType", {&readPageNumbers, &writePageNumbers}},
+    SectionRule{"cols", {&readColumns, &writeColumns}},
     SectionRule{"formProt"},
-    SectionRule{"vAlign", nullptr, false, true},
+    SectionRule{"vAlign", {}, false, true},
     SectionRule{"noEndnote"},
-    SectionRule{"titlePg", &readFlag<SectionProps, &SectionProps::differentFirstPage>},
-    SectionRule{"textDirection", nullptr, false, true},
-    SectionRule{"bidi", nullptr, false, true},
-    SectionRule{"rtlGutter", nullptr, false, true},
+    SectionRule{"titlePg",
+                {&readFlag<SectionProps, &SectionProps::differentFirstPage>,
+                 &writeFlag<SectionProps, &SectionProps::differentFirstPage>}},
+    SectionRule{"textDirection", {}, false, true},
+    SectionRule{"bidi", {}, false, true},
+    SectionRule{"rtlGutter", {}, false, true},
     SectionRule{"docGrid"},
     SectionRule{"printerSettings"},
     SectionRule{"sectPrChange"}};
 
-constexpr std::array oneColumn{ChildRule<std::vector<Column>>{"col", &readColumn, true}};
+constexpr std::array oneColumn{ChildRule<std::vector<Column>>{"col", {&readColumn, &writeColumnList}, true}};
 
 constexpr std::array rulesOfNotes{
     NoteRule{"pos"},
-    NoteRule{"numFmt", &readName<NoteNumbering, NumberFormat, &NoteNumbering::format, numberFormatNames>},
-    NoteRule{"numStart", &readCount<NoteNumbering, &NoteNumbering::start, 0, INT32_MAX>},
-    NoteRule{"numRestart", &readName<NoteNumbering, NoteRestart, &NoteNumbering::restart, noteRestartNames>},
+    NoteRule{"numFmt",
+             {&readName<NoteNumbering, NumberFormat, &NoteNumbering::format, numberFormatNames>,
+              &writeName<NoteNumbering, NumberFormat, &NoteNumbering::format, numberFormatNames>}},
+    NoteRule{"numStart",
+             {&readCount<NoteNumbering, &NoteNumbering::start, 0, INT32_MAX>,
+              &writeCount<NoteNumbering, &NoteNumbering::start>}},
+    NoteRule{"numRestart",
+             {&readName<NoteNumbering, NoteRestart, &NoteNumbering::restart, noteRestartNames>,
+              &writeName<NoteNumbering, NoteRestart, &NoteNumbering::restart, noteRestartNames>}},
     NoteRule{"footnote"}}; // the separators, in w:settings only
 
 constexpr std::array rulesOfDocument{ChildRule<DocSettings>{"background"}, ChildRule<DocSettings>{"body"}};

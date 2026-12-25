@@ -26,14 +26,16 @@ struct OpaqueXml {
     std::string xml;
     std::vector<NamespaceBinding> namespaces;
     std::vector<RelationshipRef> relationships;
-    std::u16string label;     // what the user sees, such as "Chart"
-    std::u16string plainText; // for display and search
+    std::u16string label; // what the user sees, such as "Chart"
+    // For display and search. Around content: the text that it had in the file, if a change of that matters.
+    std::u16string plainText;
 
     friend bool operator==(const OpaqueXml&, const OpaqueXml&) = default;
 };
 
 // An unknown attribute of a known element, such as w:asciiTheme on w:rFonts. `element` is the path from the
-// owner's element, with a position where names repeat, such as w:tabs/w:tab[2]; empty for the owner itself.
+// owner's element, with a position and a number where names repeat, such as w:tabs/w:tab[2 of 3]; empty for the
+// owner itself.
 struct UnknownAttribute {
     std::string element, name, value;
     std::string namespaceUri; // of the attribute's prefix

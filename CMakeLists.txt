@@ -208,6 +208,7 @@ if(BUILD_TESTING)
         tests/unit/io/mutation_test.cpp
         tests/unit/io/opc_package_test.cpp
         tests/unit/io/part_name_test.cpp
+        tests/unit/io/prop_draft_test.cpp
         tests/unit/io/unicode_test.cpp
         tests/unit/io/xml_test.cpp
         tests/unit/io/xml_writer_test.cpp

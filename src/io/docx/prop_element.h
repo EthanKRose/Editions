@@ -37,14 +37,22 @@ struct NumberInRange {
 std::optional<NumberInRange> numberOf(std::string_view text, std::int64_t least, std::int64_t most,
                                       std::int64_t scale = 1);
 
+class PropDraft; // prop_draft.h
+
+// Both directions of one child. Null: the model has none, or somebody else takes care of it.
+template <class P> struct ChildAccess {
+    // Takes what the model has a place for out of the element and into the properties.
+    void (*read)(PropElement& element, P& props) = nullptr;
+    // Adds the child of this name to the element around it, if the properties say anything for it.
+    void (*write)(const P& props, PropDraft& around, std::string_view name) = nullptr;
+};
+
 // One child, in the namespace of WordprocessingML, that an element may have. A list of them is in the order
 // that the schema asks for (ECMA-376 part 1, annex A.1, and part 4 for "left" and "right"), so it is also the
 // order for writing. It has all children that the schema knows.
 template <class P> struct ChildRule {
     std::string_view name;
-    // Takes what the model has a place for out of the element and into the properties. Null: the model has
-    // none, or another reader takes care of it.
-    void (*read)(PropElement& element, P& props) = nullptr;
+    ChildAccess<P> access{};
     bool mayRepeat = false;
     bool isMissed = false; // it changes how the document looks, and we do not show that: it is reported
 };
@@ -57,7 +65,7 @@ bool isOff(const XmlElement& element);
 //
 // - An attribute stays if nobody took it, also one with a value that we do not know, or for which only the
 //   nearest one is in the model. Its path is that from the owner's element, with `w` as the prefix and
-//   counted from 1 where names may repeat: w:pBdr/w:top, w:tabs/w:tab[2].
+//   counted from 1 where names may repeat, with how many there are: w:pBdr/w:top, w:tabs/w:tab[2 of 3].
 // - A child stays as it is. One that is deeper is in its parents, with nothing else in them:
 //   <w:pBdr><w:bar .../></w:pBdr>.
 // - An mc:AlternateContent whose Fallback has children that we know is read from there. It stays as a whole,
@@ -95,6 +103,11 @@ public:
         return names.nearest;
     }
     void reportNearest(std::string_view name);
+    // Keeps the attribute `name` too, although it was read, if one of the others is there: in Word that one
+    // wins as long as both are, so a writer must know whether the value is still the one it was read with.
+    void keepBeside(std::string_view name, std::initializer_list<std::string_view> others);
+    // The same for a color, with the attributes of the theme that go with it: `kind` is Color or Fill.
+    void keepBesideTheme(std::string_view name, std::string_view kind = "Color");
 
     // Reads the children by their rules. The caller reads `others` itself.
     template <class P>
@@ -114,7 +127,8 @@ private:
 
     void keepChild(const XmlElement& child);
     void addKept(const XmlElement& element, std::string_view path);
-    std::string pathOf(std::string_view child, std::size_t position) const; // 0: it does not repeat
+    std::string pathOf(std::string_view child, std::size_t position,
+                       std::size_t count = 0) const; // 0: it does not repeat
 
     XmlElement element_;
     PartReading* part_;
@@ -132,6 +146,7 @@ void PropElement::children(std::span<const ChildRule<P>> rules, P& props,
     assert(rules.size() <= mostRules);
     areChildrenRead_ = true;
     std::array<std::size_t, mostRules> seen{};
+    std::array<std::size_t, mostRules> counts{}; // of names that may repeat
     const auto ruleOf = [&](const XmlElement& child) {
         const std::string_view name =
             child.namespaceUri() == wordUri ? child.localName() : std::string_view{};
@@ -150,14 +165,20 @@ void PropElement::children(std::span<const ChildRule<P>> rules, P& props,
         }
         if (isOther(child))
             return;
-        PropElement inner(child, *part_, unknown, pathOf(rule->name, rule->mayRepeat ? position : 0));
-        rule->read(inner, props);
+        PropElement inner(child, *part_, unknown,
+                          pathOf(rule->name, rule->mayRepeat ? position : 0,
+                                 counts[static_cast<std::size_t>(rule - rules.begin())]));
+        rule->access.read(inner, props);
         inner.finish();
     };
     const auto isRead = [&](const XmlElement& child) {
         const auto rule = ruleOf(child);
-        return rule != rules.end() && rule->read != nullptr;
+        return rule != rules.end() && rule->access.read != nullptr;
     };
+    if (std::ranges::any_of(rules, &ChildRule<P>::mayRepeat))
+        for (XmlElement child = element_.firstChild(); child; child = child.next())
+            if (const auto rule = ruleOf(child); rule != rules.end())
+                ++counts[static_cast<std::size_t>(rule - rules.begin())];
     for (XmlElement child = element_.firstChild(); child; child = child.next()) {
         if (isRead(child) || isOther(child)) {
             read(child, *unknown_);

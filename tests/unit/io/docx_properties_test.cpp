@@ -113,7 +113,7 @@ TEST_CASE("docx: properties that the model does not have are kept") {
     CHECK(keptIn(read.unknown) ==
           Lines{"<w:pBdr><w:top><x:y/></w:top></w:pBdr>", "<w:pBdr><w:bar w:val=\"single\"/></w:pBdr>",
                 "<w:textAlignment w:val=\"top\"/>", "<w:numPr><w:ins w:id=\"1\"/></w:numPr>",
-                "w:pBdr/w:top w:shadow=1", "w:tabs/w:tab[2] x:z=3"});
+                "w:pBdr/w:top w:shadow=1", "w:tabs/w:tab[2 of 2] x:z=3"});
     REQUIRE(read.unknown.attributes.size() == 2);
     CHECK(read.unknown.attributes[1].namespaceUri == "urn:x");
     CHECK(read.unknown.elements[0].namespaces.size() == 2);

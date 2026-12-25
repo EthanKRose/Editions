@@ -78,8 +78,8 @@ void readStyleName(PropElement& element, P& props) {
     props.*Field = name;
 }
 
-// When something was done: w16du:dateUtc if there is one, and w:date then stays. Otherwise w:date, which is
-// the local time. As the file has it, or empty.
+// When something was done: w16du:dateUtc if there is one, otherwise w:date, which is the local time. As the
+// file has it, or empty. w:date is kept in any case: a time without it is a new one, which is in UTC.
 std::string takeDate(PropElement& element);
 
 std::optional<Border> borderOf(PropElement& element);

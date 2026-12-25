@@ -1,5 +1,8 @@
+#include "io/base/unicode.h"
+#include "io/docx/prop_writing.h"
 #include "io/docx/property_readers.h"
 #include "io/docx/property_rules.h"
+#include "io/docx/property_writers.h"
 
 #include <array>
 #include <cstddef>
@@ -35,6 +38,22 @@ template <class P> void readCell(PropElement& element, P& owner) {
     owner.cell = readCellProps(element.handOver(), element.part());
 }
 
+template <class P> void writeParagraph(const P& owner, PropDraft& around, std::string_view name) {
+    around.addProps<ParagraphProps, &paragraphRules>(name, *owner.paragraph);
+}
+template <class P> void writeRun(const P& owner, PropDraft& around, std::string_view name) {
+    around.addProps<RunProps, &runRules>(name, *owner.run);
+}
+template <class P> void writeTable(const P& owner, PropDraft& around, std::string_view name) {
+    around.addProps<TableProps, &tableRules>(name, *owner.table);
+}
+template <class P> void writeRow(const P& owner, PropDraft& around, std::string_view name) {
+    around.addProps<RowProps, &rowRules>(name, *owner.row);
+}
+template <class P> void writeCell(const P& owner, PropDraft& around, std::string_view name) {
+    around.addProps<CellProps, &cellRules>(name, *owner.cell);
+}
+
 template <bool Style::* Field> void readSwitch(PropElement& element, Style& style) {
     style.*Field = element.takeOnOff().value_or(false);
 }
@@ -64,36 +83,61 @@ void readTablePart(PropElement& element, Style& style) {
     style.parts.push_back(std::move(result));
 }
 
+template <bool Style::* Field>
+void writeSwitch(const Style& style, PropDraft& around, std::string_view name) {
+    if (style.*Field)
+        writeOnOff(around, name, true);
+}
+
+void writeStyleTitle(const Style& style, PropDraft& around, std::string_view name) {
+    writeValue(around, name, toUtf8(style.name));
+}
+
+void writePriority(const Style& style, PropDraft& around, std::string_view name) {
+    if (style.priority)
+        around.add(name).attribute("val", std::int64_t{*style.priority});
+}
+
+void writeTableParts(const Style& style, PropDraft& around, std::string_view name) {
+    for (const TablePartStyle& each : style.parts) {
+        PropDraft& element = around.add(name, &placeIn<&tablePartRules>);
+        element.attribute("type", nameOf(each.part, tablePartNames));
+        element.writing().fill<TablePartStyle, &tablePartRules>(element, each);
+    }
+}
+
 void leaveOut(PropElement& element, Style& /*style*/) { element.handOver(); }
 
 constexpr std::array rulesOfStyle{
-    StyleRule{"name", &readStyleTitle},
+    StyleRule{"name", {&readStyleTitle, &writeStyleTitle}},
     StyleRule{"aliases"},
-    StyleRule{"basedOn", &readId<Style, &Style::basedOn>},
-    StyleRule{"next", &readId<Style, &Style::next>},
-    StyleRule{"link", &readId<Style, &Style::link>},
+    StyleRule{"basedOn", {&readId<Style, &Style::basedOn>, &writeId<Style, &Style::basedOn>}},
+    StyleRule{"next", {&readId<Style, &Style::next>, &writeId<Style, &Style::next>}},
+    StyleRule{"link", {&readId<Style, &Style::link>, &writeId<Style, &Style::link>}},
     StyleRule{"autoRedefine"},
     StyleRule{"hidden"},
-    StyleRule{"uiPriority", &readPriority},
-    StyleRule{"semiHidden", &readSwitch<&Style::hidden>},
+    StyleRule{"uiPriority", {&readPriority, &writePriority}},
+    StyleRule{"semiHidden", {&readSwitch<&Style::hidden>, &writeSwitch<&Style::hidden>}},
     StyleRule{"unhideWhenUsed"},
-    StyleRule{"qFormat", &readSwitch<&Style::quickStyle>},
+    StyleRule{"qFormat", {&readSwitch<&Style::quickStyle>, &writeSwitch<&Style::quickStyle>}},
     StyleRule{"locked"},
     StyleRule{"personal"},
     StyleRule{"personalCompose"},
     StyleRule{"personalReply"},
-    StyleRule{"rsid", &leaveOut}, // an editing session, like the attributes w:rsid*
-    StyleRule{"pPr", &readParagraph<Style>},
-    StyleRule{"rPr", &readRun<Style>},
-    StyleRule{"tblPr", &readTable<Style>},
-    StyleRule{"trPr", &readRow<Style>},
-    StyleRule{"tcPr", &readCell<Style>},
-    StyleRule{"tblStylePr", &readTablePart, true}};
+    StyleRule{"rsid", {&leaveOut}}, // an editing session, like the attributes w:rsid*
+    StyleRule{"pPr", {&readParagraph<Style>, &writeParagraph<Style>}},
+    StyleRule{"rPr", {&readRun<Style>, &writeRun<Style>}},
+    StyleRule{"tblPr", {&readTable<Style>, &writeTable<Style>}},
+    StyleRule{"trPr", {&readRow<Style>, &writeRow<Style>}},
+    StyleRule{"tcPr", {&readCell<Style>, &writeCell<Style>}},
+    StyleRule{"tblStylePr", {&readTablePart, &writeTableParts}, true}};
 
 constexpr std::array rulesOfPart{
-    PartRule{"pPr", &readParagraph<TablePartStyle>}, PartRule{"rPr", &readRun<TablePartStyle>},
-    PartRule{"tblPr", &readTable<TablePartStyle>}, PartRule{"trPr", &readRow<TablePartStyle>},
-    PartRule{"tcPr", &readCell<TablePartStyle>}};
+    PartRule{"pPr", {&readParagraph<TablePartStyle>, &writeParagraph<TablePartStyle>}},
+    PartRule{"rPr", {&readRun<TablePartStyle>, &writeRun<TablePartStyle>}},
+    PartRule{"tblPr", {&readTable<TablePartStyle>, &writeTable<TablePartStyle>}},
+    PartRule{"trPr", {&readRow<TablePartStyle>, &writeRow<TablePartStyle>}},
+    PartRule{"tcPr", {&readCell<TablePartStyle>, &writeCell<TablePartStyle>}}};
 
 void readDefaultRun(PropElement& element, StyleSheet& sheet) {
     sheet.defaultRun = readRunProps(element.handOver(), element.part());
@@ -102,14 +146,38 @@ void readDefaultParagraph(PropElement& element, StyleSheet& sheet) {
     sheet.defaultParagraph = readParagraphProps(element.handOver(), element.part());
 }
 
-constexpr std::array rulesOfSheet{SheetRule{"docDefaults", &readInside<StyleSheet, &defaultRules>},
-                                  SheetRule{"latentStyles"},
-                                  SheetRule{"style", nullptr, true}}; // readStyles()
+void writeDefaultRun(const StyleSheet& sheet, PropDraft& around, std::string_view name) {
+    around.addProps<RunProps, &runRules>(name, *sheet.defaultRun);
+}
+void writeDefaultParagraph(const StyleSheet& sheet, PropDraft& around, std::string_view name) {
+    around.addProps<ParagraphProps, &paragraphRules>(name, *sheet.defaultParagraph);
+}
+void writeStyles(const StyleSheet& sheet, PropDraft& around, std::string_view name) {
+    for (const Ref<Style>& style : sheet.styles) {
+        PropDraft& element = around.add(name, &placeIn<&styleRules>);
+        element.attribute("type", nameOf(style->kind, styleKindNames));
+        if (style->isDefault)
+            element.attribute("default", "1");
+        if (style->custom)
+            element.attribute("customStyle", "1");
+        element.attribute("styleId", style->id);
+        element.writing().fill<Style, &styleRules>(element, *style);
+    }
+}
+
+constexpr std::array rulesOfSheet{
+    SheetRule{"docDefaults",
+              {&readInside<StyleSheet, &defaultRules>, &writeInside<StyleSheet, &defaultRules>}},
+    SheetRule{"latentStyles"}, SheetRule{"style", {nullptr, &writeStyles}, true}}; // readStyles()
 constexpr std::array rulesOfDefaults{
-    SheetRule{"rPrDefault", &readInside<StyleSheet, &defaultRunRules>},
-    SheetRule{"pPrDefault", &readInside<StyleSheet, &defaultParagraphRules>}};
-constexpr std::array rulesOfDefaultRun{SheetRule{"rPr", &readDefaultRun}};
-constexpr std::array rulesOfDefaultParagraph{SheetRule{"pPr", &readDefaultParagraph}};
+    SheetRule{"rPrDefault",
+              {&readInside<StyleSheet, &defaultRunRules>, &writeInside<StyleSheet, &defaultRunRules>}},
+    SheetRule{
+        "pPrDefault",
+        {&readInside<StyleSheet, &defaultParagraphRules>, &writeInside<StyleSheet, &defaultParagraphRules>}}};
+constexpr std::array rulesOfDefaultRun{SheetRule{"rPr", {&readDefaultRun, &writeDefaultRun}}};
+constexpr std::array rulesOfDefaultParagraph{
+    SheetRule{"pPr", {&readDefaultParagraph, &writeDefaultParagraph}}};
 
 Style readStyle(const XmlElement& element, PartReading& part) {
     Style style;

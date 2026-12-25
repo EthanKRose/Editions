@@ -209,7 +209,7 @@ TEST_CASE("docx: what has no place in a table is reported") {
                       "<w:tblGrid><w:gridCol w:w=\"5\" x:e=\"1\"/><w:tblGridChange w:id=\"1\"/></w:tblGrid>" +
                       tag("tr", cellOf("a"))))
                   .props->unknown) ==
-          Lines{"<w:tblGrid><w:tblGridChange w:id=\"1\"/></w:tblGrid>", "w:tblGrid/w:gridCol[1] x:e=1"});
+          Lines{"<w:tblGrid><w:tblGridChange w:id=\"1\"/></w:tblGrid>", "w:tblGrid/w:gridCol[1 of 1] x:e=1"});
 }
 
 TEST_CASE("docx: a content control around a cell that older files hide is reported") {

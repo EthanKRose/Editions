@@ -241,10 +241,26 @@ void PropElement::reportNearest(std::string_view name) {
                             std::string(peek(name).value_or("")));
 }
 
-std::string PropElement::pathOf(std::string_view child, std::size_t position) const {
+void PropElement::keepBeside(std::string_view name, std::initializer_list<std::string_view> others) {
+    if (std::ranges::none_of(others, [&](std::string_view other) { return peek(other).has_value(); }))
+        return;
+    for (Attribute& each : attributes_)
+        if (each.xml.localName == name && each.xml.namespaceUri == wordUri)
+            each.isTaken = false;
+}
+
+void PropElement::keepBesideTheme(std::string_view name, std::string_view kind) {
+    if (kind == "Fill")
+        keepBeside(name, {"themeFill", "themeFillTint", "themeFillShade"});
+    else
+        keepBeside(name, {"themeColor", "themeTint", "themeShade"});
+}
+
+std::string PropElement::pathOf(std::string_view child, std::size_t position, std::size_t count) const {
     std::string result = path_.empty() ? "w:" : path_ + "/w:";
     result += child;
-    return position == 0 ? result : result + "[" + std::to_string(position) + "]";
+    return position == 0 ? result
+                         : result + "[" + std::to_string(position) + " of " + std::to_string(count) + "]";
 }
 
 void PropElement::addKept(const XmlElement& element, std::string_view path) {

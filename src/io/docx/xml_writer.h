@@ -19,6 +19,7 @@ public:
 
     void start(std::string_view name); // as it is to be written, such as w:p
     void end();                        // closes the element opened last
+    void endOrDrop();                  // the same, or as if it was never opened if nothing at all is in it
     // For the element opened last, before anything is in it. A declaration of a namespace is one too.
     void attribute(std::string_view name, std::string_view value);
     void attribute(std::string_view name, std::u16string_view value);
@@ -28,6 +29,10 @@ public:
     // force here. Content in no namespace needs a place where no default one is in force.
     void raw(std::string_view xml, std::span<const NamespaceBinding> namespaces);
 
+    // Whether the prefix stands for this namespace here.
+    bool isDeclared(std::string_view prefix, std::string_view uri) const;
+    bool isInForce(std::string_view prefix) const; // for any
+
     // All that was written. Everything must be closed, and the writer is done.
     std::string finish();
 
@@ -36,11 +41,17 @@ private:
         std::size_t depth = 0;
         NamespaceBinding binding;
     };
+    struct Opened {
+        std::string name;
+        std::size_t start = 0;   // in xml_, before the tag around it was closed
+        bool wasTagOpen = false; // of the element around it
+        std::size_t nameEnd = 0; // in xml_
+    };
 
     void closeTag();
 
     std::string xml_;
-    std::vector<std::string> open_;
+    std::vector<Opened> open_;
     std::vector<Declaration> declarations_; // in force, the innermost last
     bool isTagOpen_ = false;                // its > is not written yet
 };

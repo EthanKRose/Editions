@@ -41,11 +41,34 @@ void XmlWriter::closeTag() {
 }
 
 void XmlWriter::start(std::string_view name) {
+    Opened opened{std::string(name), xml_.size(), isTagOpen_, 0};
     closeTag();
     xml_ += '<';
     xml_ += name;
-    open_.emplace_back(name);
+    opened.nameEnd = xml_.size();
+    open_.push_back(std::move(opened));
     isTagOpen_ = true;
+}
+
+void XmlWriter::endOrDrop() {
+    assert(!open_.empty());
+    if (!isTagOpen_ || xml_.size() != open_.back().nameEnd) {
+        end();
+        return;
+    }
+    xml_.resize(open_.back().start);
+    isTagOpen_ = open_.back().wasTagOpen;
+    open_.pop_back();
+}
+
+bool XmlWriter::isDeclared(std::string_view prefix, std::string_view uri) const {
+    const auto inForce = std::find_if(declarations_.rbegin(), declarations_.rend(),
+                                      [&](const auto& d) { return d.binding.prefix == prefix; });
+    return inForce != declarations_.rend() && inForce->binding.uri == uri;
+}
+
+bool XmlWriter::isInForce(std::string_view prefix) const {
+    return std::ranges::any_of(declarations_, [&](const auto& d) { return d.binding.prefix == prefix; });
 }
 
 void XmlWriter::end() {
@@ -53,7 +76,7 @@ void XmlWriter::end() {
     if (isTagOpen_)
         xml_ += "/>";
     else
-        xml_ += "</" + open_.back() + ">";
+        xml_ += "</" + open_.back().name + ">";
     isTagOpen_ = false;
     while (!declarations_.empty() && declarations_.back().depth == open_.size())
         declarations_.pop_back();
@@ -93,9 +116,7 @@ void XmlWriter::raw(std::string_view xml, std::span<const NamespaceBinding> name
     const std::size_t nameEnd = std::min(xml.find_first_of(" \t\r\n/>"), xml.size());
     xml_ += xml.substr(0, nameEnd);
     for (const NamespaceBinding& binding : namespaces) {
-        const auto inForce = std::find_if(declarations_.rbegin(), declarations_.rend(),
-                                          [&](const auto& d) { return d.binding.prefix == binding.prefix; });
-        if (inForce != declarations_.rend() && inForce->binding.uri == binding.uri)
+        if (isDeclared(binding.prefix, binding.uri))
             continue;
         xml_ += binding.prefix.empty() ? " xmlns=\"" : " xmlns:" + binding.prefix + "=\"";
         appendEscaped(xml_, binding.uri, true);
