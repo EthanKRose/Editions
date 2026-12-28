@@ -492,6 +492,58 @@ private slots:
         QVERIFY(answers.areDone());
     }
 
+    // The document has taken its place already when the user needs it no more.
+    void aCopyThatEndsLateLeavesNothingToOffer_data() {
+        QTest::addColumn<bool>("isSave");
+        QTest::addColumn<bool>("doesAppEnd");
+        QTest::newRow("saved") << true << false;
+        QTest::newRow("given up") << false << false;
+        QTest::newRow("saved and closed, the app ends") << true << true;
+        QTest::newRow("given up, the app ends") << false << true;
+    }
+    void aCopyThatEndsLateLeavesNothingToOffer() {
+        QFETCH(const bool, isSave);
+        QFETCH(const bool, doesAppEnd);
+        const FakeFiles files;
+        FileTools tools = toolsOf(files);
+        struct Hold {
+            std::atomic<bool> isOn = true, isReached = false;
+        };
+        const auto hold = std::make_shared<Hold>();
+        tools.beforeRecoveryRename = [hold](const QString& path) {
+            hold->isReached = hold->isReached || path.endsWith(".json");
+            while (hold->isReached && hold->isOn)
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        };
+        const auto release = qScopeGuard([&] { hold->isOn = false; }); // if a check fails
+        auto* window = new MainWindow(text({u"mine"}), fakeTools(), tools);
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        QVERIFY(isReady(*window));
+        window->session().file().path = files.path("a.docx");
+        type(*window, "X");
+        QTRY_VERIFY_WITH_TIMEOUT(hold->isReached, patience);
+        QCOMPARE(keptText(files), QByteArray("TEST\nXmine"));
+        Answers answers;
+        if (isSave) {
+            use(*window, "save");
+            QTRY_VERIFY_WITH_TIMEOUT(!isModified(*window), patience);
+        } else {
+            answers.press(discardText());
+        }
+        if (!isSave || doesAppEnd) {
+            const QPointer<MainWindow> closing = window;
+            QVERIFY(closes(*window));
+            QTRY_VERIFY(!closing);
+        }
+        QVERIFY(answers.areDone());
+        hold->isOn = false;
+        if (doesAppEnd) { // without another event
+            qDeleteAll(qApp->findChildren<Autosave*>(Qt::FindDirectChildrenOnly));
+            QCOMPARE(kept(files), QStringList());
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(kept(files), QStringList(), patience);
+    }
+
     void undoingAllChangesEndsTheCopy() {
         const FakeFiles files;
         MainWindow window(text({u"mine"}), fakeTools(), toolsOf(files));
