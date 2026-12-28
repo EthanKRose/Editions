@@ -297,9 +297,11 @@ private:
     // ---- Text ----
 
     void enterSpan(MD_SPANTYPE type, void* detail) {
-        definitions_.sawAddress(type == MD_SPAN_IMG ? static_cast<MD_SPAN_IMG_DETAIL*>(detail)->src.text
-                                : type == MD_SPAN_A ? static_cast<MD_SPAN_A_DETAIL*>(detail)->href.text
-                                                    : nullptr);
+        if (type == MD_SPAN_IMG || type == MD_SPAN_A) {
+            const MD_ATTRIBUTE& address = type == MD_SPAN_IMG ? static_cast<MD_SPAN_IMG_DETAIL*>(detail)->src
+                                                              : static_cast<MD_SPAN_A_DETAIL*>(detail)->href;
+            definitions_.sawAddress({address.text, address.size});
+        }
         if (type == MD_SPAN_IMG) {
             ++pictures_;
             isLinkEmpty_ = false;

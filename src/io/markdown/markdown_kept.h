@@ -21,7 +21,7 @@ public:
 
     // What md4c gives to its callbacks; only what points into the source counts.
     void sawText(std::string_view text) { mark(text, &Line::isText); }
-    void sawAddress(const char* address) { mark({address, 0}, &Line::isUsed); }
+    void sawAddress(std::string_view address) { mark(address, &Line::isUsed); }
 
     // After reading: those that nothing uses, each on lines of its own. `isComplete` is false if some cannot
     // be kept.
