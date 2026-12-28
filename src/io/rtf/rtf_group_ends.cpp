@@ -49,7 +49,7 @@ std::u16string trimmed(std::u16string_view text) {
 
 // Up to the `;`.
 std::u16string nameIn(std::u16string_view text) {
-    return trimmed(text.substr(0, text.find(u';'))).substr(0, longestName);
+    return trimmed(trimmed(text.substr(0, text.find(u';'))).substr(0, longestName));
 }
 
 // macOS names the fonts of a family one by one, such as "Helvetica-Bold", and says \b too.

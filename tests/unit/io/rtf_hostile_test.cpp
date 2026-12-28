@@ -158,3 +158,14 @@ TEST_CASE("rtf limits: styles inside of the fonts") {
         writtenBy(RtfExporter(), readRtf(R"({\rtf1{\fonttbl{\stylesheet{\s1 b;}}}a})").document).file;
     CHECK(writtenBy(RtfExporter(), readRtf(once).document).file == once);
 }
+
+TEST_CASE("rtf limits: long names are cut, and then stay the same") {
+    const std::string name = std::string(254, 'a') + " bcd";
+    const Document read =
+        readRtf(rtf("\\s1 x\\par\\f7 y", "{\\stylesheet{\\s1 " + name + ";}}{\\fonttbl{\\f7 " + name + ";}}"))
+            .document;
+    CHECK(lookAt(read, 1, 0).fontAscii == std::u16string(254, u'a'));
+    CHECK(read.styles->find(std::string(254, 'a')) != nullptr);
+    const std::string once = writtenBy(RtfExporter(), read).file;
+    CHECK(writtenBy(RtfExporter(), readRtf(once).document).file == once);
+}
