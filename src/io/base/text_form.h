@@ -38,8 +38,8 @@ struct DecodedText {
     std::u16string text; // legal (SPEC 4.1), but for form feeds
     TextForm form;
 };
-// UTF-8 with or without a BOM, and UTF-16 with one. All else is taken for Windows-1252, which the report
-// says. Fails for what is no text.
+// UTF-8 with or without a BOM, of which a few bytes may be broken, and UTF-16 with one. All else is taken for
+// Windows-1252. The report says what is not kept. Fails for what is no text.
 Result<DecodedText> decodeText(std::span<const std::byte> bytes, LossReport& report);
 
 // The other way.

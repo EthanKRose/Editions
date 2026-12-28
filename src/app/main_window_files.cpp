@@ -258,11 +258,12 @@ void MainWindow::present(const OpenedFile& file) {
         state = {file.path, file.stamp, file.content.isPartial, {}, {}};
     state.format = file.format;
     state.form = file.content.form;
-    // What a save would ruin, although the document shows it: such as HTML, which it writes as text.
+    // What a save would ruin, although the document shows it: such as HTML, which it writes as text,
+    // or characters whose encoding was guessed.
     if (file.format != FileFormat::Docx)
         for (LossItem item : file.content.report.items)
             if (item.severity == LossSeverity::Lost ||
-                (item.severity == LossSeverity::Approximated && item.code == LossCode::MarkupAsText)) {
+                (item.severity == LossSeverity::Approximated && item.code != LossCode::LinkedPicture)) {
                 item.severity = LossSeverity::Lost;
                 state.missing.push_back(std::move(item));
             }

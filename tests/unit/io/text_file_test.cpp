@@ -97,6 +97,34 @@ TEST_CASE("text file: damaged UTF-16 is read as far as possible") {
                          .document) == Lines{u"a\uFFFD\uFFFD"});
 }
 
+TEST_CASE("text file: characters that a document cannot hold are told as lost") {
+    for (const auto& [file, count] :
+         std::vector<std::pair<std::string_view, int>>{{"a\xEF\xBF\xBC b\xEF\xBF\xBF"sv, 2},
+                                                       {"\xFF\xFE"
+                                                        "a\0\x3D\xD8"
+                                                        "b"sv,
+                                                        2},
+                                                       {"\xFE\xFF\0a\xDE\x00\0b"sv, 1}}) {
+        const ImportResult result = read(file);
+        CHECK(detailsOf(result.report) == Lost{"characters that a document cannot hold"});
+        CHECK(result.report.items.at(0).severity == LossSeverity::Lost);
+        CHECK(result.report.items.at(0).count == count);
+    }
+    CHECK(read("a\xEF\xBF\xBD").report.items.empty()); // which is in the file
+}
+
+TEST_CASE("text file: UTF-8 with a few broken bytes stays UTF-8") {
+    const std::string much = std::string(1000, 'x') + "\xE6\x97\xA5";
+    const ImportResult result = read(much + "\xFF\r\n");
+    CHECK(paragraphs(result.document) == Lines{std::u16string(1000, u'x') + u"\u65E5\uFFFD", u""});
+    CHECK(detailsOf(result.report) == Lost{"bytes that are not UTF-8"});
+    CHECK(result.report.items.at(0).severity == LossSeverity::Lost);
+    CHECK(paragraphs(read("\xEF\xBB\xBF" + much + "\xFF").document)[0].front() == u'x');
+    const Lost other{"read as Windows-1252, to be saved as UTF-8"};
+    CHECK(detailsOf(read(much + "\xFF\xFF").report) == other);                // more than 1 in 1,000
+    CHECK(detailsOf(read(std::string(2000, 'x') + "\xE9 ").report) == other); // nothing says that it is UTF-8
+}
+
 TEST_CASE("text file: line ends of several kinds become those of most lines") {
     const ImportResult result = read("a\r\nb\r\nc\nd");
     CHECK(paragraphs(result.document) == Lines{u"a", u"b", u"c", u"d"});

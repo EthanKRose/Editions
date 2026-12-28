@@ -270,6 +270,52 @@ private slots:
         QCOMPARE(it.files.contentOf("a.md"), QByteArray("XY\\<b>one\\</b>\n\n| a |\n| --- |\n| b |\n"));
     }
 
+    void whatWasGuessedOrBecomesOneIsAskedAbout_data() {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<QString>("why");
+        QTest::addColumn<QByteArray>("saved");
+        QTest::addRow("encoding") << QByteArray("caf\xE9\n") << "Windows-1252"
+                                  << QByteArray("Xcaf\xC3\xA9\n");
+        QTest::addRow("line ends") << QByteArray("a\nb\nc\r\n") << "line ends" << QByteArray("Xa\nb\nc\n");
+        QTest::addRow("character") << QByteArray("a\xEF\xBF\xBF\n") << "cannot hold"
+                                   << QByteArray("Xa\xEF\xBF\xBD\n");
+        QTest::addRow("alert") << QByteArray("> [!NOTE]\n> b\n") << "alerts" << QByteArray("> X[!NOTE] b\n");
+    }
+    void whatWasGuessedOrBecomesOneIsAskedAbout() {
+        QFETCH(const QByteArray, bytes);
+        QFETCH(const QString, why);
+        QFETCH(const QByteArray, saved);
+        const QString name = why == "alerts" ? "a.md" : "a.txt";
+        Opened it;
+        QVERIFY(it.open(name, bytes));
+        type(*it.window, "X");
+        Answers answers;
+        answers.then([why](QDialog& dialog) {
+            QCOMPARE(linesIn(dialog).size(), 1);
+            QVERIFY(linesIn(dialog).constFirst().contains(why));
+            dialog.reject();
+        });
+        use(*it.window, "save");
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.contentOf(name), bytes);
+        answers.press("Save");
+        use(*it.window, "save");
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.contentOf(name), saved);
+        type(*it.window, "Y");
+        use(*it.window, "save"); // it is asked once
+        QVERIFY(!it.isModified());
+    }
+
+    void enterInCodeKeepsItOneBlock() {
+        Opened it;
+        QVERIFY(it.open("a.md", "```js\nlet a;\nlet b;\n```\n"));
+        type(*it.window, "X");
+        press(*it.window, Qt::Key_Return);
+        use(*it.window, "save");
+        QCOMPARE(it.files.contentOf("a.md"), QByteArray("```js\nX\nlet a;\nlet b;\n```\n"));
+    }
+
     void aRecoveredTextFileIsSavedAsItWas_data() {
         QTest::addColumn<QString>("name");
         QTest::addColumn<QByteArray>("bytes");

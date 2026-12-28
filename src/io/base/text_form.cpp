@@ -13,6 +13,7 @@ namespace de {
 
 namespace {
 
+constexpr const char16_t* noCharacter = u"characters that a document cannot hold";
 constexpr std::string_view utf8Bom = "\xEF\xBB\xBF";
 
 // The characters 0x80 to 0x9F. Five have none and stay the control characters that browsers take them for.
@@ -45,6 +46,21 @@ bool isBinary(std::u16string_view text) {
         controls += isControl(unit) && unit != u'\x1B' ? 1 : 0;
     }
     return controls * 20 > text.size() || text.starts_with(u"%PDF-");
+}
+
+// Bytes that are no UTF-8, and characters of several bytes.
+struct Utf8Count {
+    std::size_t broken = 0, many = 0;
+};
+Utf8Count countUtf8(std::string_view text) {
+    Utf8Count result;
+    for (std::size_t at = 0; at < text.size();) {
+        const Utf8Character next = utf8At(text, at);
+        result.broken += next.valid ? 0 : 1;
+        result.many += next.length > 1 ? 1 : 0;
+        at += next.length;
+    }
+    return result;
 }
 
 // With a newline in the place of each line end. The kind that most lines have, and whether there are more.
@@ -83,30 +99,36 @@ Result<DecodedText> decodeText(std::span<const std::byte> bytes, LossReport& rep
         result.form.encoding = isLittle ? TextEncoding::Utf16Little : TextEncoding::Utf16Big;
         result.form.hasBom = true;
         result.text = unitsOf(bytes.subspan(2), isLittle ? std::endian::little : std::endian::big);
-    } else if (isUtf8(raw)) {
+        if (bytes.size() % 2 != 0)
+            report.add(LossSeverity::Lost, LossCode::Encoding, noCharacter);
+    } else if (const Utf8Count count = countUtf8(raw);
+               count.broken == 0 || (count.many > 0 && count.broken <= raw.size() / 1000)) {
+        for (std::size_t i = 0; i < count.broken; ++i)
+            report.add(LossSeverity::Lost, LossCode::Encoding, u"bytes that are not UTF-8");
         result.form.hasBom = raw.starts_with(utf8Bom);
         result.text = toUtf16(raw.substr(result.form.hasBom ? utf8Bom.size() : 0));
     } else {
         result.text = fromWindows1252(raw);
+        report.add(LossSeverity::Approximated, LossCode::Encoding,
+                   u"read as Windows-1252, to be saved as UTF-8");
     }
     if (isBinary(result.text))
         return Error{ErrorCode::InvalidArgument, "it is not a text file", {}};
-    if (!result.form.hasBom && !isUtf8(raw))
-        report.add(LossSeverity::Approximated, LossCode::Encoding,
-                   u"read as Windows-1252, to be saved as UTF-8");
 
     const Lines lines = useNewlines(result.text);
     result.form.lineEnding = lines.most;
     if (lines.areMixed)
         report.add(LossSeverity::Approximated, LossCode::Encoding,
                    u"line ends of several kinds, to be saved as one");
-    for (const char16_t unit : result.text)
-        if (isControl(unit))
-            report.add(LossSeverity::Lost, LossCode::Encoding, u"control characters");
     std::u16string legal = legalText(result.text); // of the same length
-    for (std::size_t at = result.text.find(u'\f'); at != std::u16string::npos;
-         at = result.text.find(u'\f', at + 1))
-        legal[at] = u'\f';
+    for (std::size_t i = 0; i < legal.size(); ++i) {
+        const char16_t unit = result.text[i];
+        if (unit == u'\f')
+            legal[i] = unit;
+        else if (legal[i] != unit)
+            report.add(LossSeverity::Lost, LossCode::Encoding,
+                       isControl(unit) ? u"control characters" : noCharacter);
+    }
     result.text = std::move(legal);
     return result;
 }
