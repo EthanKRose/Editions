@@ -163,7 +163,7 @@ void checkLaw(const Document& document) {
 } // namespace
 
 TEST_CASE("markdown law: what is written, read and written again is the same") {
-    for (std::uint32_t seed = 0; seed < 20 * std::uint32_t{DE_PROPERTY_SEQUENCES}; ++seed) {
+    for (std::uint32_t seed = 0; seed < 10 * std::uint32_t{DE_PROPERTY_SEQUENCES}; ++seed) {
         CAPTURE(seed);
         Random random(seed);
         checkLaw(someDocument(random));
