@@ -3,6 +3,7 @@
 #include "app/message_bar.h"
 #include "app/paper.h"
 #include "app/system_files.h"
+#include "io/docx/opc_package.h"
 #include "support/docx_file.h"
 #include "support/pdf.h"
 #include "support/pictures.h"
@@ -521,6 +522,58 @@ private slots:
         QTRY_COMPARE(it.content(), QByteArray("TEST\nXYZone two three"));
         QVERIFY(waitForSave(*it.window));
         QVERIFY(QDir(it.files.path("own")).isEmpty());
+    }
+
+    void pageNumbersAreSavedAsThePagesHaveThem() {
+        const auto field = [](const std::string& code) {
+            return "<w:fldSimple w:instr=\"" + code + "\"><w:r><w:t>9</w:t></w:r></w:fldSimple>";
+        };
+        const std::string contents =
+            "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>TOC "
+            "\\o</w:instrText></w:r>"
+            "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:hyperlink w:anchor=\"there\">" +
+            field("PAGEREF there") + "</w:hyperlink><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>";
+        const std::string file =
+            docx(contents + "<w:p>" + field("PAGEREF there") + field("NUMPAGES") + field("PAGE") +
+                 "</w:p><w:p><w:r><w:br w:type=\"page\"/></w:r></w:p><w:p><w:bookmarkStart w:id=\"1\" "
+                 "w:name=\"there\"/><w:r><w:t>x</w:t></w:r><w:bookmarkEnd w:id=\"1\"/></w:p>");
+        for (const bool isFinished : {true, false}) {
+            const FakeFiles files;
+            FileTools tools;
+            tools.ownFolder = files.path("own");
+            tools.recoveryFolder = files.path("recovery");
+            LayoutTools layout = fakeTools();
+            if (!isFinished) // only what is laid out at once, with the numbers from the file
+                layout.workerDelay = std::chrono::hours{1};
+            MainWindow window(newDocument(), layout, tools);
+            QVERIFY(isReady(window));
+            window.open(files.put("a.docx", QByteArray::fromStdString(file)), true);
+            QVERIFY(waitForAnother(window));
+            MainWindow& opened = *newest(window);
+            if (isFinished)
+                QTRY_VERIFY(opened.session().layout().isSettled());
+            const Document unsaved = opened.session().editor().document();
+            use(opened, "save");
+            QVERIFY(waitForSave(opened));
+            QCOMPARE(opened.statusBar()->currentMessage(), QString("“a.docx” was saved."));
+            QCOMPARE(opened.session().layout().isSettled(), isFinished);
+            QVERIFY(opened.session().editor().document().stories == unsaved.stories);
+
+            const Bytes saved = bytesOf(files.contentOf("a.docx"));
+            MemorySource source(saved);
+            const auto package = OpcPackage::read(source, {});
+            QVERIFY2(package.ok(), package.ok() ? "" : package.error().message.c_str());
+            const auto bytes = OpcPackage::bytesOf(*package.value().mainPart());
+            QVERIFY(bytes.ok());
+            QString numbers;
+            const QString xml = QString::fromUtf8(reinterpret_cast<const char*>(bytes.value().data()),
+                                                  static_cast<qsizetype>(bytes.value().size()));
+            for (const QRegularExpressionMatch& each :
+                 QRegularExpression(QStringLiteral("<w:t>(\\d)</w:t>")).globalMatch(xml))
+                numbers += each.captured(1);
+            QCOMPARE(numbers, QString(isFinished ? "2221" : "9999"));
+            closeOthers(&window);
+        }
     }
 
     void editsDuringASaveAreUnsaved() {

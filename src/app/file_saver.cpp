@@ -200,6 +200,10 @@ void FileSaver::begin(Kind kind, const QString& target) {
         task->state = snapshot.state;
         Q_EMIT snapshotTaken();
         task->context = contextFor(target);
+        // Nobody waits for the layout. Until it is done, the numbers in the file stay.
+        if (const LayoutController& layout = session_.layout();
+            layout.isSettled() && layout.state().document == snapshot.document)
+            task->context.pageValues = layout.state().derived.pageValues;
         task->write = [document = snapshot.document, write = tools_.write,
                        context = task->context](ByteSink& sink, const CancelToken& cancel) {
             ExportContext now = context;

@@ -434,8 +434,12 @@ void StoryWriter::writeCode(const FieldSpec& spec, const Run& run) {
 
 void StoryWriter::writeField(const Content& content, const Run& run, const Field& field, std::uint32_t at) {
     // What it shows now, where that is another text than in the file.
-    const FieldValue* const value =
-        content.block == BlockId{} ? nullptr : document_.context.fields.find(content.block, at);
+    const FieldValue* value = nullptr;
+    if (content.block != BlockId{}) {
+        const auto& pages = document_.context.pageValues;
+        const auto ofPage = pages.find({content.block, at});
+        value = ofPage != pages.end() ? &ofPage->second : document_.context.fields.find(content.block, at);
+    }
     InlineSlice shown;
     const bool isOther = value != nullptr && !value->missingTarget && value->text != field.cached.text;
     if (isOther && !value->text.empty()) {

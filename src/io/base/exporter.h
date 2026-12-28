@@ -9,7 +9,10 @@
 #include "io/base/loss_report.h"
 #include "io/base/text_form.h"
 
+#include <cstdint>
+#include <map>
 #include <string>
+#include <utility>
 
 namespace de {
 
@@ -24,6 +27,9 @@ struct ExportContext {
     // For whoever chooses the exporter, and how the text file was that this one follows.
     FileFormat format = FileFormat::Docx;
     TextForm form = {};
+    // Of the fields that show pages, by paragraph and offset, if the layout of this version is finished. For
+    // .docx. A field without a value here keeps its saved result.
+    std::map<std::pair<BlockId, std::uint32_t>, FieldValue> pageValues = {};
 };
 
 // Writes one format to a sink, never to the file of the user. Runs on a worker.
