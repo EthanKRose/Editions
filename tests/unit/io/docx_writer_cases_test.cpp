@@ -274,7 +274,9 @@ TEST_CASE("docx writer: a move of whole paragraphs ends behind the last of them"
         CHECK(xml.find("<w:" + kind + "RangeStart ", start + 1) == std::string::npos); // one for all
         CHECK(start < xml.find("one", start));
         CHECK(xml.find("two", start) < end);
-        CHECK(xml.find("</w:p>", xml.find("two", start)) < end);
+        const std::size_t behind = xml.find("</w:p>", xml.find("two", start));
+        CHECK(behind < end);
+        CHECK(end < xml.find("<w:p>", behind)); // not in the next paragraph
         CHECK(end < xml.find("stays", start));
     }
     CHECK(differenceOf(canonical(read(write(opened).file).document), canonical(opened)) == "");
