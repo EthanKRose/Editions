@@ -150,15 +150,18 @@ bool hasOwnLook(const Paragraph& paragraph, std::uint32_t offset, const Ref<Link
 // there: a caret strictly, a selection also if it is all that is in the control.
 bool isInControl(const Document& document, BlockId paragraph, std::uint32_t from, std::uint32_t to);
 
+// The same without the font of a sign, for other text.
+Ref<RunProps> withoutSymbolFont(const Ref<RunProps>& props);
+
 // How text looks that is put in the place of [from, to) (SPEC 5.5): like the character before it, else like
 // the one after it, else like the paragraph's mark. In a link only strictly inside it, and never tracked.
 // Field markers do not count at all. Links and note references before it are passed over; if nothing else is
 // there, it has no formatting of its own. With `overDeleted`, deleted text beside the place does not count
-// either. The end of the run is not set.
+// either. It never gets the font of a sign (RunProps::symbolFont). The end of the run is not set.
 Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, bool overDeleted = false);
 
 // How the first selected character looks that is in no link and neither a note reference nor a field marker,
-// or null if there is none. With `overDeleted`, deleted characters do not count.
+// or null if there is none. With `overDeleted`, deleted characters do not count. Without the font of a sign.
 Ref<RunProps> firstLook(const Document& document, const Range& range, bool overDeleted);
 
 // What a paragraph becomes when the next one is joined to it (SPEC 5.5): the properties of the first one that

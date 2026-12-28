@@ -1,3 +1,4 @@
+#include "core/text/legal_text.h"
 #include "io/docx/comments_reader.h"
 #include "io/docx/drawing_reader.h"
 #include "io/docx/field_code.h"
@@ -9,6 +10,7 @@
 #include "io/docx/word_names.h"
 
 #include <algorithm>
+#include <charconv>
 #include <memory>
 #include <string>
 #include <utility>
@@ -39,6 +41,17 @@ char16_t characterOf(const XmlElement& element) {
            : name == "noBreakHyphen" ? u'\u2011'
            : name == "softHyphen"    ? u'\u00AD'
                                      : u'\0';
+}
+
+// The character that a w:sym names, or 0 if it is none that text can have.
+char16_t signOf(std::string_view code) {
+    unsigned value = 0;
+    const char* const end = code.data() + code.size();
+    const auto [stop, problem] = std::from_chars(code.data(), end, value, 16);
+    const auto sign = static_cast<char16_t>(value);
+    const bool isSign = !code.empty() && code.size() <= 4 && problem == std::errc() && stop == end &&
+                        value >= 0x20 && legalText({&sign, 1}).front() == sign;
+    return isSign ? sign : u'\0';
 }
 
 } // namespace
@@ -202,6 +215,8 @@ void StoryReader::readRun(const XmlElement& element) {
             content_.add(std::u16string_view(&character, 1), look, document_);
         } else if (child.is(wordUri, "br")) {
             readBreak(child, look);
+        } else if (child.is(wordUri, "sym") && readSign(child, look)) {
+            continue;
         } else if (const Ref<Image> image =
                        child.is(wordUri, "drawing") ? readPicture(child, part_) : nullptr) {
             content_.add(image, look, document_);
@@ -209,6 +224,35 @@ void StoryReader::readRun(const XmlElement& element) {
             addOpaque(child, look, true);
         }
     }
+}
+
+bool StoryReader::readSign(const XmlElement& element, const Run& look) {
+    const char16_t sign = signOf(element.attribute(wordUri, "char").value_or(""));
+    const std::u16string font = legalUtf16(element.attribute(wordUri, "font").value_or(""));
+    if (sign == 0 || font.empty())
+        return false;
+    reportLeaf(element, document_, {"font", "char"});
+    const auto inFont = [&](const Ref<RunProps>& props) {
+        Ref<RunProps>& known = part_.signs[{props, font}];
+        if (!known) {
+            document_.countKept(4 * font.size());
+            RunProps result = *props;
+            result.symbolFont = font;
+            known = std::make_shared<const RunProps>(std::move(result));
+        }
+        return known;
+    };
+    Run own = look;
+    own.props = inFont(look.props);
+    if (look.marks && look.marks->formatted) { // the font belongs to the old look, too
+        RevisionMarks marks = *look.marks;
+        PropsChange<RunProps> change = *marks.formatted;
+        change.old = inFont(change.old);
+        marks.formatted = std::make_shared<const PropsChange<RunProps>>(std::move(change));
+        own.marks = std::make_shared<const RevisionMarks>(std::move(marks));
+    }
+    content_.add(std::u16string_view(&sign, 1), own, document_);
+    return true;
 }
 
 bool StoryReader::readMention(const XmlElement& element, const Run& look) {

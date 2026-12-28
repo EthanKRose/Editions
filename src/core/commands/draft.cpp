@@ -232,6 +232,14 @@ bool isInControl(const Document& document, BlockId paragraph, std::uint32_t from
     });
 }
 
+Ref<RunProps> withoutSymbolFont(const Ref<RunProps>& props) {
+    if (!props || !props->symbolFont)
+        return props;
+    RunProps result = *props;
+    result.symbolFont.reset();
+    return std::make_shared<const RunProps>(std::move(result));
+}
+
 Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, bool overDeleted) {
     const auto length = static_cast<std::uint32_t>(paragraph.text.size());
     const auto isPassed = [&paragraph, overDeleted](std::uint32_t offset) {
@@ -252,12 +260,12 @@ Run newRunAt(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to, b
     while (to < length && isMarker(to))
         ++to;
     if (from == 0) {
-        result.props = to < length ? runAt(paragraph, to).props : paragraph.mark.props;
+        result.props = to < length ? withoutSymbolFont(runAt(paragraph, to).props) : paragraph.mark.props;
         return result;
     }
     while (from > 0 && (isMarker(from - 1) || hasOwnLook(paragraph, from - 1, result.link)))
         --from;
-    result.props = from > 0 ? runAt(paragraph, from - 1).props : emptyOf<RunProps>();
+    result.props = from > 0 ? withoutSymbolFont(runAt(paragraph, from - 1).props) : emptyOf<RunProps>();
     return result;
 }
 

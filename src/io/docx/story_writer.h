@@ -67,6 +67,7 @@ private:
     void writePiece(const Content& content, const Run& run, std::uint32_t from, std::uint32_t to,
                     std::size_t object);
     void writeText(std::u16string_view text);
+    void writeSigns(std::u16string_view text, const std::u16string& font); // as w:sym
     void writeObject(const Content& content, const Run& run, const InlineObject& object, std::uint32_t at);
     void writeField(const Content& content, const Run& run, const Field& field, std::uint32_t at);
     void writeCode(const FieldSpec& spec, const Run& run);

@@ -113,7 +113,8 @@ enum class VerticalPosition : std::uint8_t { Baseline, Superscript, Subscript };
 struct RunProps {
     std::optional<StyleId> style; // character style
     std::optional<std::u16string> fontAscii, fontHighAnsi, fontEastAsia, fontComplex;
-    std::optional<Emu> size, sizeComplex; // the "complex" fields are for right-to-left and Indic scripts
+    std::optional<std::u16string> symbolFont; // of signs whose codes mean something in this font only
+    std::optional<Emu> size, sizeComplex;     // the "complex" fields are for right-to-left and Indic scripts
     std::optional<bool> bold, boldComplex, italic, italicComplex;
     std::optional<bool> caps, smallCaps, strike, doubleStrike, hidden;
     std::optional<Underline> underline;

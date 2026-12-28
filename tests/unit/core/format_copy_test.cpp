@@ -198,6 +198,41 @@ TEST_CASE("the language, the direction and unknown properties of text are not co
     CHECK_FALSE(at(editor, 2).runs[1].props->color.has_value());
 }
 
+TEST_CASE("the font of a sign stays with the sign, whatever is done around it") {
+    Document document = styled();
+    RunProps sign;
+    sign.symbolFont = u"Wingdings";
+    sign.size = fromPoints(20);
+    Paragraph line = p({r(u"\uF0FC", sign), r(u" end")});
+    line.id = {4};
+    document = withBody(document, blocks(line));
+    Editor editor(document);
+    const auto fontAt = [&](std::size_t run) { return at(editor, 0).runs.at(run).props->symbolFont; };
+
+    select(editor, {{4}, 0}, {{4}, 1});
+    const CopiedFormat copied = copyFormat(editor.context());
+    REQUIRE(editor.run(clearFormat(editor.context())).ok());
+    CHECK(fontAt(0) == u"Wingdings");
+    CHECK_FALSE(at(editor, 0).runs[0].props->size.has_value());
+    REQUIRE(editor.undo());
+    select(editor, {{4}, 2}, {{4}, 5});
+    REQUIRE(editor.run(pasteFormat(editor.context(), copied)).ok());
+    CHECK(at(editor, 0).runs.back().props->size == fromPoints(20));
+    CHECK_FALSE(at(editor, 0).runs.back().props->symbolFont.has_value());
+    REQUIRE(editor.undo());
+
+    // Text that is typed behind it, in front of it or in its place is ordinary text of its size.
+    for (const auto& [from, to] : {std::pair{0U, 0U}, std::pair{1U, 1U}, std::pair{0U, 1U}}) {
+        CAPTURE(from, to);
+        select(editor, {{4}, from}, {{4}, to});
+        REQUIRE(editor.run(insertText(editor.context(), u"x")).ok());
+        const std::size_t typed = from == 1 ? 1 : 0;
+        CHECK_FALSE(fontAt(typed).has_value());
+        CHECK(at(editor, 0).runs[typed].props->size == fromPoints(20));
+        REQUIRE(editor.undo());
+    }
+}
+
 TEST_CASE("at a caret, a copied format is for what is typed next") {
     Editor editor(styled());
     select(editor, {{3}, 6}, {{3}, 6});

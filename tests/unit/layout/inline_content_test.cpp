@@ -165,6 +165,11 @@ TEST_CASE("each script gets its own font, and marks and joiners that of the text
     CHECK(fonts(u"\U0001F469\u200D\U0001F467") == u"HHHHH");
     CHECK(fonts(u"\u6F22\t\u0301") == u"EAA");
 
+    RunProps sign = props;
+    sign.symbolFont = u"S";
+    for (const auto* text : {u"\uF0FC", u"\u6F22", u"a"})
+        CHECK(shown({r(text, sign)}).spans.at(0).font.family == u"S");
+
     const InlineContent content = shown({r(u"\u6F22\u05E9", props)});
     REQUIRE(ends(content) == Ends{1, 2});
     CHECK(content.spans[0].font == FontRequest{u"E", fromPoints(10), 700, false, 100, false});

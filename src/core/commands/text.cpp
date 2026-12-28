@@ -193,7 +193,7 @@ Ref<RunProps> firstLook(const Document& document, const Range& range, bool overD
                                                          : static_cast<std::uint32_t>(paragraph->text.size());
         for (std::uint32_t i = start; i < end; ++i)
             if (isVisible(*paragraph, i, overDeleted) && !hasOwnLook(*paragraph, i, nullptr))
-                return runAt(*paragraph, i).props;
+                return withoutSymbolFont(runAt(*paragraph, i).props);
     }
     return nullptr;
 }

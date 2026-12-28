@@ -301,7 +301,15 @@ void StoryWriter::writePiece(const Content& content, const Run& run, std::uint32
             const std::size_t size = std::min(rest.find(objectCharacter), rest.size());
             if (!isRunOpen_)
                 openRun(run);
-            writeText(rest.substr(0, size));
+            const std::u16string_view text = rest.substr(0, size);
+            // Nothing puts others into such a run. They would be no signs.
+            const bool isOfSigns = run.props->symbolFont && std::ranges::none_of(text, [](char16_t c) {
+                                       return c < 0x20 || (c >= 0xD800 && c <= 0xDFFF);
+                                   });
+            if (isOfSigns)
+                writeSigns(text, *run.props->symbolFont);
+            else
+                writeText(text);
             rest.remove_prefix(size);
             continue;
         }
@@ -354,6 +362,19 @@ void StoryWriter::writeText(std::u16string_view text) {
             out_.end();
         }
         text.remove_prefix(std::max<std::size_t>(size, 1));
+    }
+}
+
+void StoryWriter::writeSigns(std::u16string_view text, const std::u16string& font) {
+    constexpr std::string_view digits = "0123456789ABCDEF";
+    for (const char16_t sign : text) {
+        std::string code;
+        for (int shift = 12; shift >= 0; shift -= 4)
+            code += digits[(static_cast<unsigned>(sign) >> static_cast<unsigned>(shift)) & 15U];
+        out_.start("w:sym");
+        out_.attribute("w:font", font);
+        out_.attribute("w:char", std::string_view(code));
+        out_.end();
     }
 }
 

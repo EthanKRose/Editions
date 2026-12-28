@@ -348,7 +348,7 @@ private:
                 held = ref(OpaqueInline{xmlOf("<w:fldChar w:fldCharType=\"" + type + "\"/>"), (*marker)->role,
                                         (*marker)->pair});
             } else if (marker) {
-                held = ref(OpaqueInline{xmlOf("<w:sym w:font=\"Symbol\" w:char=\"F0B7\"/>"), {}, {}});
+                held = ref(OpaqueInline{xmlOf("<w:ptab w:relativeTo=\"margin\"/>"), {}, {}});
             } else if (const auto* old = std::get_if<Ref<Field>>(&held)) {
                 Field field = **old;
                 field.props = runs[run].props;

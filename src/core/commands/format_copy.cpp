@@ -25,6 +25,7 @@ RunProps withOwn(RunProps now, const RunProps& own) {
     now.languageComplex = own.languageComplex;
     now.rightToLeft = own.rightToLeft;
     now.noSpellCheck = own.noSpellCheck;
+    now.symbolFont = own.symbolFont;
     now.unknown = own.unknown;
     return now;
 }

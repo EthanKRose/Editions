@@ -84,6 +84,7 @@ private:
     void readRun(const XmlElement& element);
     // What can be in a run and has a place in the model only in some stories. False: it is kept.
     bool readMention(const XmlElement& element, const Run& look);
+    bool readSign(const XmlElement& element, const Run& look); // w:sym. False: it names no character
     void readBreak(const XmlElement& element, const Run& look);
     void addOpaque(const XmlElement& element, const Run& look, bool isInRun);
     Run lookOf(const RunLook& own) const; // of a run here: with the changes and the link that it is in

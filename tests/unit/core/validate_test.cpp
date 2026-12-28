@@ -314,8 +314,8 @@ TEST_CASE("rule 2: style and font names are legal text") {
     d.styles = ref(sheet);
     CHECK(broken(d) == Rules{2});
 
-    for (const auto font :
-         {&RunProps::fontAscii, &RunProps::fontHighAnsi, &RunProps::fontEastAsia, &RunProps::fontComplex}) {
+    for (const auto font : {&RunProps::fontAscii, &RunProps::fontHighAnsi, &RunProps::fontEastAsia,
+                            &RunProps::fontComplex, &RunProps::symbolFont}) {
         const auto props = ref(only(font, bad));
         CHECK(broken(doc(p({r(u"a", *props)}))) == Rules{2});
         style = {};

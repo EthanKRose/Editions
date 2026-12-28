@@ -12,12 +12,12 @@ namespace {
 
 // The bindings name all members, so a new one that is not listed here does not compile.
 template <class P> auto runMembers(P& v) {
-    auto& [style, fontAscii, fontHighAnsi, fontEastAsia, fontComplex, size, sizeComplex, bold, boldComplex,
-           italic, italicComplex, caps, smallCaps, strike, doubleStrike, hidden, underline, color, highlight,
-           shading, verticalPosition, raise, letterSpacing, kerningFrom, scalePercent, rightToLeft, language,
-           languageEastAsia, languageComplex, noSpellCheck, unknown] = v;
-    return std::tie(style, fontAscii, fontHighAnsi, fontEastAsia, fontComplex, size, sizeComplex, bold,
-                    boldComplex, italic, italicComplex, caps, smallCaps, strike, doubleStrike, hidden,
+    auto& [style, fontAscii, fontHighAnsi, fontEastAsia, fontComplex, symbolFont, size, sizeComplex, bold,
+           boldComplex, italic, italicComplex, caps, smallCaps, strike, doubleStrike, hidden, underline,
+           color, highlight, shading, verticalPosition, raise, letterSpacing, kerningFrom, scalePercent,
+           rightToLeft, language, languageEastAsia, languageComplex, noSpellCheck, unknown] = v;
+    return std::tie(style, fontAscii, fontHighAnsi, fontEastAsia, fontComplex, symbolFont, size, sizeComplex,
+                    bold, boldComplex, italic, italicComplex, caps, smallCaps, strike, doubleStrike, hidden,
                     underline, color, highlight, shading, verticalPosition, raise, letterSpacing, kerningFrom,
                     scalePercent, rightToLeft, language, languageEastAsia, languageComplex, noSpellCheck);
 }

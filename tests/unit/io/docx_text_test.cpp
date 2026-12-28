@@ -1,4 +1,5 @@
 #include "support/docx.h"
+#include "support/docx_out.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -101,4 +102,62 @@ TEST_CASE("docx: a main part that is no document is refused") {
 TEST_CASE("docx: a template says that it is one") {
     const std::string type = std::string(wordTypes) + "template.main+xml";
     CHECK(read(zipOf(entriesOf(rootOf("document", "<w:body><w:p/></w:body>"), {}, {}, type))).isTemplate);
+}
+
+TEST_CASE("docx: a sign of the Symbol dialog is a character in its own font, and is saved as it was") {
+    const std::string sign = "<w:sym w:font=\"Wingdings\" w:char=\"F0FC\"/>";
+    const std::string look = "<w:rPr><w:rFonts w:ascii=\"Arial\"/><w:sz w:val=\"28\"/></w:rPr>";
+    const std::string both = "<w:r>" + look + "<w:t>a</w:t>" + sign + sign + "<w:t>b\uF0FC</w:t></w:r>";
+    const ImportResult result =
+        read(docx("<w:p>" + both + "<w:r><w:sym w:font=\"Symbol\" w:char=\"00B7\"/></w:r></w:p>"));
+    CHECK(linesOf(result.report) == Lines{});
+    const Paragraph& line = paragraphAt(result, 0);
+    CHECK(line.text == u"a\uF0FC\uF0FCb\uF0FC\u00B7");
+    REQUIRE(line.runs.size() == 4);
+    CHECK(line.runs[0].props->symbolFont == std::nullopt);
+    CHECK(line.runs[1].props->symbolFont == u"Wingdings");
+    CHECK(line.runs[1].props->fontAscii == u"Arial");
+    CHECK(line.runs[1].props->size == line.runs[0].props->size);
+    CHECK(line.runs[2].props == line.runs[0].props); // a character that is not one of these stays what it is
+    CHECK(line.runs[3].props->symbolFont == u"Symbol");
+
+    const Written written = write(result.document);
+    const std::string xml = partOf(written.file, "word/document.xml");
+    CHECK(xml.find("<w:r>" + look + sign + sign + "</w:r>") != std::string::npos);
+    CHECK(xml.find("<w:t>b\uF0FC</w:t>") != std::string::npos);
+    CHECK(xml.find("<w:sym w:font=\"Symbol\" w:char=\"00B7\"/>") != std::string::npos);
+    CHECK(verified(result.document, written.file) == "");
+    CHECK(paragraphAt(read(written.file), 0) == line);
+}
+
+TEST_CASE("docx: a sign that names no character or font is kept as it is") {
+    for (const std::string inside :
+         {"w:font=\"Wingdings\"", "w:char=\"F0FC\"", "w:font=\"\" w:char=\"F0FC\"",
+          "w:font=\"Wingdings\" w:char=\"\"", "w:font=\"Wingdings\" w:char=\"F0FCx\"",
+          "w:font=\"Wingdings\" w:char=\"1F0FC\"", "w:font=\"Wingdings\" w:char=\"-1\"",
+          "w:font=\"Wingdings\" w:char=\"0009\"", "w:font=\"Wingdings\" w:char=\"0000\"",
+          "w:font=\"Wingdings\" w:char=\"D800\"", "w:font=\"Wingdings\" w:char=\"FFFC\"",
+          "w:font=\"Wingdings\" w:char=\"FFFF\""}) {
+        CAPTURE(inside);
+        const std::string sign = "<w:sym " + inside + "/>";
+        const ImportResult result = read(docx("<w:p><w:r>" + sign + "</w:r></w:p>"));
+        CHECK(linesOf(result.report) == Lines{"Preserved UnknownElement w:sym"});
+        CHECK(partOf(write(result.document).file, "word/document.xml").find(sign) != std::string::npos);
+    }
+    const ImportResult result =
+        read(docx("<w:p><w:r><w:sym w:font=\"Wingdings\" w:char=\"F0FC\" x:a=\"1\"/></w:r></w:p>"));
+    CHECK(linesOf(result.report) == Lines{"Lost UnknownElement w:sym x:a"});
+}
+
+TEST_CASE("docx: deleted signs, and signs whose look was changed, stay signs") {
+    const std::string by = " w:id=\"1\" w:author=\"A\"";
+    const std::string sign = "<w:sym w:font=\"Wingdings\" w:char=\"F0FC\"/>";
+    const ImportResult result =
+        read(docx("<w:p><w:del" + by + "><w:r>" + sign + "</w:r></w:del><w:r><w:rPr><w:b/><w:rPrChange" + by +
+                  "><w:rPr/></w:rPrChange></w:rPr>" + sign + "</w:r></w:p>"));
+    const Paragraph& line = paragraphAt(result, 0);
+    REQUIRE(line.runs.size() == 2);
+    CHECK(line.runs[1].marks->formatted->old->symbolFont == u"Wingdings"); // so that a rejection keeps it
+    const std::string file = write(result.document).file;
+    CHECK(paragraphAt(read(file), 0) == line);
 }

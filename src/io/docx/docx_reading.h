@@ -127,6 +127,8 @@ struct PartReading {
     // without a report, which would be missing the second time.
     std::unordered_map<std::string, RunLook> runs;
     std::unordered_map<std::string, ParagraphLook> paragraphs;
+    // The look of signs, by that of their run and their font.
+    std::map<std::pair<Ref<RunProps>, std::u16string>, Ref<RunProps>> signs;
 
     const Relationship* find(std::string_view id) const; // null if there is none
     // The part that an internal relationship leads to. Null if there is none.

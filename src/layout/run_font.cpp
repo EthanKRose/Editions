@@ -75,6 +75,8 @@ StyledSpan spanFor(const RunProps& run, FontSlot slot, bool isSmall) {
                                  : isEastAsian                ? run.fontEastAsia
                                  : slot == FontSlot::HighAnsi ? run.fontHighAnsi
                                                               : run.fontAscii);
+    if (run.symbolFont)
+        result.font.family = *run.symbolFont;
     result.font.size = valueOf(isComplex ? run.sizeComplex : run.size);
     const Emu kerningFrom = valueOf(run.kerningFrom); // 0 is never
     result.font.kerning = kerningFrom > 0 && result.font.size >= kerningFrom;

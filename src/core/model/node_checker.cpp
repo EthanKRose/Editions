@@ -263,7 +263,8 @@ void NodeChecker::checkMarks(const Ref<RevisionMarks>& marks, BlockId block) {
 }
 
 void NodeChecker::checkFonts(const RunProps& props, BlockId block) {
-    for (const auto* font : {&props.fontAscii, &props.fontHighAnsi, &props.fontEastAsia, &props.fontComplex})
+    for (const auto* font :
+         {&props.fontAscii, &props.fontHighAnsi, &props.fontEastAsia, &props.fontComplex, &props.symbolFont})
         if (*font)
             checkLegal(**font, block, "a font's name");
 }
