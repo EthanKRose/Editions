@@ -29,8 +29,8 @@ struct ShownPiece {
 // fields are the text they show, and hidden text is not there. Counts what is lost by that, and what else
 // the writer tells it. For one thread.
 //
-// For a format that has formatting, hidden text and breaks of columns are pieces as well, and the page and the
-// looks of the styles do not count as lost.
+// For a format that has formatting, hidden text and breaks of columns are pieces as well, and the page and
+// the looks of the styles do not count as lost.
 enum class ShownFor : std::uint8_t { Text, Formatting };
 class ShownDocument {
 public:
