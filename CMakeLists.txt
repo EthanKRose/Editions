@@ -32,8 +32,11 @@ target_link_libraries(editions PRIVATE de_app Qt6::Widgets)
 de_set_warnings(editions)
 if(APPLE)
     set_target_properties(editions PROPERTIES OUTPUT_NAME Editions MACOSX_BUNDLE_BUNDLE_NAME Editions
-        MACOSX_BUNDLE_GUI_IDENTIFIER io.github.ethankrose.editions)  # never change: macOS keys user data on it
+        MACOSX_BUNDLE_GUI_IDENTIFIER io.github.ethankrose.editions  # never change: macOS keys user data on it
+        MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION} MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+        MACOSX_BUNDLE_INFO_PLIST ${PROJECT_SOURCE_DIR}/packaging/Info.plist.in)
 endif()
+add_subdirectory(packaging)
 
 if(BUILD_TESTING)
     add_executable(de_core_tests

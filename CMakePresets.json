@@ -203,6 +203,13 @@
       }
     }
   ],
+  "packagePresets": [
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "packageDirectory": "${sourceDir}/build/package"
+    }
+  ],
   "workflowPresets": [
     {
       "name": "debug",
@@ -286,6 +293,23 @@
         {
           "type": "test",
           "name": "fuzz"
+        }
+      ]
+    },
+    {
+      "name": "package",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "release"
+        },
+        {
+          "type": "build",
+          "name": "release"
+        },
+        {
+          "type": "package",
+          "name": "release"
         }
       ]
     }

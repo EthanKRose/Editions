@@ -8,9 +8,31 @@ A cross-platform desktop word processor in C++20 and Qt 6 Widgets, with its own 
 ## Status
 
 Early development. You can write on real pages with fonts, colours, styles, lists, borders, pictures, tables,
-headers, footers, page numbers and page setup, find and replace text, copy, paste, undo and zoom. **It cannot open or save documents yet:** what you write is lost when you quit.
+headers, footers, page numbers and page setup, find and replace text, copy, paste, undo and zoom. It opens
+and saves `.docx` files, exports PDF and prints. Its files are not yet tested with Word itself, so keep a copy of
+what matters.
 
 The design is in [docs/SPEC.md](docs/SPEC.md) and the milestones are in [docs/PLAN.md](docs/PLAN.md).
+
+## Install
+
+There is no release yet. Each [run of the checks](https://github.com/EthanKRose/Editions/actions/workflows/ci.yml)
+that has passed holds the packages at the bottom of its page, for two weeks; to download them, sign in to GitHub.
+Unpack the ZIP file first.
+
+The packages are not signed, because the certificates cost money. So your system cannot tell who made them, and warns
+you. Go on only if you have the file from this page.
+
+| System | Install | What it will say, and what to do |
+|---|---|---|
+| macOS 14.4 or later, Apple silicon | Open the `.dmg` file and drag Editions to Applications | "Editions" Not Opened, as Apple could not verify it. Click Done, open System Settings, Privacy & Security, scroll down and click Open Anyway. Only the first time |
+| Windows 10 or 11, 64 bits | Open the `.exe` file. It installs for you alone and needs no administrator | "Windows protected your PC". Click More info, then Run anyway. If Smart App Control is on, Windows 11 blocks the file and offers no way around |
+| Ubuntu 24.04 or later, Debian 13 or later, 64 bits (x86) | `sudo apt install ./Editions-*.deb` in the folder of the file | Nothing in the terminal; a software center may call it potentially unsafe |
+
+Editions then appears in "Open with" for Word documents. Word, or what you had before, stays the program for a double
+click. Files with macros (`.docm`, `.dotm`) are offered too, but Editions does not open them yet and says so.
+
+On other systems, build it as below. Each package holds the licenses of all that is in it.
 
 ## Build
 
@@ -19,6 +41,7 @@ configure downloads utf8proc, and Catch2 for the tests.
 
 Each command below configures, builds and tests. Use `release` instead of `debug` for an optimised build.
 On macOS and Linux, the `asan` preset builds with AddressSanitizer and UndefinedBehaviorSanitizer.
+`cmake --workflow --preset package` makes the package for your own system in `build/package`.
 
 ### macOS
 

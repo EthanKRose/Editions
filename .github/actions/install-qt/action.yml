@@ -21,7 +21,7 @@ runs:
 
     - name: Look for Qt in the cache
       id: cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/Qt
         key: qt-6.12.1-${{ inputs.arch }}-qtbase
@@ -49,6 +49,14 @@ runs:
         python -m pip install --no-deps --no-build-isolation \
           git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
         python -m aqt install-qt $host desktop 6.12.1 "$ARCH" --outputdir "$RUNNER_TEMP/Qt" --archives $archives
+
+    # At once: a later step may fail, or move Qt away.
+    - name: Put Qt into the cache
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/Qt
+        key: ${{ steps.cache.outputs.cache-primary-key }}
 
     # On Windows, the tests need the bin folder on PATH to find the DLLs.
     - name: Point CMake at Qt

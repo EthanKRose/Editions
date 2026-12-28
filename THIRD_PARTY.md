@@ -3,6 +3,9 @@
 Fetched dependencies are pinned by version and SHA-256 in `cmake/Dependencies.cmake`; Qt is installed on the
 build machine, at least 6.8. Licenses were read from the source or headers of the version listed.
 
+Each package has the license texts in a folder `licenses`: in `Editions.app/Contents/Resources` on macOS, beside
+the program on Windows, in `/usr/lib/editions` on Linux. Those of fetched libraries go in by themselves.
+
 | Name | Version | License | Used for | Shipped in the app |
 |---|---|---|---|---|
 | [Catch2](https://github.com/catchorg/Catch2) | 3.16.1 | BSL-1.0 (`LICENSE.txt`) | Tests only | No |
@@ -10,7 +13,9 @@ build machine, at least 6.8. Licenses were read from the source or headers of th
 | [pugixml](https://github.com/zeux/pugixml) | 1.16 | MIT (`LICENSE.md`) | XML of `.docx` files | Yes, linked statically |
 | [miniz](https://github.com/richgel999/miniz) | 3.1.2 | MIT (`LICENSE`) | ZIP directory, deflate and CRC-32 of `.docx` files | Yes, linked statically |
 | [Unicode `GraphemeBreakTest.txt`](https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakTest.txt) | 18.0.0 | Unicode License V3 (`tests/fixtures/unicode/LICENSE.txt`) | Tests only, committed in the repository | No |
-| [Qt](https://www.qt.io) (Core, Gui, Widgets) | 6.12.1 | LGPL-3.0-only option, dynamically linked | User interface | Yes |
+| [Qt](https://www.qt.io) (Core, D-Bus, Gui, Print Support, Widgets, their plugins; on Linux also XcbQpa and WaylandClient) | 6.12.1 | LGPL-3.0-only option, dynamically linked | User interface | Yes |
+| [ICU](https://icu.unicode.org), as Qt's own installer brings it | 73.2 | Unicode license (`icu4c/LICENSE`) | Qt on Linux | On Linux only |
+| [Microsoft Visual C++ runtime](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution) (`msvcp140*.dll`, `vcruntime140*.dll`, `concrt140.dll`) | of the runner | Microsoft Software License Terms of Visual Studio, "Distributable Code" | What its compiler needs, also for Qt | On Windows only |
 | [Qt](https://www.qt.io) (Test) | 6.12.1 | LGPL-3.0-only option | Tests only | No |
 
 utf8proc is MIT "expat" (2009-2021, Steven G. Johnson and others, Public Software Group). Its
@@ -20,6 +25,12 @@ notices appear with copies and in the documentation: a released app must carry u
 pugixml (2006-2026, Arseny Kapoulkine) and miniz (2010-2014, Rich Geldreich and Tenacious Software LLC; 2013-2014,
 RAD Game Tools and Valve Software) ask that their copyright and permission notice appear in all copies: a released
 app must carry both files.
+
+Qt contains parts of others. Their notices, and the one that the LGPL asks for, are in `packaging/licenses/Qt.txt`,
+which `packaging/qt_licenses.py` writes from the source of Qt; run it for each new version. None is GPL-only.
+
+The Microsoft files are not open source. The terms of Visual Studio let whoever has a license for it, also the free
+Community edition, pass on the files of its folder `VC\Redist` unchanged with a program.
 
 The Catch2 source archive also holds a GPL-3.0 documentation script, `tools/scripts/updateDocumentToC.py`.
 It is not built, run, linked or shipped by this project.
@@ -52,14 +63,30 @@ SIL Open Font License 1.1, stated in each font's own name table and in the licen
 
 ## Used by CI only
 
-Nothing here is linked into or shipped with the app. Actions are pinned by commit in `.github/workflows/ci.yml`;
-the Python packages in `.github/lint-requirements.txt` are pinned with SHA-256.
+Nothing here is linked into or shipped with the app. Actions are pinned by commit in `.github`; the Python packages
+in `.github/lint-requirements.txt` and `.github/qt-requirements.txt` are pinned with SHA-256.
 
 | Name | Version | License |
 |---|---|---|
 | [actions/checkout](https://github.com/actions/checkout) | 7.0.1 | MIT |
-| [jurplel/install-qt-action](https://github.com/jurplel/install-qt-action) | 4.5.0 | MIT |
-| [actions/setup-python](https://github.com/actions/setup-python), run by install-qt-action | 6.3.0 | MIT |
+| [actions/cache](https://github.com/actions/cache) | 6.1.0 | MIT |
+| [actions/setup-python](https://github.com/actions/setup-python) | 7.1.0 | MIT |
+| [actions/upload-artifact](https://github.com/actions/upload-artifact) | 7.0.2 | MIT |
 | [ilammy/msvc-dev-cmd](https://github.com/ilammy/msvc-dev-cmd) | 1.13.0 | MIT |
-| [aqtinstall](https://github.com/miurahr/aqtinstall), run by install-qt-action | commit 4c759852 | MIT |
+| [aqtinstall](https://github.com/miurahr/aqtinstall) | commit 4c759852 | MIT |
+| What aqtinstall needs, in `.github/qt-requirements.txt` | see there | MIT, BSD, Apache-2.0, PSF, MPL-2.0; py7zr and four parts of it LGPL-2.1-or-later |
+| Ubuntu 24.04 as a Docker image, to try the package | digest 541f4bc6 | various |
 | [clang-format, clang-tidy](https://pypi.org/project/clang-tidy/) wheels | 23.1.8 | Apache-2.0 |
+
+## Used to make packages
+
+| Tool | Version | License | What of it is in the package |
+|---|---|---|---|
+| CPack of [CMake](https://cmake.org) | 3.31 (runner) | BSD-3-Clause | Nothing of its code |
+| `macdeployqt`, `windeployqt` of Qt | 6.12.1 | GPL-3.0-only with Qt-GPL-exception-1.0 | Nothing |
+| `hdiutil`, `codesign` | of macOS | Apple | Nothing |
+| [Inno Setup](https://jrsoftware.org/isinfo.php) | 6.7 (runner) | Inno Setup License | The program that installs, and the one that uninstalls. The license allows it for any purpose; its notices in them stay |
+| `dpkg-deb`, `dpkg-shlibdeps` | of Ubuntu 24.04 | GPL-2.0-or-later | Nothing |
+
+An AppImage would begin with the program of [type2-runtime](https://github.com/AppImage/type2-runtime), which has
+libfuse (LGPL-2.1) linked in statically and changed. We would then owe its source and a way to link it anew.
