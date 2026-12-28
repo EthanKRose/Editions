@@ -20,6 +20,8 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <exception>
+#include <new>
 #include <utility>
 #include <vector>
 
@@ -194,7 +196,14 @@ void FileSaver::begin(Kind kind, const QString& target) {
 
 void FileSaver::work(const std::function<void(Task&, const CancelToken&)>& step, void (FileSaver::*then)()) {
     job_.start(
-        [task = task_, step, cancel = stop_.get_token()](const std::stop_token&) { step(*task, cancel); },
+        [task = task_, step, cancel = stop_.get_token()](const std::stop_token&) {
+            try {
+                step(*task, cancel);
+            } catch (const std::bad_alloc&) { // no error says that the memory did not suffice
+            } catch (const std::exception& e) {
+                task->error = Error{ErrorCode::InvalidArgument, e.what(), {}};
+            }
+        },
         [this, then] { (this->*then)(); });
 }
 

@@ -710,7 +710,7 @@ The report comes from the real write, so it cannot disagree with it. The save se
 | Everything else (theme, fonts, custom XML, charts, embedded files, endnotes, glossary) | Copied byte for byte, with its relationships |
 | Digital signatures | Removed, because any change breaks them. Reported as `Lost` |
 
-Style IDs, numbering IDs, note IDs and comment IDs from the file are kept, and relationship IDs where the content stays in its part (8.4). New ones get unused values. `w:rsid*`, `w14:paraId`, `w14:textId`, `w:lastRenderedPageBreak`, `w:proofErr` and the `w:id` of changes and ranges are dropped without a report. The look of runs that show nothing, such as those with the code of a field or the mark of a note, is not reported. The `w14:paraId` of the last paragraph of a comment is kept in `docxParagraphId`. Drawing and content control IDs are renumbered when duplicated.
+Style IDs, numbering IDs, note IDs and comment IDs from the file are kept, and relationship IDs where the content stays in its part (8.4). New ones get unused values. `w:rsid*`, `w14:paraId`, `w14:textId`, `w:lastRenderedPageBreak`, `w:proofErr` and the `w:id` of changes and ranges are dropped without a report. The look of runs that show nothing, such as those with the code of a field or the mark of a comment, is not reported. The look of the number in a note is kept with the note (`Story::numberLook`; `hasNumber` is false if the file's note had none). A path with a drive letter or `\\` in front is written with `file:///`; its backslashes stay, a space becomes `%20` and `%` becomes `%25`; the model keeps the address as it was typed or read. Links for which the file has no room for another relationship are written as HYPERLINK fields. The `w14:paraId` of the last paragraph of a comment is kept in `docxParagraphId`. Drawing and content control IDs are renumbered when duplicated.
 
 Not opened, with a clear message: encrypted files and `.doc` (both start with the OLE signature), `.docm`, and Strict Open XML. **(P)** Macros are out of scope, and Strict uses other namespaces throughout, so opaque content would be mixed. Files with a DOCTYPE are rejected. Templates (`.dotx`) open.
 
@@ -798,7 +798,7 @@ A property that is kept but makes the document look different (`w:framePr`, page
 
 An opaque item is drawn as a grey box with its label and size when known, or its fallback picture when that is PNG or JPEG. It can be selected, copied within the document, and deleted, not edited.
 
-A content control bound to custom XML (`w:dataBinding`) is overwritten by Word from that XML when the file is opened. If the user changed its text, the exporter removes the binding and reports it as `Lost`, so the save dialog names it. It also removes the control's placeholder flag (`w:showingPlcHdr`).
+A content control bound to custom XML (`w:dataBinding` or `w15:dataBinding`) is overwritten by Word from that XML when the file is opened. If the user changed its text, the exporter removes the binding and reports it as `Lost`, so the save dialog names it. It also removes the control's placeholder flag (`w:showingPlcHdr`).
 
 **When the user is told:**
 
@@ -855,7 +855,7 @@ All are constants in one `Limits` struct (which contains core's `DocumentLimits`
 
 1. Take a save snapshot (5.3).
 2. Export it into **our own** temporary file in the app data folder.
-3. For docx, verify the temporary file: check the ZIP directory and every CRC; scan each XML part we wrote for characters and character references that XML 1.0 forbids; check that every `r:*` attribute in those parts resolves to a relationship of the expected type, except references that were broken on import; text inside fields is not compared, since a save updates it; run our importer. It must succeed with the same block count and text hash. **(P)** This costs about the time of an open, on the I/O worker, and catches writer bugs before they reach the user's file.
+3. For docx, verify the temporary file: check the ZIP directory and every CRC; scan each XML part we wrote for characters and character references that XML 1.0 forbids; check that every `r:*` attribute in those parts resolves to a relationship of the expected type, except references that were broken on import; text inside fields is not compared, since a save updates it; it also fails if something would be lost on opening the new file that was not lost on opening the original; run our importer. It must succeed with the same block count and text hash. **(P)** This costs about the time of an open, on the I/O worker, and catches writer bugs before they reach the user's file.
 4. If the report has a `Lost` item the user has not accepted for this document, ask: Save, Save a copy, Cancel.
 5. Stream the verified bytes into a `QSaveFile` for the target, with direct-write fallback off, and compare the hash of what was written with the verified one.
 6. If the target changed on disk since it was opened or last saved (size, time, then hash), ask before replacing it.
