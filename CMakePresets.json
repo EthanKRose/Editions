@@ -51,6 +51,21 @@
         "lhs": "${hostSystemName}",
         "rhs": "Windows"
       }
+    },
+    {
+      "name": "fuzz",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O1 -g",
+        "DE_SANITIZE": "ON",
+        "DE_FUZZ": "ON"
+      },
+      "condition": {
+        "type": "notEquals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
     }
   ],
   "buildPresets": [
@@ -83,6 +98,18 @@
         "toolbar_test",
         "de_layout_tests",
         "data_race"
+      ],
+      "condition": {
+        "type": "notEquals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz",
+      "targets": [
+        "fuzz"
       ],
       "condition": {
         "type": "notEquals",
@@ -142,6 +169,27 @@
       "filter": {
         "include": {
           "name": "^ui: layout: |^ui_find_bar$|^ui_files$|^ui_recovery$|^ui_toolbar$|^layout: two threads |^platform: store of |^sanitizer"
+        }
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 4
+      },
+      "condition": {
+        "type": "notEquals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "name": "^fuzz_"
         }
       },
       "execution": {
@@ -221,6 +269,23 @@
         {
           "type": "test",
           "name": "tsan"
+        }
+      ]
+    },
+    {
+      "name": "fuzz",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "fuzz"
+        },
+        {
+          "type": "build",
+          "name": "fuzz"
+        },
+        {
+          "type": "test",
+          "name": "fuzz"
         }
       ]
     }

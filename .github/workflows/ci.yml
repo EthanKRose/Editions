@@ -5,17 +5,24 @@ on:
     branches: [main, 'm[0-9]+-**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      long_fuzz:
+        description: Only fuzz, one hour for each target
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A push must not end an hour of fuzzing.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.long_fuzz || false }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: ${{ matrix.name }}
+    if: ${{ !inputs.long_fuzz }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -37,33 +44,14 @@ jobs:
         with:
           persist-credentials: false
 
-      # What Qt's official binaries load or compile against and a runner may lack: OpenGL headers
-      # (needed by find_package(Qt6Gui)), EGL, xkbcommon and fontconfig. Tests run offscreen, so the
-      # X11 plugin's libraries are not needed.
-      - name: Install system libraries for Qt
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgl1-mesa-dev libegl1 libxkbcommon0 libfontconfig1
-
       - name: Set up MSVC
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
 
-      # Also puts Qt's bin folder on PATH, which the tests need on Windows to find the DLLs.
       - name: Install Qt
-        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        uses: ./.github/actions/install-qt
         with:
-          version: 6.12.1
           arch: ${{ matrix.arch }}
-          # aqtinstall 3.3.0, the latest release, cannot find Qt 6.11 and later for Windows. This commit can.
-          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
-          install-deps: false
-          cache: true
-
-      - name: Point CMake at Qt
-        shell: bash
-        run: echo "CMAKE_PREFIX_PATH=$QT_ROOT_DIR" >> "$GITHUB_ENV"
 
       - name: Configure, build and test (${{ matrix.preset }})
         if: matrix.preset
@@ -96,3 +84,36 @@ jobs:
           clang-tidy --version
           cmake --preset debug
           cmake --build --preset debug --target format-check tidy
+
+  # Which targets there are is known to CMakeLists.txt alone.
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.long_fuzz && 330 || 30 }}
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Qt # which the targets do not use, but the configuration of the project does
+        uses: ./.github/actions/install-qt
+        with:
+          arch: linux_gcc_64
+
+      - name: Build the targets
+        run: |
+          cmake --preset fuzz -D DE_FUZZ_SECONDS=${{ inputs.long_fuzz && 3600 || 60 }}
+          cmake --build --preset fuzz
+
+      - name: Run each target
+        run: ctest --preset fuzz
+
+      - name: Keep the inputs that failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failures
+          path: build/fuzz/fuzz/failures
+          if-no-files-found: ignore

@@ -233,7 +233,19 @@ if(BUILD_TESTING)
     de_set_warnings(de_io_pdf_tests)
     catch_discover_tests(de_io_pdf_tests TEST_PREFIX "io: " PROPERTIES TIMEOUT 120)
 
+    # Each target is a test of the preset "fuzz" too, which runs it for a while on the seeds from the fixtures.
     if(DE_FUZZ)
+        set(DE_FUZZ_SECONDS 60 CACHE STRING "How long the preset fuzz runs each target")
+        math(EXPR fuzz_timeout "${DE_FUZZ_SECONDS} + 120")
+        set(fuzz_folder ${PROJECT_BINARY_DIR}/fuzz)
+        file(MAKE_DIRECTORY ${fuzz_folder}/failures)
+        add_executable(fuzz_seeds tests/fuzz/write_seeds.cpp tests/fuzz/seeds.cpp)
+        target_include_directories(fuzz_seeds PRIVATE tests)
+        target_link_libraries(fuzz_seeds PRIVATE de_io_docx)
+        de_set_warnings(fuzz_seeds)
+        add_test(NAME fuzz_seeds COMMAND fuzz_seeds ${fuzz_folder}/corpus)
+        set_tests_properties(fuzz_seeds PROPERTIES FIXTURES_SETUP fuzz_seeds)
+        add_custom_target(fuzz DEPENDS fuzz_seeds)
         foreach(target IN ITEMS zip description xml docx)
             add_executable(fuzz_${target} tests/fuzz/fuzz_main.cpp tests/fuzz/fuzz_entries.cpp)
             target_include_directories(fuzz_${target} PRIVATE tests)
@@ -241,11 +253,13 @@ if(BUILD_TESTING)
             target_link_libraries(fuzz_${target} PRIVATE de_io_docx)
             target_link_options(fuzz_${target} PRIVATE -fsanitize=fuzzer)
             de_set_warnings(fuzz_${target})
+            add_dependencies(fuzz fuzz_${target})
+            # An input that takes 25 s is a fault too: the limits of the targets are small.
+            add_test(NAME fuzz_${target} COMMAND fuzz_${target} -max_total_time=${DE_FUZZ_SECONDS}
+                -rss_limit_mb=1024 -timeout=25 -print_final_stats=1
+                -artifact_prefix=${fuzz_folder}/failures/${target}- ${fuzz_folder}/corpus/${target})
+            set_tests_properties(fuzz_${target} PROPERTIES FIXTURES_REQUIRED fuzz_seeds TIMEOUT ${fuzz_timeout})
         endforeach()
-        add_executable(fuzz_seeds tests/fuzz/write_seeds.cpp tests/fuzz/seeds.cpp)
-        target_include_directories(fuzz_seeds PRIVATE tests)
-        target_link_libraries(fuzz_seeds PRIVATE de_io_docx)
-        de_set_warnings(fuzz_seeds)
     endif()
 
     # Random edits. The sequences are shared out among several test cases, so that CTest runs them in parallel.
@@ -377,7 +391,7 @@ if(BUILD_TESTING)
     # What a person waits for, in Release. No test, because the times of a debug build say nothing; CI runs it.
     add_executable(editions_bench tests/perf/editions_bench.cpp)
     target_include_directories(editions_bench PRIVATE tests)
-    target_link_libraries(editions_bench PRIVATE de_app de_platform Qt6::Widgets)
+    target_link_libraries(editions_bench PRIVATE de_app de_platform de_io_docx Qt6::Widgets)
     target_compile_definitions(editions_bench PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
     de_set_warnings(editions_bench)
 

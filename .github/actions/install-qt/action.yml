@@ -1,0 +1,64 @@
+name: Install Qt
+description: Installs Qt, and on Linux what its libraries need, and points CMake at it.
+
+inputs:
+  arch:
+    description: The one of aqtinstall, such as linux_gcc_64
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # What Qt's official binaries load or compile against and a runner may lack: OpenGL headers
+    # (needed by find_package(Qt6Gui)), EGL, xkbcommon and fontconfig. Tests run offscreen, so the
+    # X11 plugin's libraries are not needed.
+    - name: Install system libraries for Qt
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends libgl1-mesa-dev libegl1 libxkbcommon0 libfontconfig1
+
+    - name: Look for Qt in the cache
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/Qt
+        key: qt-6.12.1-${{ inputs.arch }}-qtbase
+
+    - name: Set up Python
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.14'
+
+    # aqtinstall 3.3.0, the latest release, cannot find Qt 6.11 and later for Windows. This commit can. It checks
+    # what it downloads against the SHA-256 that download.qt.io gives. No package is taken without a hash of ours.
+    - name: Download Qt
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+      run: |
+        case $RUNNER_OS in
+          macOS) host=mac; archives=qtbase ;;
+          Windows) host=windows; archives=qtbase ;;
+          Linux) host=linux; archives='qtbase icu' ;;
+        esac
+        python -m pip install --require-hashes --only-binary=:all: -r .github/qt-requirements.txt
+        python -m pip install --no-deps --no-build-isolation \
+          git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+        python -m aqt install-qt $host desktop 6.12.1 "$ARCH" --outputdir "$RUNNER_TEMP/Qt" --archives $archives
+
+    # On Windows, the tests need the bin folder on PATH to find the DLLs.
+    - name: Point CMake at Qt
+      shell: bash
+      run: |
+        case $RUNNER_OS in
+          macOS) folder=$RUNNER_TEMP/Qt/6.12.1/macos ;;
+          Windows) folder=$RUNNER_TEMP\\Qt\\6.12.1\\msvc2022_64 ;;
+          Linux) folder=$RUNNER_TEMP/Qt/6.12.1/gcc_64 ;;
+        esac
+        test -d "$folder/bin"
+        echo "CMAKE_PREFIX_PATH=$folder" >> "$GITHUB_ENV"
+        echo "$folder/bin" >> "$GITHUB_PATH"
