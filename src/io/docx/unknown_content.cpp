@@ -100,10 +100,11 @@ OpaqueXml opaqueOf(const XmlElement& element, const PartReading& part) {
                 result.relationships.push_back(resolved(attribute, part));
         if (result.label.empty())
             result.label = labelOf(each);
-        if (each.is(wordUri, "footnoteReference")) {
+        const bool isNote = each.is(wordUri, "footnoteReference");
+        if (isNote || each.is(wordUri, "commentReference")) {
             const std::string_view id = each.attribute(wordUri, "id").value_or("");
             part.document.countKept(sizeof(std::string) + id.size());
-            part.document.keptNotes.emplace(id);
+            (isNote ? part.document.keptNotes : part.document.keptComments).emplace(id);
         }
         return true;
     });

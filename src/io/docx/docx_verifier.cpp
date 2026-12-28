@@ -7,6 +7,7 @@
 #include "io/docx/part_name.h"
 #include "io/docx/unknown_content.h"
 #include "io/docx/word_names.h"
+#include "io/docx/written_content.h"
 
 #include <algorithm>
 #include <array>
@@ -274,10 +275,10 @@ private:
 };
 
 // Of the body and of what is always written with it. The order of the others can be another one.
-std::vector<std::u16string> summariesOf(const Document& document) {
+std::vector<std::u16string> summariesOf(const Document& document, const CancelToken& cancel) {
     std::set<StoryId> others;
-    for (const Comment& comment : document.comments->all())
-        others.insert(comment.story);
+    for (const Comment* const comment : writtenContentOf(document, cancel).comments)
+        others.insert(comment->story);
     const auto addSection = [&](const SectionProps& section) {
         for (const auto& each : {section.headerDefault, section.headerFirst, section.headerEven,
                                  section.footerDefault, section.footerFirst, section.footerEven})
@@ -332,7 +333,7 @@ Result<void> verifyDocx(const Document& document, ByteSource& file, const Cancel
         const auto again = DocxImporter::read(package, Limits(), cancel);
         if (!again)
             return again.error();
-        if (summariesOf(document) != summariesOf(again.value().document))
+        if (summariesOf(document, cancel) != summariesOf(again.value().document, cancel))
             return failed("its text is another one", "");
         if (const std::u16string lost = lostIn(again.value().report, document, cancel); !lost.empty())
             return failed("something in it is lost when it is opened", toUtf8(lost));

@@ -65,11 +65,11 @@ void writeSheet(PartWriting& main, const P& sheet, bool hasContent, std::string_
     main.relationshipTo(relationship, *name, false);
 }
 
-// The elements of the original part of the notes, with a reader for what they refer to.
+// The elements of the original part of the notes, or of the endnotes, with a reader for what they refer to.
 struct OldNotes {
-    OldNotes(const DocxWriting& document, const Part& part)
+    OldNotes(const DocxWriting& document, const Part& part, std::string_view kind)
         : reading{*document.document.original, limits, document.cancel}, inside(reading, part),
-          xml(reading.xmlOf(part, wordUri, {"footnotes"})), root(xml ? xml->root() : XmlElement()) {}
+          xml(reading.xmlOf(part, wordUri, {kind})), root(xml ? xml->root() : XmlElement()) {}
 
     Limits limits;
     DocxReading reading;
@@ -77,12 +77,12 @@ struct OldNotes {
     std::optional<XmlDocument> xml;
     XmlElement root;
 };
-std::unique_ptr<OldNotes> oldNotesOf(const DocxWriting& document) {
+std::unique_ptr<OldNotes> oldNotesOf(const DocxWriting& document, std::string_view kind = "footnotes") {
     const Part* const part =
-        document.besideMain(officeRelationship("footnotes"), "word/footnotes.xml").original;
+        document.besideMain(officeRelationship(kind), "word/" + std::string(kind) + ".xml").original;
     if (part == nullptr || part->isDamaged)
         return nullptr;
-    auto result = std::make_unique<OldNotes>(document, *part);
+    auto result = std::make_unique<OldNotes>(document, *part, kind);
     return result->root ? std::move(result) : nullptr;
 }
 
@@ -149,7 +149,7 @@ bool writeNotes(PartWriting& main) {
             // Beside the separators, what only something kept refers to, such as a text box.
             if (note.is(wordUri, "footnote") &&
                 (isSeparator(note) ||
-                 (!written.contains(id) && document.isMentioned("footnoteReference", id))))
+                 (!written.contains(id) && document.content.isMentioned("footnoteReference", id))))
                 part.raw(opaqueOf(note, old->inside));
         }
     } else {
@@ -182,6 +182,87 @@ bool writeNotes(PartWriting& main) {
     part.finish(wordType("footnotes"));
     main.relationshipTo(relationship, *name, false);
     return !old;
+}
+
+void removeEndnotes(DocxWriting& document) {
+    const std::unique_ptr<OldNotes> old = document.isNew ? nullptr : oldNotesOf(document, "endnotes");
+    if (!old)
+        return;
+    const auto idOf = [](const XmlElement& note) {
+        return std::string(note.attribute(wordUri, "id").value_or(""));
+    };
+    std::set<std::string> gone;
+    for (const XmlElement& note : childrenOf(old->root))
+        if (note.is(wordUri, "endnote") && !isSeparator(note) &&
+            !document.content.isMentioned("endnoteReference", idOf(note)))
+            gone.insert(idOf(note));
+    if (gone.empty())
+        return;
+    // One that nothing referred to in the file either was not deleted here.
+    std::set<std::string> before;
+    const auto main = OpcPackage::xmlOf(*document.document.original->mainPart(), Limits(), document.cancel);
+    document.checkStop();
+    if (main)
+        forEachElement(main.value().root(), [&](const XmlElement& each) {
+            if (each.is(wordUri, "endnoteReference"))
+                before.insert(idOf(each));
+            return true;
+        });
+    if (std::ranges::none_of(gone, [&](const std::string& id) { return before.contains(id); }))
+        return;
+    PartWriting part(document, old->inside.name);
+    document.writeRoot(part.out, "w:endnotes");
+    for (const XmlElement& note : childrenOf(old->root))
+        if (const std::string id = idOf(note); !gone.contains(id) || !before.contains(id))
+            part.raw(opaqueOf(note, old->inside));
+    part.out.end();
+    part.finish(wordType("endnotes"));
+}
+
+void removePeople(DocxWriting& document) {
+    std::set<std::string> gone;
+    for (const Comment& comment : document.document.comments->all())
+        gone.insert(toUtf8(comment.author));
+    for (const Comment* const comment : document.content.comments)
+        gone.erase(toUtf8(comment->author));
+    const Part* const people =
+        document
+            .besideMain("http://schemas.microsoft.com/office/2011/relationships/people", "word/people.xml")
+            .original;
+    if (gone.empty() || people == nullptr)
+        return;
+    const std::string name = people->entry.name;
+    const auto xmlOf = [&](const Part& part) {
+        auto xml = OpcPackage::xmlOf(part, Limits(), document.cancel);
+        document.checkStop();
+        return xml;
+    };
+    const auto xml = xmlOf(*people);
+    if (!xml)
+        return;
+    std::vector<XmlElement> theirs;
+    for (const XmlElement& each : childrenOf(xml.value().root()))
+        if (gone.contains(std::string(each.attribute(word2012Uri, "author").value_or(""))))
+            theirs.push_back(each);
+    if (theirs.empty())
+        return;
+    for (const auto& [key, part] : document.package.parts()) {
+        if (part.entry.name == name || !(part.contentType.ends_with("+xml")))
+            continue;
+        if (const auto other = xmlOf(part))
+            forEachElement(other.value().root(), [&](const XmlElement& each) {
+                gone.erase(std::string(each.attribute(wordUri, "author").value_or("")));
+                return true;
+            });
+    }
+    bool isChanged = false;
+    for (const XmlElement& each : theirs)
+        if (gone.contains(std::string(each.attribute(word2012Uri, "author").value_or("")))) {
+            xml.value().root().remove(each);
+            isChanged = true;
+        }
+    if (isChanged)
+        document.setPart(name, people->contentType, xml.value().root().xml());
 }
 
 // ---- What is about the package ----

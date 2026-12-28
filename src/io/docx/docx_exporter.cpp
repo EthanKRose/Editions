@@ -36,6 +36,7 @@ LossReport writeDocument(const Document& document, const ExportContext& context,
     writeHeaders(writing);
     const bool hasNewSeparators = writeNotes(main);
     writeComments(main);
+    removeEndnotes(writing);
     writeStyles(main);
     writeNumbering(main);
     writeSettings(main, hasNewSeparators);
@@ -44,6 +45,7 @@ LossReport writeDocument(const Document& document, const ExportContext& context,
         DocxWriting::check(writing.package.setRelationships(
             "", {{"rId1", std::string(documentRelationship), writing.mainName(), false}}));
     writeProperties(writing);
+    removePeople(writing);
     removeUnused(writing);
     writing.checkStop();
     DocxWriting::check(writing.package.write(sink, cancel));

@@ -21,6 +21,10 @@ void useNoteIds(DocxWriting& document);
 // separators.
 bool writeNotes(PartWriting& main);
 void writeComments(PartWriting& main); // with the parts beside them
+// Endnotes stay as they are in the file, but for those whose number is gone.
+void removeEndnotes(DocxWriting& document);
+// The people whose comments are gone and whom nothing else names. After all other parts.
+void removePeople(DocxWriting& document);
 
 // Only what we own is changed in the original one (SPEC 8.2).
 void writeSettings(PartWriting& main, bool hasNewSeparators);

@@ -29,13 +29,14 @@ class CommentsWriter {
 public:
     explicit CommentsWriter(PartWriting& main) : main_(main), document_(main.document) {
         constexpr std::string_view digits = "0123456789ABCDEF";
-        const auto all = document_.document.comments->all();
+        const std::vector<const Comment*>& all = document_.content.comments;
         std::set<std::string> used;
-        for (const Comment& comment : all)
-            used.insert(comment.docxParagraphId);
+        for (const Comment* const comment : all)
+            used.insert(comment->docxParagraphId);
         std::set<std::string> given{""};
         std::uint32_t last = 0x5E000000; // below 2^31, as the format asks for
-        for (const Comment& comment : all) {
+        for (const Comment* const each : all) {
+            const Comment& comment = *each;
             const bool isInThread = document_.threadOf(comment.parent.value_or(comment.id)).size() > 1;
             const bool isNamed = isInThread || comment.resolved || !comment.docxParagraphId.empty() ||
                                  !comment.docxDurableId.empty() || hasKept(comment, "w15:commentEx");
@@ -53,36 +54,38 @@ public:
     }
 
     void write() {
-        const auto all = document_.document.comments->all();
+        const std::vector<const Comment*>& all = document_.content.comments;
         writePart("comments", officeRelationship("comments"), "w:comments", !all.empty(),
                   [&](PartWriting& part) {
-                      for (const Comment& comment : all)
-                          writeComment(part, comment);
+                      for (const Comment* const comment : all)
+                          writeComment(part, *comment);
                   });
         const std::string types = "http://schemas.microsoft.com/office/";
         writePart("commentsExtended", types + "2011/relationships/commentsExtended", "w15:commentsEx",
                   !paragraphs_.empty(), [&](PartWriting& part) {
-                      for (const Comment& comment : all)
-                          writeExtended(part, comment);
+                      for (const Comment* const comment : all)
+                          writeExtended(part, *comment);
                   });
         const bool hasIds =
-            std::ranges::any_of(all, [](const Comment& each) { return !each.docxDurableId.empty(); });
+            std::ranges::any_of(all, [](const Comment* each) { return !each->docxDurableId.empty(); });
         writePart("commentsIds", types + "2016/09/relationships/commentsIds", "w16cid:commentsIds", hasIds,
                   [&](PartWriting& part) {
                       std::set<std::string> known;
-                      for (const Comment& comment : all)
-                          if (!comment.docxDurableId.empty() && known.insert(comment.docxDurableId).second)
-                              writeEntry(part, "w16cid:commentId", comment,
-                                         {{"w16cid:paraId", paragraphs_.at(comment.id)},
-                                          {"w16cid:durableId", comment.docxDurableId}});
+                      for (const Comment* const comment : all)
+                          if (!comment->docxDurableId.empty() && known.insert(comment->docxDurableId).second)
+                              writeEntry(part, "w16cid:commentId", *comment,
+                                         {{"w16cid:paraId", paragraphs_.at(comment->id)},
+                                          {"w16cid:durableId", comment->docxDurableId}});
                   });
-        const bool hasTimes = std::ranges::any_of(all, [](const Comment& each) {
-            return !each.docxDurableId.empty() && (isUtc(each) || hasKept(each, "w16cex:commentExtensible"));
+        const bool hasTimes = std::ranges::any_of(all, [](const Comment* each) {
+            return !each->docxDurableId.empty() &&
+                   (isUtc(*each) || hasKept(*each, "w16cex:commentExtensible"));
         });
         writePart("commentsExtensible", types + "2018/08/relationships/commentsExtensible",
                   "w16cex:commentsExtensible", hasTimes, [&](PartWriting& part) {
                       std::set<std::string> known;
-                      for (const Comment& comment : all) {
+                      for (const Comment* const each : all) {
+                          const Comment& comment = *each;
                           if (comment.docxDurableId.empty() || !known.insert(comment.docxDurableId).second)
                               continue;
                           if (isUtc(comment))

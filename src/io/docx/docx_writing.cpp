@@ -96,12 +96,13 @@ DocxWriting::DocxWriting(const Document& written, const ExportContext& around, c
     : document(written), context(around), cancel(stop),
       package(written.original ? *written.original : OpcPackage()), isNew(!written.original),
       props(written.original ? themeOf(*written.original, stop) : ThemeFonts(), !written.original, report),
+      content(writtenContentOf(written, stop)),
       mainName_(isNew ? "word/document.xml" : package.mainPart()->entry.name),
       lastDrawing_(isNew ? 1 : 1'000'000) {
     checkStop();
     indexNamespaces();
     indexAnchors();
-    indexMentions();
+    indexIds();
     indexMoves();
     indexComments();
     relationships = package.relationships("").size();
@@ -224,27 +225,9 @@ const std::string& DocxWriting::idOf(std::size_t anchor) {
 
 // ---- Content of which only a part of the document knows ----
 
-void DocxWriting::indexMentions() {
-    forEachKept(document, [&](const OpaqueXml& kept) {
-        nextId_ = std::max(nextId_, lastIdIn(kept.xml) + 1);
-        // Most have none, and are not parsed for it.
-        if (kept.xml.find("footnoteReference") == std::string::npos &&
-            kept.xml.find("commentReference") == std::string::npos)
-            return;
-        const auto xml = XmlDocument::parseFragment(kept.xml, kept.namespaces, Limits(), cancel);
-        if (!xml)
-            return;
-        forEachElement(xml.value().root(), [&](const XmlElement& each) {
-            if (each.is(wordUri, "footnoteReference") || each.is(wordUri, "commentReference"))
-                mentions_.insert(std::string(each.localName()) + " " +
-                                 std::string(each.attribute(wordUri, "id").value_or("")));
-            return true;
-        });
-    });
-}
-
-bool DocxWriting::isMentioned(std::string_view element, std::string_view id) const {
-    return mentions_.contains(std::string(element) + " " + std::string(id));
+void DocxWriting::indexIds() {
+    forEachKept(document,
+                [&](const OpaqueXml& kept) { nextId_ = std::max(nextId_, lastIdIn(kept.xml) + 1); });
 }
 
 void DocxWriting::indexMoves() {
@@ -286,16 +269,16 @@ template <class IsUsed> std::string nextUnused(std::uint64_t& last, const IsUsed
 
 void DocxWriting::indexComments() {
     std::set<std::string> used;
-    for (const Comment& comment : document.comments->all()) {
-        threads_[comment.parent.value_or(comment.id)].push_back(&comment);
-        if (!comment.docxId.empty() && used.insert(comment.docxId).second)
-            commentIds_[comment.id] = comment.docxId;
+    for (const Comment* const comment : content.comments) {
+        threads_[comment->parent.value_or(comment->id)].push_back(comment);
+        if (!comment->docxId.empty() && used.insert(comment->docxId).second)
+            commentIds_[comment->id] = comment->docxId;
     }
     std::uint64_t last = 0;
-    for (const Comment& comment : document.comments->all())
-        if (!commentIds_.contains(comment.id))
-            commentIds_[comment.id] = nextUnused(last, [&](const std::string& id) {
-                return used.contains(id) || isMentioned("commentReference", id);
+    for (const Comment* const comment : content.comments)
+        if (!commentIds_.contains(comment->id))
+            commentIds_[comment->id] = nextUnused(last, [&](const std::string& id) {
+                return used.contains(id) || content.isMentioned("commentReference", id);
             });
     for (auto& [root, thread] : threads_)
         std::ranges::stable_partition(thread, [](const Comment* each) { return !each->parent; });
@@ -324,7 +307,7 @@ const std::string& DocxWriting::idOfNote(StoryId note) {
     const auto kept = keptNoteIds_.find(note);
     std::string id =
         kept != keptNoteIds_.end() ? kept->second : nextUnused(lastNote_, [&](const std::string& each) {
-            return usedNotes_.contains(each) || isMentioned("footnoteReference", each);
+            return usedNotes_.contains(each) || content.isMentioned("footnoteReference", each);
         });
     return noteIds_.emplace(note, std::move(id)).first->second;
 }

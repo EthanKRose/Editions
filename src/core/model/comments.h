@@ -19,6 +19,8 @@ struct Comment {
     bool resolved = false;
     StoryId story;
     std::string docxId, docxParagraphId, docxDurableId; // kept from the file, empty for new comments
+    // The file has a comment that no text refers to. Others without an anchor were deleted.
+    bool hadNoPlace = false;
     UnknownProps unknown;
 
     friend bool operator==(const Comment&, const Comment&) = default;

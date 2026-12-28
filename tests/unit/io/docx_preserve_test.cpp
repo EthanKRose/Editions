@@ -160,6 +160,10 @@ TEST_CASE("docx writer: notes and comments that only kept content mentions stay 
     table.back().id = {50};
     table.back().story = {91};
     document.comments = ref(CommentTable(table));
+    AnchorPayload place;
+    place.comment = {50};
+    document.anchors = ref(AnchorTable(
+        std::vector<AnchorRecord>{{{{1}, AnchorKind::CommentRange, {{900}, 0}, {{900}, 1}}, ref(place)}}));
     REQUIRE(validate(document).empty());
 
     const Written written = write(document);

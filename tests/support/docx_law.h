@@ -459,7 +459,16 @@ public:
         clean(result.finalSection);
         for (std::size_t i = 1; i < found_.size(); ++i) // the order of the references
             add(found_[i]);
-        std::vector<Comment> comments(document.comments->all().begin(), document.comments->all().end());
+        // Without a place in the text, a comment was deleted, and is not in the file.
+        std::set<CommentId> placed;
+        for (std::size_t i = 0; i < document.anchors->size(); ++i)
+            if (const Anchor anchor = document.anchors->at(i).anchor;
+                anchor.kind == AnchorKind::CommentRange && blocks_.contains(anchor.start.block))
+                placed.insert(document.anchors->payload(i)->comment);
+        std::vector<Comment> comments;
+        for (const Comment& each : document.comments->all())
+            if (each.hadNoPlace || placed.contains(each.parent.value_or(each.id)))
+                comments.push_back(each);
         std::map<CommentId, CommentId> commentIds;
         for (const Comment& each : comments)
             commentIds.emplace(each.id, CommentId{commentIds.size() + 1});

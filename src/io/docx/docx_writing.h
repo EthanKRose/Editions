@@ -6,6 +6,7 @@
 #include "io/docx/opc_package.h"
 #include "io/docx/prop_writing.h"
 #include "io/docx/property_rules.h"
+#include "io/docx/written_content.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -38,6 +39,7 @@ public:
     bool isNew;  // there is no original
     std::size_t relationships = 0; // of all parts; those that go at the end count, too
     PropWriting props;
+    WrittenContent content;
 
     void add(LossSeverity severity, LossCode code, std::string_view detail);
     void checkStop() const;                        // throws if the user cancelled. Called for each block
@@ -79,8 +81,6 @@ public:
     const std::string& idOfNote(StoryId note);         // which is then written
     void useNoteIds(std::span<const std::string> ids); // of the original part. Before the first note
     const std::vector<StoryId>& notes() const { return notes_; }
-    // Whether something that is kept mentions the comment or the note with this ID, such as a text box.
-    bool isMentioned(std::string_view element, std::string_view id) const;
 
     // ---- Moves ----
 
@@ -125,7 +125,7 @@ private:
 
     void indexAnchors();
     void indexMoves();
-    void indexMentions();
+    void indexIds();
     void indexComments();
     void indexNamespaces();
 
@@ -142,7 +142,6 @@ private:
     std::set<std::string> usedNotes_{"-1", "0"}; // the separators of a new document
     std::uint64_t lastNote_ = 1;
     bool areNotesIndexed_ = false;
-    std::set<std::string> mentions_; // such as "commentReference 3"
     std::unordered_set<MoveId> wholeMoves_;
     std::map<StoryId, std::string> storyParts_;
     std::set<std::string> takenParts_; // of a header or footer that is written, by partKey()
