@@ -232,6 +232,7 @@ if(BUILD_TESTING)
         tests/unit/io/prop_draft_test.cpp
         tests/unit/io/rtf_files_test.cpp
         tests/unit/io/rtf_hostile_test.cpp
+        tests/unit/io/rtf_law_test.cpp
         tests/unit/io/rtf_reader_test.cpp
         tests/unit/io/text_file_test.cpp
         tests/unit/io/unicode_test.cpp

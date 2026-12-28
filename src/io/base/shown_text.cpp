@@ -61,8 +61,8 @@ bool hasUsualLook(const StyleSheet& sheet) {
 
 } // namespace
 
-ShownDocument::ShownDocument(const Document& document)
-    : document_(accepted(document)), fields_(computeFieldValues(document_)) {
+ShownDocument::ShownDocument(const Document& document, ShownFor purpose)
+    : purpose_(purpose), document_(accepted(document)), fields_(computeFieldValues(document_)) {
     countParts(document);
 }
 
@@ -79,6 +79,8 @@ void ShownDocument::countParts(const Document& before) {
         if (document_.anchors->anchors()[i].kind == AnchorKind::Bookmark &&
             !document_.anchors->payload(i)->name.starts_with(u'_')) // hidden
             lose(u"bookmarks");
+    if (purpose_ == ShownFor::Formatting)
+        return;
     if (!isPageOfNewDocument(*document_.finalSection))
         lose(u"page setup");
     if (!hasUsualLook(*document_.styles))
@@ -86,7 +88,8 @@ void ShownDocument::countParts(const Document& before) {
 }
 
 std::vector<ShownPiece> ShownDocument::piecesOf(const Paragraph& paragraph, const TablePlace& place) {
-    if (paragraph.mark.sectionBreak)
+    const bool isFormatted = purpose_ == ShownFor::Formatting;
+    if (paragraph.mark.sectionBreak && !isFormatted)
         lose(u"page setup");
     std::vector<ShownPiece> result;
     std::uint32_t start = 0;
@@ -96,7 +99,7 @@ std::vector<ShownPiece> ShownDocument::piecesOf(const Paragraph& paragraph, cons
         like.direct = run.props;
         like.link = run.link;
         like.look = resolver_.run(document_, paragraph.props, run.props, place);
-        const bool isHidden = like.look->hidden.value_or(false);
+        const bool isHidden = !isFormatted && like.look->hidden.value_or(false);
         if (isHidden)
             lose(u"hidden text");
         const std::u16string_view text(paragraph.text);
@@ -126,10 +129,11 @@ std::vector<ShownPiece> ShownDocument::piecesOf(const Paragraph& paragraph, cons
             } else if (std::holds_alternative<Ref<NoteRef>>(held)) {
                 lose(u"notes");
             } else if (const auto* broken = std::get_if<Ref<Break>>(&held)) {
-                if ((*broken)->kind == BreakKind::Page) {
+                const bool isPage = (*broken)->kind == BreakKind::Page;
+                if (isPage || isFormatted) {
                     flush();
                     result.push_back(like);
-                    result.back().isPageBreak = true;
+                    (isPage ? result.back().isPageBreak : result.back().isColumnBreak) = true;
                 } else {
                     lose(u"page setup");
                 }

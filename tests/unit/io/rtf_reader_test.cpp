@@ -357,3 +357,13 @@ TEST_CASE("rtf reader: a piece for a document to paste into") {
     CHECK((shown(table.content) == "x|/" && !table.openEnd));
     CHECK(slice("").isEmpty());
 }
+
+TEST_CASE("rtf reader: a font of signs changes text, but no names and colors") {
+    const Document read =
+        readRtf(R"({\rtf1\deff0{\fonttbl{\f0\fcharset2 Symbol;}{\f1 Arial;}}{\colortbl;\red1\green2\blue3;})"
+                R"({\stylesheet{\s1\f0 Mine;}}\pard\s1 a\f1\cf1 b})")
+            .document;
+    CHECK(shown(read) == "\uF061b\n");
+    CHECK(paragraphAt(read, 0)->props->style == "Mine");
+    CHECK(lookAt(read, 0, 1).color == Color{false, 0x010203});
+}

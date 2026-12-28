@@ -207,7 +207,10 @@ int RtfReading::codePageNow() const {
         return codePage;
     const int ofCharset = codePageOfCharset(font->second.charset.value_or(1));
     const int result = font->second.codePage.value_or(ofCharset == 0 ? codePage : ofCharset);
-    return isInFonts && result == symbolCodePage ? codePage : result;
+    // Names and addresses are no signs, whatever the font around them.
+    const bool showsSigns = isIn(Place::Body) || isIn(Place::Label) || isIn(Place::LevelText) ||
+                            isIn(Place::OldListBefore) || isIn(Place::OldListAfter);
+    return result == symbolCodePage && !showsSigns ? codePage : result;
 }
 
 void RtfReading::addByte(unsigned char byte, std::u16string& into) {
