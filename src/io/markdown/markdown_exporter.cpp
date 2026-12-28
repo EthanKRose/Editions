@@ -233,7 +233,8 @@ private:
     void endCode() {
         if (!code_)
             return;
-        const Code code = *std::exchange(code_, {});
+        const Code code = std::move(*code_);
+        code_.reset();
         const std::u16string_view text(code.text), style(code.style);
         const std::string prefix = indentOf(open_.size());
         appendSeen(seen_, text);
