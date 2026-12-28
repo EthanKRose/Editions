@@ -82,7 +82,7 @@ std::vector<std::shared_ptr<RecoveryEntry>> RecoveryEntry::findAll(const QString
     std::vector<std::shared_ptr<RecoveryEntry>> result;
     for (const QString& id : std::as_const(ids)) {
         std::shared_ptr<RecoveryEntry> entry(new RecoveryEntry(folder, id));
-        const bool hasDocument = QFileInfo::exists(entry->documentPath());
+        const bool hasDocument = QFileInfo(entry->documentPath()).isFile();
         // A lock is on the disk before the document. So if it cannot be read, a computer that died has left
         // it. A running app keeps an empty one from being removed on Windows, and elsewhere has none.
         if (qint64 process = 0; hasDocument && QFileInfo::exists(entry->lock_.fileName()) &&
@@ -106,7 +106,7 @@ bool RecoveryEntry::takeLock() { return lock_.isLocked() || lock_.tryLock(0); }
 
 void RecoveryEntry::readNote() {
     QFile note(notePath());
-    if (!note.open(QIODevice::ReadOnly))
+    if (!QFileInfo(note).isFile() || !note.open(QIODevice::ReadOnly)) // opening a pipe would wait
         return;
     const QJsonDocument read = QJsonDocument::fromJson(note.read(longestNote));
     hash_ = QByteArray::fromHex(read[QStringLiteral("document")].toString().toLatin1());

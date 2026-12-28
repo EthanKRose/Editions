@@ -12,6 +12,10 @@
 #include <QRegularExpression>
 #include <QScopeGuard>
 
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#endif
+
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -207,6 +211,22 @@ private slots:
         QCOMPARE(kept(files).size(), 3); // two of the entry
         QVERIFY(kept(files).contains("notes.txt"));
     }
+
+#ifdef Q_OS_UNIX
+    // Opening a pipe would wait for ever, and the app would not start.
+    void onlyRealFilesAreRead() {
+        const FakeFiles files;
+        leave(files, "one");
+        const QString note = files.path("recovery/" + kept(files, "*.json").constFirst());
+        QVERIFY(QFile::remove(note));
+        QCOMPARE(mkfifo(QFile::encodeName(note).constData(), 0600), 0);
+        QVERIFY(QDir().mkpath(files.path("recovery/11111111-2222-4333-8444-555555555555.docx")));
+        files.put("recovery/11111111-2222-4333-8444-555555555555.json", "{}");
+        const auto found = RecoveryEntry::findAll(files.path("recovery"));
+        QCOMPARE(found.size(), std::size_t{1});
+        QVERIFY(found.front()->file().path.isEmpty());
+    }
+#endif
 
     // ---- Autosave ----
 
