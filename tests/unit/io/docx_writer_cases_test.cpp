@@ -342,3 +342,11 @@ TEST_CASE("docx: the check before a save finds that something would be lost when
     const Document old = read(docx(reference, {notes(noteOf("<w:r><w:t>a</w:t></w:r>") + unused)})).document;
     CHECK(verified(old, withInserted(write(old).file, "word/notes.xml", "</w:footnotes>", unused)) == "");
 }
+
+TEST_CASE("docx writer: the color of an underline stays where the file does not say which underline") {
+    const std::string look = "<w:rPr><w:u w:color=\"CEBD0D\" w:themeColor=\"accent2\"/></w:rPr>";
+    const Document opened = read(docx("<w:p><w:r>" + look + "<w:t>x</w:t></w:r></w:p>")).document;
+    const Written written = write(opened);
+    CHECK(has(partOf(written.file, "word/document.xml"), look));
+    CHECK(differenceOf(canonical(read(written.file).document), canonical(opened)) == "");
+}

@@ -47,9 +47,8 @@ std::string_view groupOf(std::string_view element, std::string_view attribute) {
 
 // Whether the element says nothing without w:val, which it must have.
 bool needsValue(std::string_view name) {
-    static constexpr std::array<std::string_view, 12> names{"shd",     "u",       "top",     "left",
-                                                            "start",   "bottom",  "right",   "end",
-                                                            "between", "insideH", "insideV", "color"};
+    static constexpr std::array<std::string_view, 11> names{
+        "shd", "top", "left", "start", "bottom", "right", "end", "between", "insideH", "insideV", "color"};
     return std::ranges::find(names, name) != names.end();
 }
 
