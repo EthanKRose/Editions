@@ -108,6 +108,8 @@ TEST_CASE("markdown writer: formatting that touches letters or spaces") {
     RunProps both = bold();
     both.italic = true;
     CHECK(line(p({r(u"a", bold()), r(u"b", both), r(u"c", italic())})) == "**&#97;_b_**_c_");
+    // The b is an entity because of what follows it, so the a before it has to be one as well.
+    CHECK(line(p({r(u"a"), r(u"b", bold()), r(u"c", both)})) == "&#97;**&#98;_c_**");
     CHECK(line(p({r(u"a`b", code()), r(u" "), r(u"`", code())})) == "``a`b`` `` ` ``");
     CHECK(line(p({r(u"a\nb", code())})) == "`a`\\\n`b`");
     CHECK(line(p({r(std::u16string(40, u'`'), code())})).starts_with("\\`"));
