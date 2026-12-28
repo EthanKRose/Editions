@@ -30,7 +30,7 @@ you. Go on only if you have the file from this page.
 | Ubuntu 24.04 or later, Debian 13 or later, 64 bits (x86) | `sudo apt install ./Editions-*.deb` in the folder of the file | Nothing in the terminal; a software center may call it potentially unsafe |
 
 Editions then appears in "Open with" for Word documents. Word, or what you had before, stays the program for a double
-click. Files with macros (`.docm`, `.dotm`) are offered too, but Editions does not open them yet and says so.
+click. Editions does not open files with macros (`.docm`, `.dotm`).
 
 On other systems, build it as below. Each package holds the licenses of all that is in it.
 

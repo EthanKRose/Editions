@@ -141,3 +141,7 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-25 | Autosave leaves the undo step of what is being typed open, and writes again at once after a save with later changes | A step every 15 s would cut words; the copy must know the new file |
 | 2026-12-25 | Discard in the recovery dialog does not ask again and is never the default | One question is enough; Enter opens |
 | 2026-12-25 | The shipped app has no switch that moves its folders; the kill test starts the same code with its own tools | Nobody can lose the recovery folder by accident |
+| 2026-12-28 | Linux gets a Debian package, no AppImage | The program at the start of an AppImage has a patched libfuse (LGPL) linked in; we would owe its source. Costs: other distributions build from source |
+| 2026-12-28 | The Windows installer installs for one user | No administrator needed. Microsoft's runtime DLLs lie beside the program for the same reason |
+| 2026-12-28 | CI installs Qt with a script of its own | The action it used takes Python packages without a pin. Ours are pinned by SHA-256 and at least four weeks old |
+| 2026-12-28 | Only `qtbase` of Qt is installed in CI | Nothing else is used, so nothing else gets into the packages |

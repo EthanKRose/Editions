@@ -40,3 +40,7 @@ Things to check by hand on a real computer. Each entry says what to do and what 
 | M4 | Type for a minute, force Editions to quit (Activity Monitor or Task Manager), start it again; also with a document from a file, and with the power button | A dialog offers the text, without at most the last 15 s or so | |
 | M4 | The recovery dialog with a screen reader | The list, the buttons and "Opening…" are read out | |
 | M4 | Two changed documents, one closed with "Don't Save", then a forced end | Only the other one is offered | |
+| M4 | Download the disk image from CI with a browser, install it, open it | The warning and the way around it are as in README; then it starts | |
+| M4 | Right-click a .docx, Open With | Editions is in the list; a double click still opens Word | |
+| M4 | The same two on Windows, if one is at hand; then uninstall | As in README; after uninstalling, Editions is gone from "Open with" | |
+| M4 | On Ubuntu with Wayland: install the package, open a file, print | A window with a frame; the printers are there | |

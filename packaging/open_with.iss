@@ -5,5 +5,3 @@ Root: HKA; Subkey: "Software\Classes\Editions.Document\shell\open"; ValueType: s
 Root: HKA; Subkey: "Software\Classes\Editions.Document\shell\open\command"; ValueType: string; ValueData: """{app}\bin\editions.exe"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; ValueName: "Editions.Document"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.dotx\OpenWithProgids"; ValueType: string; ValueName: "Editions.Document"; ValueData: ""; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\.docm\OpenWithProgids"; ValueType: string; ValueName: "Editions.Document"; ValueData: ""; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\.dotm\OpenWithProgids"; ValueType: string; ValueName: "Editions.Document"; ValueData: ""; Flags: uninsdeletevalue

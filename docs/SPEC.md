@@ -893,6 +893,8 @@ All third-party links are `PRIVATE`. Three checks make a violation fail the buil
 
 Dependencies **(P)**: utf8proc, pugixml, miniz, md4c (all MIT), Hunspell (used under its MPL or LGPL option), Catch2 (BSL-1.0, tests only). They are fetched by CMake at a fixed version and SHA-256. The release engineer checks each current license, and every dictionary and font license, before adding it to `THIRD_PARTY.md`. Qt is found on the system and linked dynamically.
 
+**Packages (M4):** `cmake --workflow --preset package` makes a disk image (Apple silicon, macOS 14.4), an Inno Setup installer for one user, or a Debian package with its own Qt in `/usr/lib/editions`. Qt is always a set of separate libraries. All license texts are inside; configuration stops if a fetched library has none. The packages are unsigned (macOS: ad hoc) and never become the default for a file type. CI installs and starts each one.
+
 ## 10. User interface (`src/app`)
 
 One process, one window per document. The UI turns events into commands and paints results. It holds no document logic.
@@ -951,6 +953,8 @@ These are targets to test, not measurements. The shaping experiment gives the fi
 - **Derived data** (labels, sequences, outline) is recomputed on every transaction; unchanged parts are reused. Labels are kept if no paragraph properties, style or list changed.
 - **Benchmarks** in `tests/perf` use the generated 100-page document (seeded; images, tables, lists, from M5 notes and floats, from M6 revisions). They measure keystroke to painted frame at the beginning, middle and end of the document, opening, and scrolling. The owner's Mac gives the official numbers, stored in `docs/PROGRESS.md`. CI runs them for crashes and for gross regressions (over 3 times the stored CI value).
 
+**Benchmarks of files (M4):** Also opening the 100-page document from a file, to the first page and to the last, and saving it.
+
 ## 13. Testing
 
 | Kind | What it checks | From |
@@ -970,6 +974,8 @@ These are targets to test, not measurements. The shaping experiment gives the fi
 - CI: macOS, Windows, Linux builds and tests; a Linux Clang job with address and undefined-behaviour sanitizers; a thread sanitizer job for the layout worker from M2.
 - Test fonts **(P)**: Noto Sans, Noto Serif, Noto Sans Arabic, Noto Sans Hebrew, Noto Emoji (all OFL), stored in `tests/fixtures/fonts` with their licenses.
 - Opening saved files in real Word is only possible for the owner, and is listed in `docs/MANUAL_CHECKS.md` from M4.
+
+**Fuzzing (M4):** `cmake --workflow --preset fuzz` runs each target for a minute; `gh workflow run ci.yml -f long_fuzz=true` for an hour in CI.
 
 ## 14. The seven architecture requirements
 

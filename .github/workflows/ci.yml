@@ -115,7 +115,7 @@ jobs:
           foreach ($name in 'msvcp140', 'vcruntime140', 'vcruntime140_1') {
             if (!(Test-Path "$app/bin/$name.dll")) { throw "$name.dll is missing" }
           }
-          foreach ($end in 'docx', 'dotx', 'docm', 'dotm') {
+          foreach ($end in 'docx', 'dotx') {
             Get-ItemProperty "HKCU:/Software/Classes/.$end/OpenWithProgids" -Name Editions.Document
           }
           Copy-Item -Recurse build/release/test_plugins "$env:RUNNER_TEMP/probe"
