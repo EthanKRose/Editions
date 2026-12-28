@@ -54,6 +54,8 @@ public:
     // Before the folder goes, everything ends that may still write there: windows that delete themselves, and
     // copies for recovery, for which no window waits.
     ~FakeFiles() {
+        if (!qApp) // a static one: the end of the application has waited for all
+            return;
         QList<MainWindow*> windows; // first, as each has menus that are such widgets too
         for (QWidget* each : QApplication::topLevelWidgets())
             if (auto* window = qobject_cast<MainWindow*>(each);
