@@ -118,7 +118,10 @@ Pieces writable(Pieces pieces) {
     for (MarkdownPiece& piece : pieces) {
         if (has(piece, MarkdownLook::Picture))
             without(piece, picturesIn(piece.text) ? MarkdownLook::Code : MarkdownLook::Picture);
-        if (has(piece, MarkdownLook::Code) && longestRun(piece.text, u'`') > longestBackticks)
+        // In a link that begins a paragraph, "]:" makes a definition of it, and code has no escapes.
+        const bool isDefinition = piece.look.link && piece.text.find(u"]:") != std::u16string::npos;
+        if (has(piece, MarkdownLook::Code) &&
+            (isDefinition || longestRun(piece.text, u'`') > longestBackticks))
             without(piece, MarkdownLook::Code);
     }
     return joined(std::move(pieces), false);

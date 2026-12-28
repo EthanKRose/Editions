@@ -131,6 +131,10 @@ TEST_CASE("markdown writer: links and their addresses") {
     CHECK(line(link(u"a\\<&lt;\n")) == "\\![x](<a\\\\\\<\\&lt;%0A>)");
     CHECK(line(link(u"https://e.example", u"p")) == "\\![x](https://e.example#p)");
     CHECK(line(link(u"")) == "!x");
+    // This would be the definition of a link, and no text at all.
+    Piece piece = r(u"a]:b", code());
+    piece.run.link = ref(Link{u"u", {}, {}});
+    CHECK(line(p({piece})) == "[a\\]:b](u)");
 }
 
 TEST_CASE("markdown writer: a picture has the address it was read from, or else is lost") {
