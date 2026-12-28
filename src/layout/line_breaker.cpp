@@ -454,6 +454,7 @@ private:
         line.begin = at_;
         line.end = last > first ? endOf(last - 1) : at_;
         line.endsPage = last > first && atoms_[last - 1].item && endsPage(*atoms_[last - 1].item);
+        line.endsColumn = line.endsPage && atoms_[last - 1].item->kind == ItemKind::ColumnBreak;
         if (label_) {
             line.parts.push_back(label_->part);
             if (label_->tab.leader != TabLeader::None)

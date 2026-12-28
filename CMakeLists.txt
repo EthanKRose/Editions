@@ -121,6 +121,8 @@ if(BUILD_TESTING)
         tests/property/start_document.cpp
         tests/support/golden.cpp
         tests/unit/layout/cell_borders_random_test.cpp
+        tests/unit/layout/column_limits_test.cpp
+        tests/unit/layout/columns_test.cpp
         tests/unit/layout/derived_data_test.cpp
         tests/unit/layout/fake_shaper_test.cpp
         tests/unit/layout/flow_cache_test.cpp
@@ -142,6 +144,7 @@ if(BUILD_TESTING)
         tests/unit/layout/page_golden_test.cpp
         tests/unit/layout/page_numbers_test.cpp
         tests/unit/layout/page_random_test.cpp
+        tests/unit/layout/sections_test.cpp
         tests/unit/layout/shaped_store_test.cpp
         tests/unit/layout/table_test.cpp
         tests/unit/layout/table_widths_test.cpp)

@@ -201,5 +201,5 @@ TEST_CASE("a page number in a header is that of the page, in the format of its s
     CHECK(header(state, 2) == "p iii C iii old@5");
     CHECK(header(state, 3) == "p 9 I 9 old@5");
     CHECK(header(state, 4) == "p 10 J 10 old@5");
-    CHECK(state.roles.at(4) == LayoutState::Role{1, 10, PagePart::Default});
+    CHECK(state.roles.at(4) == LayoutState::Role{1, 1, 10, PagePart::Default});
 }

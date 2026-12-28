@@ -57,13 +57,27 @@ RunningStories::RunningStories(const LayoutState& before, const LayoutState& aft
 
 LayoutState::Role RunningStories::roleOf(std::size_t section, const LayoutState::Role* previous,
                                          const LayoutState::Role* old) {
-    const SectionProps& props = *after_.leaves->sections[section];
-    const bool isFirst = !previous || previous->section != section;
+    const std::vector<Ref<SectionProps>>& sections = after_.leaves->sections;
+    const SectionProps& props = *sections[section];
+    const bool isFirst = !previous || previous->last != section;
     LayoutState::Role result;
-    result.section = section;
-    result.number = previous ? previous->number + 1 : 1;
-    if (isFirst && props.pageNumberStart)
-        result.number = *props.pageNumberStart;
+    result.section = result.last = section;
+    std::uint32_t before = 0; // the number of the page before
+    if (previous) {
+        before = previous->number;
+        for (std::size_t i = previous->section + 1; i <= previous->last; ++i)
+            before = sections[i]->pageNumberStart.value_or(before);
+    }
+    result.number = isFirst ? props.pageNumberStart.value_or(before + 1) : before + 1;
+    if (isFirst && (props.start == SectionStart::EvenPage || props.start == SectionStart::OddPage)) {
+        result.number += (result.number % 2 == 0) == (props.start == SectionStart::EvenPage) ? 0 : 1;
+        if (previous && before % 2 == result.number % 2) {
+            result.section = result.last = previous->last;
+            result.number = before + 1;
+            result.isBlank = true;
+            return result;
+        }
+    }
     if (isFirst && props.differentFirstPage.value_or(false))
         result.part = PagePart::First;
     else if (after_.document.settings->evenAndOddHeaders && result.number % 2 == 0)

@@ -59,7 +59,8 @@ public:
 
     // The columns of a table whose first leaf is this one, in a region of this width.
     Ref<std::vector<Emu>> columnsOf(const Table& table, std::size_t leaf, Emu width);
-    Ref<std::vector<Emu>> columnsOf(std::size_t table); // one of Leaves::tables, in the body
+    // Of one of Leaves::tables, in the narrowest column of its section: it can go on in any of them.
+    Ref<std::vector<Emu>> columnsOf(std::size_t table);
     TableAt at(const Table& table, Ref<std::vector<Emu>> columns);
 
     // What goes on a page or into a cell of a table from this row on, with this room below: the row, or as

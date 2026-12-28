@@ -2,6 +2,7 @@
 
 #include "property/generator.h"
 #include "property/start_document.h"
+#include "support/columns.h"
 #include "support/fake_shaper.h"
 #include "support/headers.h"
 #include "support/page_numbers.h"
@@ -159,7 +160,9 @@ private:
 // section, the rows of a table, or of what paragraphs show.
 Document varied(Document document, std::mt19937& random) {
     const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
-    const std::size_t kind = pick(14);
+    const std::size_t kind = pick(16);
+    if (kind > 13)
+        return pick(2) == 0 ? withOtherColumns(document, random) : withRandomColumns(document, random);
     if (kind > 11)
         return withChangedHeaders(document, random);
     if (kind > 10)
@@ -242,6 +245,8 @@ template <class Check> void editAtRandom(std::uint32_t seed, const Check& check)
         withTableLooks(withLayout(property::startDocument(seed), random), random, 3, seed % 4 == 0);
     if (seed % 4 != 1)
         start = withRandomNumbers(withRandomHeaders(start, random), random);
+    if (seed % 8 > 3)
+        start = withRandomColumns(start, random);
     property::RandomEdits edits(seed);
     Editor editor(start, edits.clock(), edits.wallClock());
     TableStyler tables;
@@ -277,6 +282,8 @@ template <class Check> void changeTablesAtRandom(std::uint32_t seed, const Check
     document = withBody(document, list);
     if (seed % 4 == 3)
         document = withRandomNumbers(withRandomHeaders(document, random), random);
+    if (seed % 5 > 2)
+        document = withRandomColumns(document, random);
     check(document);
     for (std::size_t change = 0; change < 25; ++change) {
         const Document next =

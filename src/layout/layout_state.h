@@ -51,6 +51,7 @@ struct PlacedFragment {
     std::uint32_t cell = noCell; // the one it is in, an index in Content::cells
     bool isRepeated = false;     // of a header row that an earlier page has too: no place for a caret
     RegionKind region = RegionKind::Body; // of the page
+    std::uint32_t inColumn = 0;           // in the body: an index in PageLayout::columns
 };
 bool operator==(const PlacedFragment&, const PlacedFragment&); // deep
 
@@ -66,6 +67,7 @@ struct CellBox {
     bool isClipped = false; // the row has an exact height, so what does not fit in it is not shown
     bool isRepeated = false;
     RegionKind region = RegionKind::Body;
+    std::uint32_t inColumn = 0; // as for a fragment
     bool operator==(const CellBox&) const = default;
 };
 
@@ -83,21 +85,34 @@ struct TableLine {
 // so painting, clicks and carets need no recursion.
 struct Content {
     // From top to bottom, and in a row cell by cell; no hidden paragraphs. On a page, all lists have the body
-    // first, then the header and then the footer.
+    // first, column by column, then the header and then the footer.
     std::vector<PlacedFragment> items;
-    std::vector<CellBox> cells; // a cell comes before those of the tables in it
-    std::vector<TableLine> lines;
+    std::vector<CellBox> cells;   // a cell comes before those of the tables in it
+    std::vector<TableLine> lines; // on a page also those between columns
 };
 bool operator==(const Content&, const Content&); // deep
 
 // Puts `added` there with its corner at this point, in the cell `around`.
 void append(Content& to, const Content& added, Point at, std::uint32_t around = noCell);
 
+// A column of the body on a page. Those of one section there are a band: they stand beside one another, and
+// the band of the next section is below them.
+struct BodyColumn {
+    Rect rect; // as high as the text of the band, or up to the end of the body in the last band of a page
+    std::uint32_t band = 0;
+    bool operator==(const BodyColumn&) const = default;
+};
+
 // One page. Immutable once shared.
 struct PageLayout : Content {
     Checkpoint start, end; // the end is the start of the next page
     Emu width = 0, height = 0;
+    // The body has the margins of the first section on the page. Its columns are in `columns`.
     Region body, header{RegionKind::Header}, footer{RegionKind::Footer};
+    std::vector<BodyColumn> columns; // in reading order; none if the body is one that no job has made
+
+    // Left empty, so that the next section begins on an even or odd page.
+    bool isBlank() const { return items.empty() && cells.empty() && end.block != BlockId{}; }
 };
 bool operator==(const PageLayout&, const PageLayout&); // deep
 
@@ -124,9 +139,13 @@ struct LayoutState {
     // What a page is in its document. Apart from the page, which can stay the same when others come before
     // it.
     struct Role {
-        std::size_t section = 0; // an index in Leaves::sections, and the number that core/commands has for it
+        // An index in Leaves::sections, and the number that core/commands has for it: the first section on
+        // the page, which gives it its size, header and footer.
+        std::size_t section = 0;
+        std::size_t last = 0;                       // section on it
         std::uint32_t number = 1;                   // as sections count pages, not the place in `pages`
         PagePart part = PagePart::Default;          // which header and footer it has
+        bool isBlank = false;                       // see PageLayout::isBlank()
         Ref<RunningStory> header = {}, footer = {}; // what these are made of; null: none
         bool operator==(const Role&) const;         // without what is on the page
     };

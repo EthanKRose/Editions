@@ -111,13 +111,18 @@ ParagraphInput FlowCache::inputOf(const Entry& entry) {
 }
 
 Flow FlowCache::get(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
-                    std::uint32_t notesBefore) {
+                    std::uint32_t notesBefore, std::uint32_t fromOffset) {
     if (!leaf.paragraph)
         return {props(document, leaf), nullptr,
                 std::make_shared<const ParagraphLayout>(
                     ParagraphLayout{{boxFor(document, *leaf.opaque, width)}})};
     Entry entry = entryOf(document, derived, leaf, notesBefore);
     entry.width = width;
+    if (fromOffset > 0) {
+        entry.flow.layout = std::make_shared<const ParagraphLayout>(
+            breakLines(inputOf(entry), remembering_, width, fromOffset));
+        return entry.flow;
+    }
     const Ref<Entry> known = lines_->find(**leaf.paragraph);
     const bool isSame = known && hasSameText(*known, entry);
     if (isSame)
