@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/autosave.h"
 #include "app/file_tools.h"
 #include "app/main_window.h"
 #include "ui/editing.h"
@@ -49,6 +50,23 @@ struct FileFate {
 // A format of its own: the word TEST and a line for each paragraph. It stands in for .docx.
 class FakeFiles {
 public:
+    FakeFiles() = default;
+    // Before the folder goes, everything ends that may still write there: windows that delete themselves, and
+    // copies for recovery, for which no window waits.
+    ~FakeFiles() {
+        QList<MainWindow*> windows; // first, as each has menus that are such widgets too
+        for (QWidget* each : QApplication::topLevelWidgets())
+            if (auto* window = qobject_cast<MainWindow*>(each);
+                window && window->testAttribute(Qt::WA_DeleteOnClose))
+                windows += window;
+        qDeleteAll(windows);
+        qDeleteAll(qApp->findChildren<Autosave*>(Qt::FindDirectChildrenOnly));
+    }
+    FakeFiles(const FakeFiles&) = delete;
+    FakeFiles(FakeFiles&&) = delete;
+    FakeFiles& operator=(const FakeFiles&) = delete;
+    FakeFiles& operator=(FakeFiles&&) = delete;
+
     QTemporaryDir directory;
     std::shared_ptr<FileFate> fate = std::make_shared<FileFate>();
 

@@ -245,6 +245,29 @@ private slots:
             patience));
     }
 
+    // Of the tests: a worker that still writes would make the folder again, or be warned that it is gone.
+    void noCopyIsWrittenAnyMoreWhenTheFolderOfATestGoes() {
+        const auto writes = std::make_shared<Writes>();
+        for (const bool isOnTheHeap : {false, true}) {
+            writes->begun = writes->ended = 0;
+            writes->held = 1;
+            QString folder;
+            {
+                const FakeFiles files;
+                folder = files.directory.path();
+                MainWindow window(text({u"mine"}), fakeTools(), toolsOf(files, writes));
+                auto* other = new MainWindow(text({u"mine"}), fakeTools(), toolsOf(files, writes));
+                other->setAttribute(Qt::WA_DeleteOnClose);
+                MainWindow& typing = isOnTheHeap ? *other : window;
+                QVERIFY(isReady(typing));
+                type(typing, "X");
+                QTRY_COMPARE_WITH_TIMEOUT(writes->begun, 1, patience);
+            }
+            QCOMPARE(writes->ended, 1);
+            QVERIFY(!QFileInfo::exists(folder));
+        }
+    }
+
     void aSaveEndsTheCopyUnlessThereAreLaterChanges() {
         const FakeFiles files;
         const auto writes = std::make_shared<Writes>();
