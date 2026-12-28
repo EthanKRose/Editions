@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <utility>
 
@@ -88,14 +89,14 @@ constexpr std::array silent{"info",
                             "writereservhash",
                             "background"};
 
-template <int what> void lose(R& r, N /*n*/) {
+template <unsigned what> void lose(R& r, N /*n*/) {
     constexpr std::array<std::u16string_view, 5> names{u"headers and footers", u"notes", u"comments",
                                                        u"drawings", u"tracked changes, which are accepted"};
     r.lose(names[what]);
     if (what < 4)
         r.skipGroup();
 }
-enum : int { Headers, Notes, Comments, Drawings, Changes };
+enum : std::uint8_t { Headers, Notes, Comments, Drawings, Changes };
 
 // ---- Fields and pictures ---------------------------------------------------------------------------------
 

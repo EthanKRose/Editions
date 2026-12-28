@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,6 +21,12 @@
 
 // Reading RTF for tests.
 namespace de::test {
+
+// The value, which must be there.
+template <class T> T valueOf(const std::optional<T>& value) {
+    REQUIRE(value.has_value());
+    return value.value_or(T{});
+}
 
 inline Result<ImportResult> tryRtf(std::string_view file, const Limits& limits = {}) {
     MemorySource source(bytesOf(file));
@@ -67,7 +74,7 @@ inline std::string shown(const BlockList& list) {
                     content.pop_back();
                     result += content + "|";
                 }
-                result += "/";
+                result += '/';
             }
         }
     }
@@ -90,6 +97,7 @@ inline ParagraphProps lookOf(const Document& document, std::size_t index) {
 
 inline std::vector<std::string> told(const LossReport& report) {
     std::vector<std::string> result;
+    result.reserve(report.items.size());
     for (const LossItem& each : report.items)
         result.push_back(toUtf8(each.detail));
     return result;

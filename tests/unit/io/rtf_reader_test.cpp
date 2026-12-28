@@ -56,35 +56,35 @@ TEST_CASE("rtf reader: characters of Unicode and what stands for them") {
 TEST_CASE("rtf reader: looks of characters, which groups end") {
     const Document document = readRtf(rtf(R"(a{\b\i\f1\fs36\cf1 b{\b0 c}}d)")).document;
     REQUIRE(shown(document) == "abcd\n");
-    CHECK_FALSE(*lookAt(document, 0, 0).bold);
+    CHECK(lookAt(document, 0, 0).bold == false);
     const RunProps b = lookAt(document, 0, 1);
-    CHECK((*b.bold && *b.boldComplex && *b.italic));
-    CHECK((*b.fontAscii == u"Georgia" && *b.fontHighAnsi == u"Georgia" && *b.fontEastAsia == u"Georgia" &&
-           *b.fontComplex == u"Georgia"));
-    CHECK((*b.size == fromPoints(18) && *b.sizeComplex == fromPoints(18)));
-    CHECK(*b.color == Color{false, 0xFF0000});
-    CHECK((!*lookAt(document, 0, 2).bold && *lookAt(document, 0, 2).italic));
+    CHECK((b.bold == true && b.boldComplex == true && b.italic == true));
+    CHECK((b.fontAscii == u"Georgia" && b.fontHighAnsi == u"Georgia" && b.fontEastAsia == u"Georgia" &&
+           b.fontComplex == u"Georgia"));
+    CHECK((b.size == fromPoints(18) && b.sizeComplex == fromPoints(18)));
+    CHECK(b.color == Color{false, 0xFF0000});
+    CHECK((lookAt(document, 0, 2).bold == false && lookAt(document, 0, 2).italic == true));
     CHECK(lookAt(document, 0, 3) == lookAt(document, 0, 0));
-    CHECK((*lookAt(document, 0, 3).size == fromPoints(12) && *lookAt(document, 0, 3).fontAscii == u"Arial"));
+    CHECK((lookAt(document, 0, 3).size == fromPoints(12) && lookAt(document, 0, 3).fontAscii == u"Arial"));
 
     const auto look = [](std::string_view words) {
         return lookAt(readRtf(rtf(std::string(words) + " x")).document, 0, 0);
     };
-    CHECK(*look("\\ulwave\\ulc2").underline == Underline{UnderlineStyle::Wave, {false, 0x0000FF}});
-    CHECK(look("\\ul\\ulnone").underline->style == UnderlineStyle::None);
-    CHECK(look("\\ul\\ul0").underline->style == UnderlineStyle::None);
-    CHECK((*look("\\strike").strike && *look("\\striked1").doubleStrike && *look("\\caps").caps &&
-           *look("\\scaps").smallCaps && *look("\\v").hidden && *look("\\noproof").noSpellCheck));
-    CHECK(*look("\\super").verticalPosition == VerticalPosition::Superscript);
-    CHECK(*look("\\super\\nosupersub").verticalPosition == VerticalPosition::Baseline);
-    CHECK((*look("\\up6").raise == fromPoints(3) && *look("\\dn4").raise == fromPoints(-2)));
-    CHECK(*look("\\expnd8\\expndtw40").letterSpacing == fromTwips(40));
-    CHECK(
-        (*look("\\kerning28").kerningFrom == fromPoints(14) && *look("\\charscalex80").scalePercent == 80U));
-    CHECK(*look("\\highlight3").highlight == Highlight::Yellow);
-    CHECK(look("\\highlight4").shading->fill == Color{false, 0x010203});
-    CHECK(look("\\cb2").shading->fill == Color{false, 0x0000FF});
-    CHECK((*look("\\lang1031").language == "de-DE" && *look("\\langfe2052").languageEastAsia == "zh-CN"));
+    CHECK(look("\\ulwave\\ulc2").underline == Underline{UnderlineStyle::Wave, {false, 0x0000FF}});
+    CHECK(valueOf(look("\\ul\\ulnone").underline).style == UnderlineStyle::None);
+    CHECK(valueOf(look("\\ul\\ul0").underline).style == UnderlineStyle::None);
+    CHECK((look("\\strike").strike == true && look("\\striked1").doubleStrike == true &&
+           look("\\caps").caps == true && look("\\scaps").smallCaps == true && look("\\v").hidden == true &&
+           look("\\noproof").noSpellCheck == true));
+    CHECK(look("\\super").verticalPosition == VerticalPosition::Superscript);
+    CHECK(look("\\super\\nosupersub").verticalPosition == VerticalPosition::Baseline);
+    CHECK((look("\\up6").raise == fromPoints(3) && look("\\dn4").raise == fromPoints(-2)));
+    CHECK(look("\\expnd8\\expndtw40").letterSpacing == fromTwips(40));
+    CHECK((look("\\kerning28").kerningFrom == fromPoints(14) && look("\\charscalex80").scalePercent == 80U));
+    CHECK(look("\\highlight3").highlight == Highlight::Yellow);
+    CHECK(valueOf(look("\\highlight4").shading).fill == Color{false, 0x010203});
+    CHECK(valueOf(look("\\cb2").shading).fill == Color{false, 0x0000FF});
+    CHECK((look("\\lang1031").language == "de-DE" && look("\\langfe2052").languageEastAsia == "zh-CN"));
     CHECK(look("\\b\\plain") == look("\\b0"));
     CHECK(look("\\cf99") == look(""));
 }
@@ -96,11 +96,11 @@ TEST_CASE("rtf reader: fonts and looks of other scripts") {
                     R"({\ltrch\fcs1\af0\rtlch\fcs0\f1\b\lang1037 y})"))
             .document;
     const RunProps x = lookAt(document, 0, 0);
-    CHECK((*x.fontAscii == u"Georgia" && *x.fontHighAnsi == u"Arial" && *x.fontEastAsia == u"Georgia"));
-    CHECK((*x.fontComplex == u"Georgia" && *x.sizeComplex == fromPoints(20) && *x.size == fromPoints(10)));
-    CHECK((*x.boldComplex && !*x.bold && !*x.rightToLeft));
+    CHECK((x.fontAscii == u"Georgia" && x.fontHighAnsi == u"Arial" && x.fontEastAsia == u"Georgia"));
+    CHECK((x.fontComplex == u"Georgia" && x.sizeComplex == fromPoints(20) && x.size == fromPoints(10)));
+    CHECK((x.boldComplex == true && x.bold == false && x.rightToLeft == false));
     const RunProps y = lookAt(document, 0, 1);
-    CHECK((*y.rightToLeft && *y.boldComplex && *y.fontComplex == u"Georgia"));
+    CHECK((y.rightToLeft == true && y.boldComplex == true && y.fontComplex == u"Georgia"));
 }
 
 TEST_CASE("rtf reader: formatting of paragraphs, until the next \\pard") {
@@ -109,37 +109,38 @@ TEST_CASE("rtf reader: formatting of paragraphs, until the next \\pard") {
                     R"(\pard\qj\sl-280\nowidctlpar\contextualspace\outlinelevel1 c\par\pard\sl300 d)"))
             .document;
     const ParagraphProps a = lookOf(document, 0);
-    CHECK(*a.alignment == Alignment::Center);
-    CHECK((*a.indentStart == fromTwips(720) && *a.indentEnd == fromTwips(360) &&
-           *a.indentFirstLine == fromTwips(-360)));
-    CHECK((*a.spaceBefore == fromPoints(6) && *a.spaceAfter == fromPoints(12)));
-    CHECK(*a.lineSpacing == LineSpacing{LineSpacingRule::Multiple, 360});
-    CHECK((*a.keepWithNext && *a.keepLinesTogether && *a.pageBreakBefore));
+    CHECK(a.alignment == Alignment::Center);
+    CHECK((a.indentStart == fromTwips(720) && a.indentEnd == fromTwips(360) &&
+           a.indentFirstLine == fromTwips(-360)));
+    CHECK((a.spaceBefore == fromPoints(6) && a.spaceAfter == fromPoints(12)));
+    CHECK(a.lineSpacing == LineSpacing{LineSpacingRule::Multiple, 360});
+    CHECK((a.keepWithNext == true && a.keepLinesTogether == true && a.pageBreakBefore == true));
     CHECK(lookOf(document, 1) == a);
     const ParagraphProps c = lookOf(document, 2);
-    CHECK((*c.alignment == Alignment::Justify && *c.indentStart == 0 && !*c.keepWithNext));
-    CHECK(*c.lineSpacing == LineSpacing{LineSpacingRule::Exactly, fromPoints(14)});
-    CHECK((!*c.widowControl && *c.contextualSpacing && *c.outlineLevel == 1U));
-    CHECK(*lookOf(document, 3).lineSpacing == LineSpacing{LineSpacingRule::AtLeast, fromPoints(15)});
+    CHECK((c.alignment == Alignment::Justify && c.indentStart == 0 && c.keepWithNext == false));
+    CHECK(c.lineSpacing == LineSpacing{LineSpacingRule::Exactly, fromPoints(14)});
+    CHECK((c.widowControl == false && c.contextualSpacing == true && c.outlineLevel == 1U));
+    CHECK(lookOf(document, 3).lineSpacing == LineSpacing{LineSpacingRule::AtLeast, fromPoints(15)});
 
     const auto look = [](std::string_view words) {
         return lookOf(readRtf(rtf(std::string(words) + " x\\par")).document, 0);
     };
-    CHECK(*look("\\tqr\\tldot\\tx1440\\tx720\\tb900").tabs ==
+    CHECK(valueOf(look("\\tqr\\tldot\\tx1440\\tx720\\tb900").tabs) ==
           std::vector<TabStop>{{fromTwips(720), TabKind::Start, TabLeader::None},
                                {fromTwips(900), TabKind::Bar, TabLeader::None},
                                {fromTwips(1440), TabKind::End, TabLeader::Dot}});
-    CHECK(look("\\cbpat3").shading->fill == Color{false, 0xFFFF00});
+    CHECK(valueOf(look("\\cbpat3").shading).fill == Color{false, 0xFFFF00});
     CHECK(look("\\cbpat3\\cfpat1\\shading2500").shading ==
           Shading{ShadingPattern::Percent, 25, {false, 0xFF0000}, {false, 0xFFFF00}});
     const ParagraphProps border = look("\\brdrb\\brdrdb\\brdrw20\\brsp40\\brdrcf1");
-    CHECK(*border.borderBottom == Border{BorderStyle::Double, 8, fromPoints(2), {false, 0xFF0000}});
-    CHECK(*border.borderTop == Border{});
+    CHECK(border.borderBottom == Border{BorderStyle::Double, 8, fromPoints(2), {false, 0xFF0000}});
+    CHECK(border.borderTop == Border{});
     const ParagraphProps box = look("\\box\\brdrs\\brdrw10");
-    CHECK((box.borderTop == box.borderEnd && box.borderStart->eighthPoints == 4U));
+    CHECK((box.borderTop && box.borderTop == box.borderEnd && valueOf(box.borderStart).eighthPoints == 4U));
     // Left is where a paragraph from right to left ends.
     const ParagraphProps right = look("\\rtlpar\\qr\\li720");
-    CHECK((*right.rightToLeft && *right.alignment == Alignment::Start && *right.indentEnd == fromTwips(720)));
+    CHECK((right.rightToLeft == true && right.alignment == Alignment::Start &&
+           right.indentEnd == fromTwips(720)));
 }
 
 TEST_CASE("rtf reader: styles") {
@@ -155,8 +156,9 @@ TEST_CASE("rtf reader: styles") {
             .document;
     const Style heading = *document.styles->find("Heading1");
     CHECK((heading.name == u"heading 1" && heading.basedOn == "Normal" && heading.priority == 9));
-    CHECK((*heading.paragraph->keepWithNext && !heading.paragraph->spaceAfter)); // that is as in Normal
-    CHECK((*heading.run->bold && *heading.run->size == fromPoints(16)));
+    CHECK(
+        (heading.paragraph->keepWithNext == true && !heading.paragraph->spaceAfter)); // that is as in Normal
+    CHECK((heading.run->bold == true && heading.run->size == fromPoints(16)));
     const Style own = *document.styles->find("Myown");
     CHECK((own.name == u"My own" && own.basedOn == "Heading1" && own.custom && own.link == "Mine"));
     CHECK(*own.run == [] {
@@ -165,12 +167,12 @@ TEST_CASE("rtf reader: styles") {
         return italic;
     }());
     CHECK(document.styles->find("Normal")->isDefault);
-    CHECK(*document.styles->find("Normal")->paragraph->spaceAfter == fromPoints(5));
+    CHECK(document.styles->find("Normal")->paragraph->spaceAfter == fromPoints(5));
 
     // Only what differs from the style is formatting of the text.
     CHECK(paragraphAt(document, 0)->props->style == "Heading1");
     CHECK(*paragraphAt(document, 0)->runs[0].props == RunProps{});
-    CHECK(*paragraphAt(document, 0)->runs[1].props->bold == false);
+    CHECK(paragraphAt(document, 0)->runs[1].props->bold == false);
     CHECK(*paragraphAt(document, 1)->props == [] {
         ParagraphProps centered;
         centered.style = "Myown";
@@ -187,9 +189,9 @@ TEST_CASE("rtf reader: files that leave out what a style says") {
         R"({\stylesheet{\s0\snext0\f1\fs24 Normal;}{\s29\sbasedon0\snext28\sb240\keepn\f0\fs28 Heading;})"
         R"({\s1\sbasedon29\fs48\b heading 1;}}{\*\generator LibreOffice/24.2})";
     const Document document = readRtf(rtf(R"(\pard\plain\s1\b\fs48 one\par)", sheet)).document;
-    CHECK((*lookOf(document, 0).keepWithNext && *lookOf(document, 0).spaceBefore == fromPoints(12)));
+    CHECK((lookOf(document, 0).keepWithNext == true && lookOf(document, 0).spaceBefore == fromPoints(12)));
     const RunProps look = lookAt(document, 0, 0);
-    CHECK((*look.fontAscii == u"Arial" && *look.size == fromPoints(24) && *look.bold));
+    CHECK((look.fontAscii == u"Arial" && look.size == fromPoints(24) && look.bold == true));
 }
 
 TEST_CASE("rtf reader: lists") {
@@ -210,11 +212,11 @@ TEST_CASE("rtf reader: lists") {
            labels[3].text == u"9." && labels[4].text == u"\u2022"));
     CHECK(labels[2].suffix == LabelSuffix::Space);
     // The indents are those of the level.
-    CHECK((!paragraphAt(document, 0)->props->indentStart &&
-           *lookOf(document, 0).indentStart == fromTwips(720)));
-    CHECK(*lookOf(document, 3).indentStart == 0);
+    CHECK(
+        (!paragraphAt(document, 0)->props->indentStart && lookOf(document, 0).indentStart == fromTwips(720)));
+    CHECK(lookOf(document, 3).indentStart == 0);
     const NumberingLevel& bullet = document.numbering->abstracts[1].levels[0];
-    CHECK((*bullet.run->fontAscii == u"Symbol" && *bullet.run->color == Color{false, 0xFF0000}));
+    CHECK((bullet.run->fontAscii == u"Symbol" && bullet.run->color == Color{false, 0xFF0000}));
 }
 
 TEST_CASE("rtf reader: lists of old programs") {
@@ -231,7 +233,7 @@ TEST_CASE("rtf reader: lists of old programs") {
     REQUIRE(labels.size() == 5);
     CHECK((labels[0].text == u"\uF0B7" && labels[2].text == u"1." && labels[3].text == u"2." &&
            labels[4].text == u"1."));
-    CHECK(*lookOf(document, 0).indentStart == fromTwips(720));
+    CHECK(lookOf(document, 0).indentStart == fromTwips(720));
 }
 
 TEST_CASE("rtf reader: tables") {
@@ -243,13 +245,13 @@ TEST_CASE("rtf reader: tables") {
     CHECK(read.report.items.empty());
     const Table& table = *tableAt(read.document, 1);
     CHECK(table.grid == std::vector<Emu>{fromTwips(2000), fromTwips(2000)});
-    CHECK((*table.props->indent == fromTwips(-100) && *table.props->marginStart == fromTwips(100)));
-    CHECK((*table.rows[0]->props->repeatAsHeader && *table.rows[0]->props->height == fromPoints(20)));
-    CHECK((*table.rows[1]->props->cantSplit && table.rows[1]->cells[0]->props->gridSpan == 2U));
+    CHECK((table.props->indent == fromTwips(-100) && table.props->marginStart == fromTwips(100)));
+    CHECK((table.rows[0]->props->repeatAsHeader == true && table.rows[0]->props->height == fromPoints(20)));
+    CHECK((table.rows[1]->props->cantSplit == true && table.rows[1]->cells[0]->props->gridSpan == 2U));
     const CellProps& cell = *table.rows[0]->cells[0]->props;
-    CHECK(*cell.borderTop == Border{BorderStyle::Single, 4, 0, {false, 0xFF0000}});
-    CHECK((!cell.borderBottom && cell.shading->fill == Color{false, 0xFFFF00}));
-    CHECK(*cell.verticalAlignment == VerticalAlignment::Center);
+    CHECK(cell.borderTop == Border{BorderStyle::Single, 4, 0, {false, 0xFF0000}});
+    CHECK((!cell.borderBottom && valueOf(cell.shading).fill == Color{false, 0xFFFF00}));
+    CHECK(cell.verticalAlignment == VerticalAlignment::Center);
     CHECK(read.document.stories->body()->blocks.size() == 3);
 
     // At the end of the file, a paragraph follows.
@@ -306,9 +308,10 @@ TEST_CASE("rtf reader: the page, sections and tabs of the document") {
             rtf(R"(\paperw10000\paperh8000\landscape\margl1000\margr900\margt800\margb700\headery300\deftab500 a\par)"))
             .document;
     const SectionProps& page = *document.finalSection;
-    CHECK((*page.pageWidth == fromTwips(10000) && *page.pageHeight == fromTwips(8000) && *page.landscape));
-    CHECK((*page.marginLeft == fromTwips(1000) && *page.marginBottom == fromTwips(700) &&
-           *page.marginHeader == fromTwips(300)));
+    CHECK(
+        (page.pageWidth == fromTwips(10000) && page.pageHeight == fromTwips(8000) && page.landscape == true));
+    CHECK((page.marginLeft == fromTwips(1000) && page.marginBottom == fromTwips(700) &&
+           page.marginHeader == fromTwips(300)));
     CHECK(document.settings->defaultTabStop == fromTwips(500));
 
     const ImportResult sections = readRtf(rtf(R"(a\sect\sectd\sbknone b\sect\sectd c\par)"));
@@ -347,8 +350,8 @@ TEST_CASE("rtf reader: a piece for a document to paste into") {
     const Slice open = slice(R"(\pard\plain\fs24 one\par\s1\b\fs40 two)");
     CHECK((open.openEnd && !open.isAllText));
     CHECK(shown(open.content) == "one\ntwo\n");
-    CHECK(*lookAt(open.content, 0, 0).size == fromPoints(12));
-    CHECK(*lookAt(open.content, 1, 0).size == fromPoints(20));
+    CHECK(lookAt(open.content, 0, 0).size == fromPoints(12));
+    CHECK(lookAt(open.content, 1, 0).size == fromPoints(20));
     CHECK(*open.content.styles->find("Heading1") ==
           *defaultDocument(PageSize::A4).styles->find("Heading1")); // stays that of the document
     CHECK(open.content.styles->find("New") != nullptr);

@@ -127,7 +127,7 @@ private:
         out_ += "\\sectd";
         if (nextStart(*paragraph.mark.sectionBreak) == SectionStart::Continuous)
             out_ += "\\sbknone";
-        out_ += "\n";
+        out_ += '\n';
     }
 
     // How the section behind the one with these properties starts, which that one says itself.
@@ -231,7 +231,7 @@ private:
                 out_ += " " + rtfText(piece.text, isSymbol);
                 seen_ += piece.text;
             }
-            out_ += "}";
+            out_ += '}';
         }
         follow(nullptr);
     }
@@ -267,7 +267,7 @@ private:
             std::int64_t goal, first, last;
         };
         const auto measure = [](Emu shown, std::int32_t first, std::int32_t last) {
-            constexpr std::int64_t whole = 100'000, most = 10 * 22 * 1440;
+            constexpr std::int64_t whole = 100'000, most = std::int64_t{1440} * 10 * 22;
             const std::int64_t twips =
                 std::clamp<std::int64_t>((shown + emuPerTwip / 2) / emuPerTwip, 1, most);
             const std::int64_t left = whole - first - last;

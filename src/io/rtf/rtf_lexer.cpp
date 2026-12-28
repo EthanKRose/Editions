@@ -54,9 +54,10 @@ RtfToken RtfLexer::afterBackslash() {
         if (result.byte != '\'')
             return result;
         const std::string_view digits = file_.substr(at_, 2);
-        const char* const end = digits.data() + digits.size();
+        const char* const first = digits.data();
+        const char* const end = first + digits.size();
         unsigned number = 0;
-        if (const auto [read, error] = std::from_chars(digits.data(), end, number, 16);
+        if (const auto [read, error] = std::from_chars(first, end, number, 16);
             error == std::errc() && digits.size() == 2 && read == end) {
             result.kind = RtfToken::Kind::Hex;
             result.byte = static_cast<unsigned char>(number);

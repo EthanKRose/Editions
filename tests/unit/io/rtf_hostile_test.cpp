@@ -53,8 +53,8 @@ TEST_CASE("rtf limits: numbers out of range") {
             rtf(R"(\fs99999999999\li-99999999\sl2147483647\cf-5\f-3\s-1\up99999999\charscalex0\ls-4\ilvl99\outlinelevel50\u99999999 ?x\par)"
                 R"(\trowd\trleft99999999\cellx-5\cellx99999999999\cellx3\intbl a\cell b\cell c\cell\row)"))
             .document;
-    CHECK(*lookAt(document, 0, 1).size == fromPoints(1638));
-    CHECK(*lookOf(document, 0).indentStart == fromTwips(-31680));
+    CHECK(lookAt(document, 0, 1).size == fromPoints(1638));
+    CHECK(lookOf(document, 0).indentStart == fromTwips(-31680));
     CHECK(tableAt(document, 1)->grid.size() == 3);
 }
 
@@ -143,6 +143,10 @@ TEST_CASE("rtf limits: tables wider than any page do not change with each save")
             .file;
     CHECK(once.find("\\cellx126000\n") != std::string::npos);
     CHECK(writtenBy(RtfExporter(), readRtf(once).document).file == once);
+    const std::string more = // the last cell has no edge of its own
+        writtenBy(RtfExporter(), readRtf(R"({\rtf1\trowd\cellx999999\intbl a\cell b\cell\row})").document)
+            .file;
+    CHECK(writtenBy(RtfExporter(), readRtf(more).document).file == more);
     Table table = test::table(test::row(test::cell(p(u"a")), test::cell(p(u"b"))));
     table.grid = {fromPoints(1e6), fromPoints(3e6)};
     const ImportResult read = readRtf(writtenBy(RtfExporter(), doc(table, p(u""))).file);

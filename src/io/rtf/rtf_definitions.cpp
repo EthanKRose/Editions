@@ -73,7 +73,7 @@ Color RtfDefinitions::color(int number) const {
     const auto index = static_cast<std::size_t>(number);
     if (number < 0 || index >= colors.size() || !colors[index])
         return {};
-    return {false, *colors[index]};
+    return {false, colors[index].value_or(0)};
 }
 
 std::optional<std::u16string> RtfDefinitions::font(int number) const {

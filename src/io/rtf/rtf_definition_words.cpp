@@ -15,7 +15,7 @@ using namespace rtf;
 
 namespace {
 
-template <int shift> void colorPart(R& r, N n) {
+template <unsigned shift> void colorPart(R& r, N n) {
     const auto part = static_cast<std::uint32_t>(std::clamp(n.value_or(0), 0, 255)) << shift;
     r.colorNow = (r.colorNow.value_or(0) & ~(0xFFU << shift)) | part;
 }

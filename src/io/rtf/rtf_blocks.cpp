@@ -166,7 +166,8 @@ void RtfBlocks::endRow(const RtfRowFormat& format) {
         if (isKnown)
             cell.format = format.cells[i];
         cell.start = edge;
-        edge = std::max(isKnown ? cell.format.end : edge + inch, edge + narrowestCell);
+        edge = std::max(isKnown ? cell.format.end : std::min(edge + inch, rtfFarthestEdge),
+                        edge + narrowestCell);
         cell.format.end = edge;
         cell.blocks = std::move(cells_[i]);
         if (cell.format.continuesColumns && !row.cells.empty()) {

@@ -72,9 +72,8 @@ void RtfPicture::addDigits(std::string_view digits) {
         else
             continue;
         if (half)
-            bytes.push_back(static_cast<std::byte>(*std::exchange(half, std::nullopt) * 16 + value));
-        else
-            half = value;
+            bytes.push_back(static_cast<std::byte>(half.value_or(0) * 16 + value));
+        half = half ? std::nullopt : std::optional(value);
     }
 }
 

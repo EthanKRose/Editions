@@ -14,7 +14,7 @@ namespace de {
 namespace {
 
 constexpr Emu halfPoint = emuPerPoint / 2;
-constexpr std::int64_t mostTwips = 22 * 1440;
+constexpr std::int64_t mostTwips = std::int64_t{22} * 1440;
 
 std::int64_t rounded(std::int64_t value, std::int64_t unit) {
     return value < 0 ? -rounded(-value, unit) : value / unit + (value % unit * 2 >= unit ? 1 : 0);
@@ -114,7 +114,7 @@ std::string RtfLookWriter::shading(const Shading& shading, std::string_view perc
                         : shading.pattern == ShadingPattern::Percent ? std::min<int>(shading.percent, 100)
                                                                      : 0;
     if (covered > 0)
-        result = rtfWord(percent, covered * 100) + rtfWord(color, colorNumber(shading.color));
+        result = rtfWord(percent, std::int64_t{covered} * 100) + rtfWord(color, colorNumber(shading.color));
     return result + rtfWord(fill, colorNumber(shading.fill));
 }
 

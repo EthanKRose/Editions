@@ -27,7 +27,7 @@ using LookField = RtfLook::Field;
 using ParagraphField = RtfParagraph::Field;
 
 inline constexpr int mostTwips = 22 * 1440;
-inline constexpr int mostEdge = 4 * mostTwips; // of cells
+inline constexpr int mostEdge = rtfFarthestEdge;
 inline constexpr int mostHalfPoints = 2 * 1638;
 inline constexpr int mostStart = 0x7FFFFFFF;
 

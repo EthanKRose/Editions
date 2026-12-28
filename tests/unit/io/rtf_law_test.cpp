@@ -53,7 +53,7 @@ Border someBorder(Random& random) {
     if (oneIn(random, 5))
         return {};
     return {static_cast<BorderStyle>(1 + random() % 9), static_cast<std::uint32_t>(1 + random() % 96),
-            fromTwips(static_cast<int>(random() % 31) * 20), someColor(random)};
+            fromTwips(20 * static_cast<std::int64_t>(random() % 31)), someColor(random)};
 }
 std::u16string someFont(Random& random) {
     return oneOf<std::u16string>(random,
@@ -127,8 +127,8 @@ ParagraphProps someParagraphProps(Random& random) {
         std::vector<TabStop> tabs;
         for (int i = 1; i <= 4; ++i)
             if (oneIn(random, 2))
-                tabs.push_back({fromTwips(i * 700), static_cast<TabKind>(random() % 6),
-                                static_cast<TabLeader>(random() % 6)});
+                tabs.push_back({fromTwips(700 * static_cast<std::int64_t>(i)),
+                                static_cast<TabKind>(random() % 6), static_cast<TabLeader>(random() % 6)});
         result.tabs = std::move(tabs);
     }
     if (oneIn(random, 8))
@@ -220,7 +220,8 @@ Ref<Numbering> someLists(Random& random) {
                 level.restartAfter = 0U;
             level.suffix = static_cast<LabelSuffix>(random() % 3);
             level.alignment = static_cast<Alignment>(random() % 3);
-            level.paragraph = ref(only(&ParagraphProps::indentStart, fromTwips(static_cast<int>(i) * 360)));
+            level.paragraph =
+                ref(only(&ParagraphProps::indentStart, fromTwips(360 * static_cast<std::int64_t>(i))));
             level.run = ref(only(&RunProps::color, someColor(random)));
             made.levels.push_back(std::move(level));
         }
@@ -368,16 +369,16 @@ Shading usual(Shading shade) {
 }
 
 RunProps comparable(RunProps look) {
-    look.shading = usual(*look.shading);
-    if (look.underline->style == UnderlineStyle::None)
+    look.shading = usual(valueOf(look.shading));
+    if (valueOf(look.underline).style == UnderlineStyle::None)
         look.underline = Underline{UnderlineStyle::None, {}};
     return look;
 }
 ParagraphProps comparable(ParagraphProps look) {
-    look.shading = usual(*look.shading);
+    look.shading = usual(valueOf(look.shading));
     for (auto* each :
          {&look.borderTop, &look.borderBottom, &look.borderStart, &look.borderEnd, &look.borderBetween})
-        *each = usual(**each);
+        *each = usual(valueOf(*each));
     look.numbering = look.numbering == NumId{} ? NumId{} : NumId{1};
     if (look.numbering == NumId{})
         look.numberingLevel = 0U;
@@ -392,9 +393,10 @@ void checkEqual(const RunProps& was, const RunProps& is) {
     REQUIRE((was == is));
 }
 void checkEqual(const ParagraphProps& was, const ParagraphProps& is) {
-    INFO(*was.style << RtfLookWriter().paragraph(was) << " in " << was.numbering->value << '/'
-                    << *was.numberingLevel << " became " << *is.style << RtfLookWriter().paragraph(is)
-                    << " in " << is.numbering->value << '/' << *is.numberingLevel);
+    INFO(valueOf(was.style) << RtfLookWriter().paragraph(was) << " in " << valueOf(was.numbering).value << '/'
+                            << valueOf(was.numberingLevel) << " became " << valueOf(is.style)
+                            << RtfLookWriter().paragraph(is) << " in " << valueOf(is.numbering).value << '/'
+                            << valueOf(is.numberingLevel));
     REQUIRE((was == is));
 }
 
@@ -478,7 +480,7 @@ void compare(Reader& a, const Table& was, Reader& b, const Table& is) {
             const TablePlace wasAt = placeOf(was, row, column), isAt = placeOf(is, row, column);
             const CellProps first = a.resolver.cell(a.document, oldCells[column]->props, wasAt);
             const CellProps second = b.resolver.cell(b.document, newCells[column]->props, isAt);
-            CHECK((usual(*first.shading) == usual(*second.shading)));
+            CHECK((usual(valueOf(first.shading)) == usual(valueOf(second.shading))));
             CHECK((first.verticalAlignment == second.verticalAlignment && first.noWrap == second.noWrap));
             CHECK((first.marginTop == second.marginTop && first.marginStart == second.marginStart));
             CHECK((oldCells[column]->props->width == newCells[column]->props->width));

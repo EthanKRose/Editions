@@ -217,7 +217,7 @@ std::vector<std::size_t> RtfDefinitions::basesFirst() {
     std::map<std::pair<bool, int>, std::size_t> places;
     for (std::size_t i = 0; i < styles.size(); ++i)
         places.emplace(std::pair{styles[i].isCharacter, styles[i].number}, i);
-    enum : std::size_t { New = 0, OnPath = mostStyles + 1 };
+    constexpr std::size_t New = 0, OnPath = mostStyles + 1;
     std::vector<std::size_t> lengths(styles.size(), New); // of the chain up to each
     std::vector<std::size_t> result;
     for (std::size_t i = 0; i < styles.size(); ++i) {
@@ -234,8 +234,9 @@ std::vector<std::size_t> RtfDefinitions::basesFirst() {
             }
             lengths[at] = OnPath;
             path.push_back(at);
-            const auto base = styles[at].basedOn ? places.find({styles[at].isCharacter, *styles[at].basedOn})
-                                                 : places.end();
+            const auto base = styles[at].basedOn
+                                  ? places.find({styles[at].isCharacter, styles[at].basedOn.value_or(0)})
+                                  : places.end();
             if (base == places.end())
                 break;
             at = base->second;
@@ -312,7 +313,7 @@ void RtfDefinitions::buildParagraphStyle(const RtfStyle& said, std::map<int, Run
     const auto base = said.basedOn ? known_.find({false, *said.basedOn}) : known_.end();
     const bool hasBase = base != known_.end() && base->second.effective;
     RunProps run = runOf(said.look, !areStylesInherited);
-    RunProps allRun = hasBase ? done.at(*said.basedOn) : *rootRun_;
+    RunProps allRun = hasBase ? done.at(base->first.second) : *rootRun_;
     keepDifferent(run, allRun);
     overlay(allRun, run);
     done.emplace(said.number, std::move(allRun));

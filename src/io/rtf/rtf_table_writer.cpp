@@ -1,6 +1,7 @@
 #include "io/rtf/rtf_table_writer.h"
 
 #include "core/style/shown_border.h"
+#include "io/rtf/rtf_state.h"
 
 #include <algorithm>
 #include <array>
@@ -10,11 +11,8 @@ namespace de {
 
 namespace {
 
-constexpr int narrowest = 15;                 // of a column, which the reader still tells from the next one
-constexpr Emu widest = 22 * 72 * emuPerPoint; // of a cell, or a page
-// The reader takes an edge up to four pages away, and makes columns that begin there narrow. Such a table
-// stays as it is, and a wider one becomes as wide as three pages.
-constexpr Emu widestTable = 6 * widest;
+constexpr int narrowest = 15; // of a column, which the reader still tells from the next one
+constexpr Emu widest = Emu{22} * 72 * emuPerPoint; // of a cell, or a page
 
 int twipsOf(Emu length) {
     return static_cast<int>((std::clamp(length, -widest, widest) + (length < 0 ? -1 : 1) * emuPerTwip / 2) /
@@ -27,7 +25,7 @@ std::string width(const std::optional<TableWidth>& width, const std::string& kin
     if (width->kind == WidthKind::Length)
         return rtfWord(kind, 3) + rtfWord(word, twipsOf(width->value));
     if (width->kind == WidthKind::Percent)
-        return rtfWord(kind, 2) + rtfWord(word, std::min<std::int64_t>(width->value, 22 * 1440));
+        return rtfWord(kind, 2) + rtfWord(word, std::min(width->value, std::int64_t{22} * 1440));
     return {};
 }
 
@@ -42,16 +40,19 @@ RtfTableWriter::RtfTableWriter(const Table& table, ShownDocument& shown, RtfLook
             columns = std::max(columns, placesOf(*each).back().end());
     std::vector<Emu> widths = ColumnWidths(table.grid).all();
     widths.resize(static_cast<std::size_t>(columns), fromPoints(72)); // no more than the model allows
-    if (const Emu total = ColumnWidths(widths).total(); total > widestTable)
+    indent_ = twipsOf(look_.indent.value_or(0));
+    // As the reader has it: an edge is not farther away than this, but no column is narrower than the least.
+    const int farthest = rtfFarthestEdge - indent_;
+    if (const Emu total = ColumnWidths(widths).total();
+        total > (farthest + static_cast<Emu>(columns) * narrowest) * emuPerTwip)
         widths = scaledTo(widths, 3 * widest);
     edges_.push_back(0);
     Emu sum = 0;
     for (const Emu each : widths) {
         sum += each;
-        edges_.push_back(
-            std::max(static_cast<int>((sum + emuPerTwip / 2) / emuPerTwip), edges_.back() + narrowest));
+        const int end = static_cast<int>(std::min((sum + emuPerTwip / 2) / emuPerTwip, Emu{farthest}));
+        edges_.push_back(std::max(end, edges_.back() + narrowest));
     }
-    indent_ = twipsOf(look_.indent.value_or(0));
     if (table.props->style)
         shown_.lose(u"styles of tables, but not how they look");
     if (look_.cellSpacing.value_or(0) != 0)
@@ -76,7 +77,7 @@ RtfTableWriter::Line RtfTableWriter::lineOf(std::size_t index) {
 // A line of the table is there only if the cell on the other side does not say otherwise.
 Border RtfTableWriter::borderOf(std::size_t cell, Side side) const {
     const CellProps& look = line_.looks[cell];
-    const Row& row = *table_.rows[*lineAt_];
+    const Row& row = *table_.rows[lineAt_.value_or(0)];
     if (side == Side::Start || side == Side::End) {
         const bool isStart = side == Side::Start;
         const bool isOuter = cell == (isStart ? 0 : line_.looks.size() - 1);
@@ -165,8 +166,9 @@ std::string RtfTableWriter::row(std::size_t index) {
     const int start = std::max(twipsOf(look_.marginStart.value_or(0)), 0);
     const int end = std::max(twipsOf(look_.marginEnd.value_or(0)), 0);
     result += rtfWord("trgaph", (start + end) / 2) + rtfWord("trleft", edge(line_.places.front().column));
-    if (look.height.value_or(0) > 0 && look.heightRule.value_or(HeightRule::AtLeast) != HeightRule::Auto) {
-        const int height = std::max(twipsOf(*look.height), 1);
+    if (const Emu most = look.height.value_or(0);
+        most > 0 && look.heightRule.value_or(HeightRule::AtLeast) != HeightRule::Auto) {
+        const int height = std::max(twipsOf(most), 1);
         result += rtfWord("trrh", look.heightRule == HeightRule::Exactly ? -height : height);
     }
     if (look.repeatAsHeader.value_or(false))
@@ -194,7 +196,7 @@ std::string RtfTableWriter::row(std::size_t index) {
     for (const auto& [word, border] : borders)
         if (*border && (*border)->style != BorderStyle::None)
             result += word + looks_.border(**border);
-    result += "\n";
+    result += '\n';
     for (std::size_t i = 0; i < row.cells.size(); ++i)
         result += cell(i, *row.cells[i]);
     return result;

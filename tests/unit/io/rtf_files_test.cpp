@@ -27,12 +27,12 @@ TEST_CASE("rtf files: TextEdit") {
     CHECK(read.report.items.empty());
     CHECK(labelsOf(read.document) == u"\u2022 \u2022 \u25E6 1 2 ");
     const RunProps title = lookAt(read.document, 0, 0);
-    CHECK((*title.fontAscii == u"Times" && *title.bold && *title.size == fromPoints(24)));
-    CHECK(*lookAt(read.document, 1, 6).bold);
-    CHECK(*lookAt(read.document, 1, 25).fontAscii == u"Georgia");
+    CHECK((title.fontAscii == u"Times" && title.bold == true && title.size == fromPoints(24)));
+    CHECK(lookAt(read.document, 1, 6).bold == true);
+    CHECK(lookAt(read.document, 1, 25).fontAscii == u"Georgia");
     CHECK(paragraphAt(read.document, 1)->runs.back().link->url == u"https://example.org/a?b=1&c=2");
-    CHECK(*lookOf(read.document, 4).indentStart == fromPoints(72));
-    CHECK(*lookOf(read.document, 7).alignment == Alignment::Center);
+    CHECK(lookOf(read.document, 4).indentStart == fromPoints(72));
+    CHECK(lookOf(read.document, 7).alignment == Alignment::Center);
     CHECK(tableAt(read.document, 8)->rows[1]->cells[0]->props->gridSpan == 2U);
 }
 
@@ -43,8 +43,8 @@ TEST_CASE("rtf files: LibreOffice") {
     CHECK(labelsOf(read.document) == u"\u2022 \u2022 \u2022 1. 2. ");
     CHECK(paragraphAt(read.document, 0)->props->style == "Heading1");
     // From the style that the one of the heading is based on, which the text does not repeat.
-    CHECK(*lookAt(read.document, 0, 0).fontAscii == u"Liberation Sans");
-    CHECK(*lookOf(read.document, 0).keepWithNext);
+    CHECK(lookAt(read.document, 0, 0).fontAscii == u"Liberation Sans");
+    CHECK(lookOf(read.document, 0).keepWithNext == true);
 
     const ImportResult garden = readRtf(rtfFixture("garden.rtf"));
     CHECK(shown(garden.document).starts_with("Garden notes\nThe first bed."));

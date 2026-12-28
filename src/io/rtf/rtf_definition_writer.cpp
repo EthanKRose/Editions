@@ -137,7 +137,7 @@ std::string RtfDefinitionWriter::defaults() {
     only.styles = std::make_shared<const StyleSheet>(std::move(sheet));
     StyleResolver resolver;
     const Ref<RunProps> run = resolver.run(only, emptyOf<ParagraphProps>(), emptyOf<RunProps>());
-    static_cast<void>(looks_.fontNumber(*run->fontAscii)); // the first one, which is \deff0
+    static_cast<void>(looks_.fontNumber(run->fontAscii.value_or(u""))); // the first one, which is \deff0
     return "{\\*\\defchp" + looks_.characters(withoutUsual(*run)) + "}\n{\\*\\defpap" +
            looks_.paragraph(withoutUsual(*resolver.paragraph(only, emptyOf<ParagraphProps>()))) + "}\n";
 }
@@ -214,7 +214,7 @@ std::string RtfDefinitionWriter::listTables() {
                 changes[each] += "\\listoverrideformat" + level(start);
             else if (levels[each].startOverride)
                 changes[each] += rtfWord("levelstartat", start.start);
-            changes[each] += "}";
+            changes[each] += '}';
         }
         overrides += "{\\listoverride" + id + rtfWord("listoverridecount", count);
         for (std::uint32_t each = 0; each < count; ++each)
