@@ -2,6 +2,7 @@
 #include "app/header_bar.h"
 #include "app/main_window.h"
 #include "ui/action_cases.h"
+#include "ui/saved.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -24,7 +25,8 @@
 #include <functional>
 
 // Goes through the table of the actions in every place where the caret can be: there each action has an
-// effect that can be seen, or is disabled. An action without a case below fails.
+// effect that can be seen, or is disabled. An action without a case below fails. What an action makes of the
+// document, and each setting of the dialogs, is still there after a save.
 
 using namespace de;
 using namespace de::test;
@@ -290,6 +292,7 @@ private slots:
                 QVERIFY(window.session().editor().document() == before.document);
                 press(window, "redo");
                 QVERIFY(window.session().editor().document() == changed);
+                survivesASave(changed);
                 if (QTest::currentTestFailed())
                     return;
             }
@@ -297,7 +300,99 @@ private slots:
         QVERIFY(count > 0);
     }
 
+    // Of the dialogs that change the document, one after the other.
+    void eachSettingSurvivesASave_data() {
+        QTest::addColumn<QString>("id");
+        for (const Case& each : cases())
+            if (each.opens == Opens::Dialog && QString(each.effects).contains("document") &&
+                QLatin1String(each.id) != QLatin1String("insertImage")) // which asks for a file
+                QTest::addRow("%s", each.id) << each.id;
+    }
+    void eachSettingSurvivesASave() {
+        QFETCH(const QString, id);
+        const auto found = std::ranges::find(cases(), id, &Case::id);
+        const bool isOfTable = id == "tableProperties";
+        MainWindow window(everything(), fakeTools(), testFiles().tools());
+        QVERIFY(isReady(window));
+        const QStringList places = placesIn(found->places);
+        goTo(window, places.contains("words") ? "words" : places.first());
+        if (isOfTable)
+            press(window, "selectTable"); // else there are no lines between cells
+        const Document before = window.session().editor().document();
+        int count = 1;
+        for (int i = 0; i < count; ++i) {
+            if (!isInThisPart(i) && i > 0) // the first one tells how many there are
+                continue;
+            QString name;
+            QVERIFY(inDialog<QDialog>(window, found->id, [&](QDialog& dialog) {
+                if (id == "styles") // else there is none that can have another name
+                    found->change(dialog);
+                const std::vector<Setting> all = settingsOf(dialog);
+                count = static_cast<int>(all.size());
+                QVERIFY(i < count);
+                name = all.at(static_cast<std::size_t>(i)).name;
+                change(dialog, all[static_cast<std::size_t>(i)]);
+                QVERIFY(QMetaObject::invokeMethod(&dialog, "accept"));
+                QVERIFY2(!dialog.isVisible(), qPrintable(name));
+            }));
+            const Document changed = window.session().editor().document();
+            QVERIFY2(!(changed == before), qPrintable(name));
+            survivesASave(changed);
+            if (id == "font" || id == "paragraph")
+                survivesASave(withStyleOfTheFirst(changed));
+            if (QTest::currentTestFailed()) {
+                qInfo("%s", qPrintable(name));
+                return;
+            }
+            press(window, "undo");
+            QVERIFY(window.session().editor().document() == before);
+        }
+    }
+
+    void eachStyleOfTheToolbarSurvivesASave() {
+        if (!isInThisPart(1))
+            return;
+        MainWindow window(everything(), fakeTools(), testFiles().tools());
+        QVERIFY(isReady(window));
+        goTo(window, "words");
+        const Document before = window.session().editor().document();
+        const int count = boxOf(window, "style").count();
+        QVERIFY(count > 1);
+        for (int i = 0; i < count; ++i) {
+            QComboBox& box = boxOf(window, "style");
+            const QString name = box.itemText(i);
+            if (name.isEmpty() || i == box.currentIndex()) // a line between two kinds
+                continue;
+            box.setCurrentIndex(i);
+            Q_EMIT box.activated(i);
+            const Document changed = window.session().editor().document();
+            QVERIFY2(!(changed == before), qPrintable(name));
+            survivesASave(changed);
+            if (QTest::currentTestFailed()) {
+                qInfo("%s", qPrintable(name));
+                return;
+            }
+            press(window, "undo");
+            QVERIFY(window.session().editor().document() == before);
+        }
+    }
+
 private:
+    // The look of the selected words, and of their paragraph, as a style.
+    static Document withStyleOfTheFirst(Document document) {
+        const Paragraph& first = *std::get<Ref<Paragraph>>(document.stories->body()->blocks.at(0));
+        StyleSheet sheet = *document.styles;
+        Style made;
+        made.id = "Made";
+        made.name = u"Made";
+        made.custom = true;
+        made.paragraph = first.props;
+        made.run = first.runs.at(first.runs.size() > 1 ? 1 : 0).props;
+        sheet.styles.push_back(ref(std::move(made)));
+        document.styles = ref(std::move(sheet));
+        return document;
+    }
+
     static QList<QAction*> choicesOf(const MainWindow& window, const QByteArray& id) {
         QList<QAction*> result;
         for (const ActionRegistry::Entry& entry : window.registry().entries())
@@ -416,6 +511,10 @@ private:
         const State now = stateOf(window);
         if (now.document == before.document) {
             QVERIFY(now.undo == before.undo && now.redo == before.redo);
+            if (now.look != before.look && !isByMouse) { // which only what is typed next shows
+                type(window, "x");
+                survivesASave(window.session().editor().document());
+            }
             return;
         }
         const bool isUndo = QLatin1String(each.id) == QLatin1String("undo");
@@ -423,6 +522,8 @@ private:
         QVERIFY(window.session().editor().document() == before.document);
         de::test::press(window, isUndo ? "undo" : "redo");
         QVERIFY(window.session().editor().document() == now.document);
+        if (!isByMouse) // once is enough
+            survivesASave(now.document);
     }
 };
 

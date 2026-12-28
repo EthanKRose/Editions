@@ -330,7 +330,8 @@ if(BUILD_TESTING)
         endif()
         list(APPEND ui_autogen ${name}_test_autogen)
     endforeach()
-    target_sources(actions_test PRIVATE tests/ui/action_cases.h)
+    target_sources(actions_test PRIVATE tests/ui/action_cases.h tests/ui/saved.h)
+    target_link_libraries(actions_test PRIVATE de_io_docx Catch2::Catch2)
     target_compile_definitions(files_test PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
     # The app itself, which works in a folder of the test and is killed there.
     add_executable(crash_app tests/ui/crash_app.cpp tests/ui/window_test.h)
@@ -368,11 +369,12 @@ if(BUILD_TESTING)
 
     set_tests_properties(${ui_tests} ui_editions_starts ui_editions_opens_a_file
         PROPERTIES ENVIRONMENT "${ui_test_environment}" RUN_SERIAL ON)  # their timers dislike a loaded machine
-    # About a thousand small windows, by key and by mouse. No timer matters here, so the parts run beside each other.
-    foreach(part RANGE 3)
+    # About a thousand small windows, by key and by mouse, and files of what the actions made. No timer
+    # matters here, so the parts run beside each other.
+    foreach(part RANGE 5)
         add_test(NAME ui_actions_${part} COMMAND actions_test)
         set_tests_properties(ui_actions_${part}
-            PROPERTIES ENVIRONMENT "${ui_test_environment};DE_PARTS=4;DE_PART=${part}")
+            PROPERTIES ENVIRONMENT "${ui_test_environment};DE_PARTS=6;DE_PART=${part}")
     endforeach()
     # Windows often scales by 150%, and then widgets can begin between two pixels.
     foreach(name IN ITEMS page_canvas editing images toolbar find_bar tables headers)
