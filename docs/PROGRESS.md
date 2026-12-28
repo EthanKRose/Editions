@@ -1,8 +1,8 @@
 # Progress
 
 **Milestone:** M4, files, planned in `docs/plans/M4.md`. M3 is tagged `m3`. M5 is planned in `docs/plans/M5.md`; its layout and commands have begun on branches of their own.
-**Current task:** M4.9, RTF and the clipboard, then M4.11, the close of M4. Done: M4.1 to M4.8, and M4.10 but for macOS and Windows in CI. No real Word has opened a file of ours yet (MANUAL_CHECKS).
-**Last verified commit:** 539fc71 (CI run 51695337529, all seven jobs)
+**Current task:** M4.9, RTF and the clipboard, and the check of what `.docx` support covers. Done: M4.1 to M4.8 and M4.10. No real Word has opened a file of ours yet (MANUAL_CHECKS).
+**Last verified commit:** af46a22 (CI run 52393593163, all eight jobs)
 **Next action:** M4.9 on the branch `m4-files`, then `docs/DOCX_SUPPORT.md` and the review of the milestone.
 
 ## M3: everyday formatting
