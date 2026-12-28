@@ -88,6 +88,7 @@ void recover() {
         QTest::qWait(300); // it would be open by then
     }
     auto* answers = new Answers;
+    answers->setParent(qApp); // which frees it
     answers->press("Open").press(QMessageBox(QMessageBox::NoIcon, "", "", QMessageBox::Discard)
                                      .button(QMessageBox::Discard)
                                      ->text()
