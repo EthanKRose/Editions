@@ -70,12 +70,12 @@ void Autosave::afterWriting(const Task& task) {
         return;
     }
     const bool isDone = task.result && task.result->ok();
-    if (!isDone && entry_ && !std::exchange(hasFailed_, true))
+    if (!isDone && !stop_.stop_requested() && entry_ && !std::exchange(hasFailed_, true))
         Q_EMIT failed(task.result ? QString::fromStdString(task.result->error().message)
                                   : tr("out of memory"));
     if (isDone && std::exchange(hasFailed_, false))
         Q_EMIT works();
-    if (hasNewFile_ && entry_)
+    if (hasNewFile_)
         timer_.start(0);
     else if (changes_ != begunAt_ || hasFailed_)
         timer_.start(tools_.autosaveDelay);
@@ -83,6 +83,7 @@ void Autosave::afterWriting(const Task& task) {
 
 void Autosave::discard() {
     savedAt_ = changes_;
+    hasNewFile_ = false;
     timer_.stop();
     stop_.request_stop();
     if (std::exchange(hasFailed_, false))
@@ -105,10 +106,11 @@ void Autosave::saveSucceeded() {
     }
     savedAt_ = savingAt_;
     hasNewFile_ = true;
+    stop_.request_stop(); // a copy that is being written, as it names the file of before
     if (job_->isRunning())
         return;
     removeIfOutdated();
-    timer_.start(0); // the copy has to know the file as it is now
+    timer_.start(0);
 }
 
 void Autosave::retire() {

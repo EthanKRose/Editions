@@ -1,5 +1,7 @@
 #include "app/recovery_entry.h"
 
+#include "app/loss_texts.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -131,28 +133,37 @@ Result<void> RecoveryEntry::write(const FileWriter& writer, const FileState& fil
                 beforeRename(path);
         });
     };
+    // Of the document that is there: whose it is, and what it does not have.
+    const auto putNote = [&](const std::vector<LossItem>& alsoMissing) -> Result<void> {
+        file_ = file;
+        for (const LossItem& each : alsoMissing)
+            if (!isIn(file_.missing, each))
+                file_.missing.push_back(each);
+        const auto done =
+            put(notePath(),
+                [text = toJson(file_, hash_)](ByteSink& sink, const CancelToken&) -> Result<LossReport> {
+                    if (const auto written = sink.write(std::as_bytes(std::span(text))); !written)
+                        return written.error();
+                    return LossReport();
+                });
+        return done ? Result<void>() : done.error();
+    };
+
     QDir().mkpath(folder_);
     if (!takeLock())
         return Error{ErrorCode::InvalidArgument, "Editions cannot write in its own folder",
                      folder_.toStdString()};
+    // Saved somewhere else since then: a crash while the new document is written must not lead to the old
+    // file.
+    if (QFileInfo::exists(documentPath()) && (file.path != file_.path || file.stamp != file_.stamp))
+        if (const auto done = putNote(std::vector(file_.missing)); !done)
+            return done.error();
     const auto written = put(documentPath(), writer);
     if (!written)
         return written.error();
     moment_ = moment;
-    file_ = file;
     hash_ = written.value().hash;
-    for (const LossItem& each : written.value().report.items)
-        if (each.severity == LossSeverity::Lost && !isIn(file_.missing, each))
-            file_.missing.push_back(each);
-    const auto noted = put(
-        notePath(), [text = toJson(file_, hash_)](ByteSink& sink, const CancelToken&) -> Result<LossReport> {
-            if (const auto done = sink.write(std::as_bytes(std::span(text))); !done)
-                return done.error();
-            return LossReport();
-        });
-    if (!noted)
-        return noted.error();
-    return {};
+    return putNote(itemsOf(written.value().report, LossSeverity::Lost));
 }
 
 bool RecoveryEntry::remove() {

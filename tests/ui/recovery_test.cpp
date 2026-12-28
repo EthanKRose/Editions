@@ -324,6 +324,63 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(kept(files, "*.docx").isEmpty(), patience);
     }
 
+    void aCopyBelongsToTheNewFileAsSoonAsThatIsSaved_data() {
+        QTest::addColumn<bool>("isWriting");
+        QTest::newRow("no copy is being written") << false;
+        QTest::newRow("a copy is being written") << true;
+    }
+    void aCopyBelongsToTheNewFileAsSoonAsThatIsSaved() {
+        QFETCH(const bool, isWriting);
+        const FakeFiles files;
+        const auto writes = std::make_shared<Writes>();
+        MainWindow window(text({u"mine"}), fakeTools(), toolsOf(files, writes));
+        QVERIFY(isReady(window));
+        const auto note = [&] { return files.contentOf("recovery/" + kept(files, "*.json").value(0)); };
+        const QString path = files.put("a.docx", "TEST\nmine");
+        window.session().file() = {path, stampOf(path), false, {}, {}};
+        writes->areSavesHeld = true;
+        type(window, "X");
+        Answers answers;
+        answers.choose(files.path("b.docx"));
+        use(window, "saveAs");
+        type(window, "Y");
+        QTRY_COMPARE_WITH_TIMEOUT(keptText(files), QByteArray("TEST\nXYmine"), patience);
+        QTRY_VERIFY_WITH_TIMEOUT(note().contains("a.docx") && writes->ended == writes->begun - 1, patience);
+        writes->areCopiesHeld = true;
+        if (isWriting) {
+            const int before = writes->begun;
+            type(window, "Z");
+            QTRY_COMPARE_WITH_TIMEOUT(writes->begun, before + 1, patience);
+        }
+        writes->areSavesHeld = false;
+        // The next copy is not there yet. A crash now must not lead to a.docx.
+        QTRY_VERIFY_WITH_TIMEOUT(note().contains("b.docx"), patience);
+        QCOMPARE(keptText(files), QByteArray("TEST\nXYmine"));
+        QVERIFY(answers.areDone());
+        QVERIFY(!barOf(window, "Copy for recovery").isVisible());
+        writes->areCopiesHeld = false;
+    }
+
+    void aCopyThatASaveHasStoppedIsMadeAgain() {
+        const FakeFiles files;
+        const auto writes = std::make_shared<Writes>();
+        MainWindow window(text({u"mine"}), fakeTools(), toolsOf(files, writes));
+        QVERIFY(isReady(window));
+        window.session().file().path = files.path("a.docx");
+        writes->areSavesHeld = true;
+        type(window, "X");
+        use(window, "save");
+        QTRY_COMPARE_WITH_TIMEOUT(keptText(files), QByteArray("TEST\nXmine"), patience);
+        QTRY_COMPARE_WITH_TIMEOUT(writes->ended, 1, patience);
+        writes->areCopiesHeld = true;
+        type(window, "Y");
+        QTRY_COMPARE_WITH_TIMEOUT(writes->begun, 3, patience);
+        writes->areSavesHeld = false;
+        QTRY_COMPARE_WITH_TIMEOUT(files.contentOf("a.docx"), QByteArray("TEST\nXmine"), patience);
+        writes->areCopiesHeld = false;
+        QTRY_COMPARE_WITH_TIMEOUT(keptText(files), QByteArray("TEST\nXYmine"), patience);
+    }
+
     void aSaveDoesNotWaitForACopyThatIsOlder() {
         const FakeFiles files;
         const auto writes = std::make_shared<Writes>();
