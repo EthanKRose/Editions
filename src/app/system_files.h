@@ -18,7 +18,16 @@ public:
     // In the window that is active, or any, or a new one. Relative ones are looked for in the current folder.
     static void open(const QStringList& files);
 
+    // Between the two, files wait. So a document that is being recovered has its file before the system can
+    // open that in another window.
+    void hold() { isHolding_ = true; }
+    void release();
+
     bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    bool isHolding_ = false;
+    QStringList held_;
 };
 
 } // namespace de

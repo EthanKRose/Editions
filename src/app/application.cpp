@@ -38,12 +38,14 @@ int runEditions(int argc, char** argv, const std::function<FileTools()>& makeToo
     useSameShapingEverywhere();
     const FileTools tools = makeTools ? makeTools() : FileTools();
     removeOldFiles(tools.ownFolder);
-    const SystemFiles files;
+    SystemFiles files;
     // Deletes itself, as the ones that it opens do.
     const QPointer<MainWindow> window = new MainWindow(newDocument(), {}, tools);
     window->setAttribute(Qt::WA_DeleteOnClose);
     window->show();
-    window->offerRecovery(); // before the files: one of them may be among those
+    files.hold();
+    window->offerRecovery();
+    files.release();
     SystemFiles::open(QApplication::arguments().mid(1));
     return QApplication::exec();
 }

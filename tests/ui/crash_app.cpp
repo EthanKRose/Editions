@@ -3,6 +3,7 @@
 #include "app/application.h"
 #include "ui/fake_files.h"
 
+#include <QFileOpenEvent>
 #include <QKeyEvent>
 #include <QPointer>
 #include <QSettings>
@@ -80,6 +81,11 @@ void recover() {
     if (!QApplication::activeModalWidget()) {
         say("nothing is offered");
         std::exit(0); // NOLINT(concurrency-mt-unsafe): the test is over
+    }
+    if (const QString file = qEnvironmentVariable("DE_CRASH_OPENS"); !file.isEmpty()) {
+        QFileOpenEvent event(file); // as the Finder does while the question is there
+        QCoreApplication::sendEvent(qApp, &event);
+        QTest::qWait(300); // it would be open by then
     }
     auto* answers = new Answers;
     answers->press("Open").press(QMessageBox(QMessageBox::NoIcon, "", "", QMessageBox::Discard)

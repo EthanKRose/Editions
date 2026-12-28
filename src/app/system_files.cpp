@@ -5,6 +5,8 @@
 #include <QApplication>
 #include <QFileOpenEvent>
 
+#include <utility>
+
 namespace de {
 
 SystemFiles::SystemFiles(QObject* parent) : QObject(parent) { qApp->installEventFilter(this); }
@@ -31,9 +33,17 @@ bool SystemFiles::eventFilter(QObject* watched, QEvent* event) {
     }
     if (watched != qApp || event->type() != QEvent::FileOpen)
         return QObject::eventFilter(watched, event);
-    if (const QString path = static_cast<const QFileOpenEvent*>(event)->file(); !path.isEmpty())
+    const QString path = static_cast<const QFileOpenEvent*>(event)->file();
+    if (isHolding_ && !path.isEmpty())
+        held_ += path;
+    else if (!path.isEmpty())
         open({path});
     return true;
+}
+
+void SystemFiles::release() {
+    isHolding_ = false;
+    open(std::exchange(held_, {}));
 }
 
 } // namespace de

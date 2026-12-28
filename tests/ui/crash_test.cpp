@@ -134,8 +134,9 @@ class CrashTest : public WindowTest {
         return QDir(folder.filePath("recovery")).entryList(QDir::Files | QDir::Hidden);
     }
     // Starts it again, which opens what is offered and gives it up.
-    static void startAgain(const QTemporaryDir& folder, Recovered& result) {
-        App again(folder.path(), {{"DE_CRASH_DO", "recover"}});
+    // `opens`: the system asks for this file meanwhile.
+    static void startAgain(const QTemporaryDir& folder, Recovered& result, const QString& opens = {}) {
+        App again(folder.path(), {{"DE_CRASH_DO", "recover"}, {"DE_CRASH_OPENS", opens}});
         QVERIFY(again.hasEndedWell());
         again.waitFor("text");
         result.isOffered = again.all("nothing").isEmpty();
@@ -165,7 +166,7 @@ private slots:
         app.kill();
 
         Recovered recovered;
-        startAgain(folder, recovered);
+        startAgain(folder, recovered, path);
         QVERIFY(recovered.isOffered);
         QCOMPARE(QString::fromUtf8(recovered.path), path);
         const QByteArray rest = isFile ? original : "";
