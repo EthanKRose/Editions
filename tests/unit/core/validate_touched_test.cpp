@@ -125,6 +125,18 @@ TEST_CASE("the same holds for every paragraph of the document, however deep it i
     CHECK(invalid < compared);
 }
 
+TEST_CASE("touched validation finds the references to a note that was removed") {
+    const Document d = doc(table(row(cell(p({obj(NoteRef{{2}, false})})))), p(u"a"),
+                           story(StoryKind::Footnote, p(u"note")), story(StoryKind::Footnote, p(u"b")));
+    const auto without = [&d](std::uint64_t story) {
+        Document result = d;
+        result.stories = ref(d.stories->with({story}, nullptr));
+        return result;
+    };
+    checkAgrees(d, without(2), true);
+    checkAgrees(d, without(3), false);
+}
+
 TEST_CASE("touched validation of new, moved and removed blocks") {
     const Document d = everything();
     const BlockList& all = body(d);

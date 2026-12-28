@@ -3,6 +3,8 @@
 #include "core/commands/change_resolver.h"
 #include "core/commands/change_scope.h"
 #include "core/commands/draft.h"
+#include "core/commands/notes.h"
+#include "core/edit/block_path.h"
 #include "core/text/graphemes.h"
 
 #include <cstddef>
@@ -54,6 +56,7 @@ Transaction resolveRevisions(const EditContext& context, const RevisionFilter& f
     if (now.finalSection != document.finalSection)
         draft.add(SetPart{now.finalSection});
     draft.keepHeaders(resolution == Resolution::Reject);
+    draft.dropNotes();
 
     Transaction result =
         draft.finish(resolution == Resolution::Accept ? UndoLabel::AcceptChanges : UndoLabel::RejectChanges);
@@ -62,6 +65,9 @@ Transaction resolveRevisions(const EditContext& context, const RevisionFilter& f
         return result;
     const auto placeOf = [&](Position old) {
         Position place = resolver.placeOf(old);
+        if (!findParagraph(draft.document(), place.block)) // in a note that has gone with its reference
+            if (const std::optional<BlockPath> path = findNode(document, old.block))
+                place = resolver.placeOf(referenceTo(document, path->story->id).value_or(place));
         if (!findParagraph(draft.document(), place.block)) // in a header that nothing shows any more
             place = startOf(*draft.document().stories->body());
         const Ref<Paragraph> paragraph = findParagraph(now, place.block);

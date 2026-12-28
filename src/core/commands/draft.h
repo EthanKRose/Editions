@@ -18,6 +18,7 @@
 #include <set>
 #include <string_view>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 namespace de {
@@ -57,6 +58,8 @@ public:
     void keepHeaders(bool isRejecting = false);
     // Says that a tracked deletion takes back an insertion of its author.
     void rejectsOwnMark() { rejectsOwnMark_ = true; }
+    // Takes the notes away of which a step took the last reference (SPEC 6.1). finish() does this too.
+    void dropNotes();
 
     // For an edit that puts new sections into the document `before`: the text around them shows the headers
     // and footers that it did. The section behind them, number `behind` of `before`, is not changed. So the
@@ -76,6 +79,7 @@ private:
     std::unordered_map<BlockId, std::optional<BlockId>> sectionEnds_;
     bool losesSection_ = false;
     bool rejectsOwnMark_ = false;
+    std::set<StoryId> lostNotes_; // those of which a step took a reference
     std::vector<Step> steps_;
     bool touchesMarkers_ = false;
 };
@@ -295,6 +299,16 @@ bool isInsertedTable(const Block& block);
 // Whether the paragraph has no text but deleted text, and is all that keeps two tables apart once the
 // deletions around it are accepted.
 bool isLastBetweenTables(const Document& document, BlockId paragraph);
+
+// Calls visit(note) for the references to notes among the objects, those in saved field results included.
+template <class Visit> void eachNote(const std::vector<InlineObject>& objects, const Visit& visit) {
+    for (const InlineObject& object : objects) {
+        if (const auto* note = std::get_if<Ref<NoteRef>>(&object))
+            visit(**note);
+        else if (const auto* field = std::get_if<Ref<Field>>(&object))
+            eachNote((*field)->cached.objects, visit);
+    }
+}
 
 // How many markers each field has, those in saved field results included.
 using PairCounts = std::map<PairId, std::size_t>;
