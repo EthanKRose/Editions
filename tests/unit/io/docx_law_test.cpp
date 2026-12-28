@@ -1,3 +1,4 @@
+#include "property/generator.h"
 #include "property/start_document.h"
 #include "support/docx.h"
 #include "support/docx_law.h"
@@ -6,8 +7,8 @@
 #include <catch2/catch_template_test_macros.hpp>
 
 #include <cstdint>
-#include <cstdlib>
 #include <string>
+#include <utility>
 
 using namespace de;
 using namespace de::test;
@@ -16,12 +17,11 @@ namespace {
 
 constexpr std::uint32_t parts = 8; // the seeds are shared out among so many test cases, which run in parallel
 
-// Those of one part. One seed alone, from the message of a failing test: DE_SEED=17.
+// Those of one part, or those in DE_PROPERTY_SEEDS.
 std::pair<std::uint32_t, std::uint32_t> seedsOf(std::uint32_t part) {
     constexpr std::uint32_t size = DE_PROPERTY_SEQUENCES / parts;
-    const char* const one = std::getenv("DE_SEED"); // NOLINT(concurrency-mt-unsafe): one thread
-    const auto seed = one == nullptr ? 0U : static_cast<std::uint32_t>(std::stoul(one));
-    return one == nullptr ? std::pair(part * size, (part + 1) * size) : std::pair(seed, seed + 1);
+    const auto [first, last] = property::chosenSeeds({part * size, (part + 1) * size - 1});
+    return {first, last + 1};
 }
 
 } // namespace
