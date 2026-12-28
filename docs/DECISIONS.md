@@ -145,3 +145,7 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-28 | The Windows installer installs for one user | No administrator needed. Microsoft's runtime DLLs lie beside the program for the same reason |
 | 2026-12-28 | CI installs Qt with a script of its own | The action it used takes Python packages without a pin. Ours are pinned by SHA-256 and at least four weeks old |
 | 2026-12-28 | Only `qtbase` of Qt is installed in CI | Nothing else is used, so nothing else gets into the packages |
+| 2026-12-28 | Without a known format or ending, Save asks for a place | Nothing is ever written as `.docx` into a file with another ending |
+| 2026-12-28 | Markdown gets one normal form at a save | Two forms of the same text need no memory of the file. Costs: `*a*` becomes `_a_`, reference links become inline |
+| 2026-12-28 | What only Markdown can hold is kept with the form of the file, not in the document | The model stays that of `.docx`. It is dropped, and told, when another format is saved |
+| 2026-12-28 | An empty paragraph stands between two neighbouring blocks of code of a Markdown file | They would become one at a save. Who deletes it joins them |
