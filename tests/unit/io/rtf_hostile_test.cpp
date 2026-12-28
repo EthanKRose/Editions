@@ -1,0 +1,123 @@
+#include "support/rtf.h"
+
+#include <chrono>
+#include <string>
+
+using namespace de;
+using namespace de::test;
+
+namespace {
+
+std::string repeated(std::string_view text, std::size_t count) {
+    std::string result;
+    result.reserve(text.size() * count);
+    for (std::size_t i = 0; i < count; ++i)
+        result += text;
+    return result;
+}
+
+std::string refusal(std::string_view file, const Limits& limits = {}) {
+    const auto result = tryRtf(file, limits);
+    REQUIRE_FALSE(result.ok());
+    return result.error().message;
+}
+
+} // namespace
+
+TEST_CASE("rtf limits: what is no RTF is refused") {
+    CHECK_FALSE(tryRtf("").ok());
+    CHECK_FALSE(tryRtf("plain text").ok());
+    CHECK_FALSE(tryRtf("{\\rt").ok());
+}
+
+TEST_CASE("rtf limits: a file that ends too early gives what is there") {
+    const std::string whole =
+        rtf(R"({\b one\par}\trowd\cellx900\intbl two\cell\row{\pict\pngblip 89504e470d0a1a0a}three)");
+    for (std::size_t length = 6; length < whole.size(); ++length) {
+        const auto result = tryRtf(std::string_view(whole).substr(0, length));
+        CAPTURE(length);
+        REQUIRE(result.ok());
+        CHECK(validate(result.value().document).empty());
+        CHECK(result.value().isPartial);
+        CHECK(result.value().report.hasLoss());
+    }
+    CHECK_FALSE(readRtf(whole).isPartial);
+    CHECK(shown(readRtf(whole + "} garbage {").document) == shown(readRtf(whole).document));
+}
+
+TEST_CASE("rtf limits: numbers out of range") {
+    const Document document =
+        readRtf(
+            rtf(R"(\fs99999999999\li-99999999\sl2147483647\cf-5\f-3\s-1\up99999999\charscalex0\ls-4\ilvl99\outlinelevel50\u99999999 ?x\par)"
+                R"(\trowd\trleft99999999\cellx-5\cellx99999999999\cellx3\intbl a\cell b\cell c\cell\row)"))
+            .document;
+    CHECK(*lookAt(document, 0, 1).size == fromPoints(1638));
+    CHECK(*lookOf(document, 0).indentStart == fromTwips(-31680));
+    CHECK(tableAt(document, 1)->grid.size() == 3);
+}
+
+TEST_CASE("rtf limits: groups, columns, blocks, looks and the file") {
+    Limits limits;
+    CHECK(tryRtf("{\\rtf1 " + repeated("{", 255) + "x" + repeated("}", 256)).ok());
+    CHECK(refusal("{\\rtf1 " + repeated("{", 256) + "x" + repeated("}", 257)).starts_with("groups"));
+    CHECK(refusal("{\\rtf1 {\\*\\none " + repeated("{", 1'000'000)).starts_with("groups"));
+    CHECK(refusal(rtf(R"(\trowd)" + repeated("\\cellx100", 1025))).starts_with("columns"));
+    limits.document.blocks = 10;
+    CHECK(tryRtf(rtf(repeated("\\par", 10)), limits).ok());
+    CHECK(refusal(rtf(repeated("\\par", 11)), limits).starts_with("paragraphs"));
+    limits = {};
+    limits.document.inlines = 10;
+    CHECK(refusal(rtf(repeated("a{\\b b}", 6)), limits).starts_with("pieces"));
+    limits = {};
+    limits.keptBytes = 100'000;
+    CHECK(refusal(rtf("x", "{\\stylesheet" + repeated("{\\s1 a;}", 5000) + "}"), limits)
+              .starts_with("formatting"));
+    CHECK(refusal(rtf("x", "{\\*\\listtable" + repeated("{\\list}", 5000) + "}"), limits)
+              .starts_with("formatting"));
+    std::string looks;
+    for (int i = 0; i < 5000; ++i)
+        looks += "\\expndtw" + std::to_string(i) + " x";
+    CHECK(refusal(rtf(looks), limits).starts_with("formatting"));
+    limits = {};
+    limits.rtfFile = 20;
+    CHECK(refusal(rtf("a long text"), limits).starts_with("the file"));
+}
+
+TEST_CASE("rtf limits: the bytes behind \\bin") {
+    CHECK(shown(readRtf(rtf(R"({\*\x\bin3 {{{}a\bin2 }}b\bin-5 c)")).document) == "abc\n");
+    const auto beyond = tryRtf("{\\rtf1 a{\\pict\\pngblip\\bin2000000000 abc}}");
+    REQUIRE(beyond.ok());
+    CHECK(shown(beyond.value().document) == "a\n");
+    CHECK(beyond.value().isPartial);
+}
+
+TEST_CASE("rtf limits: circles and long chains of styles") {
+    CHECK(
+        shown(
+            readRtf(
+                rtf(R"(\s1 x\par\s3 y)",
+                    R"({\stylesheet{\s1\sbasedon2 a;}{\s2\sbasedon1 b;}{\s3\sbasedon3 c;}{\s4\sbasedon99 d;}})"))
+                .document) == "x\ny\n");
+    std::string chain = "{\\stylesheet";
+    for (int i = 200; i > 1; --i)
+        chain += "{\\s" + std::to_string(i) + "\\sbasedon" + std::to_string(i - 1) + " n" +
+                 std::to_string(i) + ";}";
+    readRtf(rtf("\\s200 x", chain + "}"));
+}
+
+// None of them may take a time by the square of its length.
+TEST_CASE("rtf limits: large input takes no long time") {
+    const auto start = std::chrono::steady_clock::now();
+    const std::size_t many = 50'000;
+    static_cast<void>(tryRtf(rtf(repeated("{\\b x}y", many))));
+    static_cast<void>(
+        tryRtf(rtf(repeated("{\\field{\\*\\fldinst HYPERLINK \"a\"}{\\fldrslt b}}", many / 4))));
+    static_cast<void>(tryRtf(rtf(repeated("\\trowd\\cellx900\\intbl a\\cell\\row", many / 4))));
+    static_cast<void>(tryRtf(rtf(repeated("\\intbl a\\cell", many))));
+    static_cast<void>(tryRtf(rtf(repeated("\\tx1\\tx2\\tx3", many))));
+    static_cast<void>(tryRtf(rtf(repeated("{\\*\\pn\\pnlvlbody\\pndec}a\\par\\pard b\\par", many / 10))));
+    static_cast<void>(tryRtf(rtf("x", "{\\stylesheet" + repeated("{\\s1 a;}", many) + "}")));
+    static_cast<void>(tryRtf(rtf("x", "{\\fonttbl" + repeated("{\\f7 a;}", many) + "}")));
+    static_cast<void>(tryRtf("{\\rtf1 " + repeated("{\\u233", many)));
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(60));
+}

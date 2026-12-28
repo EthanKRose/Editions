@@ -27,10 +27,12 @@ de_add_library(de_io_markdown DIR src/io/markdown ALLOWED de_io_base md4c)
 target_link_libraries(de_io_markdown PUBLIC de_io_base PRIVATE md4c)
 de_add_library(de_io_pdf DIR src/io/pdf ALLOWED de_io_base de_layout de_platform Qt6::Gui QT_ALLOWED)
 target_link_libraries(de_io_pdf PUBLIC de_io_base de_layout PRIVATE de_platform Qt6::Gui)
-de_add_library(de_app DIR src/app ALLOWED de_platform de_io_base de_io_docx de_io_text de_io_markdown de_io_pdf
-    Qt6::Widgets Qt6::PrintSupport QT_ALLOWED)
-target_link_libraries(de_app PRIVATE de_platform de_io_base de_io_docx de_io_text de_io_markdown de_io_pdf
-    Qt6::Widgets Qt6::PrintSupport)
+de_add_library(de_io_rtf DIR src/io/rtf ALLOWED de_io_base)
+target_link_libraries(de_io_rtf PUBLIC de_io_base)
+de_add_library(de_app DIR src/app ALLOWED de_platform de_io_base de_io_docx de_io_text de_io_markdown de_io_rtf
+    de_io_pdf Qt6::Widgets Qt6::PrintSupport QT_ALLOWED)
+target_link_libraries(de_app PRIVATE de_platform de_io_base de_io_docx de_io_text de_io_markdown de_io_rtf
+    de_io_pdf Qt6::Widgets Qt6::PrintSupport)
 
 qt_add_executable(editions WIN32 MACOSX_BUNDLE src/app/main.cpp)
 target_link_libraries(editions PRIVATE de_app Qt6::Widgets)
@@ -228,6 +230,9 @@ if(BUILD_TESTING)
         tests/unit/io/opc_package_test.cpp
         tests/unit/io/part_name_test.cpp
         tests/unit/io/prop_draft_test.cpp
+        tests/unit/io/rtf_files_test.cpp
+        tests/unit/io/rtf_hostile_test.cpp
+        tests/unit/io/rtf_reader_test.cpp
         tests/unit/io/text_file_test.cpp
         tests/unit/io/unicode_test.cpp
         tests/unit/io/xml_test.cpp
@@ -236,7 +241,7 @@ if(BUILD_TESTING)
     target_include_directories(de_io_tests PRIVATE tests)
     target_compile_definitions(de_io_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures"
         DE_PROPERTY_SEQUENCES=$<IF:$<CONFIG:Debug>,200,2000>)
-    target_link_libraries(de_io_tests PRIVATE de_io_docx de_io_text de_io_markdown Catch2::Catch2WithMain)
+    target_link_libraries(de_io_tests PRIVATE de_io_docx de_io_text de_io_markdown de_io_rtf Catch2::Catch2WithMain)
     de_set_warnings(de_io_tests)
     catch_discover_tests(de_io_tests TEST_PREFIX "io: " EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
 
@@ -262,11 +267,11 @@ if(BUILD_TESTING)
         add_test(NAME fuzz_seeds COMMAND fuzz_seeds ${fuzz_folder}/corpus)
         set_tests_properties(fuzz_seeds PROPERTIES FIXTURES_SETUP fuzz_seeds)
         add_custom_target(fuzz DEPENDS fuzz_seeds)
-        foreach(target IN ITEMS zip description xml docx text markdown)
+        foreach(target IN ITEMS zip description xml docx text markdown rtf)
             add_executable(fuzz_${target} tests/fuzz/fuzz_main.cpp tests/fuzz/fuzz_entries.cpp)
             target_include_directories(fuzz_${target} PRIVATE tests)
             target_compile_definitions(fuzz_${target} PRIVATE DE_FUZZ_ENTRY=${target})
-            target_link_libraries(fuzz_${target} PRIVATE de_io_docx de_io_text de_io_markdown)
+            target_link_libraries(fuzz_${target} PRIVATE de_io_docx de_io_text de_io_markdown de_io_rtf)
             target_link_options(fuzz_${target} PRIVATE -fsanitize=fuzzer)
             de_set_warnings(fuzz_${target})
             add_dependencies(fuzz fuzz_${target})
