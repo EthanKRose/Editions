@@ -15,6 +15,15 @@ namespace de {
 
 // ---- The regions of a page ----
 
+namespace {
+
+// How far a place is from this stretch.
+Emu distanceTo(Emu from, Emu length, Emu place) {
+    return std::max({from - place, place - (from + length), Emu{0}});
+}
+
+} // namespace
+
 Geometry::Regions::Regions(const LayoutState& state, std::size_t page)
     : page_(*state.pages[page]), index_(page), hasText_(page_.cells.size(), false) {
     for (const PlacedFragment& item : page_.items)
@@ -23,11 +32,13 @@ Geometry::Regions::Regions(const LayoutState& state, std::size_t page)
                 hasText_[cell] = true;
 }
 
-std::vector<Geometry::Regions::Piece> Geometry::Regions::piecesOf(std::uint32_t region) const {
+std::vector<Geometry::Regions::Piece> Geometry::Regions::piecesOf(std::size_t column,
+                                                                  std::uint32_t region) const {
     std::vector<Piece> result;
     for (std::size_t i = 0; i < page_.items.size(); ++i) {
         const PlacedFragment& item = page_.items[i];
-        if (item.cell != region || !item.fragment->content || item.region != RegionKind::Body)
+        if (item.cell != region || item.inColumn != column || !item.fragment->content ||
+            item.region != RegionKind::Body)
             continue;
         for (std::size_t j = 0; j < item.fragment->lines.size(); ++j) {
             const PlacedLine& line = item.fragment->lines[j];
@@ -36,8 +47,8 @@ std::vector<Geometry::Regions::Piece> Geometry::Regions::piecesOf(std::uint32_t 
         }
     }
     for (std::uint32_t i = 0; i < page_.cells.size(); ++i)
-        if (const CellBox& cell = page_.cells[i];
-            cell.around == region && !cell.isRepeated && cell.region == RegionKind::Body)
+        if (const CellBox& cell = page_.cells[i]; cell.around == region && cell.inColumn == column &&
+                                                  !cell.isRepeated && cell.region == RegionKind::Body)
             result.push_back({cell.rect.y, cell.rect.y + cell.rect.height, {}, i});
     return result;
 }
@@ -46,17 +57,33 @@ Emu Geometry::Regions::sideways(const Piece& piece, Emu x) const {
     if (piece.cell == noCell)
         return 0; // a line is as wide as its region
     const Rect& rect = page_.cells[piece.cell].rect;
-    return std::max({rect.x - x, x - (rect.x + rect.width), Emu{0}});
+    return distanceTo(rect.x, rect.width, x);
 }
 
-std::optional<Geometry::LineAt> Geometry::Regions::closest(Point point) const {
+std::size_t Geometry::Regions::columnAt(Point point) const {
+    std::size_t best = 0;
+    std::pair<Emu, Emu> distance;
+    for (std::size_t i = 0; i < page_.columns.size(); ++i) {
+        const Rect& rect = page_.columns[i].rect;
+        const std::pair away{distanceTo(rect.y, rect.height, point.y),
+                             distanceTo(rect.x, rect.width, point.x)};
+        const bool isBelow = page_.columns[i].band != page_.columns[best].band && rect.y <= point.y;
+        if (i == 0 || away < distance || (isBelow && away.first == distance.first)) {
+            best = i;
+            distance = away;
+        }
+    }
+    return best;
+}
+
+std::optional<Geometry::LineAt> Geometry::Regions::closest(std::size_t column, Point point) const {
     for (std::uint32_t region = noCell;;) {
         std::optional<Piece> best;
         std::pair<Emu, Emu> distance;
-        for (const Piece& each : piecesOf(region)) {
+        for (const Piece& each : piecesOf(column, region)) {
             if (each.cell != noCell && !hasText_[each.cell])
                 continue;
-            const std::pair away{std::max({each.top - point.y, point.y - each.bottom, Emu{0}}),
+            const std::pair away{distanceTo(each.top, each.bottom - each.top, point.y),
                                  sideways(each, point.x)};
             // Of two that meet there, the later one, if it does not only begin below.
             const bool isLater =
@@ -74,11 +101,12 @@ std::optional<Geometry::LineAt> Geometry::Regions::closest(Point point) const {
     }
 }
 
-std::optional<Geometry::Regions::Piece>
-Geometry::Regions::beyond(std::uint32_t region, std::optional<Emu> from, bool isDown, Emu x) const {
+std::optional<Geometry::Regions::Piece> Geometry::Regions::beyond(std::size_t column, std::uint32_t region,
+                                                                  std::optional<Emu> from, bool isDown,
+                                                                  Emu x) const {
     std::optional<Piece> best;
     std::pair<Emu, Emu> distance;
-    for (const Piece& each : piecesOf(region)) {
+    for (const Piece& each : piecesOf(column, region)) {
         // One without height would be beyond itself.
         if (each.bottom <= each.top || (from && (isDown ? each.top < *from : each.bottom > *from)))
             continue;
@@ -102,17 +130,23 @@ std::optional<Caret> Geometry::hitTest(std::size_t page, Point point, RegionKind
         return alone ? Geometry(alone->state).hitTest(0, {point.x, std::min(point.y, alone->end - 1)})
                      : std::nullopt;
     }
-    std::optional<LineAt> closest = Regions(state_, page).closest(point);
-    // Without text on this page, the last line before it, or the next one.
+    const Regions regions(state_, page);
+    const std::size_t column = regions.columnAt(point);
+    std::optional<LineAt> closest = regions.closest(column, point);
+    // Without text in this column, the last line before it, or the next one.
+    bool isBack = true;
     const auto offer = [&](std::size_t other, std::size_t item) {
         const PlacedFragment& placed = pages[other]->items[item];
-        if (!closest && placed.fragment->content && !placed.isRepeated && placed.region == RegionKind::Body)
-            closest = LineAt{other, item, other < page ? placed.fragment->lines.size() - 1 : 0};
+        const bool isBefore = std::pair(other, std::size_t{placed.inColumn}) < std::pair(page, column);
+        if (!closest && isBefore == isBack && placed.fragment->content && !placed.isRepeated &&
+            placed.region == RegionKind::Body)
+            closest = LineAt{other, item, isBack ? placed.fragment->lines.size() - 1 : 0};
     };
-    for (std::size_t other = page; !closest && other-- > 0;)
+    for (std::size_t other = page + 1; !closest && other-- > 0;)
         for (std::size_t item = pages[other]->items.size(); item-- > 0;)
             offer(other, item);
-    for (std::size_t other = page + 1; !closest && other < pages.size(); ++other)
+    isBack = false;
+    for (std::size_t other = page; !closest && other < pages.size(); ++other)
         for (std::size_t item = 0; item < pages[other]->items.size(); ++item)
             offer(other, item);
     if (!closest)
@@ -214,16 +248,30 @@ std::optional<Selection> Geometry::cellBeside(const Position& position, bool isN
 
 // ---- Up and down ----
 
+Emu Geometry::xInColumn(std::size_t page, std::size_t column, Emu wantedX) const {
+    const std::vector<BodyColumn>& columns = state_.pages[page]->columns;
+    if (column >= columns.size())
+        return wantedX;
+    const BodyColumn* from = &columns[column];
+    for (const BodyColumn& each : columns)
+        if (each.band == columns[column].band && distanceTo(each.rect.x, each.rect.width, wantedX) <
+                                                     distanceTo(from->rect.x, from->rect.width, wantedX))
+            from = &each;
+    return columns[column].rect.x + wantedX - from->rect.x;
+}
+
 std::optional<Geometry::LineAt> Geometry::lineBeyond(LineAt at, bool isDown, Emu wantedX) const {
     std::size_t page = at.page;
     const PlacedFragment& item = state_.pages[page]->items[at.item];
     const PlacedLine& line = item.fragment->lines[at.line];
     std::uint32_t region = item.cell;
+    std::size_t column = item.inColumn;
     std::optional<Emu> from = item.origin.y + line.y + (isDown ? line.line->height : 0);
     // Through all that is on the way, also cells without text.
     for (;;) {
         const Regions regions(state_, page);
-        if (const auto next = regions.beyond(region, from, isDown, wantedX)) {
+        if (const auto next =
+                regions.beyond(column, region, from, isDown, xInColumn(page, column, wantedX))) {
             if (next->cell == noCell)
                 return next->line;
             region = next->cell;
@@ -231,10 +279,15 @@ std::optional<Geometry::LineAt> Geometry::lineBeyond(LineAt at, bool isDown, Emu
             continue;
         }
         if (region == noCell) { // a cell that goes on is closest to the place there too
+            from.reset();
+            if (isDown ? column + 1 < regions.columns() : column > 0) {
+                column = isDown ? column + 1 : column - 1;
+                continue;
+            }
             if (isDown ? page + 1 == state_.pages.size() : page == 0)
                 return std::nullopt;
             page = isDown ? page + 1 : page - 1;
-            from.reset();
+            column = isDown ? 0 : Regions(state_, page).columns() - 1;
             continue;
         }
         const CellBox& cell = state_.pages[page]->cells[region];
@@ -249,8 +302,9 @@ Caret Geometry::moveToLine(const Caret& caret, bool isDown, Emu wantedX) const {
         return caret;
     for (auto line = lineBeyond(*at, isDown, wantedX); line; line = lineBeyond(*line, isDown, wantedX)) {
         const LineView view(state_, *line);
+        const Emu x = xInColumn(line->page, state_.pages[line->page]->items[line->item].inColumn, wantedX);
         // In a field that goes over several lines, the closest end can be back where the caret comes from.
-        for (const Caret& next : {view.hit(wantedX), view.end(!isDown)}) {
+        for (const Caret& next : {view.hit(x), view.end(!isDown)}) {
             const std::optional<LineAt> there = lineOf(next);
             if (there && isShown(next) &&
                 (next.position.block != caret.position.block || (isDown ? *there > *at : *there < *at)))

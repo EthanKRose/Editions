@@ -66,14 +66,17 @@ struct PageArea {
 //
 // In a table, the text goes on cell by cell, and Up and Down stay in the column. Headers that repeat, and
 // what is in a cell that goes on from the one above it, have no place.
+//
+// Up and Down follow the text: from the foot of a column to the head of the next one, and into the section
+// below. They keep as far from the left edge of a column as they were in the one that they come from.
 class Geometry {
 public:
     explicit Geometry(const LayoutState& state) : state_(state) {}
     explicit Geometry(const LayoutState&&) = delete;
 
     // The caret closest to a place on a page, which may be outside of the text. A field counts as one: its
-    // closer end is taken. On a page without text, the text before it. Empty only if there is no text at all.
-    // In the header or footer if that is the region; empty if the page has none.
+    // closer end is taken. In a column or on a page without text, the text before it. Empty only if there is
+    // no text at all. In the header or footer if that is the region; empty if the page has none.
     std::optional<Caret> hitTest(std::size_t page, Point point, RegionKind region = RegionKind::Body) const;
     // Above the body is the header, and below it the footer, also of a page that has none. Empty if there is
     // no such page.
@@ -137,6 +140,8 @@ private:
     std::optional<LineAt> textNeighbour(LineAt at, bool isNext) const;
     // The line below or above, in the same cell or else in the next one there.
     std::optional<LineAt> lineBeyond(LineAt at, bool isDown, Emu wantedX) const;
+    // Where Up and Down go in a column of this page, if they come from this x, perhaps in another column.
+    Emu xInColumn(std::size_t page, std::size_t column, Emu wantedX) const;
     std::optional<LineAt> endLineOf(std::size_t leaf, bool isLast) const; // of a paragraph
     std::optional<Caret> endOf(std::size_t leaf, bool isLast) const;
     Caret moveSideways(const Caret& caret, bool isRight) const;

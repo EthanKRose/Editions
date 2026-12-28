@@ -27,11 +27,13 @@ std::size_t Geometry::firstPageOf(std::size_t leaf) const {
 
 namespace {
 
-// The part of a block that is on the page, or the end.
-std::vector<PlacedFragment>::const_iterator partOf(const PageLayout& page, BlockId block) {
-    return std::ranges::find_if(page.items, [block](const PlacedFragment& each) {
-        return each.fragment->block == block && !each.isRepeated;
-    });
+// The next part of a block on the page from this index on, forwards or backwards: it has one in each column
+// that it goes through. An index past the end if there is none.
+std::size_t partOf(const PageLayout& page, BlockId block, std::size_t from, bool isNext) {
+    for (; from < page.items.size(); from = isNext ? from + 1 : from - 1) // one before the first is past it
+        if (page.items[from].fragment->block == block && !page.items[from].isRepeated)
+            break;
+    return from;
 }
 
 } // namespace
@@ -44,15 +46,22 @@ std::optional<Geometry::LineAt> Geometry::textNeighbour(LineAt at, bool isNext) 
     const std::optional<std::size_t> leaf = leafOf(fragment.block);
     if (!leaf)
         return std::nullopt;
-    // The rest of the paragraph can be on another page, with cells beside it in between.
+    // The rest of the paragraph can be in another column or on another page, with cells beside it in between.
+    const auto rest = [&](std::size_t page, std::size_t from) -> std::optional<LineAt> {
+        const std::vector<PlacedFragment>& items = pages[page]->items;
+        const std::size_t part = partOf(*pages[page], fragment.block, from, isNext);
+        if (part >= items.size())
+            return std::nullopt;
+        return LineAt{page, part, isNext ? 0 : items[part].fragment->lines.size() - 1};
+    };
+    if (const auto here = rest(at.page, isNext ? at.item + 1 : at.item - 1))
+        return here;
     const std::size_t unit = state_.leaves->unitOf(*leaf);
     while (isNext ? state_.reach[at.page].end == unit && at.page + 1 < pages.size()
                   : at.page > 0 && state_.reach[at.page - 1].end == unit) {
         at.page = isNext ? at.page + 1 : at.page - 1;
-        const PageLayout& page = *pages[at.page];
-        if (const auto part = partOf(page, fragment.block); part != page.items.end())
-            return LineAt{at.page, static_cast<std::size_t>(part - page.items.begin()),
-                          isNext ? 0 : part->fragment->lines.size() - 1};
+        if (const auto there = rest(at.page, isNext ? 0 : pages[at.page]->items.size() - 1))
+            return there;
     }
     const auto beside = shownFrom(isNext ? *leaf + 1 : *leaf - 1, isNext);
     return beside ? endLineOf(*beside, !isNext) : std::nullopt;
@@ -120,10 +129,11 @@ std::optional<Geometry::LineAt> Geometry::lineOf(std::size_t leaf, const Caret& 
     const InlineContent* content = nullptr;
     const Line* line = nullptr;
     for (std::size_t page = firstPageOf(leaf); page < state_.pages.size(); ++page) {
-        const std::vector<PlacedFragment>& items = state_.pages[page]->items;
-        const auto item = partOf(*state_.pages[page], caret.position.block);
-        if (item != items.end()) {
-            const Fragment& fragment = *item->fragment;
+        const PageLayout& there = *state_.pages[page];
+        for (std::size_t item = partOf(there, caret.position.block, 0, true); item < there.items.size();
+             item = there.columns.size() > 1 ? partOf(there, caret.position.block, item + 1, true)
+                                             : there.items.size()) {
+            const Fragment& fragment = *there.items[item].fragment;
             content = fragment.content.get();
             offset = content->map.toDisplay(caret.position.offset);
             for (std::size_t i = 0; i < fragment.lines.size(); ++i) {
@@ -133,7 +143,7 @@ std::optional<Geometry::LineAt> Geometry::lineOf(std::size_t leaf, const Caret& 
                      LineView::isWrapped(*line, *content)))
                     return result;
                 line = &next;
-                result = LineAt{page, static_cast<std::size_t>(item - items.begin()), i};
+                result = LineAt{page, item, i};
             }
         }
         if (state_.reach[page].end > leaf)
@@ -214,18 +224,19 @@ std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::
     for (std::size_t page = std::max(firstPageOf(*first), firstPage);
          page < std::min(state_.pages.size(), lastPage); ++page) {
         const std::vector<PlacedFragment>& items = state_.pages[page]->items;
-        std::size_t leaf = page > 0 ? state_.reach[page - 1].end : 0; // those on a page are in their order
+        // Those in a column are in their order. The next one can go on in all cells of a row.
+        std::size_t leaf = page > 0 ? state_.reach[page - 1].end : 0;
         for (std::size_t i = 0; i < items.size(); ++i) {
             const Fragment& fragment = *items[i].fragment;
             if (items[i].region != RegionKind::Body) // these are behind the body
                 break;
+            if (i > 0 && items[i].inColumn != items[i - 1].inColumn)
+                leaf = state_.leaves->unitOf(std::min(leaf, *last));
             if (items[i].isRepeated)
                 continue;
             while (leaf <= *last && state_.leaves->all[leaf].id() != fragment.block)
                 ++leaf;
-            if (leaf > *last)
-                break;
-            if (leaf < *first)
+            if (leaf < *first || leaf > *last)
                 continue;
             if (!fragment.content) {
                 const Line& box = *fragment.lines.front().line;

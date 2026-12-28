@@ -2,6 +2,7 @@
 
 #include "layout/geometry.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -9,9 +10,9 @@
 
 namespace de {
 
-// A page as regions with lines and cells in them: the body, whose number is noCell, and each cell, which is a
-// region too. Repeated headers of tables are left out, and so are the header and footer of the page. For one
-// question; the state must outlive it.
+// A page as regions with lines and cells in them: each column of the body, whose number is noCell, and each
+// cell, which is a region too. Repeated headers of tables are left out, and so are the header and footer of
+// the page. For one question; the state must outlive it.
 class Geometry::Regions {
 public:
     Regions(const LayoutState& state, std::size_t page);
@@ -23,14 +24,19 @@ public:
         std::uint32_t cell = noCell; // not noCell: it is this cell, and has no line
     };
 
-    // The line closest to the point: that in the cell it is in, if there is one.
-    std::optional<LineAt> closest(Point point) const;
+    // At least one.
+    std::size_t columns() const { return std::max<std::size_t>(page_.columns.size(), 1); }
+    // The column closest to the point: of the closest band.
+    std::size_t columnAt(Point point) const;
+    // The line of the column closest to the point: that in the cell it is in, if there is one.
+    std::optional<LineAt> closest(std::size_t column, Point point) const;
     // The next piece of the region below or above `from`, or its first or last one. Of those beside one
     // another the closest to `x`.
-    std::optional<Piece> beyond(std::uint32_t region, std::optional<Emu> from, bool isDown, Emu x) const;
+    std::optional<Piece> beyond(std::size_t column, std::uint32_t region, std::optional<Emu> from,
+                                bool isDown, Emu x) const;
 
 private:
-    std::vector<Piece> piecesOf(std::uint32_t region) const;
+    std::vector<Piece> piecesOf(std::size_t column, std::uint32_t region) const;
     Emu sideways(const Piece& piece, Emu x) const; // how far it is away
 
     const PageLayout& page_;
