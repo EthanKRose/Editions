@@ -38,8 +38,8 @@ struct MarkdownLook {
 
 // What a paragraph is.
 struct MarkdownShape {
+    NumId list = {}; // 0: none. First, as it tells most shapes apart
     StyleId style = {};
-    NumId list = {}; // 0: none
     std::uint32_t level = 0;
     std::uint32_t indent = 0; // half inches; 0: that of the style or list
     Alignment alignment = Alignment::Start;
