@@ -8,6 +8,8 @@
 #include <QGuiApplication>
 #include <QMimeData>
 #include <QStatusBar>
+#include <QTemporaryDir>
+#include <QUrl>
 
 #include <algorithm>
 #include <chrono>
@@ -328,6 +330,19 @@ private slots:
         offer("{\\rtf1 " + QByteArray(300, '{') + "x", "plain");
         press(window, "paste");
         QCOMPARE(textOf(window), QString("oneplaintwo"));
+    }
+
+    void filesCountMoreThanTheirNamesAsRtf() {
+        MainWindow window(text({u"one"}), fakeTools());
+        QVERIFY(isReady(window));
+        const QTemporaryDir folder;
+        auto* data = new QMimeData;
+        data->setUrls({QUrl::fromLocalFile(folder.filePath("none.png"))});
+        data->setData("text/rtf", "{\\rtf1 none.png}");
+        clipboard().setMimeData(data);
+        press(window, "paste");
+        QTRY_VERIFY(status(window).contains("none.png")); // it cannot be read
+        QCOMPARE(textOf(window), QString("one"));
     }
 
     void whatWasCopiedHereComesBackFromRtfToo() {
