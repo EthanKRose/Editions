@@ -80,7 +80,8 @@ void typeForever(bool isFile) {
 void recover() {
     if (!QApplication::activeModalWidget()) {
         say("nothing is offered");
-        std::exit(0); // NOLINT(concurrency-mt-unsafe): the test is over
+        QCoreApplication::exit(0); // not std::exit(), which leaves the fonts of Qt as a leak
+        return;
     }
     if (const QString file = qEnvironmentVariable("DE_CRASH_OPENS"); !file.isEmpty()) {
         QFileOpenEvent event(file); // as the Finder does while the question is there
