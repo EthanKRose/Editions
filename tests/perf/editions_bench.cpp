@@ -1,7 +1,9 @@
 #include "app/action_registry.h"
 #include "app/main_window.h"
 #include "app/page_canvas.h"
+#include "core/derived/field_values.h"
 #include "core/style/default_document.h"
+#include "io/docx/docx_exporter.h"
 #include "platform/image_decoder.h"
 #include "platform/page_painter.h"
 #include "platform/shaping_locale.h"
@@ -14,9 +16,12 @@
 #include <QFontDatabase>
 #include <QImage>
 #include <QKeyEvent>
+#include <QPointer>
 #include <QScrollBar>
+#include <QSettings>
 #include <QString>
 #include <QStyleHints>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QWheelEvent>
 #include <QtEnvironmentVariables>
@@ -519,6 +524,83 @@ private:
     double openedIn_ = 0;
 };
 
+// ---- Files ----
+
+// The first time that a window with a file has a page to paint.
+class FirstPage : public QObject {
+public:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (window || event->type() != QEvent::Paint)
+            return false;
+        for (MainWindow* each : MainWindow::all())
+            if (watched == each->canvas().viewport() && !each->session().file().path.isEmpty() &&
+                !each->session().layout().pages().empty())
+                window = each;
+        return false;
+    }
+    QPointer<MainWindow> window;
+};
+
+// Opens the document from a file as the menu does, waits for all pages, changes a letter and saves.
+void measureFiles(Bench& bench, const Document& document) {
+    const QTemporaryDir folder;
+    QSettings::setDefaultFormat(QSettings::IniFormat); // not those of the person at this computer
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, folder.filePath("settings"));
+    FileTools tools;
+    tools.ownFolder = folder.filePath("writing");
+    tools.recoveryFolder.clear();
+    const QString path = folder.filePath("hundred.docx");
+    MemorySink bytes;
+    const auto written = DocxExporter().write(document, {computeFieldValues(document), {}}, bytes, {});
+    if (!written || std::ranges::any_of(written.value().items, [](const LossItem& each) {
+            return each.severity == LossSeverity::Lost; // the window would ask about it
+        }))
+        fail("the document cannot be written");
+    std::ofstream(path.toStdString(), std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.bytes().data()),
+               static_cast<std::streamsize>(bytes.bytes().size()));
+
+    const auto waitFor = [](const char* what, const std::function<bool()>& isDone) {
+        const auto start = Clock::now();
+        while (!isDone()) {
+            if (since(start) > 60'000)
+                fail(what);
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 1);
+        }
+    };
+    std::vector<double> first, all, saved;
+    for (int i = 0; i < 10; ++i) {
+        MainWindow start(newDocument(), {}, tools); // closes itself when the file is open
+        start.setAttribute(Qt::WA_ShowWithoutActivating);
+        start.resize(1440, 850);
+        start.show();
+        letPass(50);
+        FirstPage page;
+        qApp->installEventFilter(&page);
+        const auto begin = Clock::now();
+        start.open(path, true);
+        waitFor("the file does not open", [&] { return !page.window.isNull(); });
+        first.push_back(since(begin));
+        MainWindow& window = *page.window;
+        waitFor("layout does not end", [&] { return window.session().layout().state().isComplete(); });
+        all.push_back(since(begin));
+
+        QKeyEvent key(QEvent::KeyPress, Qt::Key_X, {}, QStringLiteral("x"));
+        QCoreApplication::sendEvent(&window.canvas(), &key);
+        if (!window.session().editor().isModified())
+            fail("the key changed nothing");
+        const auto saving = Clock::now();
+        window.registry().action("save")->trigger();
+        waitFor("the file is not saved", [&] { return !window.session().editor().isModified(); });
+        saved.push_back(since(saving));
+        window.close();
+        waitFor("the window does not close", [&] { return page.window.isNull(); });
+    }
+    bench.add("file, 100 pages, first page", first);
+    bench.add("file, 100 pages, all pages", all);
+    bench.add("file, 100 pages, save", saved);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -548,6 +630,7 @@ int main(int argc, char** argv) try {
     }
     bench.add("new document, first page", empty);
     bench.add("100 pages, first page", full);
+    measureFiles(bench, document);
 
     View view(document);
     view.waitForLayout();

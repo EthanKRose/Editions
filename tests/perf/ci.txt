@@ -1,6 +1,9 @@
 milliseconds                         median      p95      max  count
 new document, first page                5.1     11.1     11.1     10
 100 pages, first page                  14.7     20.6     20.6     10
+file, 100 pages, first page          1900.0   1900.0   1900.0     10
+file, 100 pages, all pages           3100.0   3100.0   3100.0     10
+file, 100 pages, save                4000.0   4000.0   4000.0     10
 100%, key, beginning                    2.7      2.9      3.9    100
 100%, key, middle                       2.4      2.7      3.2    100
 100%, key, end                          2.5      2.9      3.2    100
