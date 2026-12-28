@@ -21,10 +21,9 @@ namespace de {
 
 class DocumentSession;
 
-// Writes the document of a window to files (docs/SPEC.md 8.7): .docx, text, Markdown
-// and PDF. The work is done on a worker;
-// the questions come in between. For the thread of the user interface. Destroying it stops what it does, and
-// then the file is as it was.
+// Writes the document of a window to files (docs/SPEC.md 8.7): .docx, RTF, text, Markdown and PDF.
+// The work is done on a worker; the questions come in between. For the thread of the user interface.
+// Destroying it stops what it does, and then the file is as it was.
 class FileSaver : public QObject {
     Q_OBJECT
 

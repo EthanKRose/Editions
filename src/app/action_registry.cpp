@@ -109,7 +109,7 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, boo
 void ActionRegistry::readClipboard() {
     const QMimeData* data = QGuiApplication::clipboard()->mimeData();
     canPastePlain_ = data && data->hasText(); // asks for no content, for which macOS may ask the user
-    canPaste_ = canPastePlain_ || copiedSlice() || (data && hasPicture(*data));
+    canPaste_ = canPastePlain_ || copiedSlice() || (data && (hasRtf(*data) || hasPicture(*data)));
     refresh();
 }
 

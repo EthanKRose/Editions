@@ -172,6 +172,35 @@ private slots:
         QCOMPARE(it.files.contentOf("a.md"), QByteArray("# Title\n\nA **bold** word.\n"));
     }
 
+    void anRtfFileIsSavedAsRtf() {
+        Opened it;
+        QVERIFY(it.open("a.rtf", "{\\rtf1 one {\\b two}\\par}"));
+        QCOMPARE(textOf(*it.window), QString("one two"));
+        type(*it.window, "X");
+        use(*it.window, "save"); // which has nothing to ask
+        QVERIFY(!it.isModified());
+        const QByteArray saved = it.files.contentOf("a.rtf");
+        QVERIFY(saved.startsWith("{\\rtf1\\ansi") && saved.contains("\\b two}"));
+        MainWindow& window = it.recovered();
+        type(window, "Y");
+        use(window, "save");
+        QVERIFY(it.files.contentOf("a.rtf").contains(" YXone "));
+    }
+
+    void whatRtfCannotHoldIsAskedAbout() {
+        Opened it;
+        QVERIFY(it.open("a.md", "---\ntitle: a\n---\n\n**Text**\n"));
+        Answers answers;
+        answers.choose(it.files.path("a.rtf")).then([](QDialog& dialog) {
+            QCOMPARE(linesIn(dialog).size(), 1);
+            QVERIFY(linesIn(dialog).constFirst().contains("front matter"));
+            click(dialog, "Save");
+        });
+        use(*it.window, "saveCopy");
+        QVERIFY(answers.areDone());
+        QVERIFY(it.files.contentOf("a.rtf").contains(" Text}"));
+    }
+
     void aCopyInAnotherFormatIsWrittenAnew() {
         Opened it;
         QVERIFY(it.open("a.txt", "one\n"));
@@ -194,7 +223,7 @@ private slots:
         const auto chooseWith = [&](const QString& name, const QString& ending) {
             answers.then([path = it.files.path(name), ending](QDialog& dialog) {
                 auto& files = dynamic_cast<QFileDialog&>(dialog);
-                QCOMPARE(files.nameFilters().size(), 3);
+                QCOMPARE(files.nameFilters().size(), 4);
                 QVERIFY(files.selectedNameFilter().contains("*.md")); // its own first
                 for (const QString& filter : files.nameFilters())
                     if (filter.contains(ending)) {
@@ -377,7 +406,7 @@ private slots:
         Opened it;
         QVERIFY(it.open("a.txt", "\xEF\xBB\xBFone\r\n"));
         MainWindow& window = it.recovered({}, [](QByteArray note) {
-            return note.replace("\"text\",", "\"rtf\",").replace("\"crlf\"", "7");
+            return note.replace("\"text\",", "\"odt\",").replace("\"crlf\"", "7");
         });
         QVERIFY(!window.session().file().format);
         type(window, "X");

@@ -228,7 +228,7 @@ void MainWindow::askForFiles() {
                                ? QFileInfo(recent.constFirst()).absolutePath()
                                : QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     for (const QString& path : QFileDialog::getOpenFileNames(
-             this, tr("Open"), folder, tr("Documents (*.docx *.dotx *.txt *.md *.markdown);;All files (*)")))
+             this, tr("Open"), folder, tr("Documents (*.docx *.dotx *.rtf *.txt *.md *.markdown);;All files (*)")))
         open(path, true);
 }
 

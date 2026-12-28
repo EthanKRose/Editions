@@ -210,6 +210,8 @@ private slots:
         auto* data = new QMimeData;
         bool hasNumber = false;
         for (const QString& format : clipboard().mimeData()->formats()) {
+            if (format == rtfFormat()) // which any other run may paste
+                continue;
             QByteArray content = clipboard().mimeData()->data(format);
             if (format != "text/plain") {
                 hasNumber = true;
@@ -274,6 +276,74 @@ private slots:
         QTRY_VERIFY(window.session().layout().state().isComplete());
         QCOMPARE(status(window), expected); // also when the pages are done
         type(window, "x");
+        QCOMPARE(status(window), QString(""));
+    }
+
+    void othersGetRtfOfWhatIsSelectedOnly() {
+        MainWindow window(pages(p(u"secret one"),
+                                p({r(u"two "), r(u"hidden", only(&RunProps::hidden, true))}), p(u"three")),
+                          fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 7), at(2, 10));
+        press(window, "bold");
+        press(window, "copy");
+        const QByteArray rtf = clipboard().mimeData()->data(rtfFormat());
+        QVERIFY(rtf.startsWith("{\\rtf1"));
+        QVERIFY(rtf.contains("one") && rtf.contains("two") && rtf.contains("\\b"));
+        for (const char* secret : {"secret", "hidden", "three", "heading 1", "defchp", "\\info", "\\v"})
+            QVERIFY2(!rtf.contains(secret), secret);
+    }
+
+    void rtfOfOtherAppsKeepsItsLook() {
+        MainWindow window(text({u"one two"}), fakeTools());
+        QVERIFY(isReady(window));
+        const auto offer = [](const QByteArray& rtf, const QString& plain) {
+            auto* data = new QMimeData;
+            data->setData(QStringLiteral("text/rtf"), rtf);
+            if (!plain.isEmpty())
+                data->setText(plain);
+            data->setImageData(QImage(2, 2, QImage::Format_RGB32)); // Word adds one to its text
+            clipboard().setMimeData(data);
+        };
+        offer("{\\rtf1 a {\\b b}\\par c}", "plain");
+        select(window, at(1, 3), at(1, 4));
+        press(window, "paste");
+        QCOMPARE(textOf(window), QString("onea b|ctwo"));
+        QVERIFY(isBold(window, 0, 5) && !isBold(window, 0, 3));
+        press(window, "undo"); // one step
+        QCOMPARE(textOf(window), QString("one two"));
+        press(window, "pastePlain");
+        QCOMPARE(textOf(window), QString("oneplaintwo"));
+        press(window, "undo");
+
+        offer("{\\rtf1 a\\par}", {}); // alone
+        QVERIFY(isEnabled(window, "paste"));
+        // Broken, or with nothing in it: the text counts, and nobody is asked anything.
+        for (const char* bad : {"{\\rt", "", "{\\rtf1}", "{\\rtf1{\\*\\unknown x}}"}) {
+            offer(bad, "plain");
+            press(window, "paste");
+            QCOMPARE(textOf(window), QString("oneplaintwo"));
+            press(window, "undo");
+        }
+        offer("{\\rtf1 " + QByteArray(300, '{') + "x", "plain");
+        press(window, "paste");
+        QCOMPARE(textOf(window), QString("oneplaintwo"));
+    }
+
+    void whatWasCopiedHereComesBackFromRtfToo() {
+        MainWindow window(text({u"one two"}), fakeTools());
+        QVERIFY(isReady(window));
+        select(window, at(1, 4), at(1, 7));
+        press(window, "bold");
+        press(window, "copy");
+        auto* data = new QMimeData;
+        data->setData("text/rtf", clipboard().mimeData()->data(rtfFormat()));
+        clipboard().setMimeData(data);
+        QVERIFY(!copiedSlice());
+        select(window, at(1, 0), at(1, 0));
+        press(window, "paste");
+        QCOMPARE(textOf(window), QString("twoone two"));
+        QVERIFY(isBold(window, 0, 0) && !isBold(window, 0, 3));
         QCOMPARE(status(window), QString(""));
     }
 

@@ -106,6 +106,7 @@ QString FileSaver::askForPlace(Kind kind) {
         QString end, filter;
     };
     const std::vector<Choice> formats{{FileFormat::Docx, "docx", tr("Word documents (*.docx)")},
+                                      {FileFormat::Rtf, "rtf", tr("Rich text (*.rtf)")},
                                       {FileFormat::Text, "txt", tr("Plain text (*.txt)")},
                                       {FileFormat::Markdown, "md", tr("Markdown (*.md)")}};
     const Choice pdf{{}, "pdf", tr("PDF files (*.pdf)")};

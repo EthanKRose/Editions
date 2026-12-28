@@ -6,6 +6,8 @@
 #include "io/docx/docx_importer.h"
 #include "io/docx/docx_verifier.h"
 #include "io/markdown/markdown_exporter.h"
+#include "io/rtf/rtf_exporter.h"
+#include "io/rtf/rtf_importer.h"
 #include "io/text/text_exporter.h"
 #include "io/text/text_importer.h"
 
@@ -45,9 +47,9 @@ Result<ImportResult> importFile(FileFormat format, ByteSource& source, const Lim
     case FileFormat::Text:
         return TextImporter(newDocument()).read(source, limits, cancel);
     case FileFormat::Rtf:
-        break;
+        return RtfImporter(newDocument()).read(source, limits, cancel);
     }
-    return Error{ErrorCode::InvalidArgument, "Editions opens .docx, .txt and .md files only", {}};
+    return Error{ErrorCode::InvalidArgument, "Editions does not know this format", {}}; // never
 }
 
 bool askTheSystem(QPrinter& printer, int pages, QWidget* parent) {
@@ -64,8 +66,9 @@ Result<LossReport> exportFile(const Document& document, const ExportContext& con
     ExportContext now = context;
     if (now.time.empty())
         now.time = QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toStdString();
-    auto report = context.format == FileFormat::Text ? TextExporter().write(document, now, sink, cancel)
-                                                     : DocxExporter().write(document, now, sink, cancel);
+    auto report = context.format == FileFormat::Text  ? TextExporter().write(document, now, sink, cancel)
+                  : context.format == FileFormat::Rtf ? RtfExporter().write(document, now, sink, cancel)
+                                                      : DocxExporter().write(document, now, sink, cancel);
     if (report && !context.form.frontMatter.empty())
         report.value().add(LossSeverity::Lost, LossCode::MarkupAsText, u"front matter");
     if (report && !context.form.definitions.empty())
@@ -79,6 +82,8 @@ Result<void> verifyFile(const Document& document, const ExportContext& context, 
         return verifyMarkdown(document, context, source, cancel);
     if (context.format == FileFormat::Text)
         return verifyText(document, source, cancel);
+    if (context.format == FileFormat::Rtf)
+        return verifyRtf(document, source, cancel);
     return verifyDocx(document, source, cancel);
 }
 
@@ -93,7 +98,7 @@ FileTools::FileTools()
 
 FileFormat formatOf(const QString& path) {
     const auto format = formatOfExtension(QFileInfo(path).suffix().toStdString());
-    return format == FileFormat::Text || format == FileFormat::Markdown ? *format : FileFormat::Docx;
+    return format.value_or(FileFormat::Docx);
 }
 
 bool hasKnownEnding(const QString& path) {
@@ -124,9 +129,9 @@ bool isSameFile(const QString& a, const QString& b) {
 }
 
 QStringList documentsIn(const QMimeData& data) {
-    static const QStringList ends{QStringLiteral("docx"), QStringLiteral("dotx"),    QStringLiteral("docm"),
-                                  QStringLiteral("dotm"), QStringLiteral("doc"),     QStringLiteral("txt"),
-                                  QStringLiteral("md"),   QStringLiteral("markdown")};
+    static const QStringList ends{QStringLiteral("docx"), QStringLiteral("dotx"),     QStringLiteral("docm"),
+                                  QStringLiteral("dotm"), QStringLiteral("doc"),      QStringLiteral("txt"),
+                                  QStringLiteral("md"),   QStringLiteral("markdown"), QStringLiteral("rtf")};
     QStringList result;
     for (const QString& path : localFiles(data))
         if (ends.contains(QFileInfo(path).suffix(), Qt::CaseInsensitive))

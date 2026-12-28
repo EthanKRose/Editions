@@ -42,6 +42,7 @@ namespace de {
 
 struct FoundText;
 struct ImageRoom;
+struct Slice;
 struct TextMatch;
 
 // Text of an input method that is not in the document yet: the pages show a copy of the document with it.
@@ -105,7 +106,7 @@ public:
     // With the clipboard of the system. What a paste has to leave out is in message().
     void cut();
     bool copy();  // false if nothing is selected, or if that did not work
-    void paste(); // with the formatting, if this app has copied it
+    void paste(); // with the formatting, if this app has copied it or another one offers RTF
     void pastePlain(QClipboard::Mode from = QClipboard::Clipboard);
     // The pictures in these files, one behind the other in the place of the selection, as one undo step.
     // What is no picture is in message(), and does not keep the others out.
@@ -283,6 +284,8 @@ private:
     void moveArrivals(const Change& change);
     void refuse(const QStringList& names, bool hasOthers); // says so; there may be others that were inserted
     bool pastePicture();                                   // false if there is none on the clipboard
+    bool pasteRtf();                                       // likewise
+    void paste(const Slice& slice);
     void showDropCaret(const std::optional<Caret>& caret);
 
     // A picture as an object, in page_canvas_objects.cpp.

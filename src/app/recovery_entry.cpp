@@ -58,7 +58,8 @@ struct Name {
     int value;
     const char* name;
 };
-constexpr std::array<Name, 3> formats{{{static_cast<int>(FileFormat::Docx), "docx"},
+constexpr std::array<Name, 4> formats{{{static_cast<int>(FileFormat::Docx), "docx"},
+                                       {static_cast<int>(FileFormat::Rtf), "rtf"},
                                        {static_cast<int>(FileFormat::Text), "text"},
                                        {static_cast<int>(FileFormat::Markdown), "markdown"}}};
 constexpr std::array<Name, 3> encodings{{{static_cast<int>(TextEncoding::Utf8), "utf-8"},
@@ -68,12 +69,12 @@ constexpr std::array<Name, 3> lineEndings{{{static_cast<int>(LineEnding::Lf), "l
                                            {static_cast<int>(LineEnding::CrLf), "crlf"},
                                            {static_cast<int>(LineEnding::Cr), "cr"}}};
 
-template <class Value> QString nameOf(const std::array<Name, 3>& names, Value value) {
+template <std::size_t count, class Value> QString nameOf(const std::array<Name, count>& names, Value value) {
     return QString::fromLatin1(std::ranges::find(names, static_cast<int>(value), &Name::value)->name);
 }
 // None if the note has no such name.
-template <class Value>
-std::optional<Value> valueOf(const std::array<Name, 3>& names, const QJsonValue& name) {
+template <class Value, std::size_t count>
+std::optional<Value> valueOf(const std::array<Name, count>& names, const QJsonValue& name) {
     for (const Name& each : names)
         if (name.toString() == QLatin1String(each.name))
             return static_cast<Value>(each.value);
