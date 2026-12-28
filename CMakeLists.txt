@@ -224,7 +224,10 @@ if(BUILD_TESTING)
         tests/unit/io/docx_law_test.cpp
         tests/unit/io/docx_writer_cases_test.cpp
         tests/unit/io/docx_writer_test.cpp
+        tests/property/edit_commands.cpp
+        tests/property/find_commands.cpp
         tests/property/generator.cpp
+        tests/property/layout_commands.cpp
         tests/property/start_document.cpp
         tests/unit/io/file_format_test.cpp
         tests/unit/io/loss_report_test.cpp
