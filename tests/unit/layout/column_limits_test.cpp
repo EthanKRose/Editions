@@ -182,7 +182,7 @@ TEST_CASE("a very long paragraph in columns of different widths takes time by it
 }
 
 TEST_CASE("random sections of a damaged file keep all text") {
-    std::mt19937 random(1);
+    std::mt19937 random(1); // NOLINT(bugprone-random-generator-seed): tests are deterministic
     const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
     for (int round = 0; round < 300; ++round) {
         INFO("round " << round);

@@ -47,7 +47,7 @@ public:
 
     // Places the next leaf, or what fits of it. False when the column has ended.
     bool step();
-    const ColumnEnd& end() const { return *end_; }
+    const ColumnEnd& end() const { return end_; } // once step() has returned false
 
     bool isEmpty() const { return pieces_.empty(); }
     // Whether a caret can stand in it.
@@ -91,7 +91,8 @@ private:
     Emu y_ = 0;                        // the end of the last line
     Emu below_ = 0;                    // how far the lines at the end of a table reach over that
     std::optional<Spot> lastBreak_;    // the last place in it where the rules let it end
-    std::optional<ColumnEnd> end_;
+    bool hasEnded_ = false;
+    ColumnEnd end_;
 };
 
 } // namespace de

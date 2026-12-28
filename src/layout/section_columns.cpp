@@ -49,6 +49,7 @@ std::vector<ColumnSpan> columnsOf(const SectionProps& section) {
     if (width <= 0)
         return {{body.x, body.width}};
     std::vector<ColumnSpan> result;
+    result.reserve(count);
     for (std::size_t i = 0; i < count; ++i)
         result.push_back({body.x + static_cast<Emu>(i) * (width + space), width});
     return result;

@@ -60,8 +60,8 @@ public:
     std::size_t firstChange() const { return firstChange_; }
 
     bool step() {
-        if (behindBlank_)
-            begin(*std::exchange(behindBlank_, std::nullopt), state_.pages.back()->end);
+        if (std::exchange(isBehindBlank_, false))
+            begin(state_.reach.back().end, state_.pages.back()->end);
         else if (taking_ && !state_.isComplete())
             take();
         else if (!state_.isComplete() && !fills_.back().step())
@@ -328,7 +328,8 @@ private:
         if (role_.isBlank) {
             page_.end = start;
             addPage(leaf, leaf, false);
-            behindBlank_ = leaf; // not at once: there can be thousands of them, each in the call of the last
+            isBehindBlank_ =
+                true; // not at once: there can be thousands of them, each in the call of the last
             return;
         }
         hadText_ = text_.hasText;
@@ -345,7 +346,7 @@ private:
     BodyText text_;
     RunningStories running_;
     std::optional<Taking> taking_;
-    std::optional<std::size_t> behindBlank_; // the leaf that goes on behind an empty page that was just added
+    bool isBehindBlank_ = false; // an empty page was just added
 
     // The page being filled.
     PageLayout page_;

@@ -18,7 +18,8 @@ using namespace de::test;
 
 namespace {
 
-const Piece columnBreak = obj(Break{BreakKind::Column}), pageBreak = obj(Break{});
+Piece columnBreak() { return obj(Break{BreakKind::Column}); }
+Piece pageBreak() { return obj(Break{}); }
 
 ParagraphProps keepNext() { return only(&ParagraphProps::keepWithNext, true); }
 ParagraphProps keepLines() { return only(&ParagraphProps::keepLinesTogether, true); }
@@ -92,28 +93,30 @@ TEST_CASE("a paragraph that goes on in a column of another width gets new lines 
 }
 
 TEST_CASE("a column break goes to the next column, and behind the last one to the next page") {
-    CHECK(columnsOn(inSection(doc(p({r(u"a"), columnBreak, r(u"b"), columnBreak, r(u"c")}), p(u"d")),
+    CHECK(columnsOn(inSection(doc(p({r(u"a"), columnBreak(), r(u"b"), columnBreak(), r(u"c")}), p(u"d")),
                               columned(2))) == Texts{"a | b", "c d |"});
-    CHECK(columnsOn(inSection(doc(p({r(u"a"), columnBreak}), p(u"b")), columned(3))) == Texts{"a | b |"});
-    CHECK(columnsOn(inSection(doc(p({r(u"a"), columnBreak}), p(u"b")), section())) == Texts{"a", "b"});
+    CHECK(columnsOn(inSection(doc(p({r(u"a"), columnBreak()}), p(u"b")), columned(3))) == Texts{"a | b |"});
+    CHECK(columnsOn(inSection(doc(p({r(u"a"), columnBreak()}), p(u"b")), section())) == Texts{"a", "b"});
     // Two of them leave a column with an empty line.
-    CHECK(columnsOn(inSection(doc(p({r(u"a"), columnBreak, columnBreak, r(u"b")})), columned(3))) ==
+    CHECK(columnsOn(inSection(doc(p({r(u"a"), columnBreak(), columnBreak(), r(u"b")})), columned(3))) ==
           Texts{"a |  | b"});
 }
 
 TEST_CASE("a page break leaves the other columns of the page empty") {
-    CHECK(columnsOn(inSection(doc(p({r(u"a"), pageBreak, r(u"b")})), columned(2))) == Texts{"a |", "b |"});
+    CHECK(columnsOn(inSection(doc(p({r(u"a"), pageBreak(), r(u"b")})), columned(2))) == Texts{"a |", "b |"});
     const ParagraphProps before = only(&ParagraphProps::pageBreakBefore, true);
     CHECK(columnsOn(inSection(doc(p(u"a"), with(before, p(u"b"))), columned(2))) == Texts{"a |", "b |"});
     // Also at the top of a column, but not on an empty page.
-    CHECK(columnsOn(inSection(doc(p({r(u"a"), columnBreak}), with(before, p(u"b"))), columned(2))) ==
+    CHECK(columnsOn(inSection(doc(p({r(u"a"), columnBreak()}), with(before, p(u"b"))), columned(2))) ==
           Texts{"a |", "b |"});
-    CHECK(columnsOn(inSection(doc(p({r(u"a"), pageBreak}), with(before, p(u"b"))), columned(2))) ==
+    CHECK(columnsOn(inSection(doc(p({r(u"a"), pageBreak()}), with(before, p(u"b"))), columned(2))) ==
           Texts{"a |", "b |"});
 }
 
 TEST_CASE("the rules for keeping together hold at the end of a column") {
-    const auto two = [](auto... parts) { return columnsOn(inSection(doc(parts...), columned(2))); };
+    const auto two = [](auto... parts) {
+        return columnsOn(inSection(doc(std::move(parts)...), columned(2)));
+    };
     CHECK(two(named('a', 4), named('b', 1, keepNext()), named('c', 2)) == Texts{"a1 a2 a3 a4 | b1 c1 c2"});
     CHECK(two(named('a', 3), named('b', 3, keepLines())) == Texts{"a1 a2 a3 | b1 b2 b3"});
     CHECK(two(named('a', 4), named('b', 4, only(&ParagraphProps::widowControl, true))) ==
@@ -138,7 +141,7 @@ TEST_CASE("space before a paragraph and borders at the top of a column") {
     CHECK(tops(inSection(doc(named('a', 5), with(props, p(u"b"))), columned(2))) ==
           std::vector<double>{0, 0});
     // Behind a break it is kept.
-    CHECK(tops(inSection(doc(p({r(u"a"), columnBreak}), with(props, p(u"b"))), columned(2))) ==
+    CHECK(tops(inSection(doc(p({r(u"a"), columnBreak()}), with(props, p(u"b"))), columned(2))) ==
           std::vector<double>{0, 10});
     // A box goes on in the next column.
     const LayoutState boxes = laidOut(inSection(doc(with(boxed(), named('a', 6))), columned(2)));
@@ -199,8 +202,8 @@ TEST_CASE("only a continuous break balances columns") {
 
 TEST_CASE("balanced columns keep to breaks and to what is kept together") {
     const SectionProps two = columned(2);
-    CHECK(columnsOn(balanced(two, named('b', 1), p({r(u"a"), columnBreak}))) == Texts{"a | b1 / z1"});
-    CHECK(columnsOn(balanced(two, p({r(u"a\nb\nc"), columnBreak, r(u"d")}))) == Texts{"a b c | d / z1"});
+    CHECK(columnsOn(balanced(two, named('b', 1), p({r(u"a"), columnBreak()}))) == Texts{"a | b1 / z1"});
+    CHECK(columnsOn(balanced(two, p({r(u"a\nb\nc"), columnBreak(), r(u"d")}))) == Texts{"a b c | d / z1"});
     // Lower columns would have to part them.
     CHECK(columnsOn(balanced(two, named('b', 1), named('a', 3, keepLines()))) == Texts{"a1 a2 a3 | b1 / z1"});
     CHECK(columnsOn(balanced(two, named('c', 1), named('a', 1), named('b', 1, keepNext()))) ==

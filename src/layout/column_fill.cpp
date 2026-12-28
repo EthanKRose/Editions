@@ -22,7 +22,7 @@ ColumnFill::ColumnFill(BodyText& text, ColumnStart start, const ColumnRoom& room
 }
 
 bool ColumnFill::step() {
-    if (end_)
+    if (hasEnded_)
         return false;
     if (at_.leaf == text_->leaves().size()) {
         finish(at_, Cause::Document);
@@ -35,7 +35,7 @@ bool ColumnFill::step() {
     }
     if (const LeafRow* row = text_->rowOf(at_.leaf)) {
         placeRow(*row);
-        return !end_;
+        return !hasEnded_;
     }
     const std::size_t above = isEmpty ? 0 : pieces_.back().first.leaf;
     if (isNew && !(isEmpty && room_.isFirst) && text_->propsOf(at_.leaf)->pageBreakBefore.value_or(false)) {
@@ -181,18 +181,18 @@ void ColumnFill::finish(const Spot& next, Cause cause) {
         return piece.first.leaf > next.leaf ||
                (piece.first.leaf == next.leaf && piece.first.line >= next.line);
     });
-    end_.emplace();
-    end_->cause = cause;
-    end_->next = {next, cause != Cause::Full, false};
+    hasEnded_ = true;
+    end_.cause = cause;
+    end_.next = {next, cause != Cause::Full, false};
     if (pieces_.empty()) {
         if (cause == Cause::Full)
-            end_->next = start_;
+            end_.next = start_;
         return;
     }
     Piece& last = pieces_.back();
     if (last.first.leaf == next.leaf)
         last.lines = std::min(last.lines, next.line - last.first.line);
-    end_->next.isInBox = next.linesBefore() == 0 && text_->isJoined(last.first.leaf, next.leaf, room_.width);
+    end_.next.isInBox = next.linesBefore() == 0 && text_->isJoined(last.first.leaf, next.leaf, room_.width);
 }
 
 // ---- What is in it ----
@@ -214,7 +214,7 @@ Emu ColumnFill::height() const {
     Emu result = last.y;
     for (std::size_t i = 0; i < last.lines; ++i)
         result += flow.layout->lines[last.first.line + i]->height;
-    const bool isOpen = end_ && (end_->next.isInBox || end_->next.at.leaf == last.first.leaf);
+    const bool isOpen = hasEnded_ && (end_.next.isInBox || end_.next.at.leaf == last.first.leaf);
     return isOpen ? result : result + roomOf(flow.props->borderBottom.value_or(Border()));
 }
 
@@ -226,7 +226,7 @@ Emu ColumnFill::heightWithSpace(std::size_t next) const {
 }
 
 void ColumnFill::putOn(PageLayout& page, Point corner, std::uint32_t column) const {
-    const std::size_t next = end_->next.at.leaf;
+    const std::size_t next = end_.next.at.leaf;
     std::vector<StackedLines> stack;
     stack.reserve(pieces_.size());
     for (std::size_t i = 0; i < pieces_.size(); ++i) {
