@@ -703,6 +703,20 @@ private slots:
         QCOMPARE(sizesIn(window)[1].first, 100.0);
     }
 
+    void theArrowKeysChangeTheSizeOfThePaper() {
+        MainWindow window(sizes(), fakeTools());
+        QVERIFY(isReady(window));
+        const auto before = sizesIn(window);
+        QVERIFY(inDialog<PageSetupDialog>(window, "pageSetup", [](PageSetupDialog& dialog) {
+            for (const char* name : {"Paper width", "Paper height"})
+                QTest::keyClick(&field<QLineEdit>(dialog, name), Qt::Key_Up);
+            dialog.accept();
+        }));
+        const auto now = sizesIn(window);
+        QVERIFY(now[0].first > before[0].first);
+        QVERIFY(now[0].second > before[0].second);
+    }
+
     void aSizeMustLeaveRoomInEachSection() {
         Document document = sizes();
         SectionProps wide = paper(); // the last one: no room when it is turned

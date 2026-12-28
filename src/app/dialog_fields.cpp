@@ -56,6 +56,7 @@ void NumberField::keyPressEvent(QKeyEvent* event) {
     }
     const double next = numberFrom(text()).value_or(0) + by * step_;
     setText(numberText(std::clamp(next, least_, most_)));
+    Q_EMIT textEdited(text()); // setText() does not, but the user did it
     selectAll();
 }
 
