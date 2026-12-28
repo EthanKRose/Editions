@@ -30,7 +30,9 @@ struct Writes {
     std::atomic<int> begun = 0, ended = 0;
     std::atomic<int> held = 0;           // the number of the one that waits, from 1
     std::atomic<bool> isDeaf = false;    // and does not look whether it should stop
-    std::atomic<bool> isFailing = false; // all of them
+    std::atomic<bool> isFailing = false; // the copies for recovery, all of them
+    // All of one kind wait.
+    std::atomic<bool> areSavesHeld = false, areCopiesHeld = false;
 };
 
 FileTools toolsOf(const FakeFiles& files, const std::shared_ptr<Writes>& writes = {}, int delay = 20) {
@@ -42,9 +44,12 @@ FileTools toolsOf(const FakeFiles& files, const std::shared_ptr<Writes>& writes 
                                                       const CancelToken& cancel) -> Result<LossReport> {
             const auto end = qScopeGuard([&] { ++writes->ended; });
             const int number = ++writes->begun;
+            const bool isCopy = context.title.empty();
+            while ((isCopy ? writes->areCopiesHeld : writes->areSavesHeld) && !cancel.stop_requested())
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
             while (writes->held == number && (writes->isDeaf || !cancel.stop_requested()))
                 std::this_thread::sleep_for(std::chrono::milliseconds{1});
-            if (writes->isFailing)
+            if (writes->isFailing && isCopy)
                 return Error{ErrorCode::InvalidArgument, "there is not enough room on the disk", {}};
             return write(document, context, sink, cancel);
         };
@@ -296,6 +301,27 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(
             files.contentOf("recovery/" + kept(files, "*.json").value(0)).contains(now.hash.toHex()),
             patience);
+    }
+
+    void aCopyThatIsOlderThanTheSaveGoesAlsoIfLaterOnesFail() {
+        const FakeFiles files;
+        const auto writes = std::make_shared<Writes>();
+        MainWindow window(text({u"mine"}), fakeTools(), toolsOf(files, writes));
+        QVERIFY(isReady(window));
+        window.session().file().path = files.path("a.docx");
+        type(window, "X");
+        QTRY_COMPARE_WITH_TIMEOUT(kept(files, "*.json").size(), 1, patience);
+        writes->isFailing = true;
+        writes->areSavesHeld = true;
+        type(window, "Y");
+        use(window, "save");
+        type(window, "Z");
+        const int before = writes->begun;
+        QTRY_VERIFY_WITH_TIMEOUT(writes->begun >= before + 3, patience);
+        QCOMPARE(keptText(files), QByteArray("TEST\nXmine"));
+        writes->areSavesHeld = false;
+        QTRY_COMPARE_WITH_TIMEOUT(files.contentOf("a.docx"), QByteArray("TEST\nXYmine"), patience);
+        QTRY_VERIFY_WITH_TIMEOUT(kept(files, "*.docx").isEmpty(), patience);
     }
 
     void aSaveDoesNotWaitForACopyThatIsOlder() {

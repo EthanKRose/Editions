@@ -10,6 +10,7 @@
 #include <QLockFile>
 #include <QString>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -32,8 +33,10 @@ public:
     // The document first and then the JSON, each all at once. So after a crash both are there as they were,
     // or both are new, or the document is new and the JSON is the one before: then its hash is not that of
     // the document. `beforeRename` gets the name of each right before it takes its place.
+    // `moment` is a number of the caller for this version of the document.
     Result<void> write(const FileWriter& writer, const FileState& file, const CancelToken& cancel,
-                       const std::function<void(const QString&)>& beforeRename = {});
+                       const std::function<void(const QString&)>& beforeRename = {}, std::int64_t moment = 0);
+    std::int64_t moment() const { return moment_; } // of the last document that has taken its place
     // False if the document is still there.
     bool remove();
 
@@ -53,6 +56,7 @@ private:
     QLockFile lock_;
     FileState file_;
     QByteArray hash_;
+    std::int64_t moment_ = 0;
 };
 
 } // namespace de

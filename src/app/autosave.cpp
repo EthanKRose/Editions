@@ -31,8 +31,7 @@ Autosave::Autosave(DocumentSession& session, FileTools tools)
 Autosave::~Autosave() {
     stop_.request_stop();
     job_.reset(); // waits
-    if (entry_ && isOutdated())
-        entry_->remove();
+    removeIfOutdated();
 }
 
 void Autosave::goOnWith(std::shared_ptr<RecoveryEntry> entry) { entry_ = std::move(entry); }
@@ -46,7 +45,7 @@ void Autosave::write() {
     }
     if (!entry_)
         entry_ = std::make_shared<RecoveryEntry>(tools_.recoveryFolder);
-    keptAt_ = changes_;
+    begunAt_ = changes_;
     hasNewFile_ = false;
     stop_ = {};
     auto task = std::make_shared<Task>();
@@ -54,20 +53,18 @@ void Autosave::write() {
     // Not takeSaveSnapshot(), which would end the undo step of what is being typed.
     job_->start(
         [task, document = session_->editor().document(), file = session_->file(), write = tools_.write,
-         beforeRename = tools_.beforeRecoveryRename, cancel = stop_.get_token()](const std::stop_token&) {
+         beforeRename = tools_.beforeRecoveryRename, moment = begunAt_,
+         cancel = stop_.get_token()](const std::stop_token&) {
             const auto writer = [&](ByteSink& sink, const CancelToken& token) {
                 return write(document, {computeFieldValues(document), {}}, sink, token);
             };
-            task->result = task->entry->write(writer, file, cancel, beforeRename);
+            task->result = task->entry->write(writer, file, cancel, beforeRename, moment);
         },
         [this, task] { afterWriting(*task); });
 }
 
 void Autosave::afterWriting(const Task& task) {
-    if (isOutdated()) { // saved or given up meanwhile
-        entry_->remove();
-        entry_.reset();
-    }
+    removeIfOutdated(); // saved or given up meanwhile
     if (!session_) {
         deleteLater();
         return;
@@ -80,7 +77,7 @@ void Autosave::afterWriting(const Task& task) {
         Q_EMIT works();
     if (hasNewFile_ && entry_)
         timer_.start(0);
-    else if (changes_ != keptAt_ || hasFailed_)
+    else if (changes_ != begunAt_ || hasFailed_)
         timer_.start(tools_.autosaveDelay);
 }
 
@@ -90,8 +87,13 @@ void Autosave::discard() {
     stop_.request_stop();
     if (std::exchange(hasFailed_, false))
         Q_EMIT works();
-    if (!entry_ || job_->isRunning())
-        return; // afterWriting() removes it
+    if (!job_->isRunning()) // else afterWriting() does it
+        removeIfOutdated();
+}
+
+void Autosave::removeIfOutdated() {
+    if (!entry_ || entry_->moment() > savedAt_)
+        return;
     entry_->remove();
     entry_.reset();
 }
@@ -105,10 +107,7 @@ void Autosave::saveSucceeded() {
     hasNewFile_ = true;
     if (job_->isRunning())
         return;
-    if (entry_ && isOutdated()) {
-        entry_->remove();
-        entry_.reset();
-    }
+    removeIfOutdated();
     timer_.start(0); // the copy has to know the file as it is now
 }
 

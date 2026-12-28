@@ -51,7 +51,7 @@ private:
 
     void write();
     void afterWriting(const Task& task);
-    bool isOutdated() const { return keptAt_ <= savedAt_; } // the copy, by a save
+    void removeIfOutdated(); // the copy, by a save. Not while it is being written
 
     DocumentSession* session_; // null after retire()
     FileTools tools_;
@@ -59,7 +59,7 @@ private:
     std::shared_ptr<RecoveryEntry> entry_; // null: there is no copy
     // Moments, counted in changes of the document.
     std::int64_t changes_ = 0;
-    std::int64_t keptAt_ = 0; // the copy, or the one that is being written
+    std::int64_t begunAt_ = 0; // the last copy, whether it has succeeded or not
     std::int64_t savingAt_ = -1, savedAt_ = -1;
     bool hasNewFile_ = false; // since the copy that is being written was begun
     bool hasFailed_ = false;

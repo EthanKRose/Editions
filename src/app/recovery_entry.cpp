@@ -123,7 +123,8 @@ void RecoveryEntry::readNote() {
 }
 
 Result<void> RecoveryEntry::write(const FileWriter& writer, const FileState& file, const CancelToken& cancel,
-                                  const std::function<void(const QString&)>& beforeRename) {
+                                  const std::function<void(const QString&)>& beforeRename,
+                                  std::int64_t moment) {
     const auto put = [&](const QString& path, const FileWriter& content) {
         return writePrivateFile(path, content, cancel, [&] {
             if (beforeRename)
@@ -137,6 +138,7 @@ Result<void> RecoveryEntry::write(const FileWriter& writer, const FileState& fil
     const auto written = put(documentPath(), writer);
     if (!written)
         return written.error();
+    moment_ = moment;
     file_ = file;
     hash_ = written.value().hash;
     for (const LossItem& each : written.value().report.items)
