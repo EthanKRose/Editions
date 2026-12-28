@@ -26,9 +26,7 @@ std::size_t skipSigns(std::string_view text, std::size_t at, std::size_t end) {
     while (at < end) {
         const char c = text[at];
         const bool isBeforeSpace = at + 1 < end && (text[at + 1] == ' ' || text[at + 1] == '\t');
-        if (c == ' ' || c == '\t' || c == '>') {
-            ++at;
-        } else if ((c == '-' || c == '+' || c == '*') && isBeforeSpace) {
+        if (c == ' ' || c == '\t' || c == '>' || ((c == '-' || c == '+' || c == '*') && isBeforeSpace)) {
             ++at;
         } else if (c >= '0' && c <= '9') {
             const std::size_t sign = text.find_first_not_of("0123456789", at);
@@ -93,7 +91,8 @@ LinkDefinitions::LinkDefinitions(std::string_view source) : source_(source) {
     }
 }
 
-void LinkDefinitions::mark(const char* place, bool Line::* as) {
+void LinkDefinitions::mark(std::string_view piece, bool Line::* as) {
+    const char* const place = piece.data();
     const std::less<> isBefore;
     if (place == nullptr || isBefore(place, source_.data()) ||
         !isBefore(place, source_.data() + source_.size()))

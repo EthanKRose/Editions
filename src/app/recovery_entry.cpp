@@ -80,8 +80,8 @@ std::optional<Value> valueOf(const std::array<Name, 3>& names, const QJsonValue&
     return {};
 }
 
-constexpr std::size_t mostText = 1'000'000;         // of what a Markdown file has beside its document
-constexpr std::size_t mostPictureBytes = 100 << 20; // to be read again for each copy
+constexpr std::size_t mostText = 1'000'000;           // of what a Markdown file has beside its document
+constexpr std::size_t mostPictureBytes = 100'000'000; // to be read again for each copy
 
 QByteArray hashOf(const Blob& blob) {
     const std::span<const std::byte> bytes = blob.bytes();

@@ -354,9 +354,9 @@ private:
     }
 
     void text(MD_TEXTTYPE type, std::string_view text) {
-        definitions_.sawText(text.data());
+        definitions_.sawText(text);
         isLinkEmpty_ = false;
-        if (isInCell_ && isInSource(text.data())) {
+        if (isInCell_ && isInSource(text)) {
             lastInRow_ = static_cast<std::size_t>(text.data() - source_.data()) + text.size();
             cellOfLast_ = cell_;
         }
@@ -402,9 +402,10 @@ private:
             blocks_.add(toUtf16(made), look_);
     }
 
-    bool isInSource(const char* text) const {
+    bool isInSource(std::string_view text) const {
         const std::less<> isBefore;
-        return !isBefore(text, source_.data()) && isBefore(text, source_.data() + source_.size());
+        return !isBefore(text.data(), source_.data()) &&
+               isBefore(text.data(), source_.data() + source_.size());
     }
 
     // md4c leaves out what a row has more than its table has columns. shortcut: not seen in a row whose other
@@ -426,7 +427,7 @@ private:
 
     // md4c turns the tabs before a line into spaces. They mean something in some languages.
     void addCode(std::string_view text) {
-        if (!isInSource(text.data())) {
+        if (!isInSource(text)) {
             if (text == "\n") {
                 code_ += '\n';
                 indent_ = 0;

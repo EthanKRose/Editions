@@ -20,8 +20,8 @@ public:
     explicit LinkDefinitions(std::string_view source);
 
     // What md4c gives to its callbacks; only what points into the source counts.
-    void sawText(const char* text) { mark(text, &Line::isText); }
-    void sawAddress(const char* address) { mark(address, &Line::isUsed); }
+    void sawText(std::string_view text) { mark(text, &Line::isText); }
+    void sawAddress(const char* address) { mark({address, 0}, &Line::isUsed); }
 
     // After reading: those that nothing uses, each on lines of its own. `isComplete` is false if some cannot
     // be kept.
@@ -32,7 +32,7 @@ private:
         std::size_t start = 0, end = 0;
         bool isText = false, isUsed = false;
     };
-    void mark(const char* place, bool Line::* as);
+    void mark(std::string_view piece, bool Line::* as);
 
     std::string_view source_;
     std::vector<Line> lines_; // by their place

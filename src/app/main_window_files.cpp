@@ -279,8 +279,9 @@ void MainWindow::sayAtOpening(const QString& text, const LossReport& report) {
         return;
     std::vector<MessageBar::Button> buttons;
     if (!report.items.empty())
-        buttons.emplace_back(tr("Details…"),
-                             [this, text, report] { showItems(tr("About This File"), text, report); });
+        buttons.emplace_back(tr("Details…"), [this, text, items = LossReport(report)] {
+            showItems(tr("About This File"), text, items);
+        });
     buttons.emplace_back(tr("Close"), [this] { notice_->hide(); });
     notice_->say(text, buttons);
 }

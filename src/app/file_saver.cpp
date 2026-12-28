@@ -235,8 +235,8 @@ void FileSaver::work(const std::function<void(Task&, const CancelToken&)>& step,
         [task = task_, step, cancel = stop_.get_token()](const std::stop_token&) {
             try {
                 step(*task, cancel);
-                // NOLINTNEXTLINE(bugprone-empty-catch): no error says that the memory did not suffice
             } catch (const std::bad_alloc&) {
+                task->error.reset(); // no error says that the memory did not suffice
             } catch (const std::exception& e) {
                 task->error = Error{ErrorCode::InvalidArgument, e.what(), {}};
             }
