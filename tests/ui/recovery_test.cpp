@@ -435,6 +435,21 @@ private slots:
         QVERIFY2(pause < interval * 3 / 4, qPrintable(QString::number(pause)));
     }
 
+    void aCopyThatCouldNotBeOpenedAgainIsAFailure() {
+        const FakeFiles files;
+        FileTools tools = toolsOf(files);
+        tools.limits.docxFile = 11;
+        MainWindow window(text({u"mine"}), fakeTools(), tools);
+        QVERIFY(isReady(window));
+        const MessageBar& bar = barOf(window, "Copy for recovery");
+        type(window, "X");
+        QTRY_COMPARE_WITH_TIMEOUT(keptText(files), QByteArray("TEST\nXmine"), patience); // 10 bytes
+        type(window, "YZ");
+        QTRY_VERIFY_WITH_TIMEOUT(bar.isVisible(), patience);
+        QVERIFY2(bar.text().contains("at most 11 bytes"), qPrintable(bar.text()));
+        QCOMPARE(keptText(files), QByteArray("TEST\nXmine")); // better than one that cannot be opened
+    }
+
     void aSaveDoesNotWaitForACopyThatIsOlder() {
         const FakeFiles files;
         const auto writes = std::make_shared<Writes>();

@@ -8,12 +8,35 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <span>
 #include <utility>
 
 using namespace std::chrono_literals;
 
 namespace de {
+
+namespace {
+
+// Ends a file that would be too large to be opened again.
+class LimitedSink : public ByteSink {
+public:
+    LimitedSink(ByteSink& sink, std::uint64_t mostBytes) : sink_(sink), most_(mostBytes), left_(mostBytes) {}
+    Result<void> write(std::span<const std::byte> bytes) override {
+        if (bytes.size() > left_)
+            return tooLarge("the document is too large", most_);
+        left_ -= bytes.size();
+        return sink_.write(bytes);
+    }
+
+private:
+    ByteSink& sink_;
+    std::uint64_t most_, left_;
+};
+
+} // namespace
 
 struct Autosave::Task {
     std::shared_ptr<RecoveryEntry> entry;
@@ -58,10 +81,11 @@ void Autosave::write() {
     // Not takeSaveSnapshot(), which would end the undo step of what is being typed.
     job_->start(
         [task, document = session_->editor().document(), file = session_->file(), write = tools_.write,
-         beforeRename = tools_.beforeRecoveryRename, moment = begunAt_,
+         beforeRename = tools_.beforeRecoveryRename, moment = begunAt_, most = tools_.limits.docxFile,
          cancel = stop_.get_token()](const std::stop_token&) {
             const auto writer = [&](ByteSink& sink, const CancelToken& token) {
-                return write(document, {computeFieldValues(document), {}}, sink, token);
+                LimitedSink limited(sink, most);
+                return write(document, {computeFieldValues(document), {}}, limited, token);
             };
             task->result = task->entry->write(writer, file, cancel, beforeRename, moment);
         },
