@@ -230,6 +230,45 @@ private slots:
         QVERIFY(window.close());
     }
 
+    void theBarNamesWhatIsNotShownInPlainWords() {
+        const FakeFiles files;
+        const auto add = [&](LossCode code, const char16_t* name) {
+            files.fate->report.add(LossSeverity::Preserved, code, name);
+        };
+        add(LossCode::NotShown, u"w:trackRevisions");
+        add(LossCode::NotShown, u"w:lock");
+        add(LossCode::UnknownElement, u"w:pict");
+        for (int i = 0; i < 3; ++i)
+            add(LossCode::NotShown, u"w:comment");
+        add(LossCode::UnknownElement, u"w:drawing");
+        add(LossCode::UnknownElement, u"x:other");
+        MainWindow window(newDocument(), fakeTools(), files.tools());
+        QVERIFY(isReady(window));
+        window.open(files.put("a.docx", before), true);
+        QVERIFY(waitForAnother(window));
+        MainWindow& opened = *newest(window);
+        QVERIFY(isReady(opened));
+        QCOMPARE(
+            noticeOf(opened),
+            QString("Track Changes is on in this file, but Editions does not mark what you change yet. This "
+                    "file or a part of it is protected, but Editions lets you change it. This document "
+                    "contains 6 things that can be kept but not edited."));
+        QStringList lines;
+        Answers answers;
+        answers.then([&lines](QDialog& dialog) {
+            const auto& list = field<QListWidget>(dialog, "About This File");
+            for (int i = 0; i < list.count(); ++i)
+                lines += list.item(i)->text();
+            QTest::keyClick(&dialog, Qt::Key_Escape);
+        });
+        click(barOf(opened, "About this file"), "Details…");
+        QVERIFY(answers.areDone());
+        QCOMPARE(lines, QStringList({"Kept: The setting to track changes", "Kept: The lock of a form field",
+                                     "Kept: A drawing, shape or text box, 2 times",
+                                     "Kept: A comment, which is not shown yet, 3 times",
+                                     "Kept: Content that Editions does not know (x:other)"}));
+    }
+
     void theBarSaysWhatIsDifferentAndIsReachedByKeys() {
         const FakeFiles files;
         files.fate->report.add(LossSeverity::Preserved, LossCode::UnknownElement, u"w:object");
@@ -266,7 +305,7 @@ private slots:
         });
         QTest::keyClick(QApplication::focusWidget(), Qt::Key_Space);
         QVERIFY(answers.areDone());
-        QCOMPARE(lines, QStringList({"Kept: Content that Editions does not know (w:object), 2 times",
+        QCOMPARE(lines, QStringList({"Kept: An embedded object, 2 times",
                                      "Changed: A number that is too small or too large (w:sz)"}));
         opened.activateWindow();
         click(barOf(opened, "About this file"), "Close");

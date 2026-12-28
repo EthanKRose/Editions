@@ -142,7 +142,7 @@ TEST_CASE("docx writer: notes and comments that only kept content mentions stay 
                         comments("<w:comment w:id=\"0\" w:author=\"A\"><w:p/></w:comment>")}));
     CHECK(linesOf(opened.report) == Lines{"Preserved UnknownElement w:pict",
                                           "Lost UnknownElement w:footnote 8",
-                                          "Preserved NotShown w:comment 0"});
+                                          "Preserved NotShown w:comment"});
     // New ones do not get their IDs.
     Document document = opened.document;
     Paragraph line = p({obj(NoteRef{{90}, false})});

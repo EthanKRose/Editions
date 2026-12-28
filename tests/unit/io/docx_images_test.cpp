@@ -111,7 +111,8 @@ TEST_CASE("docx: a place of a picture that the model does not have is reported, 
     CHECK(imageOf(result).height > 0);
     CHECK(linesOf(result.report) ==
           Lines{"Approximated OutOfRange wp:extent cx", "Approximated OutOfRange wp:extent cy",
-                "Approximated UnsupportedValue wp:positionH relativeFrom=insideMargin"});
+                "Approximated UnsupportedValue wp:positionH relativeFrom=insideMargin",
+                "Preserved NotShown wp:anchor"});
 }
 
 TEST_CASE("docx: a linked picture is never fetched and stays a link") {

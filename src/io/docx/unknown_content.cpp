@@ -242,6 +242,10 @@ OpaqueXml shellOf(const XmlElement& wrapper, const WrapperParts& parts, const Pa
     part.document.countKept(2 * parts.boundText.size());
     for (const XmlElement& child : parts.children)
         parts.holder.remove(child);
+    if (const XmlElement props = wrapper.child(wordUri, "sdtPr"))
+        if (const XmlElement lock = props.child(wordUri, "lock");
+            lock && lock.attribute(wordUri, "val").value_or("unlocked") != "unlocked")
+            part.document.add(LossSeverity::Preserved, LossCode::NotShown, lock.name());
     OpaqueXml result = opaqueOf(wrapper, part);
     result.plainText = parts.boundText;
     return result;

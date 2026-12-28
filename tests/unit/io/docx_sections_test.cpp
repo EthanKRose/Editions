@@ -169,6 +169,6 @@ TEST_CASE("docx: the settings that we own are read, and those of the document el
     CHECK(read.trackChanges);
     CHECK(read.footnotes.format == NumberFormat::UpperRoman);
     CHECK(keptIn(read.unknown) == Lines{"<w:background w:color=\"FF0000\"/>"});
-    CHECK(result.report.items.empty()); // the part itself stays
+    CHECK(linesOf(result.report) == Lines{"Preserved NotShown w:trackRevisions"}); // the part itself stays
     CHECK(*test::read(docx("<w:p/>")).document.settings == DocSettings{});
 }

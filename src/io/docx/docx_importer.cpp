@@ -3,6 +3,7 @@
 #include "core/model/validate.h"
 #include "io/docx/comments_reader.h"
 #include "io/docx/docx_reading.h"
+#include "io/docx/not_shown.h"
 #include "io/docx/notes_reader.h"
 #include "io/docx/property_rules.h"
 #include "io/docx/story_reader.h"
@@ -148,6 +149,7 @@ ImportResult readDocument(const std::shared_ptr<const OpcPackage>& package, cons
     document.comments = std::make_shared<const CommentTable>(comments.readStories());
     document.stories = std::make_shared<const StoryMap>(std::move(reading.stories));
     document.anchors = std::make_shared<const AnchorTable>(std::move(reading.anchors));
+    reportNotShown(document, reading);
     reading.addUnreadDamage();
     result.report = std::move(reading.report);
     result.isPartial = !reading.damaged.empty();

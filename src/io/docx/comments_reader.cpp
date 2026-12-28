@@ -200,10 +200,8 @@ CommentTable CommentsReader::readStories() {
     std::vector<Comment> comments;
     for (Entry& entry : entries_) {
         Comment& comment = entry.comment;
-        if (!comment.parent && !entry.isPlaced) {
-            document_.add(LossSeverity::Preserved, LossCode::NotShown, "w:comment " + comment.docxId);
-            comment.hadNoPlace = !document_.keptComments.contains(comment.docxId);
-        }
+        comment.hadNoPlace =
+            !comment.parent && !entry.isPlaced && !document_.keptComments.contains(comment.docxId);
         document_.stories.push_back(std::make_shared<const Story>(
             Story{comment.story, StoryKind::Comment,
                   StoryReader(part_->reading, StoryKind::Comment).read(entry.element), comment.docxId}));

@@ -117,7 +117,7 @@ TEST_CASE("docx: changed properties keep the old ones") {
     REQUIRE(result.document.finalSection->propsChange);
     CHECK(result.document.finalSection->propsChange->old->start == SectionStart::OddPage);
     CHECK(result.document.finalSection->differentFirstPage == true);
-    CHECK(result.report.items.empty());
+    CHECK(linesOf(result.report) == Lines{"Preserved NotShown w:rPrChange (7)"});
 }
 
 TEST_CASE("docx: a move joins its two halves by name") {
@@ -148,7 +148,8 @@ TEST_CASE("docx: a move joins its two halves by name") {
     CHECK(isOnly(alone.runs.at(0).marks, true)); // without a range there is nothing to join
     CHECK(moveOf(alone.runs[0].marks->inserted) == MoveId{});
     CHECK(result.document.anchors->size() == 0);
-    CHECK(linesOf(result.report) == Lines{"Approximated Repaired w:moveTo"});
+    CHECK(linesOf(result.report) ==
+          Lines{"Approximated Repaired w:moveTo", "Preserved NotShown w:rPrChange"});
 }
 
 TEST_CASE("docx: what is unknown about a change stays with it, and deeper nesting is reported") {
@@ -158,5 +159,6 @@ TEST_CASE("docx: what is unknown about a change stays with it, and deeper nestin
     const Paragraph& read = paragraphAt(result, 0);
     CHECK(keptIn(read.runs.at(0).marks->inserted.value_or(ChangeMark{}).info->unknown) == Lines{" x:b=1"});
     CHECK(read.runs.at(2).marks->formatted->old->unknown == UnknownProps{});
-    CHECK(linesOf(result.report) == Lines{"Approximated Repeated w:ins", "Lost UnknownElement x:e"});
+    CHECK(linesOf(result.report) ==
+          Lines{"Approximated Repeated w:ins", "Lost UnknownElement x:e", "Preserved NotShown w:rPrChange"});
 }

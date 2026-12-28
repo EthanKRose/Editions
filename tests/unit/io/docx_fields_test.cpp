@@ -328,7 +328,7 @@ TEST_CASE("docx: the look of a run that only holds code or a mark is left out wi
     const ImportResult result =
         read(docx(list + more, {comments("<w:comment w:id=\"1\">" +
                                          p(run(look + "<w:annotationRef/>") + text("c")) + "</w:comment>")}));
-    CHECK(linesOf(result.report).empty());
+    CHECK(linesOf(result.report) == Lines{"Preserved NotShown w:comment"});
 }
 
 TEST_CASE("docx: a section that ends inside a contents list whose end stands alone keeps it from being one") {

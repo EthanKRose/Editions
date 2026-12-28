@@ -41,7 +41,7 @@ TEST_CASE("docx: footnotes are stories, and separators stay in their part") {
     CHECK(textOf(storyOf(result, noteAt(result, 1))) == u"two");
     CHECK(noteAt(result, 1).customMark);
     CHECK(result.document.stories->all().size() == 3);
-    CHECK(result.report.items.empty());
+    CHECK(linesOf(result.report) == Lines{"Preserved NotShown w:footnote (2)"});
 }
 
 TEST_CASE("docx: references and notes that do not belong together") {
@@ -53,7 +53,8 @@ TEST_CASE("docx: references and notes that do not belong together") {
     CHECK(noteAt(result, 1).story == noteAt(result, 2).story);
     CHECK(linesOf(result.report) == Lines{"Approximated Repeated w:footnote 1", "Lost UnknownElement x:other",
                                           "Approximated MissingTarget w:footnoteReference 7",
-                                          "Lost UnknownElement w:footnote 3"});
+                                          "Lost UnknownElement w:footnote 3",
+                                          "Preserved NotShown w:footnote (2)"});
     // Without any notes the same, and with damaged ones the reference is kept.
     CHECK(textOf(storyOf(read(docx(reference("1"))), noteAt(read(docx(reference("1"))), 0))).empty());
     DocxPart damaged = notes("");
@@ -68,6 +69,7 @@ TEST_CASE("docx: a mark of a note that is not at its start, and notes in notes, 
                                "<w:footnoteReference w:id=\"1\"/></w:r></w:p></w:footnote>";
     const ImportResult result = read(docx(reference("1"), {notes(inside)}));
     CHECK(textOf(storyOf(result, noteAt(result, 0))) == u"a\uFFFC\uFFFC");
-    CHECK(linesOf(result.report) ==
-          Lines{"Preserved UnknownElement w:footnoteRef", "Preserved UnknownElement w:footnoteReference"});
+    CHECK(linesOf(result.report) == Lines{"Preserved UnknownElement w:footnoteRef",
+                                          "Preserved UnknownElement w:footnoteReference",
+                                          "Preserved NotShown w:footnote"});
 }

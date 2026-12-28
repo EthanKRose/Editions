@@ -233,17 +233,27 @@ DocSettings readSettings(const XmlElement& root, PartReading& part) {
     UnknownProps unknown; // stays in the part, which is not written anew
     for (XmlElement child = root.firstChild(); child; child = child.next()) {
         PropElement element(child, part, unknown);
-        if (child.is(wordUri, "defaultTabStop"))
+        if (child.is(wordUri, "defaultTabStop")) {
             result.defaultTabStop =
                 element.takeLength("val", twip, 0, longest).value_or(result.defaultTabStop);
-        else if (child.is(wordUri, "evenAndOddHeaders"))
+        } else if (child.is(wordUri, "evenAndOddHeaders")) {
             result.evenAndOddHeaders = element.takeOnOff().value_or(false);
-        else if (child.is(wordUri, "trackRevisions"))
+        } else if (child.is(wordUri, "trackRevisions")) {
             result.trackChanges = element.takeOnOff().value_or(false);
-        else if (child.is(wordUri, "footnotePr"))
+            if (result.trackChanges) // until M6, which records them
+                part.document.add(LossSeverity::Preserved, LossCode::NotShown, child.name());
+        } else if (child.is(wordUri, "documentProtection")) {
+            const bool isWithoutRules =
+                child.attribute(wordUri, "edit").value_or("none") == "none" &&
+                !flagOf(child.attribute(wordUri, "formatting").value_or("0")).value_or(false);
+            if (flagOf(child.attribute(wordUri, "enforcement").value_or("0")).value_or(false) &&
+                !isWithoutRules)
+                part.document.add(LossSeverity::Preserved, LossCode::NotShown, child.name());
+        } else if (child.is(wordUri, "footnotePr")) {
             element.children(noteRules(), result.footnotes);
-        else if (child.is(wordUri, "mirrorMargins") && !isOff(child))
+        } else if (child.is(wordUri, "mirrorMargins") && !isOff(child)) {
             part.document.add(LossSeverity::Preserved, LossCode::NotShown, child.name());
+        }
     }
     return result;
 }

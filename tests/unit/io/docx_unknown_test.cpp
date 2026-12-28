@@ -14,6 +14,7 @@ namespace {
 std::string xmlOf(const AnchorRecord& record) { return record.payload->xml->xml; }
 
 Lines reportOf(std::string_view body) { return linesOf(read(docx(body)).report); }
+std::string shown(std::string_view name) { return "Preserved NotShown w:" + std::string(name); }
 
 } // namespace
 
@@ -175,7 +176,6 @@ TEST_CASE("docx: what is kept but does not show as it should is reported, what i
     const auto run = [](std::string_view props) {
         return reportOf("<w:p><w:r><w:rPr>" + std::string(props) + "</w:rPr><w:t>a</w:t></w:r></w:p>");
     };
-    const auto shown = [](std::string_view name) { return "Preserved NotShown w:" + std::string(name); };
     CHECK(run("<w:outline/><w:em w:val=\"dot\"/><w:bdr w:val=\"single\"/><w:effect w:val=\"lights\"/>") ==
           Lines{shown("outline"), shown("em"), shown("bdr"), shown("effect")});
     CHECK(run("<w:outline w:val=\"0\"/><w:em w:val=\"none\"/><w:bdr w:val=\"nil\"/><w:webHidden/>").empty());
@@ -194,4 +194,69 @@ TEST_CASE("docx: what is kept but does not show as it should is reported, what i
                                        numbering("<w:abstractNum w:abstractNumId=\"1\"><w:lvl w:ilvl=\"0\">"
                                                  "<w:lvlPicBulletId w:val=\"0\"/></w:lvl></w:abstractNum>")}))
                       .report) == Lines{shown("mirrorMargins"), shown("lvlPicBulletId")});
+}
+
+TEST_CASE("docx: a file that asks for tracking or protection says so when it is opened") {
+    const auto reportWith = [](const std::string& inside) {
+        return linesOf(read(docx("<w:p/>", {settings(inside)})).report);
+    };
+    CHECK(reportWith("<w:trackRevisions/>") == Lines{shown("trackRevisions")});
+    CHECK(reportWith("<w:trackRevisions w:val=\"0\"/>").empty());
+    const Lines isProtected{shown("documentProtection")};
+    CHECK(reportWith("<w:documentProtection w:edit=\"readOnly\" w:enforcement=\"1\"/>") == isProtected);
+    CHECK(reportWith("<w:documentProtection w:edit=\"forms\" w:enforcement=\"true\"/>") == isProtected);
+    CHECK(reportWith("<w:documentProtection w:formatting=\"1\" w:enforcement=\"1\"/>") == isProtected);
+    CHECK(reportWith("<w:documentProtection w:edit=\"readOnly\" w:enforcement=\"0\"/>").empty());
+    CHECK(reportWith("<w:documentProtection w:edit=\"readOnly\"/>").empty());
+    CHECK(reportWith("<w:documentProtection w:edit=\"none\" w:enforcement=\"1\"/>").empty());
+    CHECK(reportWith("<w:documentProtection w:edit=\"x\" w:enforcement=\"what\"/>").empty());
+
+    const auto control = [](const std::string& lock, const std::string& inside) {
+        return "<w:sdt><w:sdtPr>" + lock + "</w:sdtPr><w:sdtContent>" + inside + "</w:sdtContent></w:sdt>";
+    };
+    const std::string run = "<w:r><w:t>x</w:t></w:r>";
+    const std::string locked = "<w:lock w:val=\"sdtContentLocked\"/>";
+    CHECK(reportOf(control(locked, "<w:p>" + control("<w:lock w:val=\"contentLocked\"/>", run) +
+                                       control("<w:lock w:val=\"sdtLocked\"/>", run) +
+                                       control("<w:lock w:val=\"unlocked\"/>", run) + "</w:p>")) ==
+          Lines{shown("lock") + " (3)"});
+}
+
+TEST_CASE("docx: what pages do not show yet is told once for each kind") {
+    const std::string by = " w:id=\"1\" w:author=\"A\"";
+    const std::string text = "<w:r><w:t>x</w:t></w:r>";
+    // Changes of text show as such.
+    CHECK(reportOf("<w:p><w:ins" + by + ">" + text + "</w:ins><w:del" + by +
+                   "><w:r><w:delText>y</w:delText></w:r></w:del></w:p>")
+              .empty());
+    CHECK(reportOf(
+              "<w:p><w:pPr><w:rPr><w:ins" + by + "/></w:rPr><w:pPrChange" + by +
+              "><w:pPr/></w:pPrChange></w:pPr><w:r><w:rPr><w:b/><w:rPrChange" + by +
+              "><w:rPr/></w:rPrChange></w:rPr><w:t>x</w:t></w:r></w:p>"
+              "<w:tbl><w:tblPr><w:tblPrChange" +
+              by +
+              "><w:tblPr/></w:tblPrChange></w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:trPr><w:ins" +
+              by + "/></w:trPr><w:tc><w:tcPr><w:cellIns" + by +
+              "/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/><w:sectPr><w:sectPrChange" + by +
+              "><w:sectPr/></w:sectPrChange></w:sectPr>") == Lines{shown("rPrChange") + " (7)"});
+
+    // How the first section starts makes no difference.
+    const std::string continuous = "<w:type w:val=\"continuous\"/>";
+    const auto section = [](const std::string& inside) {
+        return "<w:p><w:pPr><w:sectPr>" + inside + "</w:sectPr></w:pPr></w:p>";
+    };
+    CHECK(reportOf("<w:p/><w:sectPr>" + continuous + "<w:cols w:num=\"1\"/></w:sectPr>").empty());
+    CHECK(reportOf(section(continuous + "<w:cols w:num=\"2\"/>") + section("<w:type w:val=\"nextPage\"/>") +
+                   section("<w:type w:val=\"oddPage\"/>") + "<w:p/><w:sectPr>" + continuous +
+                   "<w:cols w:num=\"3\"/></w:sectPr>") ==
+          Lines{shown("cols") + " (2)", shown("type") + " (2)"});
+
+    const auto note = [](const std::string& id) {
+        return "<w:footnote w:id=\"" + id + "\"><w:p/></w:footnote>";
+    };
+    const auto mention = [](const std::string& id) {
+        return "<w:r><w:footnoteReference w:id=\"" + id + "\"/></w:r>";
+    };
+    CHECK(linesOf(read(docx("<w:p>" + mention("1") + mention("2") + "</w:p>", {notes(note("1") + note("2"))}))
+                      .report) == Lines{shown("footnote") + " (2)"});
 }

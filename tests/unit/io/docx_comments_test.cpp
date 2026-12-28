@@ -46,7 +46,7 @@ TEST_CASE("docx: a comment has its text, its author and its range") {
     CHECK(range.anchor.start == Position{paragraphAt(result, 0).id, 1});
     CHECK(range.anchor.end == Position{paragraphAt(result, 1).id, 1});
     CHECK(paragraphAt(result, 1).text == u"de");
-    CHECK(result.report.items.empty());
+    CHECK(linesOf(result.report) == Lines{"Preserved NotShown w:comment"});
 }
 
 TEST_CASE("docx: replies, whether a thread is done and the IDs come from the parts beside the comments") {
@@ -72,7 +72,8 @@ TEST_CASE("docx: replies, whether a thread is done and the IDs come from the par
     CHECK(keptIn(read[1].unknown) == Lines{" w:date=2026-01-02T03:04:05Z"});
     CHECK(read[2].parent == read[0].id); // one level only
     CHECK(result.document.anchors->size() == 1);
-    CHECK(linesOf(result.report) == Lines{"Approximated Repaired w15:commentEx"});
+    CHECK(linesOf(result.report) ==
+          Lines{"Approximated Repaired w15:commentEx", "Preserved NotShown w:comment (3)"});
 }
 
 TEST_CASE("docx: replies in a circle are cut, and what names no comment is reported") {
@@ -86,8 +87,9 @@ TEST_CASE("docx: replies in a circle are cut, and what names no comment is repor
     for (const Comment& each : result.document.comments->all())
         roots += each.parent ? 0 : 1;
     CHECK(roots == 1);
-    CHECK(linesOf(result.report) ==
-          Lines{"Lost MissingTarget c:commentEx FF", "Approximated Repaired w15:commentEx"});
+    CHECK(linesOf(result.report) == Lines{"Lost MissingTarget c:commentEx FF",
+                                          "Approximated Repaired w15:commentEx",
+                                          "Preserved NotShown w:comment (2)"});
 }
 
 TEST_CASE("docx: ranges without a comment go, and a comment without a range is at its reference") {
@@ -103,7 +105,7 @@ TEST_CASE("docx: ranges without a comment go, and a comment without a range is a
                                           "Approximated MissingTarget w:commentRangeStart 9",
                                           "Approximated MissingTarget w:commentRangeEnd 9",
                                           "Approximated MissingTarget w:commentReference 9",
-                                          "Preserved NotShown w:comment 2"});
+                                          "Preserved NotShown w:comment (2)"});
 
     const ImportResult lone =
         read(docx("<w:p>" + text("ab") + reference("1") + "</w:p>", {comments(comment("1", "x"))}));
