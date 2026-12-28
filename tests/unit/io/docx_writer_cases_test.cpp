@@ -25,7 +25,7 @@ namespace {
 
 bool has(const std::string& text, std::string_view part) { return text.find(part) != std::string::npos; }
 
-const std::string reference =
+constexpr std::string_view reference =
     "<w:p><w:r><w:t>x</w:t></w:r><w:r><w:footnoteReference w:id=\"1\"/></w:r></w:p>";
 std::string noteOf(const std::string& runs) {
     return "<w:footnote w:id=\"1\"><w:p>" + runs + "</w:p></w:footnote>";
