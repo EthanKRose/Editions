@@ -38,9 +38,9 @@ inline std::optional<Document> savedAndOpened(const Document& document) {
     for (const std::string& line : linesOf(report.value()))
         return fail("the save tells of a loss: " + line);
     MemorySource source({sink.bytes().begin(), sink.bytes().end()});
-    if (const auto right = tools.verify(document, source, {}); !right)
+    if (const auto right = tools.verify(document, {}, source, {}); !right)
         return fail("the check refuses it: " + right.error().message);
-    auto again = tools.import(FileFormat::Docx, source, {}, {});
+    auto again = tools.import(FileFormat::Docx, source, {}, {}, {});
     if (!again)
         return fail("not opened: " + again.error().message);
     for (const std::string& line : linesOf(again.value().report))
