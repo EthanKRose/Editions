@@ -72,7 +72,7 @@ enum class UndoLabel : std::uint8_t {
     DeleteFootnote,
     InsertColumnBreak,
     Columns,
-    ImageLayout,
+    ImageWrap,
     ImageOrder,
     MergeCells,
     SplitCell

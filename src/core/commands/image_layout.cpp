@@ -62,7 +62,7 @@ Result<Transaction> given(const EditContext& context, const Selected& old, const
     if (old.image.image->layout == layout)
         return Transaction{};
     return Transaction{
-        {withLayout(*old.image.image, old.image.at, layout)}, context.selection, UndoLabel::ImageLayout};
+        {withLayout(*old.image.image, old.image.at, layout)}, context.selection, UndoLabel::ImageWrap};
 }
 
 struct Floating {

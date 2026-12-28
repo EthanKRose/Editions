@@ -81,7 +81,7 @@ std::string reason(const Result<Transaction>& result) { return result ? "" : res
 TEST_CASE("a picture in the line that gets text around it stays where the caller sees it") {
     Session s(doc(p({r(u"ab"), obj(picture(1)), r(u"c")}), p({obj(picture(2, at(7)))})), over(1, 2, 3));
     s.run(wrapImage(s.editor.context(), WrapMode::Tight, ImagePlace{500, -60}));
-    CHECK(s.editor.undoLabel() == UndoLabel::ImageLayout);
+    CHECK(s.editor.undoLabel() == UndoLabel::ImageWrap);
     FloatLayout wanted = at(8, WrapMode::Tight);
     wanted.horizontal = {FloatOrigin::Column, 500, {}};
     wanted.vertical = {FloatOrigin::Paragraph, -60, {}};
