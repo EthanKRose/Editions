@@ -17,7 +17,7 @@ namespace de::test::columns {
 namespace {
 
 struct Session {
-    explicit Session(Marked start, bool isTracking = false) : editor(start.document) {
+    explicit Session(const Marked& start, bool isTracking = false) : editor(start.document) {
         REQUIRE(editor.setSelection(start.selection).ok());
         editor.setAuthor(u"Ann");
         editor.setTracking(isTracking);

@@ -113,7 +113,8 @@ Result<Transaction> insertFootnote(const EditContext& context) {
     Position at = selected->to;
     if (!selected->isEmpty() && at.offset == 0) // of the last line only its end is selected
         at = placeBefore(document, at.block).value_or(at);
-    if (findNode(document, at.block)->story->kind != StoryKind::Body)
+    const std::optional<BlockPath> path = findNode(document, at.block);
+    if (!path || path->story->kind != StoryKind::Body)
         return Error{
             ErrorCode::InvalidArgument,
             "a footnote can only be in the text of the body, not in a header, footer, note or comment",

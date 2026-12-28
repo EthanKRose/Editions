@@ -68,7 +68,9 @@ Result<Transaction> given(const EditContext& context, const Selected& old, const
 struct Floating {
     Position at;
     Ref<Image> image;
-    std::uint32_t order() const { return image->layout->stackOrder; }
+    FloatLayout layout; // of the image
+
+    std::uint32_t order() const { return layout.stackOrder; }
 };
 // The pictures of the story that are not in the line, as the text goes.
 std::vector<Floating> floatingOf(const Story& story) {
@@ -80,7 +82,7 @@ std::vector<Floating> floatingOf(const Story& story) {
         for (const InlineObject& object : paragraph->objects) {
             at = paragraph->text.find(objectCharacter, at);
             if (const auto* image = std::get_if<Ref<Image>>(&object); image && (*image)->layout)
-                result.push_back({{id, static_cast<std::uint32_t>(at)}, *image});
+                result.push_back({{id, static_cast<std::uint32_t>(at)}, *image, *(*image)->layout});
             ++at;
         }
     });
@@ -143,7 +145,7 @@ Result<Transaction> orderImage(const EditContext& context, StackMove move) {
     const bool isBehind = chosen.image->layout->wrap == WrapMode::Behind;
     std::vector<Floating> stack = floatingOf(*found.value().path.story);
     std::erase_if(stack, [isBehind](const Floating& each) {
-        return (each.image->layout->wrap == WrapMode::Behind) != isBehind;
+        return (each.layout.wrap == WrapMode::Behind) != isBehind;
     });
     std::ranges::stable_sort(stack, {}, &Floating::order);
     const auto own = std::ranges::find(stack, chosen.at, &Floating::at);
@@ -152,6 +154,7 @@ Result<Transaction> orderImage(const EditContext& context, StackMove move) {
         return Transaction{};
 
     std::vector<std::uint32_t> orders; // the same ones, but no two that are equal
+    orders.reserve(stack.size());
     for (const Floating& each : stack)
         orders.push_back(orders.empty() ? each.order() : std::max(each.order(), orders.back() + 1));
     if (std::ranges::adjacent_find(orders, std::ranges::greater_equal()) != orders.end())
@@ -174,10 +177,10 @@ Result<Transaction> orderImage(const EditContext& context, StackMove move) {
     }
     Transaction result{{}, context.selection, UndoLabel::ImageOrder};
     for (std::size_t i = 0; i < stack.size(); ++i) {
-        ImageLayout layout = stack[i].image->layout;
-        if (layout->stackOrder == orders[i])
+        FloatLayout layout = stack[i].layout;
+        if (layout.stackOrder == orders[i])
             continue;
-        layout->stackOrder = orders[i];
+        layout.stackOrder = orders[i];
         result.steps.emplace_back(withLayout(*stack[i].image, stack[i].at, layout));
     }
     return result;

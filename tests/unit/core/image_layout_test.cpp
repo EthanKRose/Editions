@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -60,7 +61,9 @@ struct Session {
         CHECK(editor.document() == after);
     }
     ImageLayout layout() const {
-        return selectedImage(editor.document(), editor.selection()).value().image->layout;
+        const std::optional<SelectedImage> image = selectedImage(editor.document(), editor.selection());
+        REQUIRE(image);
+        return image ? image->image->layout : ImageLayout();
     }
     std::vector<std::uint32_t> orders() const {
         std::vector<std::uint32_t> result;

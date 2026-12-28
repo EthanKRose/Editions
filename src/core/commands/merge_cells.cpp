@@ -108,7 +108,10 @@ bool cutsField(const Document& document, BlockId table, const BlockList& blocks)
     const PairCounts here = pairsIn(blocks);
     if (here.empty())
         return false;
-    const PairCounts all = pairsIn(findNode(document, table)->story->blocks);
+    const std::optional<BlockPath> path = findNode(document, table);
+    if (!path)
+        return false;
+    const PairCounts all = pairsIn(path->story->blocks);
     return std::ranges::any_of(here, [&all](const auto& pair) { return all.at(pair.first) != pair.second; });
 }
 

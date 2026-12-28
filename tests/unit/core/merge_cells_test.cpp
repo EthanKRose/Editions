@@ -57,7 +57,7 @@ tables::Case run(const tables::Case& start, const auto& command, bool isTracked 
                   tables::print(now.document, now.selection));
         result = now;
     }
-    return *result;
+    return result.value_or(tables::Case());
 }
 
 // The paragraphs of the cell, with | between them.
