@@ -452,11 +452,11 @@ EditCommand compared(const EditCommand& edit) {
     EditCommand result = edit;
     result.act = [held = ref(edit)](Session& session, const Choices& choices) {
         const EditCommand& command = *held;
-        static constexpr std::array<std::string_view, 11> replacements{
-            "type",           "type keys",      "input method",
-            "enter",          "paste",          "paste from another document",
-            "insert a table", "insert a field", "page break",
-            "section break",  "insert an image"};
+        static constexpr std::array<std::string_view, 12> replacements{
+            "type",           "type keys",       "input method",
+            "enter",          "paste",           "paste from another document",
+            "insert a table", "insert a field",  "page break",
+            "section break",  "insert an image", "column break"};
         const Document before = session.editor.document();
         const std::optional<Edited> plain = editedBy(command, session, choices, false);
         const std::optional<Edited> tracked = editedBy(command, session, choices, true);
@@ -872,6 +872,15 @@ bool isNamed(const Document& document, StoryId story) {
     });
 }
 
+bool isReferredTo(const Document& document, StoryId note) {
+    bool result = false;
+    for (const StoryText& text : storyTexts(document))
+        for (const Paragraph* paragraph : text.paragraphs)
+            eachNote(paragraph->objects,
+                     [&result, note](const NoteRef& each) { result = result || each.story == note; });
+    return result;
+}
+
 // Resolves what the filter means and checks what became of the rest.
 void resolve(Session& session, const RevisionFilter& filter, Resolution resolution) {
     if (session.problem())
@@ -886,10 +895,13 @@ void resolve(Session& session, const RevisionFilter& filter, Resolution resoluti
         return;
     const Document& after = session.editor.document();
     const LeftAlone leftAlone(before, filter, resolution);
-    // A header or footer goes as a whole if no section is left that names it, and only then.
+    // A header or footer goes as a whole if no section is left that names it, and only then, and so does a
+    // note without a reference.
     Document whole = after;
     for (const Ref<Story>& old : before.stories->all())
-        if (!after.stories->find(old->id) && isHeaderOrFooter(old->kind) && !isNamed(after, old->id))
+        if (!after.stories->find(old->id) &&
+            (old->kind == StoryKind::Footnote ? !isReferredTo(after, old->id)
+                                              : isHeaderOrFooter(old->kind) && !isNamed(after, old->id)))
             whole = withStory(whole, *old);
     if (!contains(textOf(whole), leftAlone.text()))
         session.fail("text went that was not meant");
@@ -1032,9 +1044,10 @@ TEMPLATE_TEST_CASE_SIG("rejecting all tracked edits gives the document from befo
                        (7, true)) {
     const StartFor& startFor = hasSharedHeaders ? withSharedHeaders : withoutRevisions;
     const auto effects = runSequences(part, startFor, true, 40, [](const Document& start) {
-        static constexpr std::array<std::string_view, 10> notTracked{
-            "table width",    "column widths",  "edit a header",  "link a header",   "even pages",
-            "create a style", "change a style", "delete a style", "resize an image", "describe an image"};
+        static constexpr std::array<std::string_view, 14> notTracked{
+            "table width",      "column widths",  "edit a header",  "link a header",   "even pages",
+            "create a style",   "change a style", "delete a style", "resize an image", "describe an image",
+            "lay out an image", "merge cells",    "split a cell",   "set columns"};
         Commands result =
             editsWithout({"track changes", "update contents", "delete a comment"}); // not tracked
         for (EditCommand& command : result)
@@ -1085,7 +1098,9 @@ TEMPLATE_TEST_CASE_SIG("resolving in parts ends without revisions and takes only
 TEMPLATE_TEST_CASE_SIG("an anchor stays in its cell or container while that is there", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
     const auto effects = runSequences(part, withRevisions, false, 40, [](const Document& /*start*/) {
-        Commands result = editsWithout({"undo", "redo"}); // these put back what was
+        // The first two put back what was, and merging takes text into another cell, which is why
+        // "merge cells" itself checks the anchors.
+        Commands result = editsWithout({"undo", "redo", "merge cells"});
         result.push_back({"insert marked blocks", 25, [](Session& session, const Choices& choices) {
                               MarkedBlocks(session, choices).insert();
                           }});

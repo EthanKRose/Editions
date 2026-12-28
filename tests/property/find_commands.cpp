@@ -110,7 +110,7 @@ void replaceNext(Session& session, const Choices& choices) {
 } // namespace
 
 std::vector<EditCommand> findCommands() {
-    return {{"replace all", 6, replaceEverywhere}, {"replace a match", 4, replaceNext}};
+    return {{"replace all", 8, replaceEverywhere}, {"replace a match", 4, replaceNext}};
 }
 
 } // namespace de::test::property

@@ -1,8 +1,10 @@
 #pragma once
 
+#include "core/commands/draft.h"
 #include "core/commands/sections.h"
 #include "core/commands/tables.h"
 #include "core/model/document.h"
+#include "core/model/walk.h"
 #include "support/build.h"
 #include "support/random_documents.h"
 
@@ -33,6 +35,7 @@ public:
 
     Document resolved(Document document) const {
         const std::set<StoryId> before = labelled(document);
+        const std::set<StoryId> notes = notesUsedIn(document);
         const Ref<StoryMap> stories = document.stories; // held, as the loop replaces it
         for (const Ref<Story>& old : stories->all()) {
             Story story = *old;
@@ -41,7 +44,32 @@ public:
         }
         document.finalSection = section(document.finalSection);
         keepShown(document, before);
+        dropNotes(document, notes);
         return random_documents::withoutAnchors(std::move(document));
+    }
+
+    static std::set<StoryId> notesUsedIn(const Document& document) {
+        std::set<StoryId> result;
+        for (const Ref<Story>& story : document.stories->all())
+            walk(story->blocks, [&result](BlockId /*id*/, const Paragraph* paragraph) {
+                if (paragraph)
+                    eachNote(paragraph->objects, [&](const NoteRef& note) { result.insert(note.story); });
+            });
+        return result;
+    }
+    // Notes that have lost their last reference go, and with them those that only they refer to.
+    static void dropNotes(Document& document, const std::set<StoryId>& before) {
+        for (bool isDone = false; !isDone;) {
+            isDone = true;
+            const std::set<StoryId> used = notesUsedIn(document);
+            for (const StoryId id : before) {
+                const Ref<Story> note = used.contains(id) ? nullptr : document.stories->find(id);
+                if (!note || note->kind != StoryKind::Footnote)
+                    continue;
+                document.stories = ref(document.stories->with(id, nullptr));
+                isDone = false;
+            }
+        }
     }
 
     // The table without the rows and cells that go; the contents of the others stay as they are. Without
