@@ -121,3 +121,12 @@ TEST_CASE("rtf limits: large input takes no long time") {
     static_cast<void>(tryRtf("{\\rtf1 " + repeated("{\\u233", many)));
     CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(60));
 }
+
+TEST_CASE("rtf limits: tables of lists inside of one another") {
+    for (const char* file :
+         {R"({\rtf1{\*\listtable{\list{\listlevel{\list}}}}a})",
+          R"({\rtf1{\*\listtable{\list{\listlevel{\leveltext{\list}x}}}}a})",
+          R"({\rtf1{\*\listoverridetable{\listoverride{\lfolevel{\listlevel{\listoverride}}}}}a})",
+          R"({\rtf1{\*\listtable{\list{\listlevel{\*\listoverridetable}}}}a})"})
+        CHECK(shown(readRtf(file).document) == "a\n");
+}

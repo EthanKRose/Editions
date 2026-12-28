@@ -84,6 +84,7 @@ public:
     void tell(LossSeverity severity, LossCode code, std::u16string_view what);
     void lose(std::u16string_view what) { tell(LossSeverity::Lost, LossCode::NotInFormat, what); }
     int inRange(int value, int least, int most); // told if it was not
+    RtfLevel* levelNow(); // of the list or override that was read last; null if it has none yet
     const Limits& limits() const { return limits_; }
     void addText(std::u16string_view text);
     void addUnit(char16_t unit); // of \u, behind which are characters for old programs

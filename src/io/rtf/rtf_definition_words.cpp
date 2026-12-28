@@ -72,17 +72,9 @@ void startLevelOverride(R& r, N /*n*/) {
     r.budget.spend(sizeof(RtfLevelOverride));
     r.definitions.overrides.back().levels.emplace_back();
 }
-RtfLevel* levelNow(R& r) {
-    if (r.isInOverrides) {
-        auto& all = r.definitions.overrides;
-        return all.empty() || all.back().levels.empty() ? nullptr : &all.back().levels.back().level;
-    }
-    auto& all = r.definitions.lists;
-    return all.empty() || all.back().levels.empty() ? nullptr : &all.back().levels.back();
-}
 void startLevel(R& r, N /*n*/) {
     if (r.isInOverrides) {
-        if (levelNow(r) != nullptr)
+        if (r.levelNow() != nullptr)
             r.definitions.overrides.back().levels.back().hasFormat = true;
     } else if (!r.definitions.lists.empty() && r.definitions.lists.back().levels.size() <= maxListLevel) {
         r.budget.spend(sizeof(RtfLevel));
@@ -91,7 +83,7 @@ void startLevel(R& r, N /*n*/) {
         r.skipGroup();
         return;
     }
-    if (levelNow(r) == nullptr) {
+    if (r.levelNow() == nullptr) {
         r.skipGroup();
         return;
     }
@@ -101,7 +93,7 @@ void startLevel(R& r, N /*n*/) {
     r.paragraph() = {};
 }
 template <int RtfLevel::* value, int most> void levelNumber(R& r, N n) {
-    if (RtfLevel* const level = levelNow(r))
+    if (RtfLevel* const level = r.levelNow())
         level->*value = std::clamp(n.value_or(0), 0, most);
 }
 void levelFormat(R& r, N n) {
@@ -110,15 +102,15 @@ void levelFormat(R& r, N n) {
     levelNumber<&RtfLevel::format, 255>(r, n);
 }
 template <bool RtfLevel::* value> void levelFlag(R& r, N n) {
-    if (RtfLevel* const level = levelNow(r))
+    if (RtfLevel* const level = r.levelNow())
         level->*value = n.value_or(1) != 0;
 }
 void overrideStart(R& r, N /*n*/) {
-    if (r.isInOverrides && levelNow(r) != nullptr)
+    if (r.isInOverrides && r.levelNow() != nullptr)
         r.definitions.overrides.back().levels.back().hasStart = true;
 }
 void startLevelText(R& r, N /*n*/) {
-    if (levelNow(r) == nullptr)
+    if (r.levelNow() == nullptr)
         r.skipGroup();
     else
         r.enter(Place::LevelText);

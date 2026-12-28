@@ -86,6 +86,15 @@ void RtfReading::finishField(const State& closed) {
         tell(LossSeverity::Approximated, LossCode::NotInFormat, plainFields);
 }
 
+RtfLevel* RtfReading::levelNow() {
+    if (isInOverrides) {
+        auto& all = definitions.overrides;
+        return all.empty() || all.back().levels.empty() ? nullptr : &all.back().levels.back().level;
+    }
+    auto& all = definitions.lists;
+    return all.empty() || all.back().levels.empty() ? nullptr : &all.back().levels.back();
+}
+
 void RtfReading::finish(State& closed) {
     switch (closed.place) {
     case Place::Fonts:
@@ -100,19 +109,16 @@ void RtfReading::finish(State& closed) {
     case Place::ParagraphDefaults:
         definitions.defaultParagraph = closed.paragraph;
         break;
-    case Place::Level: {
-        RtfLevel& level = isInOverrides ? definitions.overrides.back().levels.back().level
-                                        : definitions.lists.back().levels.back();
-        level.look = closed.look;
-        level.paragraph = closed.paragraph;
+    case Place::Level:
+        if (RtfLevel* const level = levelNow()) { // none if a list began in it
+            level->look = closed.look;
+            level->paragraph = closed.paragraph;
+        }
         break;
-    }
-    case Place::LevelText: {
-        RtfLevel& level = isInOverrides ? definitions.overrides.back().levels.back().level
-                                        : definitions.lists.back().levels.back();
-        level.text = collected;
+    case Place::LevelText:
+        if (RtfLevel* const level = levelNow())
+            level->text = collected;
         break;
-    }
     case Place::OldList:
         if (!hasOldList || states.empty())
             break;
