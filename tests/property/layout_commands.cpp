@@ -120,8 +120,10 @@ void breakPage(Session& session, const Choices& choices) {
     breakAt(session, choices, insertPageBreak, "a page can only end in the text of the body, not in a table");
 }
 void breakSection(Session& session, const Choices& choices) {
-    breakAt(session, choices, insertSectionBreak,
-            "a section can only end in the text of the body, not in a table or contents list");
+    breakAt(
+        session, choices, [](const EditContext& context) { return insertSectionBreak(context); },
+
+        "a section can only end in the text of the body, not in a table or contents list");
 }
 
 // --- Headers and footers

@@ -44,7 +44,8 @@ void ActionRegistry::addPages() {
         .startsGroup = true;
     add(
         "sectionBreak", page, tr("Insert S&ection Break"),
-        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Return)}, [&canvas] { canvas.run(insertSectionBreak); },
+        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Return)},
+        [&canvas] { canvas.run([](const EditContext& context) { return insertSectionBreak(context); }); },
         canBreak);
 
     const auto addPart = [&](const char* id, const QString& text, const QString& name,

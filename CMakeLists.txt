@@ -51,6 +51,7 @@ if(BUILD_TESTING)
         tests/unit/core/block_list_test.cpp
         tests/unit/core/cell_selection_test.cpp
         tests/unit/core/commands_random_test.cpp
+        tests/unit/core/columns_test.cpp
         tests/unit/core/comments_test.cpp
         tests/unit/core/contents_test.cpp
         tests/unit/core/default_document_test.cpp

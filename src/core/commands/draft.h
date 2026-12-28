@@ -184,6 +184,8 @@ std::size_t nestingOf(const BlockPath& path);
 // Where the node is in the innermost table around it (or around its parent at this level of the path).
 TablePlace tablePlace(const BlockPath& path, std::size_t level = 0);
 
+// How wide a line of text can be in the section, in every one of its columns.
+Emu textWidth(const SectionProps& section);
 // How wide a line of text can be for this block, to which the path leads: what the page or the cell around it
 // leaves, in the narrowest column. Starts from this level of the path.
 Emu availableWidth(const Document& document, const BlockPath& path, BlockId block, std::size_t level = 0);
