@@ -1,5 +1,6 @@
 #include "layout/page_builder.h"
 
+#include "support/columns.h"
 #include "support/fake_shaper.h"
 #include "support/headers.h"
 #include "support/pages.h"
@@ -668,4 +669,32 @@ TEST_CASE("a header that gets higher lays out only the pages that show it") {
     CHECK(editing.state.pages.size() == 45);
     CHECK(editing.to(document) == 20);
     CHECK(editing.to(header(document, 3, 2)) == 25);
+}
+
+TEST_CASE("an edit in balanced columns reaches as far as their end moves") {
+    // Pages of 10 lines in two columns; the first section ends on page 3, and the second one fills up to 6.
+    const Document document =
+        inSection(doc(named('a', 10), named('b', 10), ending(columned(2), named('c', 4)), named('d', 16),
+                      named('e', 20), p()),
+                  continuous(columned(2)));
+    Editing editing(document);
+    REQUIRE(editing.state.pages.size() == 7);
+    REQUIRE(shown::columns(*editing.state.pages[2]) == "c1 c2 | c3 c4 / d1 d2 d3 | d4 d5 d6");
+    // Another text of as many lines, in the columns that are balanced and before them. The page before ends
+    // where the first line does not fit, so it is laid out too, as with one column.
+    CHECK(editing.to(withText(document, 3, u"x\ny\nz\nz")) == 2);
+    editing.to(document);
+    CHECK(editing.to(withText(document, 1, u"1\n2\n3\n4\n5\n6\n7\n8\n9\n0")) == 1);
+    editing.to(document);
+    // One line less leaves their height as it is, and two less do not: all behind them move.
+    CHECK(editing.to(withText(document, 3, u"x\ny\nz")) == 2);
+    editing.to(document);
+    CHECK(editing.to(withText(document, 3, u"x\ny")) == 5);
+    // The next section begins on a page of its own now, and then not.
+    CHECK(editing.to(inSection(document, columned(2))) > 1);
+    CHECK(editing.to(document) > 1);
+
+    const Document one = pages(named('a', 5), named('b', 5), named('c', 5));
+    Editing plain(one);
+    CHECK(plain.to(withText(one, 3, u"1\n2\n3\n4\n5")) == 2);
 }
