@@ -52,6 +52,15 @@ QString status(MainWindow& window) { return window.statusBar()->currentMessage()
 class ClipboardTest : public WindowTest {
     Q_OBJECT
 
+private:
+    static void offerRtf(const QByteArray& rtf, const QString& plain = {}) {
+        auto* data = new QMimeData;
+        data->setData(QStringLiteral("text/rtf"), rtf);
+        if (!plain.isEmpty())
+            data->setText(plain);
+        clipboard().setMimeData(data);
+    }
+
 private slots:
     void cleanup() { clipboard().clear(); }
 
@@ -330,6 +339,76 @@ private slots:
         offer("{\\rtf1 " + QByteArray(300, '{') + "x", "plain");
         press(window, "paste");
         QCOMPARE(textOf(window), QString("oneplaintwo"));
+    }
+
+    void whatRtfHasLostIsTold() {
+        MainWindow window(text({u""}), fakeTools());
+        QVERIFY(isReady(window));
+        offerRtf("{\\rtf1 one{\\footnote a}{\\footnote b}{\\header c}{\\*\\annotation d}{\\*\\strange e}}");
+        press(window, "paste");
+        QCOMPARE(textOf(window), QString("one"));
+        QCOMPARE(status(window), QString("Left out: notes (2); headers and footers (1); comments (1); "
+                                         "content that Editions does not know (1)."));
+        offerRtf("{\\rtf1 two}");
+        press(window, "paste");
+        QCOMPARE(status(window), QString(""));
+        offerRtf("{\\rtf1 three"); // cut off
+        press(window, "paste");
+        QCOMPARE(status(window), QString("Left out: the end of the text (1)."));
+    }
+
+    void textCountsMoreThanRtfThatLostCharacters() {
+        MainWindow window(text({u""}), fakeTools());
+        QVERIFY(isReady(window));
+        const QByteArray rtf = "{\\rtf1\\ansicpg936{\\fonttbl{\\f0\\fcharset134 a;}}\\f0 \\'c4\\'e3}";
+        offerRtf(rtf, QStringLiteral("\u4F60"));
+        press(window, "paste");
+        QCOMPARE(textOf(window), QStringLiteral("\u4F60"));
+        press(window, "undo");
+        offerRtf(rtf); // alone
+        press(window, "paste");
+        QCOMPARE(textOf(window), QStringLiteral("\uFFFD"));
+        QCOMPARE(status(window),
+                 QString("Left out: characters in an encoding that Editions does not know (1)."));
+    }
+
+    void aPictureBesideRtfWithoutContentIsPasted() {
+        MainWindow window(text({u""}), fakeTools());
+        QVERIFY(isReady(window));
+        offerRtf("{\\rtf1\\pard{\\pict\\wmetafile8 010009000003}\\par}");
+        auto* data = new QMimeData;
+        data->setData("text/rtf", clipboard().mimeData()->data("text/rtf"));
+        data->setImageData(QImage(2, 2, QImage::Format_RGB32));
+        clipboard().setMimeData(data);
+        press(window, "paste");
+        QTRY_COMPARE(paragraph(window, 0)->objects.size(), std::size_t{1});
+        QCOMPARE(textOf(window), QStringLiteral("\uFFFC"));
+    }
+
+    void rtfHasTheLimitsOfText() {
+        MainWindow window(text({u"one"}), fakeTools());
+        QVERIFY(isReady(window));
+        const QByteArray many(static_cast<qsizetype>(DocumentLimits().pastedParagraph) + 1, 'x');
+        const QString refused =
+            "Nothing was changed: the text has a paragraph of more than 200000 characters.";
+        offerRtf("{\\rtf1 " + many + "}", QString::fromLatin1(many));
+        press(window, "paste");
+        QCOMPARE(status(window), refused);
+        offerRtf("{\\rtf1 " + many + "}", "short"); // what is beside it says something else
+        press(window, "paste");
+        QCOMPARE(status(window), refused);
+        offerRtf("{\\rtf1 " + many + "}");
+        press(window, "paste");
+        QCOMPARE(status(window), refused);
+        offerRtf("{\\rtf1 short}", QString::fromLatin1(many));
+        press(window, "paste");
+        QCOMPARE(status(window), refused);
+        const auto paragraphs = static_cast<qsizetype>(DocumentLimits().pastedParagraphs) + 1;
+        offerRtf("{\\rtf1 " + QByteArray("x\\par ").repeated(paragraphs) + "}");
+        press(window, "paste");
+        QCOMPARE(status(window), QString("Nothing was changed: the text has more than 200000 paragraphs."));
+        QCOMPARE(textOf(window), QString("one"));
+        QVERIFY(!window.session().editor().undoLabel());
     }
 
     void filesCountMoreThanTheirNamesAsRtf() {

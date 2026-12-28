@@ -8,7 +8,6 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QMimeData>
-#include <QPointer>
 #include <QStringList>
 #include <QUuid>
 #include <QVariant>
@@ -19,6 +18,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 #ifdef Q_OS_MACOS
 #include <QUtiMimeConverter>
@@ -42,12 +42,9 @@ const QStringList& rtfFormats() {
 }
 
 #ifdef Q_OS_MACOS
-// Qt itself knows the RTF of macOS as HTML only.
-class RtfOfMac : public QObject, private QUtiMimeConverter {
-public:
-    using QObject::QObject;
-
-private:
+// Qt itself knows the RTF of macOS as HTML only. Qt keeps it from its construction on, and deletes it with
+// its own ones. So it still lives when the app quits and Qt asks for the content that was only announced.
+class RtfOfMac : public QUtiMimeConverter {
     static QString uti() { return QStringLiteral("public.rtf"); }
     QString utiForMime(const QString& mime) const override {
         return mime == rtfFormats().constFirst() ? uti() : QString();
@@ -101,7 +98,7 @@ Copied& lastCopied() {
 
 const QString& rtfFormat() {
 #ifdef Q_OS_MACOS
-    static const QPointer<RtfOfMac> converter = new RtfOfMac(qApp);
+    [[maybe_unused]] static const auto* const converter = new RtfOfMac;
 #endif
 #ifdef Q_OS_WIN
     return rtfFormats().constLast();
@@ -115,17 +112,43 @@ bool hasRtf(const QMimeData& data) {
     return std::ranges::any_of(rtfFormats(), [&](const QString& each) { return data.hasFormat(each); });
 }
 
-std::optional<Slice> rtfFrom(const QMimeData& data, const Document& target) {
+std::optional<RtfPiece> rtfFrom(const QMimeData& data, const Document& target) {
     if (!hasRtf(data))
         return {};
     const auto format =
         std::ranges::find_if(rtfFormats(), [&](const QString& each) { return data.hasFormat(each); });
     const QByteArray bytes = data.data(*format);
     MemorySource source(std::as_bytes(std::span(bytes.constData(), static_cast<std::size_t>(bytes.size()))));
-    Result<RtfPiece> result = readRtfSlice(source, target, {});
+    Limits limits; // the window waits meanwhile
+    limits.rtfFile = 128 * Limits::megabyte;
+    limits.document.inlines = limits.document.pastedText; // each has a character
+    Result<RtfPiece> result = readRtfSlice(source, target, limits);
     if (!result || result.value().slice.isEmpty())
         return {};
-    return std::move(result).value().slice;
+    const bool hasLostCharacters = std::ranges::any_of(
+        result.value().report.items, [](const LossItem& each) { return each.code == LossCode::Encoding; });
+    if (hasLostCharacters && data.hasText())
+        return {};
+    return std::move(result).value();
+}
+
+bool isTooLongToPaste(QStringView text) {
+    const DocumentLimits limits;
+    std::size_t length = 0, paragraphs = 1;
+    char16_t before = 0;
+    for (const QChar each : text) {
+        const char16_t unit = each.unicode();
+        const bool isEnd =
+            unit == u'\r' || unit == u'\n' || unit == u'\f' || unit == u'\u0085' || unit == u'\u2029';
+        if (isEnd && !(before == u'\r' && unit == u'\n'))
+            ++paragraphs;
+        length = isEnd ? 0 : length + 1;
+        if (length > limits.pastedParagraph)
+            return true;
+        before = unit;
+    }
+    return static_cast<std::size_t>(text.size()) > limits.pastedText ||
+           paragraphs > limits.pastedParagraphs + 1;
 }
 
 bool copyToClipboard(Slice slice) {
@@ -157,7 +180,7 @@ std::shared_ptr<const Slice> copiedSlice() {
     return isOurs ? last.slice : nullptr;
 }
 
-QString describe(const DropReport& dropped) {
+QString describe(const DropReport& dropped, const LossReport& read) {
     const auto nameOf = [](Dropped kind) {
         const auto tr = [](const char* text) { return QCoreApplication::translate("Clipboard", text); };
         switch (kind) {
@@ -186,9 +209,37 @@ QString describe(const DropReport& dropped) {
         }
         return QString();
     };
-    QStringList all;
+    const auto nameOfLost = [](const LossItem& item) {
+        const auto tr = [](const char* text) { return QCoreApplication::translate("Clipboard", text); };
+        switch (item.code) {
+        case LossCode::UnknownElement:
+            return tr("content that Editions does not know");
+        case LossCode::UnreadablePicture:
+            return tr("pictures that cannot be read");
+        case LossCode::DamagedPart:
+            return tr("the end of the text");
+        case LossCode::Encoding:
+            return tr("characters in an encoding that Editions does not know");
+        default:
+            return QString::fromStdU16String(item.detail);
+        }
+    };
+    std::vector<std::pair<QString, std::size_t>> counts; // by name
+    const auto add = [&counts](const QString& name, std::size_t count) {
+        const auto known = std::ranges::find(counts, name, &std::pair<QString, std::size_t>::first);
+        if (known == counts.end())
+            counts.emplace_back(name, count);
+        else
+            known->second += count;
+    };
+    for (const LossItem& each : read.items)
+        if (each.severity == LossSeverity::Lost)
+            add(nameOfLost(each), static_cast<std::size_t>(each.count));
     for (const auto& [kind, count] : dropped)
-        all += QStringLiteral("%1 (%2)").arg(nameOf(kind)).arg(count);
+        add(nameOf(kind), count);
+    QStringList all;
+    for (const auto& [name, count] : counts)
+        all += QStringLiteral("%1 (%2)").arg(name).arg(count);
     return all.join(QStringLiteral("; "));
 }
 

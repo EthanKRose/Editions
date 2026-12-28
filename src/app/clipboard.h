@@ -1,10 +1,12 @@
 #pragma once
 
 #include "core/commands/slice.h"
+#include "io/rtf/rtf_importer.h"
 
 #include <QByteArray>
 #include <QMimeData>
 #include <QString>
+#include <QStringView>
 
 #include <memory>
 #include <optional>
@@ -27,10 +29,14 @@ std::shared_ptr<const Slice> copiedSlice();
 const QString& rtfFormat();
 bool hasRtf(const QMimeData& data);
 // The content that another program offers as RTF, made for this document. Null if there is none that can be
-// read, or nothing in it. May throw std::bad_alloc.
-std::optional<Slice> rtfFrom(const QMimeData& data, const Document& target);
+// read, or nothing in it, or if there is plain text as well that has characters which the RTF has lost. May
+// throw std::bad_alloc.
+std::optional<RtfPiece> rtfFrom(const QMimeData& data, const Document& target);
 
-// What a paste has left out, in words for the user. Empty if that is nothing.
-QString describe(const DropReport& dropped);
+// Whether pasteText() refuses it for that.
+bool isTooLongToPaste(QStringView text);
+
+// What a paste has left out, also what `read` says is lost, in words for the user. Empty if that is nothing.
+QString describe(const DropReport& dropped, const LossReport& read);
 
 } // namespace de

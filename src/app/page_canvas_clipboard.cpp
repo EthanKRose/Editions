@@ -13,6 +13,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <string>
 
 namespace de {
 
@@ -45,12 +46,14 @@ void PageCanvas::paste() {
         pastePlain();
 }
 
-void PageCanvas::paste(const Slice& slice) {
+bool PageCanvas::paste(const Slice& slice, const LossReport& read) {
     DropReport dropped;
-    const bool isDone = run([&](const EditContext& context) { return pasteSlice(context, slice, &dropped); },
-                            Affinity::Before);
-    if (isDone && !dropped.empty())
-        Q_EMIT message(tr("Left out: %1.").arg(describe(dropped)));
+    if (!run([&](const EditContext& context) { return pasteSlice(context, slice, &dropped); },
+             Affinity::Before))
+        return false;
+    if (const QString left = describe(dropped, read); !left.isEmpty())
+        Q_EMIT message(tr("Left out: %1.").arg(left));
+    return true;
 }
 
 bool PageCanvas::pasteRtf() {
@@ -58,11 +61,17 @@ bool PageCanvas::pasteRtf() {
     if (!offered || !hasRtf(*offered) || !localFiles(*offered).isEmpty()) // files count more
         return false;
     try {
+        if (offered->hasText() && isTooLongToPaste(offered->text()))
+            return false; // pastePlain() says so
         endComposition();
-        const std::optional<Slice> slice = rtfFrom(*offered, session_.editor().document());
-        if (slice)
-            paste(*slice);
-        return slice.has_value();
+        const std::optional<RtfPiece> piece = rtfFrom(*offered, session_.editor().document());
+        if (!piece)
+            return false;
+        if (const std::u16string text = plainText(piece->slice); isTooLongToPaste(text)) {
+            run([&text](const EditContext& context) { return pasteText(context, text); }, Affinity::Before);
+            return true;
+        }
+        return paste(piece->slice, piece->report);
     } catch (const std::bad_alloc&) {
         return false; // the plain text needs less
     }

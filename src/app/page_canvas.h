@@ -7,6 +7,7 @@
 #include "core/commands/format_copy.h"
 #include "core/commands/text.h"
 #include "core/edit/editor.h"
+#include "io/base/loss_report.h"
 #include "layout/geometry.h"
 #include "layout/layout_state.h"
 #include "platform/background_job.h"
@@ -285,7 +286,8 @@ private:
     void refuse(const QStringList& names, bool hasOthers); // says so; there may be others that were inserted
     bool pastePicture();                                   // false if there is none on the clipboard
     bool pasteRtf();                                       // likewise
-    void paste(const Slice& slice);
+    // False if nothing was changed. `read` is what was lost before.
+    bool paste(const Slice& slice, const LossReport& read = {});
     void showDropCaret(const std::optional<Caret>& caret);
 
     // A picture as an object, in page_canvas_objects.cpp.
