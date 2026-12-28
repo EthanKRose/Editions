@@ -12,7 +12,9 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace de {
@@ -43,6 +45,8 @@ public:
     QString documentPath() const { return base_ + QStringLiteral(".docx"); }
     QDateTime time() const;                         // when the document was written
     const FileState& file() const { return file_; } // of the file of the user; nothing if the JSON is damaged
+    // The same for the document that was read from here, with the addresses of its pictures.
+    FileState fileOf(const Document& document) const;
     // Whether the JSON was written with this document.
     bool belongsTo(const QByteArray& documentHash) const { return hash_ == documentHash; }
 
@@ -55,6 +59,7 @@ private:
     QString folder_, id_, base_;
     QLockFile lock_;
     FileState file_;
+    std::map<QByteArray, std::string> addresses_; // of the pictures in the note, by their hash
     QByteArray hash_;
     std::int64_t moment_ = 0;
 };

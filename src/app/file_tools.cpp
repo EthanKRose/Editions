@@ -61,12 +61,16 @@ Result<LossReport> exportFile(const Document& document, const ExportContext& con
                               const CancelToken& cancel) {
     if (context.format == FileFormat::Markdown)
         return MarkdownExporter().write(document, context, sink, cancel);
-    if (context.format == FileFormat::Text)
-        return TextExporter().write(document, context, sink, cancel);
     ExportContext now = context;
     if (now.time.empty())
         now.time = QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toStdString();
-    return DocxExporter().write(document, now, sink, cancel);
+    auto report = context.format == FileFormat::Text ? TextExporter().write(document, now, sink, cancel)
+                                                     : DocxExporter().write(document, now, sink, cancel);
+    if (report && !context.form.frontMatter.empty())
+        report.value().add(LossSeverity::Lost, LossCode::MarkupAsText, u"front matter");
+    if (report && !context.form.definitions.empty())
+        report.value().add(LossSeverity::Lost, LossCode::MarkupAsText, u"link definitions that nothing uses");
+    return report;
 }
 
 Result<void> verifyFile(const Document& document, const ExportContext& context, ByteSource& source,
@@ -90,6 +94,12 @@ FileTools::FileTools()
 FileFormat formatOf(const QString& path) {
     const auto format = formatOfExtension(QFileInfo(path).suffix().toStdString());
     return format == FileFormat::Text || format == FileFormat::Markdown ? *format : FileFormat::Docx;
+}
+
+bool hasKnownEnding(const QString& path) {
+    const QString ending = QFileInfo(path).suffix().toLower();
+    return formatOfExtension(ending.toStdString()) || ending == QLatin1String("dotx") ||
+           ending == QLatin1String("docm") || ending == QLatin1String("dotm");
 }
 
 QString shownName(const QString& path) { return QFileInfo(path).fileName().simplified(); }

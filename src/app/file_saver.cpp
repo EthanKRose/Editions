@@ -72,10 +72,12 @@ int FileSaver::ask(QDialog& dialog) {
 void FileSaver::save() {
     if (isBusy() || isAsking_)
         return;
-    if (session_.file().path.isEmpty())
+    const FileState& file = session_.file();
+    // Without a format, as after a crash, nobody knows what a file with another ending is.
+    if (file.path.isEmpty() || (!file.format && !hasKnownEnding(file.path)))
         saveTo(Kind::Document);
     else
-        begin(Kind::Document, session_.file().path);
+        begin(Kind::Document, file.path);
 }
 
 void FileSaver::saveAs() { saveTo(Kind::Document); }
@@ -314,6 +316,10 @@ void FileSaver::afterReplacing() {
         file.missing.clear();
         file.format = task->context.format;
         file.form = task->context.form;
+        if (file.format != FileFormat::Markdown) { // it has never had them
+            file.form.frontMatter.clear();
+            file.form.definitions.clear();
+        }
         session_.editor().markSaved(task->state);
         addRecentFile(file.path);
         Q_EMIT saved();

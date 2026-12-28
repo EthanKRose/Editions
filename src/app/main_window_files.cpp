@@ -258,6 +258,14 @@ void MainWindow::present(const OpenedFile& file) {
         state = {file.path, file.stamp, file.content.isPartial, {}, {}};
     state.format = file.format;
     state.form = file.content.form;
+    // What a save would ruin, although the document shows it: such as HTML, which it writes as text.
+    if (file.format != FileFormat::Docx)
+        for (LossItem item : file.content.report.items)
+            if (item.severity == LossSeverity::Lost ||
+                (item.severity == LossSeverity::Approximated && item.code == LossCode::MarkupAsText)) {
+                item.severity = LossSeverity::Lost;
+                state.missing.push_back(std::move(item));
+            }
     MainWindow& window = openWindow(file.content.document, std::move(state));
     addRecentFile(file.path);
     window.actions_->readRecent();
@@ -324,7 +332,7 @@ void MainWindow::offerRecovery() {
 }
 
 void MainWindow::presentRecovered(const std::shared_ptr<RecoveryEntry>& entry, const OpenedFile& file) {
-    FileState state = entry->file();
+    FileState state = entry->fileOf(file.content.document);
     state.isPartial = state.isPartial || file.content.isPartial;
     QString text =
         tr("Editions ended unexpectedly. This is the copy that it had kept of “%1”. It is not saved "

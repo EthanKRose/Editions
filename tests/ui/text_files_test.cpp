@@ -1,5 +1,7 @@
 #include "app/file_opener.h"
 #include "app/linked_pictures.h"
+#include "app/message_bar.h"
+#include "app/recovery_entry.h"
 #include "support/pictures.h"
 #include "ui/controls.h"
 #include "ui/fake_files.h"
@@ -8,6 +10,7 @@
 #include <QListWidget>
 
 #include <functional>
+#include <memory>
 #include <variant>
 
 using namespace de;
@@ -60,6 +63,38 @@ struct Opened {
         window->activateWindow();
         return isReady(*window) && QTest::qWaitFor([&] { return !start.isVisible(); }, patience);
     }
+    // As after a crash, when nothing was saved: the window that shows the copy for recovery.
+    MainWindow& recovered(const std::function<void(FileState&)>& change = {},
+                          const std::function<QByteArray(QByteArray)>& changeNote = {}) {
+        FileState file = window->session().file();
+        if (change)
+            change(file);
+        const Document document = window->session().editor().document();
+        {
+            RecoveryEntry entry(files.path("recovery"));
+            const auto writer = [&](ByteSink& sink, const CancelToken& cancel) {
+                return tools().write(document, {}, sink, cancel);
+            };
+            if (!entry.write(writer, file, {}).ok())
+                qFatal("no copy");
+        }
+        if (changeNote)
+            for (const QString& name : QDir(files.path("recovery")).entryList({"*.json"}, QDir::Files))
+                files.put("recovery/" + name, changeNote(files.contentOf("recovery/" + name)));
+        closeOthers();
+        FileTools now = tools();
+        now.recoveryFolder = files.path("recovery");
+        after = std::make_unique<MainWindow>(newDocument(), fakeTools(), now);
+        if (!isReady(*after))
+            qFatal("no window");
+        Answers answers;
+        answers.then([](QDialog& dialog) { click(dialog, "Open"); });
+        after->offerRecovery();
+        if (!answers.areDone() || newest(*after) == nullptr)
+            qFatal("nothing was recovered");
+        return *newest(*after);
+    }
+    std::unique_ptr<MainWindow> after;
     bool isModified() const { return window->session().editor().isModified(); }
 };
 
@@ -183,13 +218,133 @@ private slots:
         QCOMPARE(it.files.contentOf("other.markdown"), QByteArray("one\n"));
     }
 
-    void aRecoveredTextFileIsNotSavedAsADocx() {
+    void whatOnlyMarkdownCanHoldIsKeptThere() {
+        const QByteArray text = "---\ntitle: a\n---\n\nText.\n\n[b]: u\n";
+        Opened it;
+        QVERIFY(it.open("a.md", text));
+        QVERIFY(
+            field<MessageBar>(*it.window, "About this file").text().contains("2 things that can be kept"));
+        Answers answers;
+        answers.choose(it.files.path("copy.md"));
+        use(*it.window, "saveCopy");
+        QCOMPARE(it.files.contentOf("copy.md"), text);
+        for (const char* name : {"a.docx", "a.txt"}) {
+            answers.choose(it.files.path(name)).then([](QDialog& dialog) {
+                QCOMPARE(linesIn(dialog).size(), 2);
+                QVERIFY(linesIn(dialog).constFirst().contains("front matter"));
+                QVERIFY(linesIn(dialog).constLast().contains("link definitions"));
+                click(dialog, "Save");
+            });
+            use(*it.window, "saveCopy");
+            QVERIFY(answers.areDone());
+        }
+        answers.choose(it.files.path("b.docx")).press("Save");
+        use(*it.window, "saveAs");
+        type(*it.window, "X");
+        use(*it.window, "save"); // that file has never had them
+        QVERIFY(answers.areDone());
+        QVERIFY(!it.isModified());
+    }
+
+    void whatASaveWouldRuinIsAskedAbout() {
+        const QByteArray text = "<b>one</b>\n\n| a |\n| --- |\n| b | c |\n";
+        Opened it;
+        QVERIFY(it.open("a.md", text));
+        type(*it.window, "X");
+        Answers answers;
+        answers.then([](QDialog& dialog) {
+            QCOMPARE(linesIn(dialog),
+                     QStringList(
+                         {"Missing: Markup that is not read as such (HTML), 2 times",
+                          "Missing: Markup that is not read as such (cells beyond the columns of a table)"}));
+            dialog.reject();
+        });
+        use(*it.window, "save");
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.contentOf("a.md"), text);
+        answers.press("Save");
+        use(*it.window, "save");
+        type(*it.window, "Y");
+        use(*it.window, "save"); // it is gone now
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.contentOf("a.md"), QByteArray("XY\\<b>one\\</b>\n\n| a |\n| --- |\n| b |\n"));
+    }
+
+    void aRecoveredTextFileIsSavedAsItWas_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addRow("unknown ending") << "server.log" << QByteArray("one\n\n  two\n");
+        QTest::addRow("no ending") << "README" << QByteArray("one");
+        QTest::addRow("UTF-16 and CRLF") << "a.txt" << QByteArray("\xFF\xFEo\0\r\0\n\0n\0\xE9\0", 12);
+        QTest::addRow("BOM and CR") << "a.txt" << QByteArray("\xEF\xBB\xBFone\rtwo\r");
+        QTest::addRow("Markdown")
+            << "a.md"
+            << QByteArray("---\na: \"\xC3\xA9\"\n---\n\n# One\n\n- a **b** `c` [d](e \"f\")\n"
+                          "  1. g\n\n> h\n\n```c++\ni\n\n\tj\n```\n\n---\n\n| k | l |\n| --- | "
+                          "---: |\n| m |  |\n\n![n](o.png) ![p](p.png)\n\n[q]: r\n");
+    }
+    void aRecoveredTextFileIsSavedAsItWas() {
+        QFETCH(const QString, name);
+        QFETCH(const QByteArray, bytes);
+        Opened it;
+        const Bytes picture = bytesOf(quarters(20, 10), "PNG");
+        it.files.put("p.png", QByteArray(reinterpret_cast<const char*>(picture.data()),
+                                         static_cast<qsizetype>(picture.size())));
+        QVERIFY(it.open(name, bytes));
+        MainWindow& window = it.recovered();
+        QCOMPARE(window.session().file().path, it.files.path(name));
+        it.files.put(name, "theirs"); // so that something is written
+        Answers answers;
+        answers.press("Replace");
+        use(window, "save");
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.contentOf(name), bytes);
+    }
+
+    void aRecoveredFileOfAnUnknownKindAsksForItsPlace() {
+        const auto forget = [](FileState& file) { file.format.reset(); }; // as an older note
+        Opened it;
+        QVERIFY(it.open("server.log", "one\n"));
+        MainWindow& window = it.recovered(forget);
+        Answers answers;
+        answers.then([&](QDialog& dialog) {
+            QVERIFY(qobject_cast<QFileDialog*>(&dialog));
+            dialog.findChild<QLineEdit*>()->setText(it.files.path("new.txt"));
+            QMetaObject::invokeMethod(&dialog, "accept");
+        });
+        use(window, "save");
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.contentOf("server.log"), QByteArray("one\n"));
+        QCOMPARE(it.files.contentOf("new.txt"), QByteArray("one\n"));
+    }
+
+    void aRecoveredFileOfAKnownEndingKeepsItsKind() {
         Opened it;
         QVERIFY(it.open("a.txt", "one\n"));
-        it.window->session().file().format.reset(); // as if nobody had kept it
-        type(*it.window, "X");
-        use(*it.window, "save");
+        MainWindow& window = it.recovered([](FileState& file) { file.format.reset(); });
+        type(window, "X");
+        use(window, "save");
         QCOMPARE(it.files.contentOf("a.txt"), QByteArray("Xone\n"));
+    }
+
+    void aNoteWithWrongValuesLeavesTheKindToTheEnding() {
+        Opened it;
+        QVERIFY(it.open("a.txt", "\xEF\xBB\xBFone\r\n"));
+        MainWindow& window = it.recovered({}, [](QByteArray note) {
+            return note.replace("\"text\",", "\"rtf\",").replace("\"crlf\"", "7");
+        });
+        QVERIFY(!window.session().file().format);
+        type(window, "X");
+        use(window, "save");
+        QCOMPARE(it.files.contentOf("a.txt"), QByteArray("\xEF\xBB\xBFXone\n"));
+    }
+
+    void frontMatterThatIsTooLongForTheNoteIsToldAsLost() {
+        Opened it;
+        QVERIFY(it.open("a.md", "---\n" + QByteArray("a: b\n").repeated(300'000) + "---\nText.\n"));
+        MainWindow& window = it.recovered();
+        QCOMPARE(window.session().file().missing.size(), std::size_t{1});
+        QCOMPARE(window.session().file().missing.front().detail, std::u16string(u"front matter"));
     }
 
     void picturesComeFromTheFolderOfTheFileOnly() {

@@ -50,6 +50,8 @@ struct FileTools {
 
 // The format to write a file of this name in: .docx if the ending is none of those that Editions writes.
 FileFormat formatOf(const QString& path);
+// Whether the ending says so, and not only for want of another one.
+bool hasKnownEnding(const QString& path);
 
 QString shownName(const QString& path); // without the folder
 bool isSameFile(const QString& a, const QString& b);

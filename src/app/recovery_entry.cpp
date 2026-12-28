@@ -1,7 +1,9 @@
 #include "app/recovery_entry.h"
 
 #include "app/loss_texts.h"
+#include "layout/leaves.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -13,10 +15,12 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <span>
 #include <utility>
+#include <variant>
 
 namespace de {
 
@@ -49,12 +53,77 @@ std::vector<LossItem> itemsFrom(const QJsonValue& value) {
     return result;
 }
 
+// How a text file was, by the names in the note.
+struct Name {
+    int value;
+    const char* name;
+};
+constexpr std::array<Name, 3> formats{{{static_cast<int>(FileFormat::Docx), "docx"},
+                                       {static_cast<int>(FileFormat::Text), "text"},
+                                       {static_cast<int>(FileFormat::Markdown), "markdown"}}};
+constexpr std::array<Name, 3> encodings{{{static_cast<int>(TextEncoding::Utf8), "utf-8"},
+                                         {static_cast<int>(TextEncoding::Utf16Little), "utf-16le"},
+                                         {static_cast<int>(TextEncoding::Utf16Big), "utf-16be"}}};
+constexpr std::array<Name, 3> lineEndings{{{static_cast<int>(LineEnding::Lf), "lf"},
+                                           {static_cast<int>(LineEnding::CrLf), "crlf"},
+                                           {static_cast<int>(LineEnding::Cr), "cr"}}};
+
+template <class Value> QString nameOf(const std::array<Name, 3>& names, Value value) {
+    return QString::fromLatin1(std::ranges::find(names, static_cast<int>(value), &Name::value)->name);
+}
+// None if the note has no such name.
+template <class Value>
+std::optional<Value> valueOf(const std::array<Name, 3>& names, const QJsonValue& name) {
+    for (const Name& each : names)
+        if (name.toString() == QLatin1String(each.name))
+            return static_cast<Value>(each.value);
+    return {};
+}
+
+constexpr std::size_t mostText = 1'000'000;         // of what a Markdown file has beside its document
+constexpr std::size_t mostPictureBytes = 100 << 20; // to be read again for each copy
+
+QByteArray hashOf(const Blob& blob) {
+    const std::span<const std::byte> bytes = blob.bytes();
+    return QCryptographicHash::hash(QByteArrayView(bytes.data(), static_cast<qsizetype>(bytes.size())),
+                                    QCryptographicHash::Sha256);
+}
+
+QJsonObject toJson(const TextForm& form) {
+    QJsonArray pictures;
+    for (const NamedPicture& each : form.pictures)
+        pictures += QJsonObject{{QStringLiteral("address"), QString::fromStdString(each.address)},
+                                {QStringLiteral("hash"), QString::fromLatin1(hashOf(each.blob).toHex())}};
+    return {{QStringLiteral("encoding"), nameOf(encodings, form.encoding)},
+            {QStringLiteral("hasBom"), form.hasBom},
+            {QStringLiteral("lineEnding"), nameOf(lineEndings, form.lineEnding)},
+            {QStringLiteral("frontMatter"), QString::fromStdString(form.frontMatter)},
+            {QStringLiteral("definitions"), QString::fromStdString(form.definitions)},
+            {QStringLiteral("pictures"), pictures}};
+}
+// Without the pictures.
+TextForm formFrom(const QJsonValue& value) {
+    TextForm form;
+    form.encoding =
+        valueOf<TextEncoding>(encodings, value[QStringLiteral("encoding")]).value_or(TextEncoding::Utf8);
+    form.hasBom = value[QStringLiteral("hasBom")].toBool();
+    form.lineEnding =
+        valueOf<LineEnding>(lineEndings, value[QStringLiteral("lineEnding")]).value_or(LineEnding::Lf);
+    form.frontMatter = value[QStringLiteral("frontMatter")].toString().toStdString();
+    form.definitions = value[QStringLiteral("definitions")].toString().toStdString();
+    return form;
+}
+
 QByteArray toJson(const FileState& file, const QByteArray& documentHash) {
     QJsonObject note{{QStringLiteral("document"), QString::fromLatin1(documentHash.toHex())},
                      {QStringLiteral("path"), file.path},
                      {QStringLiteral("isPartial"), file.isPartial},
                      {QStringLiteral("accepted"), toJson(file.acceptedLosses)},
                      {QStringLiteral("missing"), toJson(file.missing)}};
+    if (file.format) {
+        note[QStringLiteral("format")] = nameOf(formats, *file.format);
+        note[QStringLiteral("form")] = toJson(file.form);
+    }
     if (file.stamp)
         note[QStringLiteral("stamp")] =
             QJsonObject{{QStringLiteral("size"), static_cast<qint64>(file.stamp->size)},
@@ -122,6 +191,12 @@ void RecoveryEntry::readNote() {
     file_.isPartial = read[QStringLiteral("isPartial")].toBool();
     file_.acceptedLosses = itemsFrom(read[QStringLiteral("accepted")]);
     file_.missing = itemsFrom(read[QStringLiteral("missing")]);
+    file_.format = valueOf<FileFormat>(formats, read[QStringLiteral("format")]);
+    const QJsonValue form = read[QStringLiteral("form")];
+    file_.form = formFrom(form);
+    for (const auto each : form[QStringLiteral("pictures")].toArray())
+        addresses_.emplace(QByteArray::fromHex(each[QStringLiteral("hash")].toString().toLatin1()),
+                           each[QStringLiteral("address")].toString().toStdString());
 }
 
 Result<void> RecoveryEntry::write(const FileWriter& writer, const FileState& file, const CancelToken& cancel,
@@ -136,7 +211,26 @@ Result<void> RecoveryEntry::write(const FileWriter& writer, const FileState& fil
     // Of the document that is there: whose it is, and what it does not have.
     const auto putNote = [&](const std::vector<LossItem>& alsoMissing) -> Result<void> {
         file_ = file;
-        for (const LossItem& each : alsoMissing)
+        TextForm& form = file_.form;
+        std::vector<LossItem> alsoLost;
+        if (form.frontMatter.size() + form.definitions.size() > mostText) {
+            LossReport tooLong;
+            if (!form.frontMatter.empty())
+                tooLong.add(LossSeverity::Lost, LossCode::MarkupAsText, u"front matter");
+            if (!form.definitions.empty())
+                tooLong.add(LossSeverity::Lost, LossCode::MarkupAsText,
+                            u"link definitions that nothing uses");
+            form.frontMatter.clear();
+            form.definitions.clear();
+            alsoLost = std::move(tooLong.items);
+        }
+        std::size_t pictureBytes = 0;
+        for (const NamedPicture& each : form.pictures)
+            pictureBytes += each.blob.bytes().size();
+        if (pictureBytes > mostPictureBytes)
+            form.pictures.clear(); // the writer will tell it
+        alsoLost.insert(alsoLost.end(), alsoMissing.begin(), alsoMissing.end());
+        for (const LossItem& each : alsoLost)
             if (!isIn(file_.missing, each))
                 file_.missing.push_back(each);
         const auto done =
@@ -164,6 +258,22 @@ Result<void> RecoveryEntry::write(const FileWriter& writer, const FileState& fil
     moment_ = moment;
     hash_ = written.value().hash;
     return putNote(itemsOf(written.value().report, LossSeverity::Lost));
+}
+
+FileState RecoveryEntry::fileOf(const Document& document) const {
+    FileState result = file_;
+    if (addresses_.empty())
+        return result;
+    result.form.pictures.clear();
+    for (const Leaf& leaf : Leaves(document).all) {
+        if (!leaf.paragraph)
+            continue;
+        for (const InlineObject& object : (*leaf.paragraph)->objects)
+            if (const auto* image = std::get_if<Ref<Image>>(&object))
+                if (const auto known = addresses_.find(hashOf((*image)->blob)); known != addresses_.end())
+                    result.form.pictures.push_back({(*image)->blob, known->second});
+    }
+    return result;
 }
 
 bool RecoveryEntry::remove() {
