@@ -236,9 +236,10 @@ void StoryReader::readCell(const XmlElement& element, RowParts& row) {
     std::vector<Block> blocks;
     if (!isHidden) {
         std::vector<XmlElement> inside = childrenOf(element);
-        const auto props = std::ranges::find_if(inside, [](const auto& e) { return e.is(wordUri, "tcPr"); });
-        if (props != inside.end())
-            inside.erase(props);
+        // Kept as something unknown, a second w:tcPr would be the first of a cell that has nothing to write.
+        for (std::size_t more = std::erase_if(inside, [](const auto& e) { return e.is(wordUri, "tcPr"); });
+             more > 1; --more)
+            document_.add(LossSeverity::Approximated, LossCode::Repeated, "w:tcPr");
         blocks = readBlocks(inside, row.inCell, element);
     }
     if (!joins) {

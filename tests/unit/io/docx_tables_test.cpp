@@ -225,3 +225,13 @@ TEST_CASE("docx: a content control around a cell that older files hide is report
     CHECK(table(cell("")) == Lines{"Lost UnknownElement w:hMerge", "Lost UnknownElement w:sdt"});
     CHECK(table(cell("") + "<w:tc><w:p/></w:tc>") == Lines{"Lost UnknownElement w:hMerge"});
 }
+
+TEST_CASE("docx: a cell has its properties once, and what more there is does not become them at a save") {
+    const ImportResult result = read(
+        docx("<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:tcPr><w:hMerge w:val=\"restart\"/>"
+             "</w:tcPr><w:tcPr><w:vAlign w:val=\"bottom\"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/>"));
+    const Table& table = tableOf(result);
+    CHECK_FALSE(propsAt(table, 0, 0).verticalAlignment);
+    CHECK(table.rows.at(0)->cells.at(0)->children.size() == 1);
+    CHECK(linesOf(result.report) == Lines{"Approximated Repeated w:tcPr"});
+}
