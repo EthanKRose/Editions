@@ -274,7 +274,7 @@ private:
             if (left < whole / 100 || left > 10 * whole) // nothing sane is left
                 return Direction{twips, 0, 0};
             const std::int64_t goal = std::clamp<std::int64_t>((twips * whole + left / 2) / left, 1, most);
-            const std::int64_t cut = goal * first / whole;
+            const std::int64_t cut = goal * first / whole; // no overflow: `first` has 32 bits
             return Direction{goal, cut, goal - twips - cut};
         };
         const Direction across = measure(image.width, image.crop.left, image.crop.right);

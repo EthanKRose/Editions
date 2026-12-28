@@ -69,7 +69,7 @@ RtfTableWriter::Line RtfTableWriter::lineOf(std::size_t index) {
     return result;
 }
 
-// That of the table counts only if the cell on the other side says nothing either.
+// A line of the table is there only if the cell on the other side does not say otherwise.
 Border RtfTableWriter::borderOf(std::size_t cell, Side side) const {
     const CellProps& look = line_.looks[cell];
     const Row& row = *table_.rows[*lineAt_];
@@ -77,7 +77,7 @@ Border RtfTableWriter::borderOf(std::size_t cell, Side side) const {
         const bool isStart = side == Side::Start;
         const bool isOuter = cell == (isStart ? 0 : line_.looks.size() - 1);
         const BorderSide own = sideDown(look_, *row.cells[cell]->props, look, isStart, isOuter);
-        if (own.isOfCell || isOuter)
+        if (own.isOfCell || isOuter || own.border.style == BorderStyle::None)
             return own.border;
         const std::size_t next = isStart ? cell - 1 : cell + 1;
         const BorderSide other = sideDown(look_, *row.cells[next]->props, line_.looks[next], !isStart, false);
@@ -96,7 +96,8 @@ Border RtfTableWriter::borderOf(std::size_t cell, Side side) const {
     if ((isTop ? look : other).verticalMerge == VerticalMerge::Continue)
         return {}; // inside of one cell
     const BorderSide opposite = sideAcross(look_, other, !isTop, false);
-    return !own.isOfCell && opposite.isOfCell ? opposite.border : own.border;
+    const bool isReplaced = !own.isOfCell && own.border.style != BorderStyle::None && opposite.isOfCell;
+    return isReplaced ? opposite.border : own.border;
 }
 
 std::string RtfTableWriter::cell(std::size_t index, const Cell& cell) {

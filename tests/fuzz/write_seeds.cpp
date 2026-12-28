@@ -25,6 +25,7 @@ int main(int argc, char** argv) try {
     write("docx", fuzz::docxSeeds());
     write("text", fuzz::textSeeds());
     write("markdown", fuzz::markdownSeeds());
+    write("rtf", fuzz::rtfSeeds());
     return 0;
 } catch (const std::exception& error) {
     std::puts(error.what());

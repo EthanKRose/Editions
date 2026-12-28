@@ -178,6 +178,7 @@ std::string RtfDefinitionWriter::listTables() {
         return {};
     NumberingLevel nothing;
     nothing.format = NumberFormat::None;
+    nothing.suffix = LabelSuffix::Nothing;
     std::map<const AbstractNumbering*, std::size_t> definitions; // with their IDs
     std::string tables = "{\\*\\listtable\n", overrides = "{\\*\\listoverridetable\n";
     for (std::size_t i = 0; i < lists_.size(); ++i) {

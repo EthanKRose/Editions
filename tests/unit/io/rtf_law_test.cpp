@@ -530,6 +530,19 @@ void checkSame(const Document& was, const Document& is) {
     CHECK((inTwips(*was.finalSection) == inTwips(*is.finalSection)));
 }
 
+// The first line that is another one, from both. Empty: there is none.
+std::string differenceOf(const std::string& a, const std::string& b) {
+    const auto [at, there] = std::ranges::mismatch(a, b);
+    if (at == a.end() && there == b.end())
+        return "";
+    const auto end = static_cast<std::size_t>(at - a.begin());
+    const std::size_t start = a.rfind('\n', end) + 1;
+    const auto line = [&](const std::string& text) {
+        return start <= end ? text.substr(start, text.find('\n', end) - start) : text.substr(end, 100);
+    };
+    return line(a) + "\n   instead of\n" + line(b);
+}
+
 std::string checkFile(const Document& document) {
     REQUIRE(validate(document).empty());
     std::string once = writtenBy(RtfExporter(), document).file;
@@ -552,7 +565,7 @@ void checkLaw(std::uint32_t first, std::uint32_t end) {
         checkSame(document, read.document);
         // The first time, the styles of a new document come with it.
         const std::string second = writtenBy(RtfExporter(), read.document).file;
-        CHECK(writtenBy(RtfExporter(), readRtf(second).document).file == second);
+        CHECK(differenceOf(writtenBy(RtfExporter(), readRtf(second).document).file, second) == "");
     }
 }
 
@@ -568,6 +581,6 @@ TEST_CASE("rtf law: documents with everything that a .docx file can have keep th
         CAPTURE(seed);
         const Document read = readRtf(checkFile(property::startDocumentWithSections(seed))).document;
         const std::string second = writtenBy(RtfExporter(), read).file;
-        CHECK(writtenBy(RtfExporter(), readRtf(second).document).file == second);
+        CHECK(differenceOf(writtenBy(RtfExporter(), readRtf(second).document).file, second) == "");
     }
 }

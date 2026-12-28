@@ -10,6 +10,8 @@
 #include "io/docx/xml_writer.h"
 #include "io/markdown/markdown_exporter.h"
 #include "io/markdown/markdown_importer.h"
+#include "io/rtf/rtf_exporter.h"
+#include "io/rtf/rtf_importer.h"
 #include "io/text/text_exporter.h"
 #include "io/text/text_importer.h"
 #include "support/package.h"
@@ -17,6 +19,7 @@
 #include "support/xml.h"
 
 #include <algorithm>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -42,6 +45,8 @@ de::Limits smallLimits() {
     limits.xmlNodes = 10'000;
     limits.xmlNamespaces = 64;
     limits.relationships = 1000;
+    limits.rtfDepth = 64;
+    limits.keptBytes = 16 * de::Limits::megabyte;
     return limits;
 }
 
@@ -122,9 +127,25 @@ std::vector<std::byte> written(de::Exporter&& exporter, const de::ImportResult& 
     return sink.bytes();
 }
 
+// RTF has what is cut off a picture in twips, and the document as a part of the picture. The size on the page
+// stays the same.
+std::vector<std::byte> withoutCrops(std::vector<std::byte> file) {
+    std::string text;
+    for (const std::byte each : file)
+        text += static_cast<char>(each);
+    for (const std::string_view word : {"\\piccrop", "\\picwgoal", "\\pichgoal"})
+        for (std::size_t at = text.find(word); at != std::string::npos; at = text.find(word, at))
+            text.erase(at, text.find('\\', at + 1) - at);
+    file.resize(text.size());
+    std::ranges::transform(text, file.begin(), [](char each) { return static_cast<std::byte>(each); });
+    return file;
+}
+
 // Nothing if the file is refused; `verify` gets what was written of it.
-template <class NewImporter, class Exporter, class Verify>
-void checkFile(std::span<const std::byte> file, NewImporter newImporter, Exporter /*type*/, Verify verify) {
+// `comparable` takes out what may change a little each time.
+template <class NewImporter, class Exporter, class Verify, class Comparable = std::identity>
+void checkFile(std::span<const std::byte> file, NewImporter newImporter, Exporter /*type*/, Verify verify,
+               Comparable comparable = {}) {
     de::MemorySource source(file);
     const auto read = newImporter().read(source, smallLimits(), {});
     if (!read) {
@@ -139,7 +160,7 @@ void checkFile(std::span<const std::byte> file, NewImporter newImporter, Exporte
     de::MemorySource second(once);
     const auto again = newImporter().read(second, {}, {});
     require(again.ok(), "a written file cannot be read");
-    require(std::ranges::equal(written(Exporter(), again.value()), once),
+    require(comparable(written(Exporter(), again.value())) == comparable(once),
             "a file is another one after it was read and written again");
 }
 
@@ -221,6 +242,15 @@ void markdown(std::span<const std::byte> file) {
             context.form = content.form;
             return de::verifyMarkdown(content.document, context, written, {});
         });
+}
+
+void rtf(std::span<const std::byte> file) {
+    checkFile(
+        file, [] { return de::RtfImporter(); }, de::RtfExporter(),
+        [](const de::ImportResult& content, de::ByteSource& written) {
+            return de::verifyRtf(content.document, written, {});
+        },
+        withoutCrops);
 }
 
 } // namespace fuzz

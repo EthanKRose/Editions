@@ -14,6 +14,7 @@ std::vector<std::string> xmlSeeds();
 std::vector<std::string> docxSeeds();
 std::vector<std::string> textSeeds();
 std::vector<std::string> markdownSeeds();
+std::vector<std::string> rtfSeeds();
 
 // The parts that an input of fuzz::docx() has, in this order.
 inline constexpr std::array<std::string_view, 7> docxParts{

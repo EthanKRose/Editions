@@ -65,4 +65,21 @@ std::vector<std::string> markdownSeeds() {
     return seeds;
 }
 
+std::vector<std::string> rtfSeeds() {
+    return {
+        R"({\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0\fcharset0 Arial;}{\f1\fcharset2 Symbol;}{\f2\fcharset128 M;}})"
+        R"({\colortbl;\red255\green0\blue0;}{\*\defchp\fs20}{\*\defpap\sa100}{\stylesheet{\s0 Normal;}{\s1\sbasedon0\b\snext0 heading 1;})"
+        R"({\*\cs2\additive\i\sbasedon3 Own;}}\paperw12240\margl1000\deftab500)"
+        "\n"
+        R"(\pard\plain\s1\qc\li200\fi-100\sb30\sl300\slmult1\tqr\tldot\tx900\brdrt\brdrs\brdrw15\brsp20 {\b\fs30 A\cs2 b}\'e9\u8364?\~\f1 a\par)"
+        R"(\pard\rtlpar\plain\rtlch\af0\ltrch\f2\'83\'41\ul\cf1\highlight1\up6 x\sect\sectd\sbknone\line\tab\page y\par})",
+        R"({\rtf1{\*\listtable{\list{\listlevel\levelnfc0\levelstartat2{\leveltext\'02\'00.;}{\levelnumbers\'01;}\li720}{\listlevel\levelnfc23{\leveltext\'01\u8226 ?;}}\listid7}})"
+        R"({\*\listoverridetable{\listoverride\listid7\listoverridecount1{\lfolevel\listoverridestartat\levelstartat5}\ls1}}\ls1\ilvl0{\listtext 2.\tab}one\par\ilvl1 two\par)"
+        R"({\*\pn\pnlvlblt{\pntxtb -}}old\par{\field{\*\fldinst HYPERLINK "http://x.example/a" \\o "t"}{\fldrslt link}}{\field{\*\fldinst PAGE}{\fldrslt 3}}{\*\new x}{\footnote n}})",
+        R"({\rtf1\trowd\trgaph100\trleft-100\trrh300\clvmgf\clbrdrt\brdrs\cellx1000\clcbpat1\cellx3000 a\intbl\cell b\par c\cell\row\trowd\clvmrg\cellx1000\clmgf\cellx2000\clmrg\cellx3000)"
+        R"(\intbl\cell x\cell y\cell\row\pard after{\pict\pngblip\picwgoal300\pichgoal200\piccropl20\picscalex50 89504e470d0a1a0a0000000d494844520000000100000002}{\pict\jpegblip\bin4 )"
+        "\xFF\xD8\xFF\xE0"
+        R"(}{\v h}{\deleted d}\par})"};
+}
+
 } // namespace fuzz

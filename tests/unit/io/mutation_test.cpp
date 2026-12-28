@@ -185,3 +185,7 @@ TEST_CASE("randomly changed text files are refused or stay the same") {
 TEST_CASE("randomly changed Markdown files stay the same once they are written") {
     tryChanges(fuzz::markdownSeeds(), fuzz::markdown, changed);
 }
+
+TEST_CASE("randomly changed RTF files are refused or stay the same once they are written") {
+    tryChanges(fuzz::rtfSeeds(), fuzz::rtf, changed);
+}
