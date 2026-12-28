@@ -21,6 +21,11 @@ std::string_view lineAt(std::string_view text, std::size_t from) {
     return line.substr(0, line.find_last_not_of(" \t") + 1);
 }
 
+bool isPunctuation(char c) {
+    return (c >= '!' && c <= '/') || (c >= ':' && c <= '@') || (c >= '[' && c <= '`') ||
+           (c >= '{' && c <= '~');
+}
+
 // Past the signs of quotes and items of lists, and spaces.
 std::size_t skipSigns(std::string_view text, std::size_t at, std::size_t end) {
     while (at < end) {
@@ -68,7 +73,7 @@ bool isInvisible(const std::string& text) {
 } // namespace
 
 std::size_t frontMatterIn(std::string_view file) {
-    if (lineAt(file, 0) != "---")
+    if (lineAt(file, 0) != "---" || lineAt(file, std::min(endOfLine(file, 0) + 1, file.size())).empty())
         return 0;
     for (std::size_t at = endOfLine(file, 0) + 1; at < file.size(); at = endOfLine(file, at) + 1) {
         const std::string_view line = lineAt(file, at);
@@ -82,12 +87,51 @@ std::size_t frontMatterIn(std::string_view file) {
     return 0;
 }
 
+const char16_t* foreignBlock(std::string_view line) {
+    if (line.starts_with("[^") && line.find("]:") != std::string_view::npos)
+        return u"footnotes";
+    if (line.starts_with("[!") && line.ends_with(']'))
+        return u"alerts";
+    if (line.starts_with(":::"))
+        return u"blocks between :::";
+    return line.starts_with("$$") ? u"formulas" : nullptr;
+}
+
+bool changesFormula(std::string_view line) {
+    const auto isBlank = [](char c) { return c == ' ' || c == '\t'; };
+    const auto changes = [&](std::string_view formula) {
+        for (std::size_t i = 0; i < formula.size(); ++i) {
+            const char c = formula[i], next = i + 1 < formula.size() ? formula[i + 1] : ' ';
+            if (c == '*' || c == '~' || (c == '<' && !isBlank(next)) || (c == '\\' && isPunctuation(next)) ||
+                (c == '_' && (i == 0 || isPunctuation(formula[i - 1]))))
+                return true;
+        }
+        return false;
+    };
+    if (line.find('`') != std::string_view::npos) // code is not looked for here
+        return false;
+    for (std::size_t open = line.find('$'); open != std::string_view::npos;) {
+        const std::size_t start = open + (line.substr(open).starts_with("$$") ? 2 : 1);
+        const std::size_t end = line.find('$', start);
+        if (end == std::string_view::npos)
+            return false;
+        const std::string_view formula = line.substr(start, end - start);
+        const bool isFormula = !formula.empty() && !isBlank(formula.front()) && !isBlank(formula.back());
+        if (isFormula && changes(formula))
+            return true;
+        open = isFormula ? line.find('$', line.find_first_not_of('$', end)) : end;
+    }
+    return false;
+}
+
 LinkDefinitions::LinkDefinitions(std::string_view source) : source_(source) {
     for (std::size_t at = 0; at < source.size(); at = endOfLine(source, at) + 1) {
         const std::size_t end = endOfLine(source, at);
         const std::size_t start = skipSigns(source, at, end);
-        if (start < end && source[start] == '[' && mayDefine(source.substr(start, end - start)))
-            lines_.push_back({start, end});
+        if (start < end && source[start] == '[' && mayDefine(source.substr(start, end - start))) {
+            const bool goesOn = lineAt(source, at).ends_with("]:") && end < source.size();
+            lines_.push_back({start, goesOn ? endOfLine(source, end + 1) : end}); // with its address
+        }
     }
 }
 
@@ -98,9 +142,17 @@ void LinkDefinitions::mark(std::string_view piece, bool Line::* as) {
         !isBefore(place, source_.data() + source_.size()))
         return;
     const auto at = static_cast<std::size_t>(place - source_.data());
-    const auto next = std::ranges::upper_bound(lines_, at, {}, &Line::start);
-    if (next != lines_.begin() && at < std::prev(next)->end)
+    // It may begin before the bracket, as in code.
+    const std::size_t last = at + std::max<std::size_t>(piece.size(), 1) - 1;
+    for (auto next = std::ranges::upper_bound(lines_, last, {}, &Line::start);
+         next != lines_.begin() && at < std::prev(next)->end; --next)
         (*std::prev(next)).*as = true;
+}
+
+bool LinkDefinitions::isNoteUsed() const {
+    return std::ranges::any_of(lines_, [&](const Line& line) {
+        return line.isUsed && source_.substr(line.start).starts_with("[^");
+    });
 }
 
 std::string LinkDefinitions::unused(bool& isComplete) const {

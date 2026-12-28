@@ -43,7 +43,10 @@ std::u16string someText(Random& random) {
                                                     u"\u00A0", u"\u2003", u"\U0001F600",
                                                     u"\u0301", u"$",      u"^",
                                                     u"{",      u"@",      u"http://x.example",
-                                                    u"\u201C", u"\u2028", u"0"};
+                                                    u"\u201C", u"\u2028", u"0",
+                                                    u"[^1]",   u"[0]",    u"[word]",
+                                                    u"]:",     u" u",     u"a_b",
+                                                    u"\\a",    u"[[x]]"};
     std::u16string result;
     for (std::size_t left = random() % 5; left > 0; --left)
         result += pieces[random() % pieces.size()];
@@ -149,14 +152,17 @@ std::string differenceOf(const std::string& a, const std::string& b) {
     return part(a) + "\n   instead of\n" + part(b);
 }
 
-void checkLaw(const Document& document) {
+void checkLaw(const Document& document, const std::string& definitions = {}) {
     REQUIRE(validate(document).empty());
-    const std::string once = writtenBy(MarkdownExporter(), document).file;
+    ExportContext context;
+    context.form.definitions = definitions;
+    const std::string once = writtenBy(MarkdownExporter(), document, context).file;
     CAPTURE(once);
     MemorySource source(bytesOf(once));
-    const auto check = verifyMarkdown(document, {}, source, {});
+    const auto check = verifyMarkdown(document, context, source, {});
     CHECK((check.ok() ? "" : check.error().message) == "");
-    const std::string twice = writtenBy(MarkdownExporter(), readBy(MarkdownImporter(), once).document).file;
+    const std::string twice =
+        writtenBy(MarkdownExporter(), readBy(MarkdownImporter(), once).document, context).file;
     REQUIRE(differenceOf(twice, once) == "");
 }
 
@@ -166,7 +172,7 @@ TEST_CASE("markdown law: what is written, read and written again is the same") {
     for (std::uint32_t seed = 0; seed < 10 * std::uint32_t{DE_PROPERTY_SEQUENCES}; ++seed) {
         CAPTURE(seed);
         Random random(seed);
-        checkLaw(someDocument(random));
+        checkLaw(someDocument(random), seed % 4 == 0 ? "[word]: u\n[0]: v\n[a.]: w\n" : "");
     }
 }
 

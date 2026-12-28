@@ -8,7 +8,6 @@
 #include "io/base/unicode.h"
 #include "io/markdown/markdown_importer.h"
 #include "io/markdown/markdown_inline.h"
-#include "io/markdown/markdown_kept.h"
 #include "io/markdown/markdown_names.h"
 
 #include <algorithm>
@@ -64,10 +63,11 @@ public:
     MarkdownWriter(const Document& document, const ExportContext& context, const CancelToken& cancel)
         : shown_(document), pictures_(context.form.pictures), cancel_(cancel),
           styles_(*shown_.document().styles), levels_(*shown_.document().numbering, styles_),
-          numbers_(numbersOf(shown_.document())) {
+          numbers_(numbersOf(shown_.document())), labels_(labelsOf(context.form.definitions)) {
         for (ListLabel& label : computeListLabels(shown_.document()))
-            labels_.emplace(label.paragraph, std::move(label.text));
+            listLabels_.emplace(label.paragraph, std::move(label.text));
         add(shown_.body());
+        endCode();
     }
 
     const std::string& file() const { return out_; }
@@ -83,6 +83,10 @@ private:
         char delimiter = '.';
         std::uint32_t number = 0;
         std::size_t indent = 0; // of what is under its items, from that of the list
+    };
+    // A block of code that may go on.
+    struct Code {
+        std::u16string style, text;
     };
     // A paragraph as its style and list make it.
     struct Look {
@@ -136,6 +140,8 @@ private:
 
     void add(const Paragraph& paragraph) {
         const Look look = lookOf(paragraph, {});
+        if (!goesOnWithCode(look))
+            endCode();
         const std::vector<MarkdownPiece> pieces = piecesOf(paragraph, look, {});
         const bool isLine = pieces.empty() && look.props->borderBottom &&
                             look.props->borderBottom->style != BorderStyle::None;
@@ -163,7 +169,7 @@ private:
                 if (blankForEmpty_)
                     out_.erase(*blankForEmpty_, 1);
                 hasEmptyItem_ = false;
-                appendMarkdown(out_, seen_, pieces, MarkdownPlace::ListItem, indentOf(open_.size()));
+                write(out_, pieces, MarkdownPlace::ListItem, indentOf(open_.size()));
                 out_ += '\n';
                 return;
             }
@@ -172,9 +178,13 @@ private:
         }
     }
 
+    void write(std::string& out, std::vector<MarkdownPiece> pieces, MarkdownPlace place,
+               std::string_view prefix) {
+        appendMarkdown(out, seen_, std::move(pieces), place, prefix, labels_);
+    }
     void addText(const std::vector<MarkdownPiece>& pieces, MarkdownPlace place, const std::string& prefix) {
         out_ += prefix;
-        appendMarkdown(out_, seen_, pieces, place, prefix);
+        write(out_, pieces, place, prefix);
         out_ += '\n';
     }
 
@@ -182,7 +192,7 @@ private:
         if (pieces.empty())
             return;
         startBlock(0);
-        const std::u16string& label = labels_[paragraph.id];
+        const std::u16string& label = listLabels_[paragraph.id];
         if (look.level && !label.empty())
             pieces.insert(pieces.begin(), {label + u' ', {}});
         // Its style is bold when it is read again.
@@ -194,34 +204,49 @@ private:
         const std::size_t outline = look.props->outlineLevel.value_or(9);
         const std::size_t level = outline >= 9 ? 1 : std::min<std::size_t>(outline + 1, 6); // else a title
         out_ += std::string(level, '#') + ' ';
-        appendMarkdown(out_, seen_, std::move(pieces), MarkdownPlace::Heading, "");
+        write(out_, std::move(pieces), MarkdownPlace::Heading, "");
         out_ += '\n';
     }
 
+    // How many items a block of code stands under.
+    std::size_t depthOf(const Look& look) const { return std::min<std::size_t>(look.steps, open_.size()); }
+    // A line of code may be a paragraph of its own, so those that follow one another are one block. It is
+    // written when something else comes.
     void addCode(const Look& look, const std::vector<MarkdownPiece>& pieces) {
-        const std::size_t depth = open_.empty() ? 0 : look.steps;
-        startBlock(0, depth, depth > 0 && isUnderEmptyItem(depth));
-        const std::string prefix = indentOf(open_.size());
-        std::u16string text;
+        if (code_) {
+            code_->text += u'\n';
+        } else {
+            const std::size_t depth = depthOf(look);
+            startBlock(0, depth, depth > 0 && isUnderEmptyItem(depth));
+            code_ = {std::u16string(look.style), {}};
+        }
         for (const MarkdownPiece& piece : pieces) {
-            text += piece.text;
+            code_->text += piece.text;
             if (piece.look.marks != 0 || piece.look.link)
                 shown_.lose(u"formatting of text");
         }
+    }
+    bool goesOnWithCode(const Look& look) const {
+        return code_ && isCode(look) && !isHeading(look) && !look.level && look.style == code_->style &&
+               depthOf(look) == open_.size();
+    }
+    void endCode() {
+        if (!code_)
+            return;
+        const Code code = *std::exchange(code_, {});
+        const std::u16string_view text(code.text), style(code.style);
+        const std::string prefix = indentOf(open_.size());
         appendSeen(seen_, text);
-        std::string fence = "```";
-        while (text.find(toUtf16(fence)) != std::u16string::npos)
-            fence += '`';
+        const std::string fence(std::max<std::size_t>(longestRun(text, u'`') + 1, 3), '`');
         out_ += prefix + fence;
-        if (look.style.starts_with(languageName))
-            if (const std::string language = toUtf8(look.style.substr(languageName.size()));
-                isLanguage(language))
+        if (style.starts_with(languageName))
+            if (const std::string language = toUtf8(style.substr(languageName.size())); isLanguage(language))
                 out_ += language;
         out_ += '\n';
-        const bool isEmpty = text.find_first_not_of(u" \t") == std::u16string::npos;
+        const bool isEmpty = text.find_first_not_of(u" \t") == std::u16string_view::npos;
         for (std::size_t start = 0; start <= text.size() && !isEmpty;) {
             const std::size_t end = std::min(text.find(u'\n', start), text.size());
-            const std::u16string_view line = std::u16string_view(text).substr(start, end - start);
+            const std::u16string_view line = text.substr(start, end - start);
             if (line.find_first_not_of(u" \t") != std::u16string_view::npos)
                 out_ += prefix + toUtf8(line);
             out_ += '\n';
@@ -249,6 +274,7 @@ private:
 
     // Everything but items of lists: what comes is a block in so many quotes, or under so many items.
     void startBlock(std::size_t quotes, std::size_t depth = 0, bool isTight = false) {
+        endCode();
         if (!out_.empty() && !isTight) {
             std::string between = quotePrefix(std::min(quotes, quotes_));
             if (!between.empty())
@@ -285,7 +311,7 @@ private:
         const std::string sign =
             item.isBulleted ? std::string("-") : std::to_string(item.number) + item.delimiter;
         item.indent = sign.size() + 1;
-        if (!item.isBulleted && labels_[paragraph.id] != toUtf16(std::to_string(item.number) + '.'))
+        if (!item.isBulleted && listLabels_[paragraph.id] != toUtf16(std::to_string(item.number) + '.'))
             shown_.lose(u"numbers of lists other than 1, 2, 3");
 
         // What could not stand right behind the text of an item needs a blank line.
@@ -304,7 +330,7 @@ private:
         hasEmptyItem_ = pieces.empty();
         if (!pieces.empty()) {
             out_ += ' ';
-            appendMarkdown(out_, seen_, pieces, MarkdownPlace::ListItem, indentOf(open_.size()));
+            write(out_, pieces, MarkdownPlace::ListItem, indentOf(open_.size()));
         }
         out_ += '\n';
     }
@@ -312,6 +338,7 @@ private:
     // ---- Tables ----
 
     void add(const Table& table) {
+        endCode();
         std::size_t columns = 0;
         std::vector<std::vector<std::string>> rows;
         std::vector<Alignment> alignments;
@@ -333,7 +360,7 @@ private:
                 else if (alignment && *alignment != alignments[cells.size()])
                     shown_.lose(u"formatting of paragraphs");
                 std::string text;
-                appendMarkdown(text, seen_, std::move(pieces), MarkdownPlace::Cell, "");
+                write(text, std::move(pieces), MarkdownPlace::Cell, "");
                 cells.push_back(std::move(text));
                 cells.resize(cells.size() + span - 1);
             }
@@ -485,10 +512,12 @@ private:
     StyleIndex styles_;
     ListLevels levels_;
     std::unordered_map<BlockId, std::uint32_t> numbers_;
-    std::unordered_map<BlockId, std::u16string> labels_;
+    LinkLabels labels_;
+    std::unordered_map<BlockId, std::u16string> listLabels_;
 
     std::string out_;
     std::u16string seen_;
+    std::optional<Code> code_;
     std::vector<Open> open_;
     std::size_t quotes_ = 0;                   // around the last block
     bool hasEmptyItem_ = false;                // the last block is one
@@ -507,8 +536,6 @@ Result<LossReport> MarkdownExporter::write(const Document& document, const Expor
         std::string text = form.frontMatter + writer.file();
         if (!form.definitions.empty())
             text += (writer.file().empty() ? "" : "\n") + form.definitions;
-        if (form.frontMatter.empty() && frontMatterIn(text) > 0) // it begins with a line between paragraphs
-            text.replace(0, 3, "***");
         const std::string file = encodeText(toUtf16(text), form);
         if (const auto done = sink.write(std::as_bytes(std::span(file))); !done)
             return done.error();

@@ -47,18 +47,18 @@ std::u16string_view lastOf(std::u16string_view text) {
     return text.substr(text.size() - (isPair ? 2 : 1));
 }
 
+// As labels of links are compared, or more alike: without spaces and large letters.
+std::string folded(std::string_view label) {
+    std::string result;
+    for (const char c : label)
+        if (c != ' ' && c != '\t' && c != '\n')
+            result += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    return result;
+}
+
 std::string entityOf(std::u16string_view character) {
     const char32_t value = utf8At(toUtf8(character), 0).value;
     return "&#" + std::to_string(static_cast<std::uint32_t>(value)) + ";";
-}
-
-std::size_t longestRun(std::u16string_view text, char16_t of) {
-    std::size_t longest = 0, now = 0;
-    for (const char16_t unit : text) {
-        now = unit == of ? now + 1 : 0;
-        longest = std::max(longest, now);
-    }
-    return longest;
 }
 
 // Whether an entity such as &amp; starts here.
@@ -232,8 +232,8 @@ void levelSpaces(Pieces& pieces) {
 class InlineWriter {
 public:
     InlineWriter(std::string& out, std::u16string& seen, const Pieces& pieces, MarkdownPlace place,
-                 std::string_view prefix)
-        : out_(out), seen_(seen), pieces_(pieces), place_(place), prefix_(prefix) {}
+                 std::string_view prefix, const LinkLabels& labels)
+        : out_(out), seen_(seen), pieces_(pieces), place_(place), prefix_(prefix), labels_(labels) {}
 
     void write() {
         for (std::size_t i = 0; i < pieces_.size(); ++i) {
@@ -417,28 +417,95 @@ private:
             return;
         const bool endsHidden = hidesLast && !isOne;
         const std::size_t end = text.size() - (endsHidden ? last.size() : 0);
-        std::size_t i = isLineStart_ ? writeLineStart(text, end) : 0;
+        const std::vector<bool> plain =
+            plainBrackets(text, after && !isBreak(*after), pieces_[index].look.link != nullptr);
+        std::size_t i = isLineStart_ ? writeLineStart(text) : 0;
         for (; i < end; ++i) {
             if (place_ == MarkdownPlace::Heading && !after && i + 1 == text.size() && text[i] == u'#')
                 out_ += '\\'; // else it closes the heading
-            writeEscaped(text, i, markup);
+            if ((!plain.empty() && plain[i]) || isPlain(text.substr(0, end), i))
+                write(text.substr(i, 1));
+            else
+                writeEscaped(text, i, markup);
         }
         if (endsHidden)
             out_ += entityOf(last);
         isLineStart_ = false;
     }
 
-    // Writes what would begin a list, a heading or the like, and gives how much that was, at most `end`.
-    std::size_t writeLineStart(std::u16string_view text, std::size_t end) {
+    // Whether a backslash or a line below cannot be markup there. What is beside it has to be in `text`, as
+    // nobody knows how the rest is written.
+    bool isPlain(std::u16string_view text, std::size_t i) const {
+        if (text[i] == u'\\')
+            return i + 1 < text.size() &&
+                   (text[i + 1] >= 0x80 || isBlank(text[i + 1]) || isAsciiLetterOrDigit(text[i + 1]));
+        if (text[i] != u'_')
+            return false;
+        std::size_t start = i, end = i;
+        while (start > 0 && text[start - 1] == u'_')
+            --start;
+        while (end < text.size() && text[end] == u'_')
+            ++end;
+        // Behind a word it can only end something.
+        return start > 0 && end < text.size() && kindOf(lastOf(text.substr(0, start))) == Kind::Word &&
+               (kindOf(firstOf(text.substr(end))) == Kind::Word ||
+                std::ranges::find(open_, std::uint8_t{MarkdownLook::Italic}) == open_.end());
+    }
+
+    // Which characters are brackets that cannot make a link or a definition. Empty: none.
+    std::vector<bool> plainBrackets(std::u16string_view text, bool goesOn, bool isInLink) const {
+        std::vector<bool> result;
+        if (isInLink || text.find(u']') == std::u16string_view::npos)
+            return result;
+        result.resize(text.size());
+        std::vector<std::size_t> open;
+        std::size_t lastOpen = 0; // which has no other one behind it, if it is the last of `open`
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            if (text[i] == u'[') {
+                open.push_back(lastOpen = i);
+            } else if (text[i] == u']' && !open.empty()) {
+                const std::size_t start = open.back();
+                open.pop_back();
+                const std::u16string_view behind = text.substr(i + 1);
+                const bool isLink = behind.empty() ? goesOn : behind.front() == u'(';
+                const bool isDefinition =
+                    start == 0 && isLineStart_ && behind.starts_with(u':') && mayBeAddress(behind.substr(1));
+                // A label has no brackets.
+                const bool isLabel = start == lastOpen && mayBeLabel(text.substr(start + 1, i - start - 1));
+                if (!isLink && !isDefinition && !isLabel)
+                    result[start] = result[i] = true;
+            }
+        }
+        return result;
+    }
+    // Whether an address and nothing else but a title is there.
+    static bool mayBeAddress(std::u16string_view text) {
+        const auto skip = [&](bool blanks) {
+            while (!text.empty() && isBlank(text.front()) == blanks)
+                text.remove_prefix(1);
+        };
+        skip(true);
+        if (text.starts_with(u'<'))
+            return true;
+        skip(false);
+        skip(true);
+        return text.empty() || std::u16string_view(u"\"'(").find(text.front()) != std::u16string_view::npos;
+    }
+    bool mayBeLabel(std::u16string_view text) const {
+        const bool isSimple = std::ranges::all_of(text, [](char16_t unit) {
+            return unit < 0x80 && std::u16string_view(u"\\*_`~<|&").find(unit) == std::u16string_view::npos;
+        });
+        return !labels_.empty() && (!isSimple || labels_.contains(folded(toUtf8(text))));
+    }
+
+    // Writes what would begin a list, a heading or the like, and gives how much that was.
+    std::size_t writeLineStart(std::u16string_view text) {
         if (place_ == MarkdownPlace::Heading || place_ == MarkdownPlace::Cell)
             return 0;
         const auto take = [&](std::size_t length) {
             out_ += toUtf8(text.substr(0, length));
             return length;
         };
-        if (place_ == MarkdownPlace::ListItem && end >= 4 && !hasBroken_ && text[0] == u'[' &&
-            (text[1] == u' ' || text[1] == u'x' || text[1] == u'X') && text[2] == u']' && text[3] == u' ')
-            return take(4); // a box to tick
         if (std::u16string_view(u"#>-+=|").find(text.front()) != std::u16string_view::npos ||
             text.starts_with(u":-")) {
             out_ += '\\';
@@ -487,7 +554,7 @@ private:
         }
         out_ += "\\\n";
         out_ += prefix_;
-        isLineStart_ = hasBroken_ = true;
+        isLineStart_ = true;
     }
 
     std::string& out_;
@@ -495,24 +562,48 @@ private:
     const Pieces& pieces_;
     MarkdownPlace place_;
     std::string_view prefix_;
+    const LinkLabels& labels_;
     std::vector<std::uint8_t> open_; // the outermost first
     const Link* link_ = nullptr;
     std::u16string half_;
-    bool isLineStart_ = true, hasBroken_ = false, endsWithEntity_ = false;
+    bool isLineStart_ = true, endsWithEntity_ = false;
 };
 
 } // namespace
+
+std::size_t longestRun(std::u16string_view text, char16_t of) {
+    std::size_t longest = 0, now = 0;
+    for (const char16_t unit : text) {
+        now = unit == of ? now + 1 : 0;
+        longest = std::max(longest, now);
+    }
+    return longest;
+}
+
+LinkLabels labelsOf(std::string_view definitions) {
+    LinkLabels result;
+    for (std::size_t at = 0; at < definitions.size(); at = definitions.find('\n', at) + 1) {
+        std::size_t end = at + 1;
+        while (end < definitions.size() && definitions[end] != ']')
+            end += definitions[end] == '\\' ? 2 : 1;
+        if (definitions[at] == '[' && end < definitions.size())
+            result.insert(folded(definitions.substr(at + 1, end - at - 1)));
+        if (definitions.find('\n', at) == std::string_view::npos)
+            break;
+    }
+    return result;
+}
 
 void appendSeen(std::u16string& seen, std::u16string_view text) {
     std::ranges::copy_if(text, std::back_inserter(seen), [](char16_t unit) { return !isSpace(unit); });
 }
 
 void appendMarkdown(std::string& out, std::u16string& seen, std::vector<MarkdownPiece> pieces,
-                    MarkdownPlace place, std::string_view prefix) {
+                    MarkdownPlace place, std::string_view prefix, const LinkLabels& labels) {
     pieces = split(writable(std::move(pieces)));
     levelSpaces(pieces);
     pieces = joined(std::move(pieces), true);
-    InlineWriter(out, seen, pieces, place, prefix).write();
+    InlineWriter(out, seen, pieces, place, prefix, labels).write();
 }
 
 } // namespace de

@@ -110,6 +110,8 @@ public:
             result_.report.add(LossSeverity::Preserved, LossCode::MarkupAsText, what);
         if (!isComplete)
             result_.report.add(LossSeverity::Lost, LossCode::MarkupAsText, what);
+        if (definitions_.isNoteUsed())
+            result_.report.add(LossSeverity::Approximated, LossCode::MarkupAsText, u"footnotes");
         return blocks_.finish();
     }
 
@@ -137,6 +139,9 @@ private:
 
     void enter(MD_BLOCKTYPE type, void* detail) {
         endItemText();
+        isLineStart_ = true;
+        hasJoinedLines_ = isForeignTold_ = false;
+        foreign_ = nullptr;
         switch (type) {
         case MD_BLOCK_QUOTE:
             if (!lists_.empty() || ++quotes_ > mostQuotes)
@@ -263,7 +268,7 @@ private:
         endBlock(std::move(shape));
     }
     // It is the item that has begun, or stands under it.
-    void endBlock(MarkdownShape shape) {
+    void endBlock(MarkdownShape shape, bool isCode = false) {
         if (!lists_.empty()) {
             List& list = lists_.back();
             if (std::exchange(list.isItemWaiting, false)) {
@@ -273,7 +278,10 @@ private:
                 shape.indent = list.level + 1;
             }
         }
-        blocks_.endParagraph(shape);
+        if (isCode)
+            blocks_.endCode(shape);
+        else
+            blocks_.endParagraph(shape);
     }
 
     void endCode(const std::string& info) {
@@ -291,7 +299,7 @@ private:
         } else if (!info.empty()) {
             result_.report.add(LossSeverity::Lost, LossCode::MarkupAsText, u"the language of code");
         }
-        endBlock({.style = blocks_.styleOf(name)});
+        endBlock({.style = blocks_.styleOf(name)}, true);
     }
 
     // ---- Text ----
@@ -311,6 +319,8 @@ private:
         if (type == MD_SPAN_A) {
             const auto& link = *static_cast<MD_SPAN_A_DETAIL*>(detail);
             isLinkEmpty_ = true;
+            if (link.href.size == 0)
+                result_.report.add(LossSeverity::Lost, LossCode::MarkupAsText, u"links without an address");
             look_.link = linkTo(textOf(link.href), textOf(link.title));
         } else {
             ++open_[markOf(type)];
@@ -366,6 +376,8 @@ private:
             addCode(text);
             return;
         }
+        if (!isInHtml_)
+            lookForForeign(type, text);
         std::string made;
         switch (type) {
         case MD_TEXT_NULLCHAR:
@@ -402,6 +414,28 @@ private:
             alt_ += made;
         else
             blocks_.add(toUtf16(made), look_);
+    }
+
+    // Markup of other programs, which is text here.
+    void lookForForeign(MD_TEXTTYPE type, std::string_view text) {
+        if (type == MD_TEXT_SOFTBR || type == MD_TEXT_BR) {
+            hasJoinedLines_ = hasJoinedLines_ || type == MD_TEXT_SOFTBR;
+            isLineStart_ = true;
+        } else if (std::exchange(isLineStart_, false) && isInSource(text)) {
+            const auto start = static_cast<std::size_t>(text.data() - source_.data());
+            std::string_view line = source_.substr(start, source_.find('\n', start) - start);
+            line = line.substr(0, line.find_last_not_of(" \t") + 1);
+            if (foreign_ == nullptr)
+                foreign_ = foreignBlock(line);
+            if (changesFormula(line))
+                tellForeign(u"formulas");
+        }
+        if (foreign_ != nullptr && hasJoinedLines_)
+            tellForeign(foreign_);
+    }
+    void tellForeign(const char16_t* what) { // once for a paragraph
+        if (!std::exchange(isForeignTold_, true))
+            result_.report.add(LossSeverity::Approximated, LossCode::MarkupAsText, what);
     }
 
     bool isInSource(std::string_view text) const {
@@ -513,6 +547,8 @@ private:
     std::array<std::size_t, 4> open_{}; // spans, by markOf()
     MarkdownLook look_;
     bool isLinkEmpty_ = false;
+    const char16_t* foreign_ = nullptr; // what the paragraph begins of other programs
+    bool isLineStart_ = true, hasJoinedLines_ = false, isForeignTold_ = false;
     std::size_t columns_ = 0, cell_ = 0; // of the table, and of the row from 1
     std::size_t cellOfLast_ = 0;         // the last of the row that has text, which ends at the next one
     std::size_t lastInRow_ = 0;

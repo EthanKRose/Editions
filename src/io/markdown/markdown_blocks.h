@@ -59,6 +59,9 @@ public:
     void add(const Ref<Image>& image, const MarkdownLook& look);
     bool hasContent() const { return !text_.empty(); }
     void endParagraph(const MarkdownShape& shape);
+    // The same for a block of code. Two of one style that touch would become one at a save, so an empty
+    // paragraph comes between them.
+    void endCode(const MarkdownShape& shape);
 
     // Between these, paragraphs go into the cells.
     void startTable(std::size_t columns);
@@ -84,6 +87,7 @@ private:
     std::vector<Block> blocks_;
     std::size_t ids_ = 0, inlines_ = 0;
     bool endsWithTable_ = false;
+    StyleId lastCode_; // if the last block is one of code, and no item of a list
 
     std::u16string text_;
     std::vector<Run> runs_;

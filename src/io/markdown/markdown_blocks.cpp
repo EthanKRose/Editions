@@ -170,11 +170,21 @@ Paragraph MarkdownBlocks::paragraph(const MarkdownShape& shape) {
 }
 
 void MarkdownBlocks::append(Block block) {
+    lastCode_.clear();
     endsWithTable_ = std::holds_alternative<Ref<Table>>(block);
     blocks_.push_back(std::move(block));
 }
 
 void MarkdownBlocks::endParagraph(const MarkdownShape& shape) { append(share(paragraph(shape))); }
+
+void MarkdownBlocks::endCode(const MarkdownShape& shape) {
+    const bool isItem = shape.list != NumId{};
+    Block code = share(paragraph(shape));
+    if (!isItem && lastCode_ == shape.style)
+        endParagraph({});
+    append(std::move(code));
+    lastCode_ = isItem ? StyleId() : shape.style;
+}
 
 void MarkdownBlocks::startTable(std::size_t columns) {
     if (columns > limits_.document.tableColumns)

@@ -18,7 +18,7 @@ using Lost = std::vector<std::string>;
 
 template <class... Parts> Document plain(Parts... parts) {
     Document result = doc(std::move(parts)...);
-    const Document blank = readBy(MarkdownImporter(), "`with the style of code`").document;
+    const Document blank = readBy(MarkdownImporter(), "`with the styles`\n\n```\nof code\n```\n").document;
     result.styles = blank.styles;
     result.finalSection = blank.finalSection;
     return result;
@@ -79,7 +79,7 @@ TEST_CASE("markdown writer: other ways to write the same become the normal one")
 
 TEST_CASE("markdown writer: characters that would be markup are escaped") {
     CHECK(line(u"*a* _b_ `c` ~d~ [e](f) \\ <g> &amp; & AT&T") ==
-          "\\*a\\* \\_b\\_ \\`c\\` \\~d\\~ \\[e\\](f) \\\\ \\<g> \\&amp; & AT&T");
+          "\\*a\\* \\_b_ \\`c\\` \\~d\\~ \\[e\\](f) \\ \\<g> \\&amp; & AT&T");
     CHECK(line(u"# a") == "\\# a");
     CHECK(line(u"- a") == "\\- a");
     CHECK(line(u"+") == "\\+");
@@ -142,7 +142,7 @@ TEST_CASE("markdown writer: a picture has the address it was read from, or else 
     image.blob = Blob({std::byte{7}});
     image.altText = u"A cat [1]";
     const Document document = plain(p({r(u"see "), obj(image)}));
-    CHECK(write(document).file == "see A cat \\[1\\]\n");
+    CHECK(write(document).file == "see A cat [1]\n");
     CHECK(write(document).lost == Lost{"pictures"});
     ExportContext context;
     context.form.pictures = {{image.blob, "a%20b.png"}};
@@ -200,4 +200,47 @@ TEST_CASE("markdown writer: each kind of thing that is lost is told once") {
 TEST_CASE("markdown writer: the check finds another text") {
     MemorySource source(bytesOf("b"));
     CHECK_FALSE(verifyMarkdown(plain(p(u"a")), {}, source, {}).ok());
+}
+
+TEST_CASE("markdown writer: signs are not escaped where they cannot be markup") {
+    CHECK(line(u"a_b __c d__ e_") == "a_b \\_\\_c d__ e\\_");
+    CHECK(line(p({r(u"a_, b_ c", italic())})) == "_a\\_, b\\_ c_"); // would end it
+    CHECK(line(p({r(u"a_b", italic()), r(u" c")})) == "_a_b_ c");
+    CHECK(line(u"[a] [b [c]] [^1]") == "[a] [b [c]] [^1]");
+    CHECK(line(u"[a][b] [c](d) [e] (f) [g") == "[a][b] \\[c\\](d) [e] (f) \\[g");
+    CHECK(line(p({r(u"[a]"), r(u"(b)", bold())})) == "\\[a\\]**(b)**");
+    CHECK(line(u"[^1]: two words") == "[^1]: two words");
+    CHECK(line(u"[^1]: u") == "\\[^1\\]: u");
+    CHECK(line(u"[^1]: u \"title\"") == "\\[^1\\]: u \"title\"");
+    CHECK(line(u"\\alpha \\{ \\") == "\\alpha \\\\{ \\\\");
+}
+
+TEST_CASE("markdown writer: paragraphs of one style of code that follow one another are one block") {
+    const auto codeLine = [](std::u16string text, StyleId style = "HTMLPreformatted", Emu indent = 0) {
+        Paragraph result = p(std::move(text));
+        ParagraphProps props = only(&ParagraphProps::style, std::move(style));
+        if (indent > 0)
+            props.indentStart = indent;
+        result.props = ref(props);
+        return result;
+    };
+    const auto file = [](const Document& document) {
+        const std::string result = write(document).file;
+        MemorySource source(bytesOf(result));
+        CHECK(verifyMarkdown(document, {}, source, {}).ok());
+        CHECK(normal(result) == result);
+        return result;
+    };
+    CHECK(file(plain(codeLine(u"a"), codeLine(u""), codeLine(u"  b```"), codeLine(u""))) ==
+          "````\na\n\n  b```\n\n````\n");
+    CHECK(file(plain(codeLine(u"a"), p(u""), codeLine(u"b"))) == "```\na\n```\n\n```\nb\n```\n");
+    CHECK(file(plain(codeLine(u"a"), p(u"c"), codeLine(u"b"))) == "```\na\n```\n\nc\n\n```\nb\n```\n");
+    // A long one, line by line.
+    std::vector<Block> many;
+    for (std::uint64_t i = 1; i <= 20'000; ++i) {
+        Paragraph each = codeLine(u"some code");
+        each.id = {i};
+        many.push_back(block(std::move(each)));
+    }
+    CHECK(write(withBody(plain(), BlockList(many))).file.size() == 20'000 * 10 + 8);
 }
