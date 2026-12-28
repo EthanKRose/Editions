@@ -219,6 +219,7 @@ if(BUILD_TESTING)
         tests/property/start_document.cpp
         tests/unit/io/file_format_test.cpp
         tests/unit/io/loss_report_test.cpp
+        tests/unit/io/markdown_kept_test.cpp
         tests/unit/io/markdown_law_test.cpp
         tests/unit/io/markdown_reader_test.cpp
         tests/unit/io/markdown_writer_test.cpp

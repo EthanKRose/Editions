@@ -8,6 +8,7 @@
 #include "io/base/unicode.h"
 #include "io/markdown/markdown_importer.h"
 #include "io/markdown/markdown_inline.h"
+#include "io/markdown/markdown_kept.h"
 #include "io/markdown/markdown_names.h"
 
 #include <algorithm>
@@ -502,7 +503,13 @@ Result<LossReport> MarkdownExporter::write(const Document& document, const Expor
         MarkdownWriter writer(document, context, cancel);
         if (cancel.stop_requested())
             return cancelledError();
-        const std::string file = encodeText(toUtf16(writer.file()), context.form);
+        const TextForm& form = context.form;
+        std::string text = form.frontMatter + writer.file();
+        if (!form.definitions.empty())
+            text += (writer.file().empty() ? "" : "\n") + form.definitions;
+        if (form.frontMatter.empty() && frontMatterIn(text) > 0) // it begins with a line between paragraphs
+            text.replace(0, 3, "***");
+        const std::string file = encodeText(toUtf16(text), form);
         if (const auto done = sink.write(std::as_bytes(std::span(file))); !done)
             return done.error();
         return writer.takeReport();
@@ -521,7 +528,9 @@ Result<void> verifyMarkdown(const Document& document, const ExportContext& conte
         const MarkdownWriter written(read.value().document, {}, cancel);
         if (cancel.stop_requested())
             return cancelledError();
-        if (written.seen() != wanted.seen())
+        const TextForm& form = read.value().form;
+        if (written.seen() != wanted.seen() || form.frontMatter != context.form.frontMatter ||
+            form.definitions != context.form.definitions)
             return Error{
                 ErrorCode::InvalidArgument, "the written file does not have the text of the document", {}};
         return {};

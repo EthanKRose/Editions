@@ -47,6 +47,8 @@ std::string changed(std::string input, Random& random) {
                                                  "- ",
                                                  "|",
                                                  "](",
+                                                 "[a]: b\n",
+                                                 "---\n",
                                                  "\\"};
     for (std::size_t round = 0; round <= random() % 4; ++round) {
         const std::size_t at = below(random, input.size());

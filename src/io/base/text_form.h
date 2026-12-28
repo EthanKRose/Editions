@@ -28,6 +28,9 @@ struct TextForm {
     bool hasBom = false;
     LineEnding lineEnding = LineEnding::Lf;
     std::vector<NamedPicture> pictures = {};
+    // Of a Markdown file, with a newline at the end of each line: what the document does not show.
+    std::string frontMatter = {};
+    std::string definitions = {}; // of links, those that nothing uses
 };
 
 // Text with a newline at the end of each line, whatever the file has.

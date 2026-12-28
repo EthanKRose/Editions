@@ -5,6 +5,7 @@
 #include "io/base/text_form.h"
 #include "io/base/unicode.h"
 #include "io/markdown/markdown_blocks.h"
+#include "io/markdown/markdown_kept.h"
 #include "io/markdown/markdown_names.h"
 
 #include <md4c.h>
@@ -77,7 +78,7 @@ public:
     Reader(std::string_view source, const Document& blank, const PictureLoader& load, const Limits& limits,
            const CancelToken& cancel, ImportResult& result)
         : source_(source), load_(load), limits_(limits), cancel_(cancel), result_(result),
-          blocks_(blank, limits) {}
+          definitions_(source), blocks_(blank, limits) {}
 
     Document read() {
         MD_PARSER parser{};
@@ -102,6 +103,13 @@ public:
             std::rethrow_exception(thrown_);
         if (failed != 0) // it has no other reason
             throw std::bad_alloc();
+        bool isComplete = true;
+        result_.form.definitions = definitions_.unused(isComplete);
+        constexpr const char16_t* what = u"link definitions that nothing uses";
+        if (!result_.form.definitions.empty())
+            result_.report.add(LossSeverity::Preserved, LossCode::MarkupAsText, what);
+        if (!isComplete)
+            result_.report.add(LossSeverity::Lost, LossCode::MarkupAsText, what);
         return blocks_.finish();
     }
 
@@ -153,11 +161,12 @@ private:
             if (type == MD_BLOCK_HR)
                 blocks_.endParagraph({.isLine = true});
             else if (type == MD_BLOCK_TABLE)
-                blocks_.startTable(static_cast<MD_BLOCK_TABLE_DETAIL*>(detail)->col_count);
+                blocks_.startTable(columns_ = static_cast<MD_BLOCK_TABLE_DETAIL*>(detail)->col_count);
             break;
         case MD_BLOCK_TH:
         case MD_BLOCK_TD:
             isInCell_ = true;
+            ++cell_;
             break;
         case MD_BLOCK_CODE:
             endEmptyItem();
@@ -213,6 +222,7 @@ private:
         }
         case MD_BLOCK_TR:
             blocks_.endRow(hasHeaderCells_);
+            tellCellsBeyond();
             break;
         case MD_BLOCK_TABLE:
             blocks_.endTable();
@@ -287,12 +297,18 @@ private:
     // ---- Text ----
 
     void enterSpan(MD_SPANTYPE type, void* detail) {
-        if (type == MD_SPAN_IMG)
+        definitions_.sawAddress(type == MD_SPAN_IMG ? static_cast<MD_SPAN_IMG_DETAIL*>(detail)->src.text
+                                : type == MD_SPAN_A ? static_cast<MD_SPAN_A_DETAIL*>(detail)->href.text
+                                                    : nullptr);
+        if (type == MD_SPAN_IMG) {
             ++pictures_;
+            isLinkEmpty_ = false;
+        }
         if (pictures_ > 0)
             return;
         if (type == MD_SPAN_A) {
             const auto& link = *static_cast<MD_SPAN_A_DETAIL*>(detail);
+            isLinkEmpty_ = true;
             look_.link = linkTo(textOf(link.href), textOf(link.title));
         } else {
             ++open_[markOf(type)];
@@ -310,9 +326,11 @@ private:
         }
         if (pictures_ > 0)
             return;
-        if (type == MD_SPAN_A)
+        if (type == MD_SPAN_A) {
+            if (isLinkEmpty_)
+                result_.report.add(LossSeverity::Lost, LossCode::MarkupAsText, u"links without text");
             look_.link = nullptr;
-        else
+        } else
             --open_[markOf(type)];
         setMarks();
     }
@@ -336,6 +354,12 @@ private:
     }
 
     void text(MD_TEXTTYPE type, std::string_view text) {
+        definitions_.sawText(text.data());
+        isLinkEmpty_ = false;
+        if (isInCell_ && isInSource(text.data())) {
+            lastInRow_ = static_cast<std::size_t>(text.data() - source_.data()) + text.size();
+            cellOfLast_ = cell_;
+        }
         if (isInCode_) {
             addCode(text);
             return;
@@ -378,11 +402,31 @@ private:
             blocks_.add(toUtf16(made), look_);
     }
 
+    bool isInSource(const char* text) const {
+        const std::less<> isBefore;
+        return !isBefore(text, source_.data()) && isBefore(text, source_.data() + source_.size());
+    }
+
+    // md4c leaves out what a row has more than its table has columns. shortcut: not seen in a row whose other
+    // cells are all empty, find the row by its line if that matters.
+    void tellCellsBeyond() {
+        const std::size_t end = std::min(source_.find('\n', lastInRow_), source_.size());
+        for (std::size_t at = lastInRow_; cellOfLast_ > 0 && at < end; ++at)
+            if (source_[at] == '\\')
+                ++at;
+            else if (source_[at] == '|')
+                ++cellOfLast_;
+            else if (cellOfLast_ > columns_ && source_[at] != ' ' && source_[at] != '\t') {
+                result_.report.add(LossSeverity::Lost, LossCode::MarkupAsText,
+                                   u"cells beyond the columns of a table");
+                break;
+            }
+        cell_ = cellOfLast_ = 0;
+    }
+
     // md4c turns the tabs before a line into spaces. They mean something in some languages.
     void addCode(std::string_view text) {
-        const std::less<> isBefore;
-        const char* const end = source_.data() + source_.size();
-        if (isBefore(text.data(), source_.data()) || !isBefore(text.data(), end)) { // no part of the file
+        if (!isInSource(text.data())) {
             if (text == "\n") {
                 code_ += '\n';
                 indent_ = 0;
@@ -455,6 +499,7 @@ private:
     const Limits& limits_;
     const CancelToken& cancel_;
     ImportResult& result_;
+    LinkDefinitions definitions_;
     MarkdownBlocks blocks_;
     std::exception_ptr thrown_;
 
@@ -464,6 +509,10 @@ private:
 
     std::array<std::size_t, 4> open_{}; // spans, by markOf()
     MarkdownLook look_;
+    bool isLinkEmpty_ = false;
+    std::size_t columns_ = 0, cell_ = 0; // of the table, and of the row from 1
+    std::size_t cellOfLast_ = 0;         // the last of the row that has text, which ends at the next one
+    std::size_t lastInRow_ = 0;
     std::size_t pictures_ = 0; // one inside of the other
     std::string alt_;
     std::map<std::string, Ref<Image>> loaded_; // null: not given
@@ -493,6 +542,13 @@ Result<ImportResult> MarkdownImporter::read(ByteSource& source, const Limits& li
                 return decoded.error();
             result.form = std::move(decoded.value().form);
             text = toUtf8(decoded.value().text);
+        }
+        if (const std::size_t front = frontMatterIn(text); front > 0) {
+            result.form.frontMatter = text.substr(0, front);
+            text.erase(0, front);
+            if (!result.form.frontMatter.ends_with('\n'))
+                result.form.frontMatter += '\n';
+            result.report.add(LossSeverity::Preserved, LossCode::MarkupAsText, u"front matter");
         }
         std::ranges::replace(text, '\f', ' ');
         result.document = Reader(text, blank_, load_, limits, cancel, result).read();
