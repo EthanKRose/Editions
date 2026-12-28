@@ -1,4 +1,6 @@
+#include "io/rtf/rtf_exporter.h"
 #include "support/rtf.h"
+#include "support/text_files.h"
 
 #include <chrono>
 #include <string>
@@ -129,4 +131,26 @@ TEST_CASE("rtf limits: tables of lists inside of one another") {
           R"({\rtf1{\*\listoverridetable{\listoverride{\lfolevel{\listlevel{\listoverride}}}}}a})",
           R"({\rtf1{\*\listtable{\list{\listlevel{\*\listoverridetable}}}}a})"})
         CHECK(shown(readRtf(file).document) == "a\n");
+}
+
+TEST_CASE("rtf limits: tables wider than any page do not change with each save") {
+    std::string row = R"({\rtf1\trowd\trleft-100)";
+    for (const char* edge : {"1000", "31000", "126000", "126710", "126720", "126720", "999999"})
+        row += std::string(R"(\cellx)") + edge;
+    const std::string once =
+        writtenBy(RtfExporter(),
+                  readRtf(row + R"(\intbl a\cell\cell\cell\cell\cell\cell\cell\row})").document)
+            .file;
+    CHECK(once.find("\\cellx126000\n") != std::string::npos);
+    CHECK(writtenBy(RtfExporter(), readRtf(once).document).file == once);
+    Table table = test::table(test::row(test::cell(p(u"a")), test::cell(p(u"b"))));
+    table.grid = {fromPoints(1e6), fromPoints(3e6)};
+    const ImportResult read = readRtf(writtenBy(RtfExporter(), doc(table, p(u""))).file);
+    CHECK(tableAt(read.document, 0)->grid == std::vector<Emu>{fromTwips(23760), fromTwips(71280)});
+}
+
+TEST_CASE("rtf limits: styles inside of the fonts") {
+    const std::string once =
+        writtenBy(RtfExporter(), readRtf(R"({\rtf1{\fonttbl{\stylesheet{\s1 b;}}}a})").document).file;
+    CHECK(writtenBy(RtfExporter(), readRtf(once).document).file == once);
 }

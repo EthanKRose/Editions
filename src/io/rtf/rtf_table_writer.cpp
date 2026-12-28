@@ -10,8 +10,11 @@ namespace de {
 
 namespace {
 
-constexpr int narrowest = 15; // of a column, which the reader still tells from the next one
-constexpr Emu widest = 22 * 72 * emuPerPoint;
+constexpr int narrowest = 15;                 // of a column, which the reader still tells from the next one
+constexpr Emu widest = 22 * 72 * emuPerPoint; // of a cell, or a page
+// The reader takes an edge up to four pages away, and makes columns that begin there narrow. Such a table
+// stays as it is, and a wider one becomes as wide as three pages.
+constexpr Emu widestTable = 6 * widest;
 
 int twipsOf(Emu length) {
     return static_cast<int>((std::clamp(length, -widest, widest) + (length < 0 ? -1 : 1) * emuPerTwip / 2) /
@@ -39,13 +42,14 @@ RtfTableWriter::RtfTableWriter(const Table& table, ShownDocument& shown, RtfLook
             columns = std::max(columns, placesOf(*each).back().end());
     std::vector<Emu> widths = ColumnWidths(table.grid).all();
     widths.resize(static_cast<std::size_t>(columns), fromPoints(72)); // no more than the model allows
-    if (const Emu total = ColumnWidths(widths).total(); total > widest)
-        widths = scaledTo(widths, widest);
+    if (const Emu total = ColumnWidths(widths).total(); total > widestTable)
+        widths = scaledTo(widths, 3 * widest);
     edges_.push_back(0);
     Emu sum = 0;
     for (const Emu each : widths) {
         sum += each;
-        edges_.push_back(std::max(twipsOf(sum), edges_.back() + narrowest));
+        edges_.push_back(
+            std::max(static_cast<int>((sum + emuPerTwip / 2) / emuPerTwip), edges_.back() + narrowest));
     }
     indent_ = twipsOf(look_.indent.value_or(0));
     if (table.props->style)

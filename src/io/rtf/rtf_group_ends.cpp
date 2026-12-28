@@ -57,7 +57,7 @@ std::u16string familyOf(std::u16string name) {
 
 void RtfReading::finishFont() {
     RtfFont& font = definitions.fonts[fontNow];
-    std::u16string name = legalText(trimmed(collected));
+    std::u16string name = legalText(trimmed(collected.substr(0, collected.find(u';'))));
     collected.clear();
     if (name.empty())
         return;
