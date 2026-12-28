@@ -73,6 +73,8 @@ NumberingLevel RtfDefinitions::levelOf(const RtfLevel& said, std::uint32_t index
         result.paragraphStyle = style->second.id;
     result.paragraph = share(paragraphOf(said.paragraph, false, {}));
     result.run = share(runOf(said.look, false));
+    budget_.spend(sizeof(result) + result.text.size() * 2 + bytesOf(*result.paragraph) +
+                  bytesOf(*result.run));
     return result;
 }
 
@@ -82,8 +84,7 @@ void RtfDefinitions::buildNumbering() {
     for (const RtfList& each : lists) {
         AbstractNumbering made;
         made.id = {++lastDefinition_};
-        budget_.spend(sizeof(made) + each.levels.size() * (sizeof(NumberingLevel) + sizeof(ParagraphProps) +
-                                                           sizeof(RunProps)));
+        budget_.spend(sizeof(made));
         for (const RtfLevel& level : each.levels)
             made.levels.push_back(levelOf(level, static_cast<std::uint32_t>(made.levels.size())));
         places.try_emplace(each.id, definitions.size());
@@ -98,8 +99,7 @@ void RtfDefinitions::buildNumbering() {
         const AbstractNumbering& definition = numbering_.abstracts[firstDefinition + place->second];
         NumberingInstance made{{++lastList_}, definition.id, {}};
         budget_.spend(sizeof(made) + levelCount * sizeof(Ref<ParagraphProps>) +
-                      each.levels.size() *
-                          (sizeof(LevelOverride) + sizeof(ParagraphProps) + sizeof(RunProps)));
+                      each.levels.size() * sizeof(LevelOverride));
         std::vector<Ref<ParagraphProps>>& levels = levels_[made.id.value];
         for (const NumberingLevel& level : definition.levels)
             levels.push_back(level.paragraph);
@@ -124,8 +124,6 @@ void RtfDefinitions::buildNumbering() {
 }
 
 NumId RtfDefinitions::addOldList(const RtfOldList& list) {
-    budget_.spend(sizeof(AbstractNumbering) + sizeof(NumberingInstance) + sizeof(NumberingLevel) +
-                  sizeof(RunProps));
     NumberingLevel level;
     level.format = list.isBulleted ? NumberFormat::Bullet : list.format;
     level.text = legalText(list.before + (list.isBulleted ? u"" : u"%1") + list.after);
@@ -136,6 +134,10 @@ NumId RtfDefinitions::addOldList(const RtfOldList& list) {
         look.said.set(LookField::Font);
         level.run = share(runOf(look, false));
     }
+    // The numbering is copied for the document.
+    budget_.spend(
+        2 * (sizeof(AbstractNumbering) + sizeof(NumberingInstance) + sizeof(level) + level.text.size() * 2) +
+        bytesOf(*level.run));
     AbstractNumbering made;
     made.id = {++lastDefinition_};
     made.levels.push_back(std::move(level));
@@ -164,7 +166,7 @@ void RtfDefinitions::nameStyles() {
     for (RtfStyle& each : styles) {
         if (known_.contains({each.isCharacter, each.number}))
             continue;
-        budget_.spend(sizeof(Style) + sizeof(Known) + 2 * (sizeof(RunProps) + sizeof(ParagraphProps)));
+        budget_.spend(sizeof(Style) + sizeof(Known));
         const auto same = names.find({each.isCharacter, foldedName(each.name)});
         Known known;
         if (!each.isCharacter && each.number == 0)
@@ -278,6 +280,10 @@ Style RtfDefinitions::styleFor(const RtfStyle& said) const {
 }
 
 void RtfDefinitions::put(Style style) {
+    std::size_t names = style.name.size() * 2;
+    for (const std::optional<StyleId>* const each : {&style.basedOn, &style.next, &style.link})
+        names += *each ? (*each)->size() : 0;
+    budget_.spend(names + 4 * style.id.size() + bytesOf(*style.paragraph) + bytesOf(*style.run));
     const auto [place, isNew] = places_.try_emplace(style.id, sheet_.styles.size());
     if (isNew)
         sheet_.styles.push_back(share(std::move(style)));
@@ -294,6 +300,7 @@ void RtfDefinitions::buildCharacterStyle(const RtfStyle& said, std::map<int, Run
         all = base->second;
     keepDifferent(own, all);
     overlay(all, own);
+    budget_.spend(bytesOf(all));
     done.emplace(said.number, std::move(all));
     Style style = styleFor(said);
     style.run = share(std::move(own));
@@ -307,6 +314,7 @@ void RtfDefinitions::buildParagraphStyle(const RtfStyle& said, std::map<int, Run
         named.style = known.id;
         const auto around = share(std::move(named));
         known.effective = resolver_.paragraph(document_, around);
+        budget_.spend(bytesOf(*known.effective) + 2 * bytesOf(*rootRun_));
         done.emplace(said.number, *resolver_.run(document_, around, emptyOf<RunProps>()));
         return;
     }
@@ -316,6 +324,7 @@ void RtfDefinitions::buildParagraphStyle(const RtfStyle& said, std::map<int, Run
     RunProps allRun = hasBase ? done.at(base->first.second) : *rootRun_;
     keepDifferent(run, allRun);
     overlay(allRun, run);
+    budget_.spend(bytesOf(allRun));
     done.emplace(said.number, std::move(allRun));
 
     ParagraphProps all = hasBase ? *base->second.effective : *rootParagraph_;
@@ -323,6 +332,7 @@ void RtfDefinitions::buildParagraphStyle(const RtfStyle& said, std::map<int, Run
     if (own.numbering)
         overlayLevel(all, *own.numbering, own.numberingLevel.value_or(0));
     overlay(all, own);
+    budget_.spend(bytesOf(all));
     known.effective = share(std::move(all));
 
     Style style = styleFor(said);

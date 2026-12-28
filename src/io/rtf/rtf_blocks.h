@@ -29,6 +29,8 @@ public:
     // The number or bullet as text, which counts only if the paragraph is in no list.
     void setLabel(std::u16string text, const RtfLook& look);
     bool hasContent() const { return !text_.empty(); }
+    // Whether there was anything to see: more than blanks and ends of paragraphs and cells.
+    bool hasAnything() const { return hasAnything_; }
 
     // `mark` is the look of its end.
     void endParagraph(const RtfParagraph& said, const RtfLook& mark, NumId oldList, bool isInTable);
@@ -51,14 +53,14 @@ private:
         std::vector<Block> blocks;
     };
     struct RawRow {
-        RtfRowFormat format; // without cells
+        RtfRowLook format;
         std::vector<RawCell> cells;
     };
     void addRun(const RtfLook& look, std::size_t link);
     void countInline();
     void putLabelIn();
-    TableProps tableProps(const RtfRowFormat& format) const;
-    CellProps cellProps(const RtfCellFormat& format, const RtfRowFormat& row, const TableProps& table) const;
+    TableProps tableProps(const RtfRowLook& format) const;
+    CellProps cellProps(const RtfCellFormat& format, const RtfRowLook& row, const TableProps& table) const;
     Ref<Row> rowOf(RawRow& raw, const std::vector<int>& edges, const TableProps& table);
 
     RtfDefinitions& definitions_;
@@ -75,6 +77,7 @@ private:
     std::vector<RawRun> runs_;
     std::vector<InlineObject> objects_;
     std::vector<std::size_t> objectPlaces_;
+    bool hasAnything_ = false;
     std::u16string label_;
     RtfLook labelLook_;
 

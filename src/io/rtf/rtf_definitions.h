@@ -65,6 +65,10 @@ struct RtfOldList {
     friend auto operator<=>(const RtfOldList&, const RtfOldList&) = default;
 };
 
+// With what it owns.
+std::size_t bytesOf(const RunProps& props);
+std::size_t bytesOf(const ParagraphProps& props);
+
 // The tables at the start of a file, and what the numbers in the text mean by them. An RTF file says all
 // formatting of each text, and the model only what is another one than its style has.
 class RtfDefinitions {

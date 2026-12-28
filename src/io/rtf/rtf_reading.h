@@ -135,6 +135,7 @@ private:
     void addByte(unsigned char byte, std::u16string& into);
     void addBytes(std::string_view bytes);
     void endBytes(); // a character of two bytes that has only one
+    int textFont() const;
     int codePageNow() const;
     void finishFont();
     void finishStyle(State& closed);

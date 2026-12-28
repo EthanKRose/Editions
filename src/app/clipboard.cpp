@@ -122,10 +122,10 @@ std::optional<Slice> rtfFrom(const QMimeData& data, const Document& target) {
         std::ranges::find_if(rtfFormats(), [&](const QString& each) { return data.hasFormat(each); });
     const QByteArray bytes = data.data(*format);
     MemorySource source(std::as_bytes(std::span(bytes.constData(), static_cast<std::size_t>(bytes.size()))));
-    Result<Slice> result = readRtfSlice(source, target, {});
-    if (!result || result.value().isEmpty())
+    Result<RtfPiece> result = readRtfSlice(source, target, {});
+    if (!result || result.value().slice.isEmpty())
         return {};
-    return std::move(result).value();
+    return std::move(result).value().slice;
 }
 
 bool copyToClipboard(Slice slice) {

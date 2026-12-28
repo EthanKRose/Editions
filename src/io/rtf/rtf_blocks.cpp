@@ -79,6 +79,7 @@ void RtfBlocks::add(std::u16string_view text, const RtfLook& look, std::size_t l
     }
     if (text.empty())
         return;
+    hasAnything_ = hasAnything_ || text.find_first_not_of(u" \t\n\u00A0") != std::u16string_view::npos;
     const std::size_t start = text_.size();
     text_ += text;
     std::replace(text_.begin() + static_cast<std::ptrdiff_t>(start), text_.end(), objectCharacter, u'\uFFFD');
@@ -87,6 +88,7 @@ void RtfBlocks::add(std::u16string_view text, const RtfLook& look, std::size_t l
 
 void RtfBlocks::add(InlineObject object, const RtfLook& look, std::size_t link) {
     countInline();
+    hasAnything_ = true;
     objectPlaces_.push_back(text_.size());
     objects_.push_back(std::move(object));
     text_ += objectCharacter;
@@ -157,8 +159,7 @@ void RtfBlocks::endRow(const RtfRowFormat& format) {
     budget_.spend(bytes);
     tableBytes_ += bytes;
     RawRow row;
-    row.format = format;
-    row.format.cells = {};
+    row.format = static_cast<const RtfRowLook&>(format); // not the cells, which may be a thousand
     int edge = format.left;
     for (std::size_t i = 0; i < cells_.size(); ++i) {
         RawCell cell;
@@ -183,7 +184,7 @@ void RtfBlocks::endRow(const RtfRowFormat& format) {
     rows_.push_back(std::move(row));
 }
 
-TableProps RtfBlocks::tableProps(const RtfRowFormat& format) const {
+TableProps RtfBlocks::tableProps(const RtfRowLook& format) const {
     TableProps result;
     const auto margin = [&](std::size_t side, int otherwise) {
         return fromTwips(format.margins[side] >= 0 ? format.margins[side] : otherwise);
@@ -215,7 +216,7 @@ TableProps RtfBlocks::tableProps(const RtfRowFormat& format) const {
     return result;
 }
 
-CellProps RtfBlocks::cellProps(const RtfCellFormat& format, const RtfRowFormat& row,
+CellProps RtfBlocks::cellProps(const RtfCellFormat& format, const RtfRowLook& row,
                                const TableProps& table) const {
     CellProps result;
     const bool isRightToLeft = row.isRightToLeft;

@@ -5,6 +5,7 @@
 #include "core/model/properties.h"
 #include "io/base/limits.h"
 
+#include <algorithm>
 #include <array>
 #include <compare>
 #include <cstddef>
@@ -12,6 +13,7 @@
 #include <exception>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -115,6 +117,25 @@ struct RtfLook {
     friend auto operator<=>(const RtfLook&, const RtfLook&) = default;
 };
 
+// Shared, and compared by what is in it.
+struct RtfTabs {
+    Ref<std::vector<TabStop>> stops = emptyOf<std::vector<TabStop>>();
+
+    friend bool operator==(const RtfTabs& a, const RtfTabs& b) {
+        return a.stops == b.stops || *a.stops == *b.stops;
+    }
+    friend std::strong_ordering operator<=>(const RtfTabs& a, const RtfTabs& b) {
+        if (a.stops == b.stops)
+            return std::strong_ordering::equal;
+        return std::lexicographical_compare_three_way(
+            a.stops->begin(), a.stops->end(), b.stops->begin(), b.stops->end(),
+            [](const TabStop& one, const TabStop& other) {
+                return std::tie(one.position, one.kind, one.leader) <=>
+                       std::tie(other.position, other.kind, other.leader);
+            });
+    }
+};
+
 struct RtfParagraph {
     enum class Field : std::uint32_t {
         KeepWithNext = 1U << 0U,
@@ -154,7 +175,7 @@ struct RtfParagraph {
     int list = 0, level = 0, outline = 9;
     std::array<RtfBorder, 5> borders{};
     RtfShade shade;
-    Ref<std::vector<TabStop>> tabs = emptyOf<std::vector<TabStop>>();
+    RtfTabs tabs;
     std::size_t oldList = 0; // of \pn: its number from 1, or none
     bool isInTable = false;
 
@@ -172,9 +193,7 @@ struct RtfCellFormat {
     bool startsRows = false, continuesRows = false, continuesColumns = false, noWrap = false;
 };
 
-struct RtfRowFormat {
-    std::vector<RtfCellFormat> cells;
-    RtfCellFormat next; // the one that \cellx ends
+struct RtfRowLook {
     int left = 0, gap = 0, height = 0;
     int widthKind = 0, width = 0;
     std::array<int, 4> margins{-1, -1, -1, -1};
@@ -182,6 +201,10 @@ struct RtfRowFormat {
     std::array<bool, 6> hasBorder{};
     Alignment alignment = Alignment::Start;
     bool isHeader = false, isKept = false, fitsContent = false, isRightToLeft = false;
+};
+struct RtfRowFormat : RtfRowLook {
+    std::vector<RtfCellFormat> cells;
+    RtfCellFormat next; // the one that \cellx ends
 };
 
 } // namespace de

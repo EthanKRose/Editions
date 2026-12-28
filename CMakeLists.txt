@@ -247,6 +247,14 @@ if(BUILD_TESTING)
     de_set_warnings(de_io_tests)
     catch_discover_tests(de_io_tests TEST_PREFIX "io: " EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
 
+    # It has its own operator new.
+    add_executable(rtf_memory_test tests/unit/io/rtf_memory_test.cpp)
+    target_include_directories(rtf_memory_test PRIVATE tests)
+    target_compile_definitions(rtf_memory_test PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
+    target_link_libraries(rtf_memory_test PRIVATE de_io_rtf Catch2::Catch2WithMain)
+    de_set_warnings(rtf_memory_test)
+    catch_discover_tests(rtf_memory_test TEST_PREFIX "io: " PROPERTIES TIMEOUT 120)
+
     # With a QGuiApplication and the bundled fonts, as the tests of the painter.
     add_executable(de_io_pdf_tests tests/unit/io/pdf_exporter_test.cpp tests/platform/main.cpp tests/support/golden.cpp)
     target_include_directories(de_io_pdf_tests PRIVATE tests)

@@ -65,6 +65,8 @@ public:
 private:
     std::string page() {
         SectionProps section = *shown_.document().finalSection;
+        tellKept(section.unknown);
+        tellKept(shown_.document().settings->unknown);
         std::size_t count = 1;
         for (const Block& each : shown_.body())
             if (const auto* const paragraph = std::get_if<Ref<Paragraph>>(&each);
@@ -86,6 +88,18 @@ private:
         if (section.landscape.value_or(false))
             result += "\\landscape";
         return result + rtfTwips("deftab", shown_.document().settings->defaultTabStop) + "\n";
+    }
+
+    // What is only kept, but for what Word writes to nearly all files and what does not show.
+    void tellKept(const UnknownProps& unknown) {
+        for (const OpaqueXml& each : unknown.elements) {
+            const std::string_view tag = std::string_view(each.xml).substr(0, each.xml.find_first_of(" />"));
+            if (!tag.ends_with(":docGrid") && !tag.ends_with(":cnfStyle") && !tag.ends_with(":divId") &&
+                !tag.ends_with(":paperSrc") && !tag.ends_with(":printerSettings")) {
+                shown_.lose(u"formatting that Editions keeps but does not know");
+                return;
+            }
+        }
     }
 
     // ---- Blocks
@@ -112,6 +126,9 @@ private:
     }
 
     void add(const Paragraph& paragraph, const TablePlace& place) {
+        tellKept(paragraph.props->unknown);
+        if (paragraph.mark.sectionBreak)
+            tellKept(paragraph.mark.sectionBreak->unknown);
         const Ref<ParagraphProps> look = startParagraph(paragraph.props, place);
         addLabel(paragraph, *look, place);
         const std::size_t before = out_.size();
@@ -187,8 +204,7 @@ private:
     // -------------------------------------------------------------------------------
 
     std::string characters(const Ref<RunProps>& direct, const RunProps& look) {
-        if (!direct->unknown.elements.empty())
-            shown_.lose(u"formatting that Editions keeps but does not know");
+        tellKept(direct->unknown);
         RunProps props = withoutUsual(look);
         if (purpose_ == Purpose::Clipboard)
             props.hidden.reset(); // of the end of a paragraph
@@ -307,6 +323,12 @@ private:
     // ----------------------------------------------------------------------------------------------
 
     void add(const Table& table, const TablePlace& place) {
+        tellKept(table.props->unknown);
+        for (const Ref<Row>& row : table.rows) {
+            tellKept(row->props->unknown);
+            for (const Ref<Cell>& cell : row->cells)
+                tellKept(cell->props->unknown);
+        }
         if (place.table) {
             shown_.lose(u"tables in tables, which become lines");
             addLines(table, place);
@@ -362,6 +384,7 @@ private:
                     out_ += "\\line ";
                     seen_ += u'\n';
                 }
+                tellKept((*paragraph)->props->unknown);
                 addPieces(**paragraph, place);
             } else if (const auto* const field = std::get_if<Ref<FieldBlock>>(&block)) {
                 addInLine((*field)->children, place, isFirst);

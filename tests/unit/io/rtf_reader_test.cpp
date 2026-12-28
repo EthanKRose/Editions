@@ -345,7 +345,7 @@ TEST_CASE("rtf reader: a piece for a document to paste into") {
         MemorySource source(bytesOf(file));
         auto result = readRtfSlice(source, defaultDocument(PageSize::A4), {});
         REQUIRE(result.ok());
-        return std::move(result).value();
+        return std::move(result).value().slice;
     };
     const Slice open = slice(R"(\pard\plain\fs24 one\par\s1\b\fs40 two)");
     CHECK((open.openEnd && !open.isAllText));
@@ -369,4 +369,56 @@ TEST_CASE("rtf reader: a font of signs changes text, but no names and colors") {
     CHECK(shown(read) == "\uF061b\n");
     CHECK(paragraphAt(read, 0)->props->style == "Mine");
     CHECK(lookAt(read, 0, 1).color == Color{false, 0x010203});
+}
+
+TEST_CASE("rtf reader: the font of the script has the code page") {
+    const std::string fonts =
+        R"({\fonttbl{\f0 Arial;}{\f13\fcharset128 MS Mincho;}{\f14\fcharset204 Arial;}})";
+    const auto read = [&fonts](const std::string& content) {
+        return readRtf("{\\rtf1\\ansi\\deff0" + fonts + content + "}");
+    };
+    const auto isTold = [](const ImportResult& result) {
+        return std::ranges::any_of(result.report.items, [](const LossItem& each) {
+            return each.code == LossCode::Encoding && each.severity == LossSeverity::Lost;
+        });
+    };
+    for (const char* words : {R"(\loch\af0\hich\af0\dbch\f13 )", R"(\loch\f0\hich\af0\dbch\af13 )"}) {
+        const ImportResult result = read(words + std::string(R"(\'93\'fa\'96\'7b)"));
+        CHECK(shown(result.document) == "\uFFFD\uFFFD\n");
+        CHECK(isTold(result));
+    }
+    CHECK(shown(read(R"(\dbch\af13\hich\af14\loch\af0 \'e9\hich \'e9\loch a)").document) ==
+          "\u00E9\u0439a\n");
+    CHECK(shown(read(R"(\dbch\af13\loch\f0 \'e9)").document) == "\u00E9\n");
+    // Half of the width, which has one byte.
+    const ImportResult half = read(R"(\f13 \'b1\'b2a)");
+    CHECK(shown(half.document) == "\uFF71\uFF72a\n");
+    CHECK_FALSE(isTold(half));
+    CHECK(isTold(read(R"(\f13 \'fd)")));
+}
+
+TEST_CASE("rtf reader: text that is there for old programs and in Unicode") {
+    CHECK(shown(readRtf(rtf(R"(a{\upr{caf?}{\*\ud{caf\u233 ?}}}b)")).document) == "acaf\u00E9b\n");
+    CHECK(shown(readRtf(rtf(R"(a{\upr}b{\upr c}{\upr{d}}e)")).document) == "abce\n");
+}
+
+TEST_CASE("rtf reader: paragraphs with the same tab stops share their formatting") {
+    const Document read = readRtf(rtf(R"(\pard\tx560\tx1120 a\par\pard\tx560\tx1120 b\par)")).document;
+    CHECK(paragraphAt(read, 0)->props == paragraphAt(read, 1)->props);
+}
+
+TEST_CASE("rtf reader: a piece without content, and what a piece has lost") {
+    const auto piece = [](const std::string& content) {
+        MemorySource source(bytesOf(content));
+        auto result = readRtfSlice(source, defaultDocument(PageSize::A4), {});
+        REQUIRE(result.ok());
+        return std::move(result).value();
+    };
+    for (const char* empty :
+         {R"(\pard{\pict\wmetafile8 010009000003}\par)", R"( \par)", R"(\trowd\cellx900\intbl\cell\row)"})
+        CHECK(piece(rtf(empty)).slice.isEmpty());
+    CHECK_FALSE(piece(rtf(R"(\page)")).slice.isEmpty());
+    const RtfPiece some = piece(rtf(R"(a{\footnote b}{\footnote c}{\header d}\par)"));
+    CHECK(told(some.report) == std::vector<std::string>{"notes", "headers and footers"});
+    CHECK(piece("{\\rtf1 a").report.items.size() == 1); // the end is missing
 }

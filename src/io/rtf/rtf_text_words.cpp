@@ -163,7 +163,7 @@ void addTab(R& r, N n) {
     constexpr std::size_t mostTabs = 100; // Word takes 64
     TabStop stop = std::exchange(r.tab, {});
     stop.position = fromTwips(r.inRange(n.value_or(0), -mostTwips, mostTwips));
-    const std::vector<TabStop>& old = *r.paragraph().tabs;
+    const std::vector<TabStop>& old = *r.paragraph().tabs.stops;
     r.paragraph().said.set(ParagraphField::Tabs);
     const auto place = std::ranges::lower_bound(old, stop.position, {}, &TabStop::position);
     const bool isThere = place != old.end() && place->position == stop.position;
@@ -172,7 +172,7 @@ void addTab(R& r, N n) {
     std::vector<TabStop> tabs(old.begin(), place);
     tabs.push_back(stop);
     tabs.insert(tabs.end(), place + (isThere ? 1 : 0), old.end());
-    r.paragraph().tabs = std::make_shared<const std::vector<TabStop>>(std::move(tabs));
+    r.paragraph().tabs.stops = std::make_shared<const std::vector<TabStop>>(std::move(tabs));
 }
 void addBarTab(R& r, N n) {
     r.tab.kind = TabKind::Bar;

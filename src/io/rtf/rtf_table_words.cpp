@@ -40,10 +40,10 @@ void nestedCell(R& r, N /*n*/) {
     r.tell(LossSeverity::Approximated, LossCode::NotInFormat, u"tables in tables, which become lines");
     r.addText(u"\t");
 }
-template <int RtfRowFormat::* value, int least, int most> void rowNumber(R& r, N n) {
+template <int RtfRowLook::* value, int least, int most> void rowNumber(R& r, N n) {
     r.row.*value = r.inRange(n.value_or(0), least, most);
 }
-template <bool RtfRowFormat::* value> void rowFlag(R& r, N n) { r.row.*value = n.value_or(1) != 0; }
+template <bool RtfRowLook::* value> void rowFlag(R& r, N n) { r.row.*value = n.value_or(1) != 0; }
 template <Alignment value> void alignRow(R& r, N /*n*/) { r.row.alignment = value; }
 template <std::size_t side> void rowMargin(R& r, N n) {
     r.row.margins[side] = r.inRange(n.value_or(0), 0, mostTwips);
@@ -75,15 +75,15 @@ void addTableWords(RtfWords& words) {
              if (n.value_or(1) <= 0)
                  r.paragraph().isInTable = false;
          }},
-        {"trleft", rowNumber<&RtfRowFormat::left, -mostTwips, mostTwips>},
-        {"trgaph", rowNumber<&RtfRowFormat::gap, 0, mostTwips>},
-        {"trrh", rowNumber<&RtfRowFormat::height, -mostTwips, mostTwips>},
-        {"trftsWidth", rowNumber<&RtfRowFormat::widthKind, 0, 3>},
-        {"trwWidth", rowNumber<&RtfRowFormat::width, 0, mostTwips>},
-        {"trhdr", rowFlag<&RtfRowFormat::isHeader>},
-        {"trkeep", rowFlag<&RtfRowFormat::isKept>},
-        {"trautofit", rowFlag<&RtfRowFormat::fitsContent>},
-        {"rtlrow", rowFlag<&RtfRowFormat::isRightToLeft>},
+        {"trleft", rowNumber<&RtfRowLook::left, -mostTwips, mostTwips>},
+        {"trgaph", rowNumber<&RtfRowLook::gap, 0, mostTwips>},
+        {"trrh", rowNumber<&RtfRowLook::height, -mostTwips, mostTwips>},
+        {"trftsWidth", rowNumber<&RtfRowLook::widthKind, 0, 3>},
+        {"trwWidth", rowNumber<&RtfRowLook::width, 0, mostTwips>},
+        {"trhdr", rowFlag<&RtfRowLook::isHeader>},
+        {"trkeep", rowFlag<&RtfRowLook::isKept>},
+        {"trautofit", rowFlag<&RtfRowLook::fitsContent>},
+        {"rtlrow", rowFlag<&RtfRowLook::isRightToLeft>},
         {"trql", alignRow<Alignment::Start>},
         {"trqc", alignRow<Alignment::Center>},
         {"trqr", alignRow<Alignment::End>},

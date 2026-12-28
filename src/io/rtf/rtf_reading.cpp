@@ -200,9 +200,18 @@ void RtfReading::skipGroup() {
 
 // ---- Text ------------------------------------------------------------------------------------------------
 
+// The one for characters of the script that \loch, \hich or \dbch has said.
+int RtfReading::textFont() const {
+    const RtfLook& now = states.back().look;
+    if (states.back().script == Script::East && now.said.has(RtfLook::Field::EastFont))
+        return now.eastFont;
+    if (states.back().script == Script::High && now.said.has(RtfLook::Field::HighFont))
+        return now.highFont;
+    return now.font;
+}
+
 int RtfReading::codePageNow() const {
-    const bool isInFonts = isIn(Place::Fonts);
-    const auto font = definitions.fonts.find(isInFonts ? fontNow : states.back().look.font);
+    const auto font = definitions.fonts.find(isIn(Place::Fonts) ? fontNow : textFont());
     if (font == definitions.fonts.end())
         return codePage;
     const int ofCharset = codePageOfCharset(font->second.charset.value_or(1));
@@ -233,7 +242,10 @@ void RtfReading::addByte(unsigned char byte, std::u16string& into) {
     }
     if (kind == CodePageKind::Unknown)
         tell(LossSeverity::Lost, LossCode::Encoding, u"code page " + toUtf16(std::to_string(page)));
-    into += characterOf(kind == CodePageKind::Unknown ? 1252 : page, byte);
+    const char16_t character = characterOf(kind == CodePageKind::Unknown ? 1252 : page, byte);
+    if (kind == CodePageKind::TwoBytes && character == u'\uFFFD')
+        tell(LossSeverity::Lost, LossCode::Encoding, u"code page " + toUtf16(std::to_string(page)));
+    into += character;
 }
 
 void RtfReading::endBytes() {

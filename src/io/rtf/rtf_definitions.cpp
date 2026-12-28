@@ -47,6 +47,19 @@ std::vector<TabStop> tabDifference(const std::vector<TabStop>& wanted, const std
 
 } // namespace
 
+std::size_t bytesOf(const RunProps& props) {
+    std::size_t result = sizeof(props);
+    for (const auto* const font :
+         {&props.fontAscii, &props.fontHighAnsi, &props.fontEastAsia, &props.fontComplex})
+        result += *font ? (*font)->size() * 2 : 0;
+    return result + (props.style ? props.style->size() : 0);
+}
+
+std::size_t bytesOf(const ParagraphProps& props) {
+    return sizeof(props) + (props.tabs ? props.tabs->size() * sizeof(TabStop) : 0) +
+           (props.style ? props.style->size() : 0);
+}
+
 RtfDefinitions::RtfDefinitions(const Document& blank, bool keepsStyles, RtfBudget& budget)
     : keepsStyles_(keepsStyles), budget_(budget), sheet_(*blank.styles) {
     document_.styles = blank.styles;
@@ -227,7 +240,7 @@ ParagraphProps RtfDefinitions::paragraphOf(const RtfParagraph& said, bool all, N
         result.lineSpacing = spacing;
     }
     if (has(ParagraphField::Tabs))
-        result.tabs = *said.tabs;
+        result.tabs = *said.tabs.stops;
     if (has(ParagraphField::List)) {
         const auto list = lists_.find(said.list);
         result.numbering = list == lists_.end() ? NumId{} : list->second;
@@ -296,12 +309,12 @@ Ref<ParagraphProps> RtfDefinitions::paragraph(const RtfParagraph& said, NumId ol
     const auto found = paragraphs_.find(key);
     if (found != paragraphs_.end())
         return found->second;
-    budget_.spend(sizeof(key) + sizeof(ParagraphProps));
     const auto style = said.style == 0 ? known_.end() : known_.find({false, said.style});
     ParagraphProps result = differenceOf(paragraphOf(said, !areStylesInherited, oldList),
                                          style == known_.end() ? *normal_ : *style->second.effective);
     if (style != known_.end())
         result.style = style->second.id;
+    budget_.spend(sizeof(key) + said.tabs.stops->size() * sizeof(TabStop) + bytesOf(result));
     return paragraphs_
         .emplace(std::move(key), result == ParagraphProps{} ? emptyOf<ParagraphProps>() : share(result))
         .first->second;
@@ -312,7 +325,6 @@ Ref<RunProps> RtfDefinitions::run(const RtfLook& said, int paragraphStyle) {
     const auto found = runs_.find(key);
     if (found != runs_.end())
         return found->second;
-    budget_.spend(sizeof(key) + sizeof(RunProps));
     const auto idOf = [&](bool isCharacter, int number) -> std::optional<StyleId> {
         const auto style = number == 0 ? known_.end() : known_.find({isCharacter, number});
         return style == known_.end() ? std::nullopt : std::optional(style->second.id);
@@ -321,14 +333,15 @@ Ref<RunProps> RtfDefinitions::run(const RtfLook& said, int paragraphStyle) {
     ofCharacters.style = idOf(true, said.style);
     const auto [base, isNew] = bases_.try_emplace({paragraphStyle, said.style});
     if (isNew) {
-        budget_.spend(2 * sizeof(RunProps));
         ParagraphProps around;
         around.style = idOf(false, paragraphStyle);
         base->second = resolver_.run(document_, share(std::move(around)), share(ofCharacters));
+        budget_.spend(3 * bytesOf(*base->second)); // the resolver remembers it too
     }
     RunProps result = runOf(said, !areStylesInherited);
     keepDifferent(result, *base->second);
     result.style = ofCharacters.style;
+    budget_.spend(sizeof(key) + bytesOf(result));
     return runs_.emplace(std::move(key), result == RunProps{} ? emptyOf<RunProps>() : share(result))
         .first->second;
 }

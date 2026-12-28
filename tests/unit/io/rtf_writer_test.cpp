@@ -23,7 +23,7 @@ Slice readBack(const std::string& file) {
     MemorySource source(bytesOf(file));
     auto result = readRtfSlice(source, defaultDocument(PageSize::A4), {});
     REQUIRE(result.ok());
-    return std::move(result).value();
+    return std::move(result).value().slice;
 }
 
 bool verifies(const Document& document, const std::string& file) {
@@ -81,4 +81,61 @@ TEST_CASE("rtf writer: a file with another text is found before it replaces the 
     CHECK_FALSE(verifies(doc(p(u"one")), file));
     CHECK_FALSE(verifies(document, file.substr(0, file.find("two"))));
     CHECK_FALSE(verifies(document, ""));
+}
+
+TEST_CASE("rtf writer: formatting that is only kept is told, wherever it is") {
+    const auto unknown = [](const std::string& name) {
+        UnknownProps result;
+        result.elements.push_back({"<w:" + name + " w:val=\"1\"/>", {}, {}, {}, {}});
+        return result;
+    };
+    // With something of this name in each kind of place, one after the other.
+    const auto documents = [&unknown](const std::string& name) {
+        std::vector<Document> result;
+        Paragraph paragraph = p(u"a");
+        ParagraphProps frame;
+        frame.unknown = unknown(name);
+        paragraph.props = ref(frame);
+        result.push_back(doc(paragraph));
+        SectionProps page = *defaultDocument(PageSize::A4).finalSection;
+        page.unknown = unknown(name);
+        result.push_back(doc(p(u"a")));
+        result.back().finalSection = ref(page);
+        DocSettings settings;
+        settings.unknown = unknown(name);
+        result.push_back(doc(p(u"a")));
+        result.back().settings = ref(settings);
+        for (int i = 0; i < 3; ++i) {
+            Cell one = cell(p(u"a"));
+            CellProps ofCell;
+            if (i == 0)
+                ofCell.unknown = unknown(name);
+            one.props = ref(ofCell);
+            Row line = row(one);
+            RowProps ofRow;
+            if (i == 1)
+                ofRow.unknown = unknown(name);
+            line.props = ref(ofRow);
+            Table all = table(line);
+            TableProps ofTable;
+            if (i == 2)
+                ofTable.unknown = unknown(name);
+            all.props = ref(ofTable);
+            result.push_back(doc(all, p()));
+        }
+        return result;
+    };
+    const std::vector<std::string> told{"formatting that Editions keeps but does not know"};
+    for (const Document& each : documents("framePr"))
+        CHECK(writtenBy(RtfExporter(), each).lost == told);
+    // Word writes these to nearly all files, and they do not show.
+    for (const char* const usual : {"docGrid", "cnfStyle"})
+        for (const Document& each : documents(usual))
+            CHECK(writtenBy(RtfExporter(), each).lost.empty());
+    // Of a section before the last one.
+    Paragraph end = p(u"a");
+    SectionProps page = *defaultDocument(PageSize::A4).finalSection;
+    page.unknown = unknown("pgBorders");
+    end.mark.sectionBreak = ref(page);
+    CHECK(std::ranges::count(writtenBy(RtfExporter(), doc(end, p(u"b"))).lost, told.front()) == 1);
 }

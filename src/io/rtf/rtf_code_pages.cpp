@@ -180,6 +180,8 @@ char16_t characterOf(int codePage, unsigned char byte) {
         return byte < 0x20 ? char16_t{byte} : static_cast<char16_t>(0xF000 + byte);
     if (byte < 0x80)
         return char16_t{byte};
+    if (codePage == 932 && byte >= 0xA1 && byte <= 0xDF) // of half the width
+        return static_cast<char16_t>(0xFF61 + (byte - 0xA1));
     const auto found = std::ranges::find(upperHalves, codePage, &UpperHalf::codePage);
     return found == upperHalves.end() ? u'\uFFFD' : found->characters[byte - std::size_t{0x80}];
 }

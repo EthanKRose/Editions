@@ -37,11 +37,19 @@ std::optional<Link> linkOf(const std::u16string& code) {
     return link.url.empty() && link.anchor.empty() ? std::nullopt : std::optional(std::move(link));
 }
 
+// A font, style or list can be named by any number of texts, so nothing here is endless. Word takes 253.
+constexpr std::size_t longestName = 255;
+
 std::u16string trimmed(std::u16string_view text) {
     const std::size_t start = text.find_first_not_of(u' ');
     if (start == std::u16string_view::npos)
         return {};
     return std::u16string(text.substr(start, text.find_last_not_of(u' ') - start + 1));
+}
+
+// Up to the `;`.
+std::u16string nameIn(std::u16string_view text) {
+    return trimmed(text.substr(0, text.find(u';'))).substr(0, longestName);
 }
 
 // macOS names the fonts of a family one by one, such as "Helvetica-Bold", and says \b too.
@@ -57,7 +65,7 @@ std::u16string familyOf(std::u16string name) {
 
 void RtfReading::finishFont() {
     RtfFont& font = definitions.fonts[fontNow];
-    std::u16string name = legalText(trimmed(collected.substr(0, collected.find(u';'))));
+    std::u16string name = legalText(nameIn(collected));
     collected.clear();
     if (name.empty())
         return;
@@ -68,7 +76,7 @@ void RtfReading::finishStyle(State& closed) {
     if (!isStyleWanted || isBuilt_)
         return;
     budget.spend(sizeof(RtfStyle) + collected.size() * 2);
-    style.name = trimmed(collected.substr(0, collected.find(u';')));
+    style.name = nameIn(collected);
     style.look = closed.look;
     style.look.style = 0;
     style.paragraph = closed.paragraph;
@@ -123,7 +131,7 @@ void RtfReading::finish(State& closed) {
         if (!hasOldList || states.empty())
             break;
         if (oldLists_.empty() || oldLists_.back() != oldList) {
-            budget.spend(sizeof(RtfOldList));
+            budget.spend(sizeof(RtfOldList) + (oldList.before.size() + oldList.after.size()) * 4);
             oldLists_.push_back(oldList);
         }
         paragraph().oldList = oldLists_.size();

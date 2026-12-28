@@ -41,7 +41,7 @@ ReadRtf readFile(ByteSource& source, const Document& blank, bool isPiece, const 
     done.endsOpen = reading.endsOpen();
 
     std::vector<Block> blocks = reading.takeBlocks();
-    if (isPiece && blocks.empty())
+    if (isPiece && !reading.blocks.hasAnything())
         return done; // nothing to paste
     if (blocks.empty() || (!isPiece && !std::holds_alternative<Ref<Paragraph>>(blocks.back()))) {
         Paragraph last;
@@ -96,13 +96,14 @@ Result<ImportResult> RtfImporter::read(ByteSource& source, const Limits& limits,
     }
 }
 
-Result<Slice> readRtfSlice(ByteSource& source, const Document& target, const Limits& limits,
-                           const CancelToken& cancel) {
+Result<RtfPiece> readRtfSlice(ByteSource& source, const Document& target, const Limits& limits,
+                              const CancelToken& cancel) {
     try {
         ReadRtf done = readFile(source, target, true, limits, cancel); // with an empty document for nothing
-        Slice result;
-        result.content = std::move(done.result.document);
-        result.openEnd = done.endsOpen;
+        RtfPiece result;
+        result.slice.content = std::move(done.result.document);
+        result.slice.openEnd = done.endsOpen;
+        result.report = std::move(done.result.report);
         return result;
     } catch (const RtfStopped& stopped) {
         return stopped.error;

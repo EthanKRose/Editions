@@ -21,9 +21,13 @@ private:
     Document blank_;
 };
 
+struct RtfPiece {
+    Slice slice; // empty if there is neither text nor a picture or a break, whatever else there is
+    LossReport report;
+};
 // RTF from the clipboard, to be pasted into the document. Its text looks as it did where it comes from, but a
 // style of the same name as one of the document is that one.
-Result<Slice> readRtfSlice(ByteSource& source, const Document& target, const Limits& limits,
-                           const CancelToken& cancel = {});
+Result<RtfPiece> readRtfSlice(ByteSource& source, const Document& target, const Limits& limits,
+                              const CancelToken& cancel = {});
 
 } // namespace de

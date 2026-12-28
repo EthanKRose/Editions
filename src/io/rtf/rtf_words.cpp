@@ -14,6 +14,16 @@ namespace {
 
 void nothing(R& /*r*/, N /*n*/) {}
 void skip(R& r, N /*n*/) { r.skipGroup(); }
+// Text that comes twice: for old programs, which is left out, and then in Unicode, behind \ud.
+void startTwice(R& r, N /*n*/) {
+    RtfLexer ahead = r.lexer;
+    if (ahead.next().kind != RtfToken::Kind::Open)
+        return;
+    r.lexer = ahead;
+    r.states.push_back(r.now());
+    r.now().isFirst = r.now().opensField = false;
+    r.skipGroup();
+}
 // What is in the file for other programs, or says nothing about the document.
 constexpr std::array silent{"info",
                             "listtext",
@@ -78,7 +88,6 @@ constexpr std::array silent{"info",
                             "atrfstart",
                             "atrfend",
                             "comment",
-                            "ud",
                             "formfield",
                             "protusertbl",
                             "generatorversion",
@@ -185,6 +194,8 @@ RtfWords allWords() {
                  r.pageSaid.landscape = true;
          }},
         {"deftab", [](R& r, N n) { r.tabDistance = fromTwips(r.inRange(n.value_or(720), 1, mostTwips)); }},
+        {"upr", startTwice},
+        {"ud", nothing},
         // Fields and links.
         {"field", startField},
         {"fldinst", startCode},
