@@ -27,8 +27,8 @@ std::u16string pictureText(const PictureName& picture) {
         }
         constexpr std::u16string_view digits = u"0123456789ABCDEF";
         result += u'%';
-        result += digits[(unit >> 4U) & 0xFU];
-        result += digits[unit & 0xFU];
+        result += digits[unit / 16U % 16U];
+        result += digits[unit % 16U];
     }
     return result + u')';
 }

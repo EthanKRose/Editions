@@ -272,7 +272,7 @@ private:
     bool mayBeEntity(std::size_t index) const {
         const MarkdownPiece &piece = pieces_[index], *const after = at(index + 1);
         return firstOf(piece.text).size() == piece.text.size() && after &&
-               (piece.look.marks & ~after->look.marks) == 0;
+               (piece.look.marks & after->look.marks) == piece.look.marks;
     }
 
     void sign(std::uint8_t mark) {

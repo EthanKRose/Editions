@@ -24,6 +24,7 @@ struct WrittenText {
 
 inline std::vector<std::string> detailsOf(const LossReport& report) {
     std::vector<std::string> result;
+    result.reserve(report.items.size());
     for (const LossItem& each : report.items)
         result.push_back(toUtf8(each.detail));
     return result;

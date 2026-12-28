@@ -10,11 +10,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <map>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace de {
@@ -22,7 +24,8 @@ namespace de {
 // Internal to the Markdown reader.
 
 // Ends the reading. Caught before the code of md4c, which is C, and by the importer.
-struct MarkdownStopped {
+struct MarkdownStopped : std::exception {
+    explicit MarkdownStopped(Error why) : error(std::move(why)) {}
     Error error;
 };
 

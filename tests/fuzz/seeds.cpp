@@ -46,13 +46,8 @@ std::vector<std::string> xmlSeeds() {
 
 std::vector<std::string> textSeeds() {
     using namespace std::string_literals;
-    return {"One\r\n\ttwo\x0C\xC3\xA9 \xF0\x9F\x98\x80\r\n\r\n",
-            "\xEF\xBB\xBF"
-            "a\nb\rc",
-            "caf\xE9 \x80\n",
-            "\xFF\xFE"
-            "a\0=\xD8\x00\xDE\n\0"s,
-            "\xFE\xFF\0a\0\r\0b"s};
+    return {"One\r\n\ttwo\x0C\xC3\xA9 \xF0\x9F\x98\x80\r\n\r\n", "\xEF\xBB\xBFz\nb\rc", "caf\xE9 \x80\n",
+            "\xFF\xFEz\0=\xD8\x00\xDE\n\0"s, "\xFE\xFF\0a\0\r\0b"s};
 }
 
 std::vector<std::string> markdownSeeds() {

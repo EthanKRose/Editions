@@ -115,7 +115,7 @@ Ref<RunProps> MarkdownBlocks::propsOf(const MarkdownLook& look) {
         props.style = styleOf(codeName);
     else if (look.link)
         props.style = "Hyperlink";
-    result = props == RunProps{} ? emptyOf<RunProps>() : share(std::move(props));
+    result = props == RunProps{} ? emptyOf<RunProps>() : share(props);
     return result;
 }
 
@@ -202,7 +202,7 @@ void MarkdownBlocks::endRow(bool isHeader) {
     static const Ref<RowProps> header = [] {
         RowProps props;
         props.repeatAsHeader = true;
-        return share(std::move(props));
+        return share(props);
     }();
     Row row;
     row.id = nextId();
@@ -218,7 +218,7 @@ void MarkdownBlocks::endTable() {
     TableProps props;
     props.borderTop = props.borderBottom = props.borderStart = props.borderEnd = props.borderInsideH =
         props.borderInsideV = Border{BorderStyle::Single, 4, 0, {}};
-    table.props = share(std::move(props));
+    table.props = share(props);
     table.grid = std::exchange(grid_, {});
     table.rows = std::exchange(rows_, {});
     append(share(std::move(table)));

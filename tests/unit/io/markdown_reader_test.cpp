@@ -36,7 +36,9 @@ std::string inlineOf(const Paragraph& paragraph) {
         std::string text;
         for (const char16_t unit : paragraph.text.substr(start, run.end - start)) {
             if (unit == objectCharacter)
-                text += "{" + toUtf8(std::get<Ref<Image>>(paragraph.objects[object++])->altText) + "}";
+                text.append("{")
+                    .append(toUtf8(std::get<Ref<Image>>(paragraph.objects[object++])->altText))
+                    .append("}");
             else
                 text += unit == u'\n' ? "/" : toUtf8(std::u16string(1, unit));
         }
@@ -44,7 +46,10 @@ std::string inlineOf(const Paragraph& paragraph) {
         if (run.link)
             marks += "@" + toUtf8(run.link->url + (run.link->anchor.empty() ? u"" : u"#") + run.link->anchor +
                                   (run.link->tooltip.empty() ? u"" : u"'") + run.link->tooltip);
-        result += marks.empty() ? text : "<" + marks + ":" + text + ">";
+        if (marks.empty())
+            result += text;
+        else
+            result.append("<").append(marks).append(":").append(text).append(">");
     }
     return result;
 }

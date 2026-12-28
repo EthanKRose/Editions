@@ -190,8 +190,8 @@ private:
                 shown_.lose(u"formatting of text");
             piece.look.marks = static_cast<std::uint8_t>(piece.look.marks & ~unsigned{MarkdownLook::Bold});
         }
-        const bool isTitle = look.props->outlineLevel.value_or(9) >= 9;
-        const std::size_t level = isTitle ? 1 : std::min<std::size_t>(*look.props->outlineLevel + 1, 6);
+        const std::size_t outline = look.props->outlineLevel.value_or(9);
+        const std::size_t level = outline >= 9 ? 1 : std::min<std::size_t>(outline + 1, 6); // else a title
         out_ += std::string(level, '#') + ' ';
         appendMarkdown(out_, seen_, std::move(pieces), MarkdownPlace::Heading, "");
         out_ += '\n';
@@ -261,7 +261,7 @@ private:
 
     void addItem(const Paragraph& paragraph, const Look& look, const std::vector<MarkdownPiece>& pieces) {
         Open item;
-        item.list = *look.props->numbering;
+        item.list = look.props->numbering.value_or(NumId{});
         item.level = std::min(look.props->numberingLevel.value_or(0), maxListLevel);
         item.isBulleted =
             look.level->format == NumberFormat::Bullet || look.level->format == NumberFormat::None;
