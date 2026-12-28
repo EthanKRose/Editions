@@ -65,6 +65,7 @@ if(BUILD_TESTING)
         tests/unit/core/format_copy_test.cpp
         tests/unit/core/graphemes_test.cpp
         tests/unit/core/find_test.cpp
+        tests/unit/core/image_layout_test.cpp
         tests/unit/core/images_test.cpp
         tests/unit/core/letter_case_test.cpp
         tests/unit/core/legal_text_test.cpp

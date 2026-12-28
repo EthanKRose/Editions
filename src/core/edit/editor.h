@@ -71,7 +71,9 @@ enum class UndoLabel : std::uint8_t {
     InsertFootnote,
     DeleteFootnote,
     InsertColumnBreak,
-    Columns
+    Columns,
+    ImageLayout,
+    ImageOrder
 };
 
 // Which transactions may become one undo step (SPEC 5.3). A command marks what is typing; the Editor checks
