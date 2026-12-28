@@ -5,6 +5,7 @@
 
 #include <QAccessible>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QListWidget>
 #include <QPointer>
 #include <QPushButton>
@@ -379,6 +380,39 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(files.contentOf("a.docx"), QByteArray("TEST\nXmine"), patience);
         writes->areCopiesHeld = false;
         QTRY_COMPARE_WITH_TIMEOUT(keptText(files), QByteArray("TEST\nXYmine"), patience);
+    }
+
+    void aCopyThatTakesLongDoesNotPutOffTheNextOne() {
+        const FakeFiles files;
+        constexpr int interval = 2'000;
+        FileTools tools = toolsOf(files, {}, interval);
+        struct Times {
+            std::atomic<int> begun = 0;
+            std::atomic<qint64> firstEnded = 0, secondBegun = 0;
+        };
+        const auto times = std::make_shared<Times>();
+        QElapsedTimer clock;
+        clock.start();
+        tools.write = [write = tools.write, times, clock](const Document& document,
+                                                          const ExportContext& context, ByteSink& sink,
+                                                          const CancelToken& cancel) {
+            const qint64 begin = clock.elapsed();
+            if (++times->begun == 2)
+                times->secondBegun = begin;
+            while (times->begun == 1 && clock.elapsed() < begin + interval && !cancel.stop_requested())
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            if (times->begun == 1)
+                times->firstEnded = clock.elapsed();
+            return write(document, context, sink, cancel);
+        };
+        MainWindow window(text({u"mine"}), fakeTools(), tools);
+        QVERIFY(isReady(window));
+        type(window, "X");
+        QTRY_COMPARE_WITH_TIMEOUT(times->begun, 1, patience);
+        type(window, "Y");
+        QTRY_COMPARE_WITH_TIMEOUT(times->begun, 2, patience);
+        const qint64 pause = times->secondBegun - times->firstEnded;
+        QVERIFY2(pause < interval * 3 / 4, qPrintable(QString::number(pause)));
     }
 
     void aSaveDoesNotWaitForACopyThatIsOlder() {

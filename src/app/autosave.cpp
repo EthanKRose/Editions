@@ -6,8 +6,12 @@
 
 #include <QCoreApplication>
 
+#include <algorithm>
+#include <chrono>
 #include <optional>
 #include <utility>
+
+using namespace std::chrono_literals;
 
 namespace de {
 
@@ -46,6 +50,7 @@ void Autosave::write() {
     if (!entry_)
         entry_ = std::make_shared<RecoveryEntry>(tools_.recoveryFolder);
     begunAt_ = changes_;
+    sinceBegin_.start();
     hasNewFile_ = false;
     stop_ = {};
     auto task = std::make_shared<Task>();
@@ -77,8 +82,8 @@ void Autosave::afterWriting(const Task& task) {
         Q_EMIT works();
     if (hasNewFile_)
         timer_.start(0);
-    else if (changes_ != begunAt_ || hasFailed_)
-        timer_.start(tools_.autosaveDelay);
+    else if (changes_ != begunAt_ || hasFailed_) // the time that it took counts
+        timer_.start(std::max(tools_.autosaveDelay - std::chrono::milliseconds{sinceBegin_.elapsed()}, 0ms));
 }
 
 void Autosave::discard() {

@@ -4,6 +4,7 @@
 #include "core/edit/editor.h"
 #include "platform/background_job.h"
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QTimer>
@@ -63,6 +64,7 @@ private:
     std::int64_t savingAt_ = -1, savedAt_ = -1;
     bool hasNewFile_ = false; // since the copy that is being written was begun
     bool hasFailed_ = false;
+    QElapsedTimer sinceBegin_; // of the last copy
     QTimer timer_;
     std::stop_source stop_;
     std::unique_ptr<BackgroundJob> job_;
