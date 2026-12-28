@@ -34,12 +34,21 @@ std::u16string savedText(const InlineSlice& saved) {
 }
 
 bool isPageOfNewDocument(const SectionProps& section) {
-    SectionProps page = section;
-    for (auto* each : {&page.headerDefault, &page.headerFirst, &page.headerEven, &page.footerDefault,
-                       &page.footerFirst, &page.footerEven})
-        each->reset(); // counted as what they are
-    return page == *defaultDocument(PageSize::A4).finalSection ||
-           page == *defaultDocument(PageSize::Letter).finalSection;
+    // As a .docx file has it, in twentieths of a point.
+    const auto asInFiles = [](SectionProps page) {
+        for (auto* each : {&page.headerDefault, &page.headerFirst, &page.headerEven, &page.footerDefault,
+                           &page.footerFirst, &page.footerEven})
+            each->reset(); // counted as what they are
+        constexpr Emu twip = fromPoints(1) / 20;
+        for (auto* each :
+             {&page.pageWidth, &page.pageHeight, &page.marginTop, &page.marginBottom, &page.marginLeft,
+              &page.marginRight, &page.marginHeader, &page.marginFooter, &page.gutter})
+            *each = (each->value_or(0) + twip / 2) / twip;
+        return page;
+    };
+    const SectionProps page = asInFiles(section);
+    return page == asInFiles(*defaultDocument(PageSize::A4).finalSection) ||
+           page == asInFiles(*defaultDocument(PageSize::Letter).finalSection);
 }
 
 // Whether text without any formatting looks as in a new document.

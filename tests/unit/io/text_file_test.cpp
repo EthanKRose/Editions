@@ -1,3 +1,5 @@
+#include "io/docx/docx_exporter.h"
+#include "io/docx/docx_importer.h"
 #include "io/text/text_exporter.h"
 #include "io/text/text_importer.h"
 #include "support/text_files.h"
@@ -208,4 +210,12 @@ TEST_CASE("text file: a large file takes no long time") {
     const auto start = std::chrono::steady_clock::now();
     CHECK(body(read(file).document).size() == 625'001);
     CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{30});
+}
+
+TEST_CASE("text file: a new document that was a .docx file meanwhile loses nothing") {
+    for (const PageSize size : {PageSize::A4, PageSize::Letter}) {
+        const Document document = readBy(TextImporter(defaultDocument(size)), "one\n").document;
+        const std::string file = writtenBy(DocxExporter(), document).file;
+        CHECK(writtenBy(TextExporter(), readBy(DocxImporter(), file).document).lost.empty());
+    }
 }
