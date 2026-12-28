@@ -73,7 +73,9 @@ enum class UndoLabel : std::uint8_t {
     InsertColumnBreak,
     Columns,
     ImageLayout,
-    ImageOrder
+    ImageOrder,
+    MergeCells,
+    SplitCell
 };
 
 // Which transactions may become one undo step (SPEC 5.3). A command marks what is typing; the Editor checks
