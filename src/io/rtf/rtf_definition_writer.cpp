@@ -171,8 +171,9 @@ std::string RtfDefinitionWriter::level(const NumberingLevel& level) {
     if (level.restartAfter == 0U)
         result += "\\levelnorestart1";
     result += levelText(level.text);
-    if (level.paragraphStyle)
-        result += relation("s", StyleKind::Paragraph, level.paragraphStyle);
+    // Not \s0: in a level that says nothing, also for the reader.
+    if (const std::string style = relation("s", StyleKind::Paragraph, level.paragraphStyle); style != "\\s0")
+        result += style;
     return result + looks_.characters(*level.run) + looks_.paragraph(*level.paragraph) + "}\n";
 }
 

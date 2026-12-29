@@ -230,3 +230,14 @@ TEST_CASE("rtf writer: a list keeps its numbers when it does not define all leve
     CHECK(labelsOf(second) == std::vector<std::u16string>{u"1.1"});
     CHECK(labelsOf(readRtf(writtenBy(RtfExporter(), second).file).document) == labelsOf(second));
 }
+
+TEST_CASE("rtf writer: a list level of the default style stays the same") {
+    const Document document =
+        readRtf(rtf(R"(\ls1 a)", R"({\stylesheet{\s5 Normal;}}{\*\listtable{\list{\listlevel\levelnfc0)"
+                                 R"({\leveltext\'02\'00.;}\s5}\listid7}})"
+                                 R"({\*\listoverridetable{\listoverride\listid7\ls1}})"))
+            .document;
+    CHECK(document.numbering->abstracts.at(0).levels.at(0).paragraphStyle == "Normal");
+    const std::string once = writtenBy(RtfExporter(), document).file;
+    CHECK(writtenBy(RtfExporter(), readRtf(once).document).file == once);
+}
