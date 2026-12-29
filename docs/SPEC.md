@@ -706,7 +706,7 @@ The report comes from the real write, so it cannot disagree with it. The save se
 |---|---|
 | `document`, headers, footers, `footnotes`, `comments` and its companion parts, `numbering`, `styles` | Written from the model, unknown pieces included. A damaged original stays, unless the document has content for the part (`Lost`) |
 | `settings` | Original bytes, unless one of the settings we own changed (tracking, odd and even headers, note settings): then only that |
-| `docProps/core` | Original, with modified date and last author changed. `docProps/app` unchanged |
+| `docProps/core` | Original, with modified date and last author changed. If the author is not known, `cp:lastModifiedBy` goes when the date changes: whoever is named there did not make this change. `docProps/app` unchanged |
 | `endnotes`, `people` | Original bytes, without the endnotes and the names of people that went with deleted text or comments |
 | Media | Original bytes for unchanged images; new parts for new images; unreferenced images dropped |
 | Everything else (theme, fonts, custom XML, charts, embedded files, glossary) | Copied byte for byte, with its relationships, unless only deleted content led to it (8.4) |
@@ -825,7 +825,7 @@ A content control bound to custom XML (`w:dataBinding` or `w15:dataBinding`) is 
 
 ### 8.6 Limits for opened files
 
-All are constants in one `Limits` struct (which contains core's `DocumentLimits`, 5.5), enforced on real output, not on sizes the file claims. Exceeding a limit is a clean error that names the limit. All values are **(P)**: far above real documents, low enough to bound memory. There is no limit on the compression ratio: large tables of similar cells legitimately exceed any useful value, and the absolute sizes already bound memory.
+All are constants in one `Limits` struct (which contains core's `DocumentLimits`, 5.5), enforced on real output, not on sizes the file claims. Exceeding a limit is a clean error that names the limit. The docx writer has the same limits for the size and nodes of a part, the total size, and the number of parts and relationships, so that no save or autosave writes a file that cannot be opened. All values are **(P)**: far above real documents, low enough to bound memory. There is no limit on the compression ratio: large tables of similar cells legitimately exceed any useful value, and the absolute sizes already bound memory.
 
 | Limit | Value |
 |---|---|
@@ -858,7 +858,15 @@ All are constants in one `Limits` struct (which contains core's `DocumentLimits`
 
 1. Take a save snapshot (5.3).
 2. Export it into **our own** temporary file in the app data folder.
-3. For docx, verify the temporary file: check the ZIP directory and every CRC; scan each XML part we wrote for characters and character references that XML 1.0 forbids; check that every `r:*` attribute in those parts resolves to a relationship of the expected type, except references that were broken on import; text inside fields is not compared, since a save updates it; it also fails if something would be lost on opening the new file that was not lost on opening the original; run our importer. It must succeed with the same block count and text hash. **(P)** This costs about the time of an open, on the I/O worker, and catches writer bugs before they reach the user's file.
+3. For docx, verify the temporary file:
+   - Check the ZIP directory and every CRC.
+   - Scan each XML part we wrote for characters and character references that XML 1.0 forbids.
+   - Every `r:*` attribute and `o:relid` in those parts resolves to a relationship of the expected type. Every footnote, endnote and comment that they refer to is in its part, and every comment range has its reference. What already led nowhere on import may stay so.
+   - Run our importer. It must succeed, without a loss that opening the original did not have too.
+   - The two documents have the same body, headers, footers, notes and comments. For each of these, compared in their order: the text; the paragraphs, table rows and cells; and a sign for each picture, kept object or block, and note reference. The number of comments on it is compared too. The rule is one of its own and does not use what the writer decided to leave out.
+   - Not compared: formatting; what is in a field, since a save updates it, except the text of a link; page and column breaks; empty paragraphs right behind a table of contents or another field that goes over paragraphs, since the reader can end it elsewhere; and which picture or object it is.
+
+   **(P)** This costs about the time of an open, on the I/O worker, and catches writer bugs before they reach the user's file.
 4. If the report has a `Lost` item the user has not accepted for this document, ask: Save, Save a copy, Cancel.
 5. Stream the verified bytes into a `QSaveFile` for the target, with direct-write fallback off, and compare the hash of what was written with the verified one.
 6. If the target changed on disk since it was opened or last saved (size, time, then hash), ask before replacing it.

@@ -15,8 +15,8 @@ constexpr std::string_view documentRelationship =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
 
 LossReport writeDocument(const Document& document, const ExportContext& context, ByteSink& sink,
-                         const CancelToken& cancel) {
-    DocxWriting writing(document, context, cancel);
+                         const Limits& limits, const CancelToken& cancel) {
+    DocxWriting writing(document, context, limits, cancel);
     removeSignatures(writing);
     useNoteIds(writing);
 
@@ -48,6 +48,7 @@ LossReport writeDocument(const Document& document, const ExportContext& context,
     removePeople(writing);
     removeUnused(writing);
     writing.checkStop();
+    DocxWriting::check(writing.package.checkSize(limits));
     DocxWriting::check(writing.package.write(sink, cancel));
     return std::move(writing.report);
 }
@@ -57,7 +58,7 @@ LossReport writeDocument(const Document& document, const ExportContext& context,
 Result<LossReport> DocxExporter::write(const Document& document, const ExportContext& context, ByteSink& sink,
                                        const CancelToken& cancel) {
     try {
-        return writeDocument(document, context, sink, cancel);
+        return writeDocument(document, context, sink, limits_, cancel);
     } catch (const ReadingStopped& stopped) {
         return stopped.error;
     } catch (const std::bad_alloc&) {

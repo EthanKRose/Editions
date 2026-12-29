@@ -76,6 +76,11 @@ std::string escaped(std::string_view text) {
 
 } // namespace
 
+bool isRelationshipId(const XmlAttribute& attribute) {
+    return attribute.namespaceUri == relationshipUri ||
+           (attribute.namespaceUri == officeUri && attribute.localName == "relid");
+}
+
 std::string legalUtf8(std::string_view text) {
     std::string result(text);
     for (std::size_t at = result.find("\xEF\xBF\xBC"); at != std::string::npos;
@@ -96,7 +101,7 @@ OpaqueXml opaqueOf(const XmlElement& element, const PartReading& part) {
     part.document.countKept(size); // one copy too late, of what is in the file once
     forEachElement(element, [&](const XmlElement& each) {
         for (const XmlAttribute& attribute : each.attributes())
-            if (attribute.namespaceUri == relationshipUri)
+            if (isRelationshipId(attribute))
                 result.relationships.push_back(resolved(attribute, part));
         if (result.label.empty())
             result.label = labelOf(each);

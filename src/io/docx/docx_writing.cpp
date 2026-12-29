@@ -92,8 +92,9 @@ std::optional<XmlDocument> rootOf(const Part& part, const CancelToken& cancel) {
 
 } // namespace
 
-DocxWriting::DocxWriting(const Document& written, const ExportContext& around, const CancelToken& stop)
-    : document(written), context(around), cancel(stop),
+DocxWriting::DocxWriting(const Document& written, const ExportContext& around, const Limits& most,
+                         const CancelToken& stop)
+    : document(written), context(around), limits(most), cancel(stop),
       package(written.original ? *written.original : OpcPackage()), isNew(!written.original),
       props(written.original ? themeOf(*written.original, stop) : ThemeFonts(), !written.original, report),
       content(writtenContentOf(written, stop)),
@@ -314,12 +315,16 @@ const std::string& DocxWriting::idOfNote(StoryId note) {
 
 // ---- Parts ----
 
-std::string DocxWriting::newPartName(std::string_view start, std::string_view end) const {
+std::string DocxWriting::newPartName(std::string_view start, std::string_view end) {
+    std::uint64_t& number =
+        partNumbers_.emplace(std::string(start) + "*" + std::string(end), 1).first->second;
     std::string name;
-    for (std::uint64_t number = 1;
-         name.empty() || package.find(name) != nullptr || takenParts_.contains(partKey(name).value_or(""));
-         ++number)
+    while (true) {
         name = std::string(start) + std::to_string(number) + std::string(end);
+        if (package.find(name) == nullptr && !takenParts_.contains(partKey(name).value_or("")))
+            break;
+        ++number;
+    }
     return name;
 }
 
@@ -337,12 +342,17 @@ std::string DocxWriting::partOf(const Story& story) {
 }
 
 void DocxWriting::setPart(const std::string& name, std::string contentType, std::string_view bytes) {
+    if (auto checked = checkWritten(bytes, limits, cancel); !checked) {
+        Error error = checked.error();
+        error.context = name;
+        check(error);
+    }
     const auto all = std::as_bytes(std::span(bytes));
     check(package.setPart(name, std::move(contentType), std::vector<std::byte>(all.begin(), all.end()),
                           cancel));
 }
 
-DocxWriting::Beside DocxWriting::besideMain(std::string_view type, std::string_view newName) const {
+DocxWriting::Beside DocxWriting::besideMain(std::string_view type, std::string_view newName) {
     for (const Relationship& each : package.relationships(mainName_)) {
         if (each.type != type || each.external)
             continue;

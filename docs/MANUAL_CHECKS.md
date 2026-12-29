@@ -48,3 +48,4 @@ Things to check by hand on a real computer. Each entry says what to do and what 
 | M4 | Copy formatted text with a list and a link in TextEdit and in Word, paste it into Editions, press Cmd+Z | It looks the same; one undo takes it away | |
 | M4 | In Word copy text with a footnote, then a picture alone; paste each into Editions | The text, with "Left out: notes (1)."; the picture, no empty line | |
 | M4 | Copy Chinese or Japanese text in Word, and on Windows in WordPad; paste it | The characters are right | |
+| M4 | Save a document twice onto a USB stick, onto a network share and into a synchronised folder (iCloud, OneDrive), on Windows too | Each save works, the file opens again, and nothing else is left in the folder | |

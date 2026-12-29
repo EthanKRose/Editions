@@ -195,6 +195,7 @@ if(BUILD_TESTING)
         tests/fuzz/fuzz_entries.cpp
         tests/fuzz/seeds.cpp
         tests/unit/io/byte_stream_test.cpp
+        tests/unit/io/docx_check_test.cpp
         tests/unit/io/docx_comments_test.cpp
         tests/unit/io/docx_damage_test.cpp
         tests/unit/io/docx_deleted_test.cpp
@@ -274,6 +275,7 @@ if(BUILD_TESTING)
         add_executable(fuzz_seeds tests/fuzz/write_seeds.cpp tests/fuzz/seeds.cpp)
         target_include_directories(fuzz_seeds PRIVATE tests)
         target_link_libraries(fuzz_seeds PRIVATE de_io_docx)
+        target_compile_definitions(fuzz_seeds PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
         de_set_warnings(fuzz_seeds)
         add_test(NAME fuzz_seeds COMMAND fuzz_seeds ${fuzz_folder}/corpus)
         set_tests_properties(fuzz_seeds PROPERTIES FIXTURES_SETUP fuzz_seeds)

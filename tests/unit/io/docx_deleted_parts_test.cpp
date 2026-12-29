@@ -201,3 +201,34 @@ TEST_CASE("docx writer: a part that an unknown one refers to stays") {
     remove(editor, 1, 2);
     checkParts(editor.document(), {"word/embeddings/sheet1.xlsx"}, {"word/charts/chart1.xml"});
 }
+
+TEST_CASE("docx writer: a picture stays that older drawings name in their own way") {
+    const std::string start = "<w:pict><v:shape xmlns:v=\"urn:schemas-microsoft-com:vml\"><v:imagedata ";
+    const std::string end = "/></v:shape></w:pict>";
+    const auto withShape = [&](const std::string& name) {
+        std::vector<RawEntry> entries =
+            entriesOf(rootOf("document", "<w:body><w:p>" + run(start + name + end) + "</w:p></w:body>"), {},
+                      {relationshipTo("im", "image", "media/im.png")});
+        entries.push_back({"word/media/im.png", pngFile()});
+        return entries;
+    };
+    SECTION("with o:relid") {
+        Editor editor(
+            opened(withShape("xmlns:o=\"urn:schemas-microsoft-com:office:office\" o:relid=\"im\"")));
+        checkParts(editor.document(), {"word/media/im.png"}, {});
+        const std::string file = write(editor.document()).file;
+        OpcPackage package = packageOf(file); // the check knows it too
+        REQUIRE(package.setRelationships("word/document.xml", {}).ok());
+        MemorySink sink;
+        REQUIRE(package.write(sink).ok());
+        std::string broken;
+        for (const std::byte each : sink.bytes())
+            broken += static_cast<char>(each);
+        CHECK(verified(editor.document(), broken).find("im leads nowhere") != std::string::npos);
+        remove(editor, 0, 1);
+        checkParts(editor.document(), {}, {"word/media/im.png"});
+    }
+    SECTION("with a name that nobody knows") {
+        checkParts(opened(withShape("x:picture=\"im\"")), {"word/media/im.png"}, {});
+    }
+}

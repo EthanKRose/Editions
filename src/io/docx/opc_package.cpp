@@ -34,6 +34,11 @@ std::string lowerCase(std::string_view text) {
     return result;
 }
 
+bool holdsXml(std::string_view key, std::string_view contentType) {
+    const std::string type = lowerCase(contentType);
+    return type.ends_with("+xml") || type.ends_with("/xml") || key.ends_with(".rels");
+}
+
 bool startsWith(std::span<const std::byte> bytes, std::string_view start) {
     return bytes.size() >= start.size() &&
            std::ranges::equal(bytes.first(start.size()), std::as_bytes(std::span(start)));
@@ -151,8 +156,7 @@ Result<void> OpcPackage::readTypes(const Limits& limits, const CancelToken& canc
 Result<void> OpcPackage::checkParts(const Limits& limits, const CancelToken& cancel) {
     std::uint64_t left = limits.unpacked - types_.size; // which is its real size by now
     for (auto& [key, part] : parts_) {
-        const std::string type = lowerCase(part.contentType);
-        const bool isXml = type.ends_with("+xml") || type.ends_with("/xml") || key.ends_with(".rels");
+        const bool isXml = holdsXml(key, part.contentType);
         const std::uint64_t most = isXml ? limits.xmlPart : limits.mediaPart;
         std::uint64_t unpacked = 0;
         const auto checked = checkEntry(part.entry, std::min(most, left), unpacked, cancel);
@@ -331,6 +335,29 @@ Result<void> OpcPackage::setRelationships(std::string_view source, std::vector<R
         !set)
         return set;
     relationships_[key] = std::move(relationships);
+    return {};
+}
+
+Result<void> OpcPackage::checkSize(const Limits& limits) const {
+    if (parts_.size() + 1 > limits.zipEntries) // with the content types
+        return tooMany("parts of the file", limits.zipEntries);
+    std::size_t count = 0;
+    for (const auto& [source, list] : relationships_)
+        count += list.size();
+    if (count > limits.relationships)
+        return tooMany("relationships of the file", limits.relationships);
+    std::uint64_t unpacked = 0;
+    for (const auto& [key, part] : parts_) {
+        if (part.isDamaged)
+            continue; // its size is only what the file claims
+        const bool isXml = holdsXml(key, part.contentType);
+        const std::uint64_t most = isXml ? limits.xmlPart : limits.mediaPart;
+        if (part.entry.size > most)
+            return withContext(tooLarge(isXml ? "an XML part" : "a media part", most), part.entry.name);
+        unpacked += part.entry.size;
+    }
+    if (unpacked > limits.unpacked)
+        return tooLarge("all parts of the file unpacked", limits.unpacked);
     return {};
 }
 

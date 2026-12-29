@@ -1,12 +1,18 @@
+#include "core/style/default_document.h"
+#include "support/build.h"
 #include "support/docx.h"
+#include "support/docx_out.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 using namespace de;
 using namespace de::test;
@@ -251,5 +257,74 @@ TEST_CASE("docx: nothing takes time by the square of its number") {
     read(docx("<w:p>" + ranges + wrappers + "</w:p>" + references + tabs + table + "<w:p/>",
               {numbering(definitions + lists)}));
     // Under a second in Debug. By the square, each of them takes minutes.
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(60));
+}
+
+TEST_CASE("docx writer: what could not be opened again is refused, and names the limit") {
+    const std::string text = "<w:p><w:r><w:t>" + std::string(3000, 'a') + "</w:t></w:r></w:p>";
+    const Document document =
+        read(docx(repeated(text, 20) + "<w:sectPr><w:headerReference r:id=\"h1\"/></w:sectPr>",
+                  {headerPart("h1", "<w:p/>")}))
+            .document;
+    const auto errorWith = [&](const Limits& limits) {
+        MemorySink sink;
+        const auto result = DocxExporter(limits).write(document, {}, sink, {});
+        return result.ok() ? "" : result.error().message;
+    };
+    CHECK(errorWith({}) == "");
+    Limits limits;
+    SECTION("the nodes of a part") {
+        limits.xmlNodes = 100;
+        CHECK(errorWith(limits) == "XML nodes of a part: at most 100");
+    }
+    SECTION("the size of a part") {
+        limits.xmlPart = 50'000;
+        CHECK(errorWith(limits).starts_with("an XML part: at most "));
+    }
+    SECTION("the size of all parts") {
+        limits.unpacked = 61'000;
+        CHECK(errorWith(limits).starts_with("all parts of the file unpacked: at most "));
+    }
+    SECTION("the number of parts") {
+        limits.zipEntries = 4;
+        CHECK(errorWith(limits) == "parts of the file: at most 4");
+    }
+    SECTION("the relationships") {
+        limits.relationships = 1;
+        CHECK(errorWith(limits) == "relationships of the file: at most 1");
+    }
+    // And each of them is one that the reader has: what it takes is written.
+    limits = {};
+    limits.xmlNodes = 200;
+    limits.zipEntries = 10;
+    const std::string file = write(document).file;
+    MemorySource source(bytesOf(file));
+    REQUIRE(OpcPackage::read(source, limits).ok());
+    CHECK(errorWith(limits) == "");
+}
+
+TEST_CASE("docx writer: nothing takes time by the square of its number") {
+    // Pictures that no part has yet, and links beside controls.
+    constexpr std::uint32_t count = 20'000;
+    constexpr std::uint32_t most = 9'900; // a file can have 10,000 parts
+    Paragraph pictures = p(std::u16string(most, objectCharacter));
+    for (std::uint32_t i = 0; i < most; ++i) {
+        Image image;
+        std::vector<std::byte> bytes(4);
+        for (std::size_t byte = 0; byte < 4; ++byte)
+            bytes[byte] = static_cast<std::byte>(i >> (8 * byte));
+        image.blob = Blob(std::move(bytes));
+        pictures.objects.emplace_back(ref(std::move(image)));
+    }
+    std::string line;
+    for (std::uint32_t i = 0; i < count; ++i)
+        line += "<w:hyperlink w:anchor=\"a" + std::to_string(i) +
+                "\"><w:r><w:t>a</w:t></w:r></w:hyperlink><w:smartTag><w:r><w:t>b</w:t></w:r></w:smartTag>";
+    const Document links = read(docx("<w:p>" + line + "</w:p>")).document;
+    pictures.id = {1};
+    const Document images = withBody(defaultDocument(PageSize::Letter), blocks(std::move(pictures)));
+    const auto start = std::chrono::steady_clock::now();
+    write(images);
+    write(links);
     CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(60));
 }

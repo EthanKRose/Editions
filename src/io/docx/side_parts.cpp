@@ -77,7 +77,7 @@ struct OldNotes {
     std::optional<XmlDocument> xml;
     XmlElement root;
 };
-std::unique_ptr<OldNotes> oldNotesOf(const DocxWriting& document, std::string_view kind = "footnotes") {
+std::unique_ptr<OldNotes> oldNotesOf(DocxWriting& document, std::string_view kind = "footnotes") {
     const Part* const part =
         document.besideMain(officeRelationship(kind), "word/" + std::string(kind) + ".xml").original;
     if (part == nullptr || part->isDamaged)

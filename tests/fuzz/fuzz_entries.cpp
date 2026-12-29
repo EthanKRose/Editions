@@ -1,6 +1,9 @@
 #include "fuzz/fuzz_entries.h"
 
+#include "core/commands/text.h"
+#include "core/edit/editor.h"
 #include "core/model/validate.h"
+#include "core/model/walk.h"
 #include "fuzz/seeds.h"
 #include "io/docx/docx_exporter.h"
 #include "io/docx/docx_importer.h"
@@ -19,10 +22,13 @@
 #include "support/xml.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace fuzz {
@@ -164,6 +170,33 @@ void checkFile(std::span<const std::byte> file, NewImporter newImporter, Exporte
             "a file is another one after it was read and written again");
 }
 
+void checkSaved(const de::Document& document) {
+    de::MemorySink sink;
+    require(de::DocxExporter().write(document, {}, sink, {}).ok(), "a document cannot be written");
+    de::MemorySource written(sink.bytes());
+    const auto check = de::verifyDocx(document, written, {});
+    require(check.ok(), check.ok() ? "" : check.error().message.c_str());
+}
+
+// Without the text of the first half of the paragraphs in the body. Nothing if a command refuses that.
+std::optional<de::Document> withoutFirstHalf(const de::Document& document) {
+    std::vector<std::pair<de::BlockId, std::uint32_t>> paragraphs;
+    de::walk(document.stories->body()->blocks, [&](de::BlockId id, const de::Paragraph* paragraph) {
+        if (paragraph != nullptr)
+            paragraphs.emplace_back(id, static_cast<std::uint32_t>(paragraph->text.size()));
+    });
+    if (paragraphs.empty())
+        return {};
+    const auto [last, length] = paragraphs[paragraphs.size() / 2];
+    de::Editor editor(document);
+    editor.setTracking(false);
+    const de::TextRange half{{paragraphs.front().first, 0}, {last, length}};
+    if (!editor.run(de::insertText(editor.context(), u"", half)).ok())
+        return {};
+    require(de::validate(editor.document()).empty(), "a deletion made the document invalid");
+    return editor.document();
+}
+
 } // namespace
 
 void zip(std::span<const std::byte> file) { checkPackage(file); }
@@ -217,13 +250,11 @@ void docx(std::span<const std::byte> parts) {
     if (!result.ok())
         return;
 
-    // What can be opened can be saved.
+    // What can be opened can be saved, and so can what is left when something in it is deleted.
     const de::Document& document = result.value().document;
-    de::MemorySink sink;
-    require(de::DocxExporter().write(document, {}, sink, {}).ok(), "a document cannot be written");
-    de::MemorySource written(sink.bytes());
-    const auto check = de::verifyDocx(document, written, {});
-    require(check.ok(), check.ok() ? "" : check.error().message.c_str());
+    checkSaved(document);
+    if (const auto rest = withoutFirstHalf(document))
+        checkSaved(*rest);
 }
 
 void text(std::span<const std::byte> file) {

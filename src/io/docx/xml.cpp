@@ -328,6 +328,12 @@ Result<XmlDocument> XmlDocument::parse(std::span<const std::byte> bytes, const L
     return parseText(std::move(text), {}, limits, cancel);
 }
 
+Result<void> checkWritten(std::string_view xml, const Limits& limits, const CancelToken& cancel) {
+    if (xml.size() > limits.xmlPart)
+        return tooLarge("an XML part", limits.xmlPart);
+    return checkText(xml, limits, cancel);
+}
+
 Result<XmlDocument> XmlDocument::parseFragment(std::string_view xml, std::vector<NamespaceBinding> namespaces,
                                                const Limits& limits, const CancelToken& cancel) {
     if (xml.size() > limits.xmlPart)

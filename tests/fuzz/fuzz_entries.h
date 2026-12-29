@@ -12,8 +12,8 @@ void zip(std::span<const std::byte> file);        // a whole package
 void description(std::span<const std::byte> xml); // [Content_Types].xml, a zero byte, and _rels/.rels
 void xml(std::span<const std::byte> part);
 
-// Main part, styles, lists and a header of a .docx file with a zero byte between them. If the importer
-// accepts it, the document keeps the rules of the model.
+// The parts of a .docx file in `docxParts` (seeds.h), with a zero byte between them. If the importer accepts
+// it, the document keeps the rules of the model and can be saved, also without the first half of its body.
 void docx(std::span<const std::byte> parts);
 
 // Files. What a document that was read is written as stays the same when it is read and written again.

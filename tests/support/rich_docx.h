@@ -85,7 +85,7 @@ inline std::vector<RawEntry> richDocx() {
         "<w:commentRangeEnd w:id=\"1\"/><w:bookmarkEnd "
         "w:id=\"5\"/><w:r><w:rPr><w:b/></w:rPr><w:commentReference "
         "w:id=\"1\"/></w:r><w:r><w:commentReference w:id=\"2\"/><w:footnoteReference "
-        "w:id=\"2\"/></w:r></w:p>";
+        "w:id=\"2\"/><w:endnoteReference w:id=\"2\"/></w:r></w:p>";
     const auto comment = [&](const std::string& id) {
         return "<w:comment w:id=\"" + id +
                "\" w:author=\"A\" w:initials=\"A\" w:date=\"d\"><w:p w14:paraId=\"" + id +
@@ -136,16 +136,33 @@ inline std::vector<RawEntry> richDocx() {
         "<w:b/></w:rPr></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId "
         "w:val=\"1\"/><w:lvlOverride "
         "w:ilvl=\"0\"><w:startOverride w:val=\"5\"/><w:lvl w:ilvl=\"0\"/></w:lvlOverride></w:num>";
-    return entriesOf(rootOf("document", document),
-                     {styles(sheet), numbering(lists), headerPart("h1", "<w:p><w:r><w:t>h</w:t></w:r></w:p>"),
-                      footerPart("f1", "<w:p/>"), settings("<w:evenAndOddHeaders/>"), media("i1", "PNG"),
-                      notes("<w:footnote w:id=\"2\"><w:p><w:r><w:rPr><w:b/></w:rPr><w:footnoteRef/></w:r>" +
-                            text + "</w:p></w:footnote>"),
-                      comments(comment("1") + comment("2")),
-                      extended("<c:commentEx c:paraId=\"1\" c:done=\"1\"/><c:commentEx c:paraId=\"2\" "
-                               "c:paraIdParent=\"1\"/>"),
-                      ids("<c:commentId c:paraId=\"1\" c:durableId=\"7\"/>"),
-                      extensible("<c:commentExtensible c:durableId=\"7\" c:dateUtc=\"u\"/>")});
+    return entriesOf(
+        rootOf("document", document),
+        {styles(sheet),
+         numbering(lists),
+         headerPart("h1", "<w:p><w:r><w:t>h</w:t></w:r></w:p>"),
+         footerPart("f1", "<w:p/>"),
+         settings("<w:evenAndOddHeaders/>"),
+         media("i1", "PNG"),
+         notes("<w:footnote w:id=\"2\"><w:p><w:r><w:rPr><w:b/></w:rPr><w:footnoteRef/></w:r>" + text +
+               "</w:p></w:footnote>"),
+         comments(comment("1") + comment("2")),
+         extended("<c:commentEx c:paraId=\"1\" c:done=\"1\"/><c:commentEx c:paraId=\"2\" "
+                  "c:paraIdParent=\"1\"/>"),
+         ids("<c:commentId c:paraId=\"1\" c:durableId=\"7\"/>"),
+         extensible("<c:commentExtensible c:durableId=\"7\" c:dateUtc=\"u\"/>"),
+         companion("people", "2011", "people", "2012/wordml",
+                   "<c:person c:author=\"A\"/><c:person c:author=\"Ann\"><c:presenceInfo "
+                   "c:providerId=\"AD\" c:userId=\"a\"/></c:person>"),
+         wordPart("endnotes", "endnotes",
+                  rootOf("endnotes", "<w:endnote w:type=\"separator\" w:id=\"-1\"><w:p/></w:endnote>"
+                                     "<w:endnote w:id=\"2\"><w:p>" +
+                                         text + "</w:p></w:endnote>")),
+         {"theme", "theme", "word/theme.xml", "application/vnd.openxmlformats-officedocument.theme+xml",
+          "<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">"
+          "<a:themeElements><a:clrScheme name=\"c\"/><a:fontScheme name=\"f\"><a:majorFont><a:latin "
+          "typeface=\"M\"/></a:majorFont><a:minorFont><a:latin typeface=\"N\"/></a:minorFont>"
+          "</a:fontScheme></a:themeElements></a:theme>"}});
 }
 
 } // namespace de::test

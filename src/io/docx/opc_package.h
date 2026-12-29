@@ -71,6 +71,8 @@ public:
     // All relationships of the source; none removes the list.
     Result<void> setRelationships(std::string_view source, std::vector<Relationship> relationships);
 
+    // Whether read() with these limits takes as many parts and relationships of such sizes.
+    Result<void> checkSize(const Limits& limits) const;
     // The whole package as a file. May throw std::bad_alloc.
     Result<void> write(ByteSink& sink, const CancelToken& cancel = {}) const;
 

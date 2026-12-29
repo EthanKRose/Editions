@@ -176,3 +176,24 @@ TEST_CASE("docx writer: notes go with their numbers, and what is only in them") 
         CHECK(partsWith(written.file, kept) == Lines{"word/endnotes.xml"});
     }
 }
+
+TEST_CASE("docx writer: a comment on the text of a comment stays, and goes with it") {
+    std::vector<DocxPart> parts = threads();
+    parts.front() = comments(
+        "<w:comment w:id=\"1\" w:author=\"Ann\"><w:p>" + marked("2", words("root words")) +
+        "</w:p></w:comment><w:comment w:id=\"2\" w:author=\"Bo\"><w:p>" + marked("3", words("inner words")) +
+        "</w:p></w:comment>" + comment("3", "Cy", "third words"));
+    parts.resize(1);
+    Editor editor(
+        read(docx("<w:p>" + words("a ") + marked("1", words("secret")) + "</w:p>", parts)).document);
+    const Written before = write(editor.document());
+    CHECK(verified(editor.document(), before.file) == "");
+    for (const std::string_view kept : {"root words", "inner words", "third words"}) {
+        CAPTURE(kept);
+        CHECK(partsWith(before.file, kept) == Lines{"word/comments.xml"});
+    }
+    remove(editor, u"secret");
+    const Written written = write(editor.document());
+    CHECK(verified(editor.document(), written.file) == "");
+    CHECK(partsWith(written.file, "words") == Lines{});
+}

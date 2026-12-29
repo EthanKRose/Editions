@@ -115,7 +115,15 @@ std::vector<StoryWriter::Container> StoryWriter::containersOf(const Content& con
             const Anchor& anchor = document_.document.anchors->anchors()[each];
             result.push_back({anchor.start.offset, anchor.end.offset, each, nullptr, each});
         }
-    const std::size_t controls = result.size();
+    const auto isOutside = [](const Container& a, const Container& b) {
+        return a.start != b.start ? a.start < b.start : a.end != b.end ? a.end > b.end : a.order < b.order;
+    };
+    std::ranges::sort(result, isOutside);
+    const std::vector<Container> controls = result;
+    // The ends of the controls that start before a link, the inner ones last, and the first one that does
+    // not.
+    std::vector<std::uint32_t> around;
+    std::size_t next = 0;
     std::uint32_t at = 0;
     for (std::size_t i = 0; i < content.runs.size(); ++i) {
         const Ref<Link>& link = content.runs[i].link;
@@ -124,22 +132,24 @@ std::vector<StoryWriter::Container> StoryWriter::containersOf(const Content& con
             continue;
         const std::uint32_t end = content.runs[i].end;
         for (std::uint32_t start = at; link && start < end;) {
-            std::uint32_t stop = end;
-            for (std::size_t j = 0; j < controls; ++j) {
-                const Container& other = result[j];
-                if (other.start < start && other.end > start && other.end < stop)
-                    stop = other.end; // it starts before this and ends in it
-                else if (other.start > start && other.start < stop && other.end > stop)
-                    stop = other.start;
+            for (; next < controls.size() && controls[next].start < start; ++next) {
+                while (!around.empty() && around.back() <= controls[next].start)
+                    around.pop_back();
+                around.push_back(controls[next].end);
             }
+            while (!around.empty() && around.back() <= start)
+                around.pop_back();
+            std::uint32_t stop = around.empty() ? end : std::min(end, around.back());
+            // Up to one that starts in the link and ends behind it.
+            for (std::size_t j = next; j < controls.size() && controls[j].start < stop; ++j)
+                if (controls[j].start > start && controls[j].end > stop)
+                    stop = controls[j].start;
             result.push_back({start, stop, SIZE_MAX, link.get(), 0});
             start = stop;
         }
         at = end;
     }
-    std::ranges::sort(result, [](const Container& a, const Container& b) {
-        return a.start != b.start ? a.start < b.start : a.end != b.end ? a.end > b.end : a.order < b.order;
-    });
+    std::ranges::sort(result, isOutside);
     return result;
 }
 
@@ -408,10 +418,10 @@ void StoryWriter::writeObject(const Content& content, const Run& run, const Inli
         const bool areRuns = root.is(wordUri, keptRuns);
         // Kept where the importer understands it elsewhere, such as text beside runs or a run in one: it
         // stood in a wrong place. There it stays, or it would become content of the document.
-        const bool isStray =
-            opaque.role == MarkerRole::None &&
-            (root.is(wordUri, "r") || root.is(wordUri, "hyperlink") || isChange(root) ||
-             MoveRanges::isMarker(root) || RangeMarkers::isMarker(root) || isWrapper(root, true));
+        const bool isStray = opaque.role == MarkerRole::None &&
+                             (root.is(wordUri, "r") || root.is(wordUri, "pPr") ||
+                              root.is(wordUri, "hyperlink") || isChange(root) || MoveRanges::isMarker(root) ||
+                              RangeMarkers::isMarker(root) || isWrapper(root, true));
         if (!areRuns && (isStray || !isBesideRuns(root))) {
             out_.raw(text, kept.namespaces);
             return;
@@ -462,13 +472,19 @@ void StoryWriter::writeField(const Content& content, const Run& run, const Field
         value = ofPage != pages.end() ? &ofPage->second : document_.context.fields.find(content.block, at);
     }
     InlineSlice shown;
-    const bool isOther = value != nullptr && !value->missingTarget && value->text != field.cached.text;
+    std::u16string saved = field.cached.text;
+    std::erase(saved, objectCharacter); // a value has only text, and its pictures and breaks are no change
+    const bool isOther = value != nullptr && !value->missingTarget && value->text != saved;
     if (isOther && !value->text.empty()) {
         Run look = field.cached.runs.empty() ? Run{0, run.props, {}, {}} : field.cached.runs.front();
         look.end = static_cast<std::uint32_t>(value->text.size());
         look.link = nullptr;
         shown = {value->text, {look}, {}};
     }
+    if (isOther && std::ranges::any_of(field.cached.objects, [](const InlineObject& each) {
+            return !std::holds_alternative<Ref<Break>>(each);
+        }))
+        document_.add(LossSeverity::Lost, LossCode::UnknownElement, "w:drawing");
     const InlineSlice& result = isOther ? shown : field.cached;
     const Ref<RevisionMarks>& marks = content.marks != nullptr ? *content.marks : run.marks;
     writeFieldChar("begin", run, &field.spec);

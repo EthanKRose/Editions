@@ -26,6 +26,9 @@ struct XmlAttribute {
     std::string_view value;        // UTF-8
 };
 
+// Whether a part with this text, in UTF-8, is within the size and the number of nodes that parse() takes.
+Result<void> checkWritten(std::string_view xml, const Limits& limits, const CancelToken& cancel);
+
 // An element of an XmlDocument, or none. A small view that is cheap to copy; valid while the document lives.
 // Only an element that exists may be asked for anything but its children. All text is UTF-8.
 class XmlElement {
