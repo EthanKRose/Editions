@@ -5,7 +5,9 @@
 #include "io/docx/unknown_content.h"
 #include "io/docx/word_names.h"
 
+#include <algorithm>
 #include <array>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace de {
@@ -60,27 +62,47 @@ WrittenContent writtenContentOf(const Document& document, const CancelToken& can
             addHeaders(*paragraph->mark.sectionBreak, result.stories);
     });
 
-    std::unordered_set<BlockId> blocks;
-    for (const Ref<Story>& story : *document.stories) {
-        if (!result.stories.contains(story->id))
-            continue;
-        forEachKept(story->blocks,
-                    [&](const OpaqueXml& kept) { addMentions(kept, cancel, result.mentions); });
-        if (document.comments->all().empty())
-            continue;
-        walk(story->blocks, [&](BlockId id, const Paragraph* paragraph) {
-            if (paragraph != nullptr)
-                blocks.insert(id);
-        });
-    }
-    std::unordered_set<CommentId> threads;
+    std::unordered_map<BlockId, std::vector<CommentId>> ranges;
     for (std::size_t i = 0; i < document.anchors->size(); ++i)
-        if (document.anchors->anchors()[i].kind == AnchorKind::CommentRange &&
-            blocks.contains(document.anchors->anchors()[i].start.block))
-            threads.insert(document.anchors->payload(i)->comment);
+        if (document.anchors->anchors()[i].kind == AnchorKind::CommentRange)
+            ranges[document.anchors->anchors()[i].start.block].push_back(
+                document.anchors->payload(i)->comment);
+    std::unordered_map<CommentId, std::vector<const Comment*>> replies; // with the first one, by its ID
+    std::unordered_map<std::string, std::vector<CommentId>> byMention;
+    for (const Comment& comment : document.comments->all()) {
+        const CommentId root = comment.parent.value_or(comment.id);
+        replies[root].push_back(&comment);
+        byMention["commentReference " + comment.docxId].push_back(root);
+    }
+
+    // A comment can be on the text of another one, so each that is found is looked through, too.
+    std::unordered_set<CommentId> threads;
+    std::vector<StoryId> waiting(result.stories.begin(), result.stories.end());
+    const auto addThread = [&](CommentId root) {
+        if (threads.insert(root).second)
+            for (const Comment* const each : replies[root])
+                waiting.push_back(each->story);
+    };
     for (const Comment& comment : document.comments->all())
-        if (comment.hadNoPlace || result.isMentioned("commentReference", comment.docxId))
-            threads.insert(comment.parent.value_or(comment.id));
+        if (comment.hadNoPlace)
+            addThread(comment.parent.value_or(comment.id));
+    while (!waiting.empty()) {
+        const Ref<Story> story = document.stories->find(waiting.back());
+        waiting.pop_back();
+        if (!story)
+            continue;
+        std::set<std::string> mentions;
+        forEachKept(story->blocks, [&](const OpaqueXml& kept) { addMentions(kept, cancel, mentions); });
+        for (const std::string& each : mentions)
+            if (const auto found = byMention.find(each); found != byMention.end())
+                std::ranges::for_each(found->second, addThread);
+        result.mentions.merge(mentions);
+        if (!ranges.empty())
+            walk(story->blocks, [&](BlockId id, const Paragraph* paragraph) {
+                if (const auto found = ranges.find(id); paragraph != nullptr && found != ranges.end())
+                    std::ranges::for_each(found->second, addThread);
+            });
+    }
     for (const Comment& comment : document.comments->all())
         if (threads.contains(comment.parent.value_or(comment.id)))
             result.comments.push_back(&comment);
