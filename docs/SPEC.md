@@ -825,7 +825,7 @@ A content control bound to custom XML (`w:dataBinding` or `w15:dataBinding`) is 
 
 ### 8.6 Limits for opened files
 
-All are constants in one `Limits` struct (which contains core's `DocumentLimits`, 5.5), enforced on real output, not on sizes the file claims. Exceeding a limit is a clean error that names the limit. All values are **(P)**: far above real documents, low enough to bound memory. There is no limit on the compression ratio: large tables of similar cells legitimately exceed any useful value, and the absolute sizes already bound memory.
+All are constants in one `Limits` struct (which contains core's `DocumentLimits`, 5.5), enforced on real output, not on sizes the file claims. Exceeding a limit is a clean error that names the limit. The docx writer has the same limits for the size and nodes of a part, the total size, and the number of parts and relationships, so that no save or autosave writes a file that cannot be opened. All values are **(P)**: far above real documents, low enough to bound memory. There is no limit on the compression ratio: large tables of similar cells legitimately exceed any useful value, and the absolute sizes already bound memory.
 
 | Limit | Value |
 |---|---|

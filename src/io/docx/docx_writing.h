@@ -28,10 +28,12 @@ namespace de {
 // ends with the exception ReadingStopped, too, which DocxExporter::write() catches.
 class DocxWriting {
 public:
-    DocxWriting(const Document& written, const ExportContext& around, const CancelToken& stop);
+    DocxWriting(const Document& written, const ExportContext& around, const Limits& most,
+                const CancelToken& stop);
 
     const Document& document;
     const ExportContext& context;
+    const Limits& limits; // of the reader of the file
     const CancelToken& cancel;
     LossReport report;
     OpcPackage
@@ -90,12 +92,13 @@ public:
     // ---- Parts ----
 
     // A name that no part has, such as word/header3.xml.
-    std::string newPartName(std::string_view start, std::string_view end) const;
+    std::string newPartName(std::string_view start, std::string_view end);
     // That of the header or footer, which is then written once.
     std::string partOf(const Story& story);
     const std::map<StoryId, std::string>& headers() const { return storyParts_; } // that something asked for
     // The part with these bytes. An empty name if there is none.
     std::string mediaOf(const Blob& blob, std::string_view preferred);
+    // Fails if the reader would refuse a part of such a size.
     void setPart(const std::string& name, std::string contentType, std::string_view bytes);
     // The part that the main one has a relationship of this type to, such as that of the styles. The name is
     // that of the original part or the given one. Null: there is no such part yet.
@@ -103,7 +106,7 @@ public:
         std::string name;
         const Part* original = nullptr;
     };
-    Beside besideMain(std::string_view type, std::string_view newName) const;
+    Beside besideMain(std::string_view type, std::string_view newName);
     const std::string& mainName() const { return mainName_; }
 
     // For the root of every part with text: what the original ones declare, which kept content may need, and
@@ -144,7 +147,8 @@ private:
     bool areNotesIndexed_ = false;
     std::unordered_set<MoveId> wholeMoves_;
     std::map<StoryId, std::string> storyParts_;
-    std::set<std::string> takenParts_; // of a header or footer that is written, by partKey()
+    std::map<std::string, std::uint64_t> partNumbers_; // the last one, by what is around it in the name
+    std::set<std::string> takenParts_;                 // of a header or footer that is written, by partKey()
     std::map<std::pair<std::uint64_t, std::uint32_t>, std::vector<std::string>> media_; // by size and CRC
     std::unordered_map<const std::byte*, std::string> knownMedia_;
     std::vector<NamespaceBinding> namespaces_;
