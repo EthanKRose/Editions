@@ -20,6 +20,7 @@
 namespace de {
 
 inline constexpr int rtfFarthestEdge = 4 * 22 * 1440; // twips: of a cell, for both the reader and the writer
+inline constexpr int rtfNarrowestCell = 15;           // which the reader still tells from the next one
 
 // Internal to the RTF reader: formatting as the words of the file say it, in its units and with its numbers
 // of fonts, colors and styles. Each `{` copies it, so it is small and owns next to nothing.

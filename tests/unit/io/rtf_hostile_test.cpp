@@ -153,6 +153,20 @@ TEST_CASE("rtf limits: tables wider than any page do not change with each save")
     CHECK(tableAt(read.document, 0)->grid == std::vector<Emu>{fromTwips(23760), fromTwips(71280)});
 }
 
+TEST_CASE("rtf limits: columns behind the farthest edge stay when another row ends at it") {
+    const std::string once =
+        writtenBy(RtfExporter(), readRtf(R"({\rtf1\trowd\cellx126720\clmrg\cellx126720\cellx126720)"
+                                         R"(\intbl a\cell\cell b\cell\row)"
+                                         R"(\trowd\cellx126720\intbl c\cell\row})")
+                                     .document)
+            .file;
+    CHECK(once.find("\\cellx126750\n") != std::string::npos);
+    const ImportResult again = readRtf(once);
+    CHECK(tableAt(again.document, 0)->grid.size() == 3);
+    CHECK(again.report.items.empty());
+    CHECK(writtenBy(RtfExporter(), again.document).file == once);
+}
+
 TEST_CASE("rtf limits: styles inside of the fonts") {
     const std::string once =
         writtenBy(RtfExporter(), readRtf(R"({\rtf1{\fonttbl{\stylesheet{\s1 b;}}}a})").document).file;

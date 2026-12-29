@@ -11,7 +11,6 @@ namespace de {
 
 namespace {
 
-constexpr int narrowest = 15; // of a column, which the reader still tells from the next one
 constexpr Emu widest = Emu{22} * 72 * emuPerPoint; // of a cell, or a page
 
 int twipsOf(Emu length) {
@@ -44,14 +43,14 @@ RtfTableWriter::RtfTableWriter(const Table& table, ShownDocument& shown, RtfLook
     // As the reader has it: an edge is not farther away than this, but no column is narrower than the least.
     const int farthest = rtfFarthestEdge - indent_;
     if (const Emu total = ColumnWidths(widths).total();
-        total > (farthest + static_cast<Emu>(columns) * narrowest) * emuPerTwip)
+        total > (farthest + static_cast<Emu>(columns) * rtfNarrowestCell) * emuPerTwip)
         widths = scaledTo(widths, 3 * widest);
     edges_.push_back(0);
     Emu sum = 0;
     for (const Emu each : widths) {
         sum += each;
         const int end = static_cast<int>(std::min((sum + emuPerTwip / 2) / emuPerTwip, Emu{farthest}));
-        edges_.push_back(std::max(end, edges_.back() + narrowest));
+        edges_.push_back(std::max(end, edges_.back() + rtfNarrowestCell));
     }
     if (table.props->style)
         shown_.lose(u"styles of tables, but not how they look");

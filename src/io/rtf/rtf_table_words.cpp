@@ -33,7 +33,10 @@ void endCellFormat(R& r, N n) {
     const std::size_t most = r.limits().document.tableColumns;
     if (r.row.cells.size() == most)
         throw RtfStopped{tooMany("columns of a table", most)};
-    r.row.next.end = r.inRange(n.value_or(0), -mostEdge, mostEdge);
+    // Columns that are written behind the farthest edge, each as narrow as can be, have to stay apart.
+    const int edge = n.value_or(0);
+    const int last = mostEdge + static_cast<int>(most) * rtfNarrowestCell;
+    r.row.next.end = r.inRange(edge, -mostEdge, edge <= last ? last : mostEdge);
     r.row.cells.push_back(std::exchange(r.row.next, {}));
 }
 void nestedCell(R& r, N /*n*/) {

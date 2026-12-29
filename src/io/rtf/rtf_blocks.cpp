@@ -15,8 +15,7 @@ namespace de {
 namespace {
 
 constexpr int inch = 1440;
-constexpr int nearEdges = 10;     // twips: edges of cells so near to each other are one
-constexpr int narrowestCell = 15; // more than that
+constexpr int nearEdges = 10; // twips: edges of cells so near to each other are one
 
 template <class T> Ref<T> share(T value) { return std::make_shared<const T>(std::move(value)); }
 
@@ -168,7 +167,7 @@ void RtfBlocks::endRow(const RtfRowFormat& format) {
             cell.format = format.cells[i];
         cell.start = edge;
         edge = std::max(isKnown ? cell.format.end : std::min(edge + inch, rtfFarthestEdge),
-                        edge + narrowestCell);
+                        edge + rtfNarrowestCell);
         cell.format.end = edge;
         cell.blocks = std::move(cells_[i]);
         if (cell.format.continuesColumns && !row.cells.empty()) {
