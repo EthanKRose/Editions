@@ -814,14 +814,14 @@ A content control bound to custom XML (`w:dataBinding` or `w15:dataBinding`) is 
 | Format | Read | Write | Lost on write |
 |---|---|---|---|
 | Markdown | CommonMark plus GitHub tables and strikethrough, via md4c (MIT) **(P)**. Headings, lists, quotes, code, emphasis, links, local images map to styles and lists. Raw HTML becomes literal text, and so does markup of other programs (footnotes, alerts, `:::`, formulas); it is told if a save changes it | Own writer; one normal form. Front matter (`---` in the first line, no blank line behind it, to the next `---` or `...`) and link definitions that nothing uses are kept | Fonts, sizes, colours, page setup, page breaks, headers, comments, notes, merged cells, blocks in cells, titles of pictures. Changes are written as accepted |
-| RTF | Own reader: text, fonts, colours, character and paragraph formatting, styles, lists, simple tables, PNG and JPEG images, links. Unknown destinations (`\*`) skipped and reported | Own writer for the same subset, Unicode as `\u` with fallback | Tracked changes (written as accepted), comments, floats (written inline), footnotes |
+| RTF | Own reader: text, fonts, colours, character and paragraph formatting, styles, lists, simple tables, PNG and JPEG images, links. Unknown destinations (`\*`) skipped and reported. East Asian code pages without `\u` are not read: U+FFFD, told as lost | Own writer for the same subset, Unicode as `\u` with fallback | Tracked changes (written as accepted), comments, notes, headers and footers, bookmarks, fields and content controls (their text stays), floats (written inline), tables in tables (lines), columns, page setup of later sections, unknown content |
 | Text | UTF-8 with or without BOM, of which at most 1 byte in 1,000 may be broken if it has other characters than ASCII; UTF-16 with BOM; else Windows-1252 | Encoding, BOM and line ends of the file, else UTF-8 without BOM and LF. The first save asks if the encoding was guessed, line ends were mixed or characters were lost | All formatting; images |
 | PDF | no | From `LayoutState` through `QPdfWriter` and the shared page painter; fonts embedded | Footnote text until M5; content that shows as a grey box; pictures that cannot be read |
 
 - Local images named in a Markdown file are loaded only from the file's folder or below, after resolving symbolic links. Remote images are never fetched; the link is kept as text.
 - PDF has no clickable links or outline in 1.0 **(P)**: the public `QPdfWriter` interface in Qt 6.12 does not offer them, and a second PDF library is a large dependency.
 - PDF and printing use `AllMarkup` or `Final` as chosen in the dialog, default `Final`. Printing uses the same painter on `QPrinter`.
-- Clipboard: M2 in-app slices and plain text. M4 adds RTF both ways for other apps. **(P)** HTML paste is not in 1.0: an HTML and CSS reader is a project of its own.
+- Clipboard: M2 in-app slices and plain text. M4 adds RTF both ways for other apps. A paste takes our own content first, then local files, then RTF, then pictures and text. RTF has the limits of a paste of text; if it has lost characters, or has nothing to show, what is offered beside it counts. **(P)** HTML paste is not in 1.0: an HTML and CSS reader is a project of its own.
 
 ### 8.6 Limits for opened files
 

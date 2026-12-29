@@ -44,3 +44,7 @@ Things to check by hand on a real computer. Each entry says what to do and what 
 | M4 | Right-click a .docx, Open With | Editions is in the list; a double click still opens Word | |
 | M4 | The same two on Windows, if one is at hand; then uninstall | As in README; after uninstalling, Editions is gone from "Open with" | |
 | M4 | On Ubuntu with Wayland: install the package, open a file, print | A window with a frame; the printers are there | |
+| M4 | Copy a paragraph with bold text, a colour, a list and a small table in Editions; paste it into TextEdit and into Word. Copy again, quit Editions, and only then paste | The formatting is there both times, and nothing of the rest of the document | |
+| M4 | Copy formatted text with a list and a link in TextEdit and in Word, paste it into Editions, press Cmd+Z | It looks the same; one undo takes it away | |
+| M4 | In Word copy text with a footnote, then a picture alone; paste each into Editions | The text, with "Left out: notes (1)."; the picture, no empty line | |
+| M4 | Copy Chinese or Japanese text in Word, and on Windows in WordPad; paste it | The characters are right | |

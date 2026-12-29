@@ -149,3 +149,6 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-28 | Markdown gets one normal form at a save | Two forms of the same text need no memory of the file. Costs: `*a*` becomes `_a_`, reference links become inline |
 | 2026-12-28 | What only Markdown can hold is kept with the form of the file, not in the document | The model stays that of `.docx`. It is dropped, and told, when another format is saved |
 | 2026-12-28 | An empty paragraph stands between two neighbouring blocks of code of a Markdown file | They would become one at a save. Who deletes it joins them |
+| 2026-12-28 | RTF on the clipboard is made when another program asks for it | Copying takes no longer than before |
+| 2026-12-28 | RTF comes before a picture in a paste | Word offers a picture of its text as well |
+| 2026-12-28 | No tables for East Asian code pages in the RTF reader | Large, and nearly all programs write `\u` too. Costs: such characters of old files are lost, which is told |
