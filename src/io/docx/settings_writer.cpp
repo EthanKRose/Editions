@@ -292,8 +292,10 @@ void writeProperties(DocxWriting& document) {
         for (const XmlAttribute& each : root.attributes())
             out.attribute(each.name, each.value);
         for (const XmlElement& child : childrenOf(root)) {
-            const bool isReplaced = (child.is(termsUri, "modified") && !context.time.empty()) ||
-                                    (child.is(coreUri, "lastModifiedBy") && !context.author.empty());
+            // Whoever changed the file before did not make this change.
+            const bool isReplaced =
+                (child.is(termsUri, "modified") && !context.time.empty()) ||
+                (child.is(coreUri, "lastModifiedBy") && (!context.author.empty() || !context.time.empty()));
             if (!isReplaced)
                 out.raw(child.xml(), child.namespaces());
         }

@@ -293,3 +293,14 @@ TEST_CASE("docx writer: a control of Word 2013 loses the link to its data, too")
     CHECK(partOf(other.file, "word/document.xml").find("<w15:repeatingSection/>") != std::string::npos);
     CHECK(verified(editor.document(), other.file) == "");
 }
+
+TEST_CASE("docx writer: nobody is named as the last one who changed a file if that is not known") {
+    const Document opened = read(zipOf(fullDocx())).document;
+    REQUIRE(partOf(write(opened).file, "docProps/core.xml").find("lastModifiedBy") != std::string::npos);
+    ExportContext context;
+    context.time = "2026-12-21T10:00:00Z";
+    const std::string core = partOf(write(opened, context).file, "docProps/core.xml");
+    CHECK(core.find("lastModifiedBy") == std::string::npos);
+    CHECK(core.find("<dc:creator>Ann</dc:creator>") != std::string::npos);
+    CHECK(core.find(">2026-12-21T10:00:00Z</dcterms:modified>") != std::string::npos);
+}

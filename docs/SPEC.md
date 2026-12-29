@@ -706,7 +706,7 @@ The report comes from the real write, so it cannot disagree with it. The save se
 |---|---|
 | `document`, headers, footers, `footnotes`, `comments` and its companion parts, `numbering`, `styles` | Written from the model, unknown pieces included. A damaged original stays, unless the document has content for the part (`Lost`) |
 | `settings` | Original bytes, unless one of the settings we own changed (tracking, odd and even headers, note settings): then only that |
-| `docProps/core` | Original, with modified date and last author changed. `docProps/app` unchanged |
+| `docProps/core` | Original, with modified date and last author changed. If the author is not known, `cp:lastModifiedBy` goes when the date changes: whoever is named there did not make this change. `docProps/app` unchanged |
 | `endnotes`, `people` | Original bytes, without the endnotes and the names of people that went with deleted text or comments |
 | Media | Original bytes for unchanged images; new parts for new images; unreferenced images dropped |
 | Everything else (theme, fonts, custom XML, charts, embedded files, glossary) | Copied byte for byte, with its relationships, unless only deleted content led to it (8.4) |

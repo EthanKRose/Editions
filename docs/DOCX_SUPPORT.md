@@ -18,7 +18,6 @@ This page says what Editions does with `.docx` files at the end of milestone M4:
 - **Some deleted things leave data behind in the file.** Comments, notes, headers, pictures, charts, SmartArt drawings and embedded objects that you delete are not in the saved file, and neither is their data. But the custom XML data of a deleted content control stays, because other content can use it, and so does the preview picture of the file.
 - **Page numbers are saved as the pages show them, if all pages are laid out at that moment.** If a long document is saved before that, page references and contents lists keep the numbers they had in the file. The page number stored in a header or footer always stays; programs work it out for each page.
 - If you type over the text of a date or a list in a content control, the value stored beside the text is removed.
-- The name of the person who last changed the file stays the old one.
 
 **Reported when the file is opened:**
 
@@ -30,8 +29,8 @@ This page says what Editions does with `.docx` files at the end of milestone M4:
 - Digital signatures are removed, because any change breaks them. You are asked first.
 - A content control loses its link to custom XML data if you changed its text. You are asked first.
 - A tick box in a content control loses its stored state if you typed over its sign. It then counts as not ticked, whatever you typed. You are asked first.
-- A cross-reference loses the pictures in it if its text has changed. You are asked first.
 - An empty paragraph is put between two tables that touch.
+- A cross-reference loses the pictures in it if its text has changed. You are asked first.
 
 **Left out without a report, on purpose:** Word's internal editing marks (`w:rsid`, `w14:paraId` in the text, `w:proofErr`) and what you deleted: comments, notes, headers, pictures, charts and embedded objects. The numbers of bookmarks and changes are given anew.
 
@@ -164,7 +163,7 @@ This page says what Editions does with `.docx` files at the end of milestone M4:
 |---|---|---|---|---|---|
 | Content controls | Yes | Partly | Partly | Partly | Their text shows and can be typed over; no frame, list or calendar. See the list above for stored values. Locks are told |
 | Old form fields | Partly | Partly | Partly | Yes | Text can be typed over; boxes to tick and lists cannot be changed |
-| Title, author and other properties | Kept | No | No | Partly | The date of the last change is updated; the word count is not |
+| Title, author and other properties | Kept | No | No | Partly | The date of the last change is updated, and the name of who made it is removed, because Editions does not know yours; the word count is not updated |
 | Track Changes setting, protection | Kept | No | No | Yes | Without effect. Told |
 | Compatibility settings | Kept | No | No | Yes | No effect on the layout; no notice |
 | Embedded fonts | Kept | No | No | Yes | Not used on the screen |
