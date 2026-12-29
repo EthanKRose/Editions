@@ -220,7 +220,9 @@ TEST_CASE("docx writer: a control loses the value it stores when its text is ano
     CHECK(partOf(write(editor.document()).file, "word/document.xml").find(props) != std::string::npos);
     replace(editor, u"old", u"new");
     const Written other = write(editor.document());
-    CHECK(linesOf(other.report) == Lines{}); // nothing that anybody would miss
+    // Only a box says something else then: without the value it is not ticked.
+    CHECK(linesOf(other.report) ==
+          (stored == std::string_view("w14:checked ") ? Lines{"Lost UnknownElement w14:checked"} : Lines{}));
     const std::string xml = partOf(other.file, "word/document.xml");
     CAPTURE(xml);
     CHECK(xml.find(stored) == std::string::npos);
@@ -254,16 +256,17 @@ TEST_CASE("docx writer: signatures go, a template becomes a document, and damage
     CHECK(verified(opened, written.file) == "");
 }
 
-TEST_CASE("docx writer: headers, links and pictures that are gone from the document go from the file") {
+TEST_CASE(
+    "docx writer: headers, links, pictures and charts that are gone from the document go from the file") {
     Document document = read(zipOf(fullDocx())).document;
     document.finalSection = emptyOf<SectionProps>();
     document = withBody(document, blocks(p(u"all new")));
     document.anchors = emptyOf<AnchorTable>();
     const OpcPackage now = packageOf(write(document).file);
-    for (const std::string_view gone : {"word/header1.xml", "word/footer1.xml", "word/media/image1.png"})
+    for (const std::string_view gone :
+         {"word/header1.xml", "word/footer1.xml", "word/media/image1.png", "word/charts/chart1.xml"})
         CHECK(now.find(gone) == nullptr);
-    for (const std::string_view kept :
-         {"word/charts/chart1.xml", "word/mystery/data.bin", "customXml/item1.xml"})
+    for (const std::string_view kept : {"word/mystery/data.bin", "customXml/item1.xml"})
         CHECK(now.find(kept) != nullptr);
     for (const Relationship& each : now.relationships("word/document.xml"))
         CHECK_FALSE((each.type.ends_with("/hyperlink") || each.type.ends_with("/image") ||

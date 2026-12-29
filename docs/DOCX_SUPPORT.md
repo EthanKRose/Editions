@@ -15,9 +15,9 @@ This page says what Editions does with `.docx` files at the end of milestone M4:
 
 **Be careful with these. Editions does not warn about them:**
 
-- **Some deleted things leave data behind in the file.** Comments, footnotes, endnotes, headers and pictures that you delete are not in the saved file. But the data of a deleted chart, SmartArt drawing or embedded object stays in it, although no text refers to it. So do the custom XML data of a deleted content control and the preview picture of the file.
+- **Some deleted things leave data behind in the file.** Comments, notes, headers, pictures, charts, SmartArt drawings and embedded objects that you delete are not in the saved file, and neither is their data. But the custom XML data of a deleted content control stays, because other content can use it, and so does the preview picture of the file.
 - **Page numbers are saved as the pages show them, if all pages are laid out at that moment.** If a long document is saved before that, page references and contents lists keep the numbers they had in the file. The page number stored in a header or footer always stays; programs work it out for each page.
-- If you type over the text of a date, a list or a tick box in a content control, the value stored beside the text is removed. A tick box then counts as not ticked, whatever sign you typed.
+- If you type over the text of a date or a list in a content control, the value stored beside the text is removed.
 - The name of the person who last changed the file stays the old one.
 
 **Reported when the file is opened:**
@@ -29,9 +29,10 @@ This page says what Editions does with `.docx` files at the end of milestone M4:
 
 - Digital signatures are removed, because any change breaks them. You are asked first.
 - A content control loses its link to custom XML data if you changed its text. You are asked first.
+- A tick box in a content control loses its stored state if you typed over its sign. It then counts as not ticked, whatever you typed. You are asked first.
 - An empty paragraph is put between two tables that touch.
 
-**Left out without a report, on purpose:** Word's internal editing marks (`w:rsid`, `w14:paraId` in the text, `w:proofErr`) and comments, notes, headers and pictures that you deleted. The numbers of bookmarks and changes are given anew.
+**Left out without a report, on purpose:** Word's internal editing marks (`w:rsid`, `w14:paraId` in the text, `w:proofErr`) and what you deleted: comments, notes, headers, pictures, charts and embedded objects. The numbers of bookmarks and changes are given anew.
 
 **Not opened, with a message that says why:** files with macros (`.docm`, `.dotm`), files with a password, `.doc`, and Strict Open XML.
 

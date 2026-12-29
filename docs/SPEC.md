@@ -709,7 +709,7 @@ The report comes from the real write, so it cannot disagree with it. The save se
 | `docProps/core` | Original, with modified date and last author changed. `docProps/app` unchanged |
 | `endnotes`, `people` | Original bytes, without the endnotes and the names of people that went with deleted text or comments |
 | Media | Original bytes for unchanged images; new parts for new images; unreferenced images dropped |
-| Everything else (theme, fonts, custom XML, charts, embedded files, glossary) | Copied byte for byte, with its relationships |
+| Everything else (theme, fonts, custom XML, charts, embedded files, glossary) | Copied byte for byte, with its relationships, unless only deleted content led to it (8.4) |
 | Digital signatures | Removed, because any change breaks them. Reported as `Lost` |
 
 Style IDs, numbering IDs, note IDs and comment IDs from the file are kept, and relationship IDs where the content stays in its part (8.4). New ones get unused values. `w:rsid*`, `w14:paraId`, `w14:textId`, `w:lastRenderedPageBreak`, `w:proofErr` and the `w:id` of changes and ranges are dropped without a report. The look of runs that show nothing, such as those with the code of a field or the mark of a comment, is not reported. The look of the number in a note is kept with the note (`Story::numberLook`; `hasNumber` is false if the file's note had none). A path with a drive letter or `\\` in front is written with `file:///`; its backslashes stay, a space becomes `%20` and `%` becomes `%25`; the model keeps the address as it was typed or read. Links for which the file has no room for another relationship are written as HYPERLINK fields. The `w14:paraId` of the last paragraph of a comment is kept in `docxParagraphId`. Drawing and content control IDs are renumbered when duplicated.
@@ -773,7 +773,7 @@ An element that no rule of this section consumed is reported as `Lost`, so a gap
 
 | Unknown thing | Kept as | After edits nearby | When deleted |
 |---|---|---|---|
-| Part | Original bytes in the package | Unaffected | Copied even if no longer referenced |
+| Part | Original bytes in the package | Unaffected | A part that only deleted content led to goes with it, and undo brings it back at the next save. One that no XML ever named by a relationship ID (theme, custom XML, unknown parts) stays |
 | Block element | `OpaqueBlock` | Moves with the block order | Like any selected content; undo restores it |
 | Element in a run or paragraph | `OpaqueInline`, one offset unit | Moves with the text; formatting it has no effect | Same |
 | Wrapper around known content | `Wrapper` or `InlineWrapper`; the inside is editable | Kept while any content remains | Removed with its content |
@@ -788,7 +788,7 @@ struct OpaqueXml { std::string xml; std::vector<NamespaceBinding> namespaces;
                    std::u16string label, plainText; };               // "Chart"; text for display and search
 ```
 
-Relationship IDs belong to one part, so an ID alone means nothing after content moves from the body to a header. For each `r:*` attribute the writer looks for the same relationship (type, target, mode) in the part it is writing, adds it if missing, and rewrites the attribute. This also applies to the original drawing of an `Image`. A reference that was already broken in the opened file is kept as it was. The writer keeps the root's original namespace declarations and `mc:Ignorable`.
+Relationship IDs belong to one part, so an ID alone means nothing after content moves from the body to a header. For each `r:*` attribute the writer looks for the same relationship (type, target, mode) in the part it is writing, adds it if missing, and rewrites the attribute. This also applies to the original drawing of an `Image`. A reference that was already broken in the opened file is kept as it was. A relationship whose ID the original XML of the part named and the new XML does not is dropped, and then every part that could be reached before and cannot any more. The drawing of SmartArt is named only in its data part, which is read for that. Content in a deletion that is only tracked still names its parts. The writer keeps the root's original namespace declarations and `mc:Ignorable`.
 
 A property that is kept but makes the document look different (`w:framePr`, page borders, a turned picture) is reported as `NotShown`. So are, each kind once with its count, what later milestones will show or do: comments, tracked changes other than inserted and deleted text, footnotes, several columns, sections that do not start on the next page, wrapped pictures, the setting to track changes, enforced protection and locked controls. M5 and M6 remove these reports as they add the features. `mc:AlternateContent` around a property is read from its Fallback by the same rules and kept inside the known child.
 
@@ -801,7 +801,7 @@ A property that is kept but makes the document look different (`w:framePr`, page
 
 An opaque item is drawn as a grey box with its label and size when known, or its fallback picture when that is PNG or JPEG. It can be selected, copied within the document, and deleted, not edited.
 
-A content control bound to custom XML (`w:dataBinding` or `w15:dataBinding`) is overwritten by Word from that XML when the file is opened. If the user changed its text, the exporter removes the binding and reports it as `Lost`, so the save dialog names it. It also removes the control's placeholder flag (`w:showingPlcHdr`) and the stored value of a date, list or check box (`w:fullDate`, `w:lastValue`, `w14:checked`), without a report.
+A content control bound to custom XML (`w:dataBinding` or `w15:dataBinding`) is overwritten by Word from that XML when the file is opened. If the user changed its text, the exporter removes the binding and reports it as `Lost`, so the save dialog names it. It also removes the control's placeholder flag (`w:showingPlcHdr`) and the stored value of a date, list or check box (`w:fullDate`, `w:lastValue`, `w14:checked`). Of these it reports only `w14:checked`, as `Lost`: without it a box is not ticked.
 
 **When the user is told:**
 

@@ -198,6 +198,7 @@ if(BUILD_TESTING)
         tests/unit/io/docx_comments_test.cpp
         tests/unit/io/docx_damage_test.cpp
         tests/unit/io/docx_deleted_test.cpp
+        tests/unit/io/docx_deleted_parts_test.cpp
         tests/unit/io/docx_fields_test.cpp
         tests/unit/io/docx_files_test.cpp
         tests/unit/io/docx_images_test.cpp

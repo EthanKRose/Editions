@@ -77,20 +77,23 @@ public:
     }
 
     // Puts the part into the package. Relationships to headers, pictures and links that nothing here names
-    // any more go.
+    // go, and so do all that something named when the file was opened and nothing names any more.
     void finish(std::string contentType);
 
 private:
     struct Shell {
         std::string head, tail;
-        std::string freeHead;    // without what binds it to other data. Empty: it is not bound
-        std::string binding;     // the name of the element that binds it
-        std::size_t rest = 0;    // in what is written: behind the name and the declarations
-        std::size_t content = 0; // and behind the head
+        std::string freeHead;              // without what binds it to other data. Empty: it is not bound
+        std::vector<std::string> bindings; // the names of those of them whose loss is told
+        std::size_t rest = 0;              // in what is written: behind the name and the declarations
+        std::size_t content = 0;           // and behind the head
         const OpaqueXml* kept = nullptr;
     };
 
     Shell shellOf(const OpaqueXml& kept);
+    // The IDs of relationships of this part that its XML names, the original one or the new one.
+    std::unordered_set<std::string> idsIn(const XmlElement& root) const;
+    void removeUnnamed(std::string_view written);
     // The same for all ways to write one target.
     static std::string keyOf(std::string_view type, std::string_view target, bool isExternal);
 

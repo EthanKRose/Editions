@@ -289,30 +289,31 @@ void removeSignatures(DocxWriting& document) {
 void removeUnused(DocxWriting& document) {
     if (document.isNew)
         return;
-    const auto targetsOf = [](const OpcPackage& package) {
+    // By partKey(), what one can get to from these parts. An empty name stands for the package.
+    const auto reachedFrom = [](const OpcPackage& package, std::vector<std::string> sources) {
         std::set<std::string> result;
-        const auto add = [&](std::string_view source) {
+        while (!sources.empty()) {
+            const std::string source = std::move(sources.back());
+            sources.pop_back();
             for (const Relationship& each : package.relationships(source))
                 if (const auto name = each.external ? std::nullopt : resolveTarget(source, each.target))
-                    result.insert(partKey(*name).value_or(""));
-        };
-        add("");
-        for (const auto& [key, part] : package.parts())
-            add(part.entry.name);
+                    if (result.insert(partKey(*name).value_or("")).second)
+                        sources.push_back(*name);
+        }
         return result;
     };
-    const std::set<std::string> before = targetsOf(*document.document.original);
-    for (std::size_t round = 0; round < 2; ++round) { // the pictures of a header go after it
-        const std::set<std::string> now = targetsOf(document.package);
-        std::vector<std::string> gone;
-        for (const auto& [key, part] : document.package.parts())
-            if (before.contains(key) && !now.contains(key) &&
-                (part.contentType.starts_with("image/") || part.contentType == wordType("header") ||
-                 part.contentType == wordType("footer")))
-                gone.push_back(part.entry.name);
-        for (const std::string& name : gone)
-            DocxWriting::check(document.package.removePart(name));
-    }
+    const std::set<std::string> before = reachedFrom(*document.document.original, {""});
+    std::vector<std::string> sources{""};
+    for (const auto& [key, part] : document.package.parts())
+        if (!before.contains(key)) // nothing led to it, so it stays, with all that it leads to
+            sources.push_back(part.entry.name);
+    const std::set<std::string> now = reachedFrom(document.package, std::move(sources));
+    std::vector<std::string> gone;
+    for (const auto& [key, part] : document.package.parts())
+        if (before.contains(key) && !now.contains(key))
+            gone.push_back(part.entry.name);
+    for (const std::string& name : gone)
+        DocxWriting::check(document.package.removePart(name));
 }
 
 } // namespace de

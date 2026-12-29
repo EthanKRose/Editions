@@ -152,3 +152,4 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-28 | RTF on the clipboard is made when another program asks for it | Copying takes no longer than before |
 | 2026-12-28 | RTF comes before a picture in a paste | Word offers a picture of its text as well |
 | 2026-12-28 | No tables for East Asian code pages in the RTF reader | Large, and nearly all programs write `\u` too. Costs: such characters of old files are lost, which is told |
+| 2026-12-28 | The parts of a deleted chart, SmartArt drawing or embedded object go from the saved `.docx` file | A person's deleted data must not stay in a file they pass on. Custom XML stays, since other content can be bound to it |

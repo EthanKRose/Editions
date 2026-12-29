@@ -10,6 +10,7 @@
 #include <chrono>
 #include <ctime>
 #include <optional>
+#include <span>
 
 namespace de {
 
@@ -228,8 +229,8 @@ PartWriting::Shell PartWriting::shellOf(const OpaqueXml& kept) {
     split(result.head);
     if (const std::vector<XmlElement> bindings = bindingsOf(root); !bindings.empty()) {
         for (const XmlElement& each : bindings) {
-            if (each.localName() == "dataBinding")
-                result.binding = each.name();
+            if (each.localName() == "dataBinding" || each.localName() == "checked")
+                result.bindings.emplace_back(each.name());
             removeBinding(root, each);
         }
         split(result.freeHead);
@@ -256,8 +257,8 @@ void PartWriting::endShell() {
                                     around, document.cancel);
         document.checkStop();
         if (!content || boundTextOf(childrenOf(content->root())) != shell.kept->plainText) {
-            if (!shell.binding.empty())
-                document.add(LossSeverity::Lost, LossCode::UnknownElement, shell.binding);
+            for (const std::string& each : shell.bindings)
+                document.add(LossSeverity::Lost, LossCode::UnknownElement, each);
             out.replace(shell.rest, shell.content,
                         std::string_view(shell.freeHead).substr(shell.freeHead.find_first_of(" \t\r\n/>")));
         }
@@ -285,14 +286,69 @@ void PartWriting::writeInfo(const std::string& id, const std::u16string& author,
             writeKeptAttribute(out, each.name, each.namespaceUri, each.value);
 }
 
+std::unordered_set<std::string> PartWriting::idsIn(const XmlElement& root) const {
+    std::unordered_set<std::string> result;
+    forEachElement(root, [&](const XmlElement& each) {
+        for (const XmlAttribute& attribute : each.attributes())
+            if (attribute.namespaceUri == relationshipUri)
+                result.emplace(attribute.value);
+        return true;
+    });
+    // The picture of a SmartArt drawing, with all its text, is a part that only the data of the drawing
+    // names.
+    std::unordered_set<const Part*> read; // each once, however often a file refers to it
+    for (const Relationship& each : relationships_) {
+        if (each.external || !each.type.ends_with("/diagramData") || !result.contains(each.id))
+            continue;
+        const auto target = resolveTarget(name, each.target);
+        const Part* const data = target ? document.package.find(*target) : nullptr;
+        if (data == nullptr || data->isDamaged || !read.insert(data).second)
+            continue;
+        const auto xml = OpcPackage::xmlOf(*data, Limits(), document.cancel);
+        document.checkStop();
+        if (xml)
+            forEachElement(xml.value().root(), [&](const XmlElement& inside) {
+                if (inside.localName() == "dataModelExt")
+                    result.emplace(inside.attribute("", "relId").value_or(""));
+                return true;
+            });
+    }
+    return result;
+}
+
+void PartWriting::removeUnnamed(std::string_view written) {
+    const Part* const original = document.isNew ? nullptr : document.document.original->find(name);
+    if (original == nullptr || original->isDamaged)
+        return;
+    const auto old = OpcPackage::xmlOf(*original, Limits(), document.cancel);
+    document.checkStop();
+    if (!old)
+        return;
+    const std::unordered_set<std::string> before = idsIn(old.value().root());
+    const auto isUnused = [&](const Relationship& each) {
+        return before.contains(each.id) && !used_.contains(each.id);
+    };
+    if (std::ranges::none_of(relationships_, isUnused))
+        return;
+    const auto now = XmlDocument::parse(std::as_bytes(std::span(written)), Limits(), document.cancel);
+    document.checkStop();
+    if (!now)
+        return;
+    const std::unordered_set<std::string> after = idsIn(now.value().root());
+    std::erase_if(relationships_,
+                  [&](const Relationship& each) { return isUnused(each) && !after.contains(each.id); });
+}
+
 void PartWriting::finish(std::string contentType) {
+    const std::string xml = out.finish();
+    removeUnnamed(xml);
     const std::array<std::string, 4> named{
         std::string(relationshipUri) + "/image", std::string(relationshipUri) + "/hyperlink",
         std::string(relationshipUri) + "/header", std::string(relationshipUri) + "/footer"};
     std::erase_if(relationships_, [&](const Relationship& each) {
         return !used_.contains(each.id) && std::ranges::find(named, each.type) != named.end();
     });
-    document.setPart(name, std::move(contentType), out.finish());
+    document.setPart(name, std::move(contentType), xml);
     DocxWriting::check(document.package.setRelationships(name, std::move(relationships_)));
 }
 

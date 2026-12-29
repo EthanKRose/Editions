@@ -31,7 +31,7 @@ void writeSettings(PartWriting& main, bool hasNewSeparators);
 // docProps/core.xml, and docProps/app.xml for a new document.
 void writeProperties(DocxWriting& document);
 void removeSignatures(DocxWriting& document);
-// Headers, footers and pictures that only what was written anew referred to.
+// Parts that something in the file led to and nothing leads to any more, such as those of a deleted chart.
 void removeUnused(DocxWriting& document);
 
 // The name of the part beside the main one that is to be written, with such a root as w:styles. None if there
