@@ -25,7 +25,7 @@ public:
     // The word that puts text into the style, or nothing for the default one and for one that does not exist.
     std::string paragraphStyle(std::string_view id);
     std::string characterStyle(std::string_view id);
-    // The words that put a paragraph into the list. Nothing for one that does not exist.
+    // The words that put a paragraph into the list. Nothing for one that does not exist or has no such level.
     std::string list(NumId list, std::uint32_t level);
 
     // What the document says for all text.

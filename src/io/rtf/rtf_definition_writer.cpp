@@ -148,7 +148,8 @@ std::string RtfDefinitionWriter::defaults() {
 
 std::string RtfDefinitionWriter::list(NumId list, std::uint32_t level) {
     const ListLevel* const found = levels_.find(list, level);
-    if (found == nullptr || found->definition == nullptr)
+    // A level that the list does not define shows no number and counts for none. In the file it would be one.
+    if (found == nullptr || found->level == nullptr)
         return {};
     const auto [known, isNew] = listNumbers_.try_emplace(list, static_cast<int>(lists_.size()) + 1);
     if (isNew)
@@ -178,8 +179,7 @@ std::string RtfDefinitionWriter::level(const NumberingLevel& level) {
 std::string RtfDefinitionWriter::listTables() {
     if (lists_.empty())
         return {};
-    NumberingLevel nothing;
-    nothing.format = NumberFormat::None;
+    NumberingLevel nothing; // in the place of an undefined level, whose number others may show
     nothing.suffix = LabelSuffix::Nothing;
     std::map<const AbstractNumbering*, std::size_t> definitions; // with their IDs
     std::string tables = "{\\*\\listtable\n", overrides = "{\\*\\listoverridetable\n";

@@ -1,3 +1,4 @@
+#include "core/derived/list_labels.h"
 #include "io/rtf/rtf_exporter.h"
 #include "support/fields.h"
 #include "support/rtf.h"
@@ -195,4 +196,37 @@ TEST_CASE("rtf writer: each section says how the next one starts") {
     CHECK(startAfter(1).empty());
     CHECK(startAfter(2) == "\\sbknone");
     CHECK(startAfter(3).empty());
+}
+
+TEST_CASE("rtf writer: a list keeps its numbers when it does not define all levels") {
+    const auto labelsOf = [](const Document& document) {
+        std::vector<std::u16string> result;
+        for (const ListLabel& each : computeListLabels(document))
+            if (!each.text.empty())
+                result.push_back(each.text);
+        return result;
+    };
+    // Only the first level is there, so the paragraph at the third one has no number and counts for none.
+    const std::string tables = R"({\*\listtable{\list{\listlevel\levelnfc0{\leveltext\'02\'00.;}}\listid7}})"
+                               R"({\*\listoverridetable{\listoverride\listid7\ls1}})";
+    const Document first = readRtf(rtf(R"(\ls1\ilvl2 a\par\ilvl0 b\par)", tables)).document;
+    CHECK(labelsOf(first) == std::vector<std::u16string>{u"1."});
+    const std::string once = writtenBy(RtfExporter(), first).file;
+    CHECK(labelsOf(readRtf(once).document) == labelsOf(first));
+    CHECK(writtenBy(RtfExporter(), readRtf(once).document).file == once);
+
+    // Only the second level is there, and shows the number of the first one.
+    Document second = first;
+    Numbering numbering = *first.numbering;
+    NumberingLevel& level = numbering.abstracts.front().levels.front();
+    level.level = 1;
+    level.text = u"%1.%2";
+    second.numbering = std::make_shared<const Numbering>(std::move(numbering));
+    ParagraphProps props = *paragraphAt(first, 1)->props;
+    props.numberingLevel = 1;
+    Paragraph paragraph = *paragraphAt(first, 1);
+    paragraph.props = std::make_shared<const ParagraphProps>(std::move(props));
+    second = withBody(second, blocks(std::make_shared<const Paragraph>(std::move(paragraph))));
+    CHECK(labelsOf(second) == std::vector<std::u16string>{u"1.1"});
+    CHECK(labelsOf(readRtf(writtenBy(RtfExporter(), second).file).document) == labelsOf(second));
 }

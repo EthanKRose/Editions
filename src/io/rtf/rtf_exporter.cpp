@@ -193,7 +193,8 @@ private:
     // For programs that do not know lists.
     void addLabel(const Paragraph& paragraph, const ParagraphProps& look, const TablePlace& place) {
         const auto found = labels_.find(paragraph.id);
-        if (look.numbering.value_or(NumId{}) == NumId{} || found == labels_.end())
+        if (found == labels_.end() ||
+            definitions_.list(look.numbering.value_or(NumId{}), look.numberingLevel.value_or(0)).empty())
             return;
         const RunProps props = withoutUsual(
             *shown_.styles().label(shown_.document(), paragraph.props, paragraph.mark.props, place));
