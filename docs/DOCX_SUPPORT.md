@@ -30,6 +30,7 @@ This page says what Editions does with `.docx` files at the end of milestone M4:
 - Digital signatures are removed, because any change breaks them. You are asked first.
 - A content control loses its link to custom XML data if you changed its text. You are asked first.
 - A tick box in a content control loses its stored state if you typed over its sign. It then counts as not ticked, whatever you typed. You are asked first.
+- A cross-reference loses the pictures in it if its text has changed. You are asked first.
 - An empty paragraph is put between two tables that touch.
 
 **Left out without a report, on purpose:** Word's internal editing marks (`w:rsid`, `w14:paraId` in the text, `w:proofErr`) and what you deleted: comments, notes, headers, pictures, charts and embedded objects. The numbers of bookmarks and changes are given anew.

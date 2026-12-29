@@ -1,6 +1,9 @@
+#include "core/derived/field_values.h"
 #include "support/docx.h"
+#include "support/docx_out.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <string>
 #include <string_view>
@@ -344,4 +347,30 @@ TEST_CASE("docx: a box to tick has a label") {
     const ImportResult result = read(docx(p(run(part("begin", "<w:ffData><w:checkBox/></w:ffData>")) +
                                             run(code("FORMCHECKBOX")) + run(part("end")))));
     CHECK(opaque(paragraphAt(result, 0), 0).xml->label == u"Checkbox");
+}
+
+TEST_CASE("docx writer: a result with a picture or a page break stays if its text is the same") {
+    const std::string inside = GENERATE("<w:pict><x:y/></w:pict>", "<w:br w:type=\"page\"/>");
+    const std::string content = text("Fig ") + run(inside) + text("cat");
+    const Document opened = read(docx(p("<w:bookmarkStart w:id=\"1\" w:name=\"pic1\"/>" + content +
+                                        "<w:bookmarkEnd w:id=\"1\"/>") +
+                                      p(field(" REF pic1 \\h ", content))))
+                                .document;
+    const FieldValues values = computeFieldValues(opened);
+    const Written written = write(opened, {values, {}});
+    const std::string xml = partOf(written.file, "word/document.xml");
+    const std::size_t first = xml.find(inside);
+    REQUIRE(first != std::string::npos);
+    CHECK(xml.find(inside, first + 1) != std::string::npos);
+}
+
+TEST_CASE("docx writer: a picture that a new result does not have is reported") {
+    const std::string content = text("Fig ") + run("<w:pict><x:y/></w:pict>") + text("cat");
+    const Document opened = read(docx(p("<w:bookmarkStart w:id=\"1\" w:name=\"pic1\"/>" + text("other") +
+                                        "<w:bookmarkEnd w:id=\"1\"/>") +
+                                      p(field(" REF pic1 \\h ", content))))
+                                .document;
+    const Written written = write(opened, {computeFieldValues(opened), {}});
+    CHECK(linesOf(written.report) == Lines{"Lost UnknownElement w:drawing"});
+    CHECK(partOf(written.file, "word/document.xml").find("w:pict") == std::string::npos);
 }

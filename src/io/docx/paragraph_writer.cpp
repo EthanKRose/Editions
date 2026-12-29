@@ -462,7 +462,9 @@ void StoryWriter::writeField(const Content& content, const Run& run, const Field
         value = ofPage != pages.end() ? &ofPage->second : document_.context.fields.find(content.block, at);
     }
     InlineSlice shown;
-    const bool isOther = value != nullptr && !value->missingTarget && value->text != field.cached.text;
+    std::u16string saved = field.cached.text;
+    std::erase(saved, objectCharacter); // a value has only text, and its pictures and breaks are no change
+    const bool isOther = value != nullptr && !value->missingTarget && value->text != saved;
     if (isOther && !value->text.empty()) {
         Run look = field.cached.runs.empty() ? Run{0, run.props, {}, {}} : field.cached.runs.front();
         look.end = static_cast<std::uint32_t>(value->text.size());
@@ -479,4 +481,8 @@ void StoryWriter::writeField(const Content& content, const Run& run, const Field
     writeFieldChar("end", run);
 }
 
+    if (isOther && std::ranges::any_of(field.cached.objects, [](const InlineObject& each) {
+            return !std::holds_alternative<Ref<Break>>(each);
+        }))
+        document_.add(LossSeverity::Lost, LossCode::UnknownElement, "w:drawing");
 } // namespace de
