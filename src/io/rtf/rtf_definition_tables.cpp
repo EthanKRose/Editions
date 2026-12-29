@@ -257,12 +257,7 @@ std::vector<std::size_t> RtfDefinitions::basesFirst() {
 
 Style RtfDefinitions::styleFor(const RtfStyle& said) const {
     const StyleId& id = known_.at({said.isCharacter, said.number}).id;
-    const auto old = places_.find(id);
-    Style result;
-    if (old != places_.end())
-        result = *sheet_.styles[old->second];
-    else
-        result.custom = true;
+    Style result = *sheet_.styles[places_.at(id)];
     result.id = id;
     result.kind = said.isCharacter ? StyleKind::Character : StyleKind::Paragraph;
     result.name = legalText(said.name.empty() ? toUtf16(id) : said.name);
@@ -284,11 +279,8 @@ void RtfDefinitions::put(Style style) {
     for (const std::optional<StyleId>* const each : {&style.basedOn, &style.next, &style.link})
         names += *each ? (*each)->size() : 0;
     budget_.spend(names + 4 * style.id.size() + bytesOf(*style.paragraph) + bytesOf(*style.run));
-    const auto [place, isNew] = places_.try_emplace(style.id, sheet_.styles.size());
-    if (isNew)
-        sheet_.styles.push_back(share(std::move(style)));
-    else
-        sheet_.styles[place->second] = share(std::move(style));
+    Ref<Style>& place = sheet_.styles[places_.at(style.id)];
+    place = share(std::move(style));
 }
 
 void RtfDefinitions::buildCharacterStyle(const RtfStyle& said, std::map<int, RunProps>& done) {
@@ -342,6 +334,14 @@ void RtfDefinitions::buildParagraphStyle(const RtfStyle& said, std::map<int, Run
 }
 
 void RtfDefinitions::buildStyles() {
+    // Those that are new keep the order of the file, though a base is made before what is based on it.
+    for (const RtfStyle& each : styles) {
+        Style place;
+        place.id = known_.at({each.isCharacter, each.number}).id;
+        place.custom = true;
+        if (places_.try_emplace(place.id, sheet_.styles.size()).second)
+            sheet_.styles.push_back(share(std::move(place)));
+    }
     std::map<int, RunProps> characters, paragraphs; // effective, by number
     for (const std::size_t at : basesFirst())
         if (styles[at].isCharacter)

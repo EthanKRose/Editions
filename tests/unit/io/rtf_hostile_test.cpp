@@ -208,3 +208,12 @@ TEST_CASE("rtf limits: labels of lists with more than 127 characters") {
     const std::string once = writtenBy(RtfExporter(), read).file;
     CHECK(writtenBy(RtfExporter(), readRtf(once).document).file == once);
 }
+
+TEST_CASE("rtf limits: a known style that is based on a later one leaves the styles in their order") {
+    const std::string once =
+        writtenBy(RtfExporter(),
+                  readRtf(rtf("x", "{\\stylesheet{\\s0\\sbasedon9 Normal;}{\\s8 a;}{\\s9 b;}}")).document)
+            .file;
+    CHECK(once.find(" a;}") < once.find(" b;}"));
+    CHECK(writtenBy(RtfExporter(), readRtf(once).document).file == once);
+}
