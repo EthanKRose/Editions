@@ -24,7 +24,7 @@ struct MarkdownPiece {
 enum class MarkdownPlace : std::uint8_t { Paragraph, ListItem, Heading, Cell };
 
 // What the definitions of links in a file call them, so that brackets in the text do not become links.
-using LinkLabels = std::set<std::string, std::less<>>;
+using LinkLabels = std::set<std::u16string, std::less<>>;
 LinkLabels labelsOf(std::string_view definitions);
 
 // Adds the pieces to `out`, so that reading gives the same text with the same look, and characters that would

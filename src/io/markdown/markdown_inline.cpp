@@ -47,12 +47,28 @@ std::u16string_view lastOf(std::u16string_view text) {
     return text.substr(text.size() - (isPair ? 2 : 1));
 }
 
-// As labels of links are compared, or more alike: without spaces and large letters.
-std::string folded(std::string_view label) {
-    std::string result;
-    for (const char c : label)
-        if (c != ' ' && c != '\t' && c != '\n')
-            result += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+// As labels of links are compared, or more alike: without spaces and large letters. Of the letters beyond
+// ASCII only those matter that mean ASCII ones, as labels in the text with other letters are always escaped.
+std::u16string folded(std::u16string_view label) {
+    constexpr std::array<std::pair<char16_t, std::u16string_view>, 11> letters{{{u'\u017F', u"s"},
+                                                                                {u'\u212A', u"k"},
+                                                                                {u'\u00DF', u"ss"},
+                                                                                {u'\u1E9E', u"ss"},
+                                                                                {u'\uFB00', u"ff"},
+                                                                                {u'\uFB01', u"fi"},
+                                                                                {u'\uFB02', u"fl"},
+                                                                                {u'\uFB03', u"ffi"},
+                                                                                {u'\uFB04', u"ffl"},
+                                                                                {u'\uFB05', u"st"},
+                                                                                {u'\uFB06', u"st"}}};
+    std::u16string result;
+    for (const char16_t unit : label) {
+        const auto letter = std::ranges::find(letters, unit, [](const auto& each) { return each.first; });
+        if (letter != letters.end())
+            result += letter->second;
+        else if (!isSpace(unit))
+            result += unit >= u'A' && unit <= u'Z' ? static_cast<char16_t>(unit - u'A' + u'a') : unit;
+    }
     return result;
 }
 
@@ -495,7 +511,7 @@ private:
         const bool isSimple = std::ranges::all_of(text, [](char16_t unit) {
             return unit < 0x80 && std::u16string_view(u"\\*_`~<|&").find(unit) == std::u16string_view::npos;
         });
-        return !labels_.empty() && (!isSimple || labels_.contains(folded(toUtf8(text))));
+        return !labels_.empty() && (!isSimple || labels_.contains(folded(text)));
     }
 
     // Writes what would begin a list, a heading or the like, and gives how much that was.
@@ -587,7 +603,7 @@ LinkLabels labelsOf(std::string_view definitions) {
         while (end < definitions.size() && definitions[end] != ']')
             end += definitions[end] == '\\' ? 2 : 1;
         if (definitions[at] == '[' && end < definitions.size())
-            result.insert(folded(definitions.substr(at + 1, end - at - 1)));
+            result.insert(folded(toUtf16(definitions.substr(at + 1, end - at - 1))));
         if (definitions.find('\n', at) == std::string_view::npos)
             break;
     }

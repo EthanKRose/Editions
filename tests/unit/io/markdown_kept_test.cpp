@@ -7,6 +7,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace de;
@@ -118,6 +119,28 @@ TEST_CASE("markdown file: many definitions take no long time") {
 TEST_CASE("markdown file: brackets are escaped only if a definition could make a link of them") {
     CHECK(saved("\\[b\\] \\[B\\] [^1] [[b x]]\n\n[b]: u\n") == "\\[b\\] \\[B\\] [^1] [[b x]]\n\n[b]: u\n");
     CHECK(saved("- \\[x\\] a\n- [ ] b\n\n[x]: u\n") == "- \\[x\\] a\n- [ ] b\n\n[x]: u\n");
+}
+
+TEST_CASE("markdown file: a definition fits a label with other spaces, or letters that mean the same") {
+    // A no-break space, the sign for Kelvin, the long s, the sharp s small and large, and ligatures.
+    for (const auto& [label, text] : std::vector<std::pair<std::string, std::string>>{{"\u00A0\u3000d", "d"},
+                                                                                      {"a\u00A0b", "a b"},
+                                                                                      {"\u212A", "k"},
+                                                                                      {"\u017F", "S"},
+                                                                                      {"\u00DF", "ss"},
+                                                                                      {"\u1E9E", "SS"},
+                                                                                      {"\uFB00", "ff"},
+                                                                                      {"\uFB01", "fi"},
+                                                                                      {"\uFB02", "fl"},
+                                                                                      {"\uFB03", "ffi"},
+                                                                                      {"\uFB04", "ffl"},
+                                                                                      {"\uFB05", "st"},
+                                                                                      {"\uFB06", "st"}}) {
+        CAPTURE(text);
+        const std::string file = "\\[" + text + "\\]x\n\n[" + label + "]: u\n";
+        CHECK(saved(file) == file);
+    }
+    CHECK(saved("[e]x\n\n[\u00E9]: u\n") == "[e]x\n\n[\u00E9]: u\n");
 }
 
 TEST_CASE("markdown file: markup of other programs stays, or is told") {
