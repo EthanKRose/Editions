@@ -152,6 +152,7 @@ Files that break these rules but are valid or common are repaired on import, not
 ### 4.4 Properties and styles
 
 - `RunProps`, `ParagraphProps`, `TableProps`, `RowProps`, `CellProps` and `SectionProps` are structs of `std::optional` fields plus `UnknownProps unknown` (section 8.4). An empty optional means "inherit".
+- `RunProps::symbolFont` is the font of signs whose codes mean something in that font only (`w:sym`). It beats the other fonts, stays with the signs when formatting is copied or cleared, and typed text never takes it.
 - Effective value order: document defaults, table style (with its conditional parts), paragraph style chain, numbering level, character style chain, direct formatting.
 - The paragraph properties of a numbering level sit directly below the place that names the list. If the paragraph names it, they override every style. If a style names it, that style's own properties override them. The level's run properties format only the label. `NumId` 0 means "no list" and overrides a style's list.
 - Bold, italic, caps and the other docx toggle properties combine by exclusive-or across the table, paragraph and character style levels; direct formatting is absolute. This follows the docx rule and is easy to miss.
@@ -191,7 +192,7 @@ class FieldValues {                       // derived, immutable, replaced as a w
 - A value is drawn with the look of the saved result (its first run), and with the run properties at the field if there is none. `Field::props` only keeps what the file said, for the exporter; formatting does not change it.
 - "Update contents" is not tracked, since a `FieldBlock` has no marks (6.4).
 - If only some markers of a group in a saved result go, the rest of that group goes and the outer field stays, with its text.
-- Displayed values are never written into the model by layout, so refreshing creates no undo step and no dirty flag. The exporter writes the current value as the cached result.
+- Displayed values are never written into the model by layout, so refreshing creates no undo step and no dirty flag. The exporter writes the current value as the cached result. For values that depend on the page it takes them from the layout if that is finished for the saved version (`ExportContext::pageValues`), and otherwise leaves the stored result; no save waits for layout. `Page` in a header or footer keeps its stored result, since it has one value for each page.
 - Updating a contents list is one ordinary transaction that replaces the children of its `FieldBlock`. A section break on the last paragraph moves to the new last paragraph. Headings get hidden `_Toc` bookmarks when missing, as docx does. A new name is never one that a bookmark, field or link in the document already uses, and the numbers start from the wall clock, so that two documents rarely share names.
 - A `Ref` or `PageRef` with no target shows its last cached text with an error style and a tooltip, or "Missing reference" if nothing of that is visible. It never shows blank. Refs, the outline and contents lists leave out hidden text; a Ref whose target is there but all hidden shows "Missing reference", not its cached text, which may be from before the text was hidden.
 - An inline field is atomic for the caret. A contents list is a block container, so its text can be selected, copied and edited; edits last until the next update.
@@ -383,7 +384,7 @@ A flat vector copied when an anchor moves costs about 240 KB for 5,000 anchors, 
 - When a deletion removes a whole paragraph or table without joining it to what follows, ends of anchors in it that are kept move to the end of the paragraph before it if the deletion reaches back into that one, otherwise to the start of the next block. They do not leave a table cell or container that stays and keeps one of its old paragraphs, even if the deletion began before it. This is the same when a tracked deletion is accepted.
 - With tracking on, deleted text is still in the document, so anchors do not move until the deletion is accepted.
 - **Footnote references** and **cross-references** are inline objects. They move with the text by construction and need no mapping. A cross-reference finds its target by bookmark name.
-- A footnote's story stays in `StoryMap` when its reference is deleted, and a comment thread stays in `CommentTable` when its anchor is removed. Unreferenced ones are neither shown nor exported. Undo of the deletion is then trivial.
+- A footnote's story stays in `StoryMap` when its reference is deleted, and a comment thread stays in `CommentTable` when its anchor is removed. Unreferenced ones are neither shown nor exported, in saves and autosave copies alike, unless content that is only kept refers to them, or a comment had no place in the text when it was read (`Comment::hadNoPlace`). A place in a deletion that is only tracked still counts. Undo of the deletion is then trivial.
 
 ### 6.2 Comments
 
@@ -693,7 +694,7 @@ class Exporter { public: virtual ~Exporter() = default;     // writes to a sink;
   virtual Result<LossReport> write(const Document&, const ExportContext&, ByteSink&, const CancelToken&) = 0; };
 ```
 
-`ExportContext` carries field values and the document title. `PdfExporter` additionally takes a complete `LayoutState`. File selection is by content first (ZIP or OLE goes to the `.docx` importer, which says what is wrong with it; `{\rtf`), then by extension. `CancelToken` is `std::stop_token`. A `ByteSource` reads at an offset. A `LossReport` counts equal things together, lists at most 200 and counts the rest as one.
+`ExportContext` carries field values, page values of a finished layout and the document title. `PdfExporter` additionally takes a complete `LayoutState`. File selection is by content first (ZIP or OLE goes to the `.docx` importer, which says what is wrong with it; `{\rtf`), then by extension. `CancelToken` is `std::stop_token`. A `ByteSource` reads at an offset. A `LossReport` counts equal things together, lists at most 200 and counts the rest as one.
 
 The report comes from the real write, so it cannot disagree with it. The save sequence is in 8.7.
 
@@ -706,8 +707,9 @@ The report comes from the real write, so it cannot disagree with it. The save se
 | `document`, headers, footers, `footnotes`, `comments` and its companion parts, `numbering`, `styles` | Written from the model, unknown pieces included. A damaged original stays, unless the document has content for the part (`Lost`) |
 | `settings` | Original bytes, unless one of the settings we own changed (tracking, odd and even headers, note settings): then only that |
 | `docProps/core` | Original, with modified date and last author changed. `docProps/app` unchanged |
+| `endnotes`, `people` | Original bytes, without the endnotes and the names of people that went with deleted text or comments |
 | Media | Original bytes for unchanged images; new parts for new images; unreferenced images dropped |
-| Everything else (theme, fonts, custom XML, charts, embedded files, endnotes, glossary) | Copied byte for byte, with its relationships |
+| Everything else (theme, fonts, custom XML, charts, embedded files, glossary) | Copied byte for byte, with its relationships |
 | Digital signatures | Removed, because any change breaks them. Reported as `Lost` |
 
 Style IDs, numbering IDs, note IDs and comment IDs from the file are kept, and relationship IDs where the content stays in its part (8.4). New ones get unused values. `w:rsid*`, `w14:paraId`, `w14:textId`, `w:lastRenderedPageBreak`, `w:proofErr` and the `w:id` of changes and ranges are dropped without a report. The look of runs that show nothing, such as those with the code of a field or the mark of a comment, is not reported. The look of the number in a note is kept with the note (`Story::numberLook`; `hasNumber` is false if the file's note had none). A path with a drive letter or `\\` in front is written with `file:///`; its backslashes stay, a space becomes `%20` and `%` becomes `%25`; the model keeps the address as it was typed or read. Links for which the file has no room for another relationship are written as HYPERLINK fields. The `w14:paraId` of the last paragraph of a comment is kept in `docxParagraphId`. Drawing and content control IDs are renumbered when duplicated.
@@ -722,6 +724,7 @@ A package is unpacked once when it is opened, to check every CRC and the limits 
 |---|---|
 | `w:p`, `w:pPr` | `Paragraph`, `ParagraphProps` |
 | `w:r`, `w:rPr`, `w:t`, `w:tab`, `w:br`, `w:cr` | text, `Run`, `Break` for page and column breaks |
+| `w:sym` with a font and the code of one character | that character, with `RunProps::symbolFont`; otherwise an `OpaqueInline`. A private-use character in `w:t` stays one |
 | `w:pPr/w:rPr` | `ParagraphMark.props` and `.marks` |
 | `w:pPr/w:sectPr`; last `w:body/w:sectPr` | `mark.sectionBreak`; `Document.finalSection` |
 | `w:tbl`, `w:tr`, `w:tc`, `w:gridSpan`, `w:vMerge`, `w:hMerge` (read only) | `Table`, `Row`, `Cell` |
@@ -787,7 +790,7 @@ struct OpaqueXml { std::string xml; std::vector<NamespaceBinding> namespaces;
 
 Relationship IDs belong to one part, so an ID alone means nothing after content moves from the body to a header. For each `r:*` attribute the writer looks for the same relationship (type, target, mode) in the part it is writing, adds it if missing, and rewrites the attribute. This also applies to the original drawing of an `Image`. A reference that was already broken in the opened file is kept as it was. The writer keeps the root's original namespace declarations and `mc:Ignorable`.
 
-A property that is kept but makes the document look different (`w:framePr`, page borders, a turned picture) is reported as `NotShown`. `mc:AlternateContent` around a property is read from its Fallback by the same rules and kept inside the known child.
+A property that is kept but makes the document look different (`w:framePr`, page borders, a turned picture) is reported as `NotShown`. So are, each kind once with its count, what later milestones will show or do: comments, tracked changes other than inserted and deleted text, footnotes, several columns, sections that do not start on the next page, wrapped pictures, the setting to track changes, enforced protection and locked controls. M5 and M6 remove these reports as they add the features. `mc:AlternateContent` around a property is read from its Fallback by the same rules and kept inside the known child.
 
 | Path in `UnknownProps` | Meaning |
 |---|---|
@@ -798,11 +801,11 @@ A property that is kept but makes the document look different (`w:framePr`, page
 
 An opaque item is drawn as a grey box with its label and size when known, or its fallback picture when that is PNG or JPEG. It can be selected, copied within the document, and deleted, not edited.
 
-A content control bound to custom XML (`w:dataBinding` or `w15:dataBinding`) is overwritten by Word from that XML when the file is opened. If the user changed its text, the exporter removes the binding and reports it as `Lost`, so the save dialog names it. It also removes the control's placeholder flag (`w:showingPlcHdr`).
+A content control bound to custom XML (`w:dataBinding` or `w15:dataBinding`) is overwritten by Word from that XML when the file is opened. If the user changed its text, the exporter removes the binding and reports it as `Lost`, so the save dialog names it. It also removes the control's placeholder flag (`w:showingPlcHdr`) and the stored value of a date, list or check box (`w:fullDate`, `w:lastValue`, `w14:checked`), without a report.
 
 **When the user is told:**
 
-1. On opening, a bar above the page if anything is opaque, approximated or unsupported in rendering: "This document contains 3 items that can be kept but not edited", with details. No dialog.
+1. On opening, a bar above the page if anything is opaque, approximated or unsupported in rendering: "This document contains 3 items that can be kept but not edited", with details in plain words. Tracking and protection that have no effect here get a sentence of their own in the same bar. No dialog.
 2. On deleting a visible opaque item: nothing special; it is visible and undo works. Deleting an **invisible** one (a zero-size marker) as part of a selection is reported in the status bar.
 3. On saving, a dialog **before** the target is replaced, whenever the report has a `Lost` item not yet accepted. For Markdown, RTF and text, which always lose something, it lists what is lost and offers to save as `.docx` instead. "Do not ask again for this document" holds until a new kind of loss appears.
 
