@@ -99,7 +99,7 @@ void FileSaver::print() {
     printDocument(session_, tools_, title(), window_);
 }
 
-QString FileSaver::askForPlace(Kind kind) {
+QString FileSaver::askForPlace(Kind kind, std::optional<FileFormat> format) {
     const QString& own = session_.file().path;
     struct Choice {
         FileFormat format;
@@ -110,10 +110,10 @@ QString FileSaver::askForPlace(Kind kind) {
                                       {FileFormat::Text, "txt", tr("Plain text (*.txt)")},
                                       {FileFormat::Markdown, "md", tr("Markdown (*.md)")}};
     const Choice pdf{{}, "pdf", tr("PDF files (*.pdf)")};
-    const FileFormat ownFormat = contextFor(own).format;
+    const FileFormat first = format.value_or(contextFor(own).format);
     const Choice* chosen = &pdf;
     if (kind != Kind::Pdf)
-        chosen = &*std::ranges::find(formats, ownFormat, &Choice::format);
+        chosen = &*std::ranges::find(formats, first, &Choice::format);
     QFileDialog dialog(window_,
                        kind == Kind::Pdf    ? tr("Export as PDF")
                        : kind == Kind::Copy ? tr("Save a Copy")
@@ -344,8 +344,8 @@ void FileSaver::end() {
 
 // ---- Questions ----
 
-bool FileSaver::turnIntoCopy() {
-    const QString target = askForPlace(Kind::Copy);
+bool FileSaver::turnInto(Kind kind, std::optional<FileFormat> format) {
+    const QString target = askForPlace(kind, format);
     if (target.isEmpty())
         return false;
     task_->target = target;
@@ -354,7 +354,7 @@ bool FileSaver::turnIntoCopy() {
         task_->known = session_.file().stamp;
         return agreesToMissingPart();
     }
-    task_->kind = Kind::Copy;
+    task_->kind = kind;
     task_->known.reset();
     return true;
 }
@@ -375,7 +375,7 @@ bool FileSaver::agreesTo(const QString& text, const QString& more, const QString
     QPushButton* copy = box.addButton(tr("Save a Copy…"), QMessageBox::ActionRole);
     box.setDefaultButton(copy);
     ask(box);
-    return box.clickedButton() == agree || (box.clickedButton() == copy && turnIntoCopy());
+    return box.clickedButton() == agree || (box.clickedButton() == copy && turnInto(Kind::Copy));
 }
 
 bool FileSaver::agreesToLosses() {
@@ -397,14 +397,21 @@ bool FileSaver::agreesToLosses() {
                       linesOf(lost), window_);
     auto* again = new QCheckBox(tr("Do not ask &again for this document"));
     static_cast<QVBoxLayout*>(dialog.layout())->insertWidget(2, again);
-    constexpr int asCopy = 2; // another result than those of QDialog
+    constexpr int asCopy = 2, asWord = 3; // other results than those of QDialog
     dialog.buttons().addButton(tr("Save"), QDialogButtonBox::AcceptRole);
     if (task_->kind == Kind::Document && !session_.file().path.isEmpty())
         connect(dialog.buttons().addButton(tr("Save a Copy…"), QDialogButtonBox::ActionRole),
                 &QPushButton::clicked, &dialog, [&dialog] { dialog.done(asCopy); });
+    const FileFormat format = task_->context.format;
+    if (format != FileFormat::Docx)
+        connect(dialog.buttons().addButton(tr("Save as Word Document…"), QDialogButtonBox::ActionRole),
+                &QPushButton::clicked, &dialog, [&dialog] { dialog.done(asWord); });
     dialog.buttons().addButton(QDialogButtonBox::Cancel)->setDefault(true);
     const int answer = ask(dialog);
-    if (answer == QDialog::Rejected || (answer == asCopy && !turnIntoCopy()))
+    if (answer == asWord) // another format is written anew, and then has its own losses
+        return turnInto(task_->kind, FileFormat::Docx) &&
+               (contextFor(task_->target).format != format || agreesToLosses());
+    if (answer == QDialog::Rejected || (answer == asCopy && !turnInto(Kind::Copy)))
         return false;
     if (again->isChecked())
         accepted.insert(accepted.end(), lost.begin(), lost.end());

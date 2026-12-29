@@ -63,7 +63,8 @@ private:
     struct Task;
 
     void saveTo(Kind kind); // asks for the place
-    QString askForPlace(Kind kind);
+    // `format`: chosen at first; empty: that of the document.
+    QString askForPlace(Kind kind, std::optional<FileFormat> format = {});
     void begin(Kind kind, const QString& target);
     void work(const std::function<void(Task&, const CancelToken&)>& step, void (FileSaver::*then)());
     void afterWriting();
@@ -80,7 +81,8 @@ private:
     bool agreesTo(const QString& text, const QString& more, const QString& yes);
     bool agreesToMissingPart(); // of the own file
     bool agreesToLosses();
-    bool turnIntoCopy(); // false if no place was chosen
+    // Another place, chosen now. False: none.
+    bool turnInto(Kind kind, std::optional<FileFormat> format = {});
 
     DocumentSession& session_;
     FileTools tools_;

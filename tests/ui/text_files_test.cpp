@@ -2,6 +2,7 @@
 #include "app/linked_pictures.h"
 #include "app/message_bar.h"
 #include "app/recovery_entry.h"
+#include "support/fields.h"
 #include "support/pictures.h"
 #include "ui/controls.h"
 #include "ui/fake_files.h"
@@ -41,6 +42,18 @@ QStringList linesIn(QDialog& dialog) {
     for (int i = 0; i < list.count(); ++i)
         lines += list.item(i)->text();
     return lines;
+}
+
+constexpr const char* asWord = "Save as Word Document…";
+
+// Something that none of RTF, text and Markdown has.
+void loseSomething(MainWindow& window) {
+    Document document = window.session().editor().document();
+    SectionProps section = *document.finalSection;
+    section.columnCount = 2;
+    Transaction change;
+    change.steps.emplace_back(SetPart{ref(section)});
+    QVERIFY(window.session().editor().run(change).ok());
 }
 
 // One file, open in a window.
@@ -199,6 +212,112 @@ private slots:
         use(*it.window, "saveCopy");
         QVERIFY(answers.areDone());
         QVERIFY(it.files.contentOf("a.rtf").contains(" Text}"));
+    }
+
+    void theCheckKnowsThePagesOfTheLayoutToo() {
+        const FileTools tools;
+        Document document = newDocument();
+        document =
+            withBody(document, blocks(p({r(u"x"), field(FieldKind::PageRef, u"PAGEREF a", u"a", u"1")})));
+        const BlockId id = std::get<Ref<Paragraph>>(*body(document).begin())->id;
+        for (const FileFormat format : {FileFormat::Text, FileFormat::Rtf, FileFormat::Markdown}) {
+            ExportContext context;
+            context.format = format;
+            context.pageValues[{id, 1}] = {u"77", false};
+            MemorySink sink;
+            QVERIFY(tools.write(document, context, sink, {}).ok());
+            MemorySource source(sink.bytes());
+            QVERIFY(tools.verify(document, context, source, {}).ok());
+            MemorySource again(sink.bytes());
+            QVERIFY(!tools.verify(document, {{}, {}, {}, {}, format}, again, {}).ok());
+        }
+    }
+
+    void aSaveThatWouldLoseSomethingOffersAWordDocument_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QByteArray>("text");
+        QTest::newRow("Markdown") << "a.md" << QByteArray("one\n");
+        QTest::newRow("RTF") << "a.rtf" << QByteArray("{\\rtf1 one\\par}");
+        QTest::newRow("text") << "a.txt" << QByteArray("one\n");
+    }
+    void aSaveThatWouldLoseSomethingOffersAWordDocument() {
+        QFETCH(const QString, name);
+        QFETCH(const QByteArray, text);
+        Opened it;
+        QVERIFY(it.open(name, text));
+        loseSomething(*it.window);
+        Answers answers;
+        answers.press(asWord).then([&](QDialog& dialog) {
+            QVERIFY(dynamic_cast<QFileDialog&>(dialog).selectedNameFilter().contains("*.docx"));
+            dialog.findChild<QLineEdit*>()->setText(it.files.path("b"));
+            QMetaObject::invokeMethod(&dialog, "accept");
+        });
+        use(*it.window, "save");
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.contentOf(name), text);
+        QVERIFY(it.files.contentOf("b.docx").startsWith("PK\x03\x04"));
+        QCOMPARE(it.window->session().file().path, it.files.path("b.docx")); // it is that one now
+        QVERIFY(!it.isModified());
+        type(*it.window, "X");
+        use(*it.window, "save"); // which has nothing to ask
+        QVERIFY(answers.areDone());
+        QVERIFY(!it.isModified());
+    }
+
+    void aNewDocumentIsOfferedAWordDocumentToo() {
+        const FakeFiles files;
+        FileTools tools;
+        tools.ownFolder = files.path("own");
+        MainWindow window(newDocument(), fakeTools(), tools);
+        QVERIFY(isReady(window));
+        type(window, "one");
+        loseSomething(window);
+        Answers answers;
+        answers.choose(files.path("a.md")).press(asWord).then([](QDialog& dialog) { dialog.reject(); });
+        use(window, "save");
+        QVERIFY(answers.areDone());
+        QCOMPARE(files.names(), QStringList()); // neither
+        QVERIFY(window.session().file().path.isEmpty());
+
+        // What is typed in the dialog counts, and is asked about again.
+        answers.choose(files.path("a.md"))
+            .press(asWord)
+            .choose(files.path("b.md"))
+            .press(asWord)
+            .choose(files.path("a.docx"));
+        use(window, "save");
+        QVERIFY(answers.areDone());
+        QCOMPARE(files.names(), QStringList("a.docx"));
+        QCOMPARE(window.session().file().path, files.path("a.docx"));
+    }
+
+    void aCopyThatWouldLoseSomethingBecomesAWordDocument() {
+        Opened it;
+        QVERIFY(it.open("a.docx.md", "one\n"));
+        loseSomething(*it.window);
+        Answers answers;
+        answers.choose(it.files.path("b.txt")).press(asWord).choose(it.files.path("b.docx"));
+        use(*it.window, "saveCopy");
+        QVERIFY(answers.areDone());
+        QCOMPARE(it.files.names(), QStringList({"a.docx.md", "b.docx"}));
+        QCOMPARE(it.window->session().file().path, it.files.path("a.docx.md"));
+        QVERIFY(it.isModified());
+    }
+
+    void aWordDocumentIsNotOfferedAsOne() {
+        const FakeFiles files;
+        FileTools tools = files.tools();
+        files.fate->report.add(LossSeverity::Lost, LossCode::NotInFormat, u"a chart");
+        MainWindow window(newDocument(), fakeTools(), tools);
+        QVERIFY(isReady(window));
+        type(window, "one");
+        Answers answers;
+        answers.choose(files.path("a.docx")).then([](QDialog& dialog) {
+            QVERIFY(!clickOn(dialog, asWord));
+            dialog.reject();
+        });
+        use(window, "save");
+        QVERIFY(answers.areDone());
     }
 
     void aCopyInAnotherFormatIsWrittenAnew() {
