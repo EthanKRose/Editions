@@ -137,7 +137,8 @@ TEST_CASE("markdown file: a definition fits a label with other spaces, or letter
                                                                                       {"\uFB05", "st"},
                                                                                       {"\uFB06", "st"}}) {
         CAPTURE(text);
-        const std::string file = "\\[" + text + "\\]x\n\n[" + label + "]: u\n";
+        std::string file = "\\[";
+        file.append(text).append("\\]x\n\n[").append(label).append("]: u\n");
         CHECK(saved(file) == file);
     }
     CHECK(saved("[e]x\n\n[\u00E9]: u\n") == "[e]x\n\n[\u00E9]: u\n");
