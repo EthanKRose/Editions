@@ -363,16 +363,20 @@ private:
             addRow(table, row, columns, alignments);
             if (row > 0)
                 continue;
-            alignments.resize(columns, Alignment::Start);
             out_ += '|';
-            for (const Alignment each : alignments)
+            for (std::size_t column = 0; column < columns && !isTooLong(); ++column) {
+                const Alignment each = alignmentOf(alignments, column);
                 out_ += each == Alignment::Center ? " :---: |"
                         : each == Alignment::End  ? " ---: |"
                                                   : " --- |";
+            }
             out_ += '\n';
         }
     }
-    // `alignments`: of the columns, which the first row decides.
+    // The first row decides it; those behind its last cell have none.
+    static Alignment alignmentOf(const std::vector<Alignment>& all, std::size_t column) {
+        return column < all.size() ? all[column] : Alignment::Start;
+    }
     void addRow(const Table& table, std::uint32_t row, std::size_t columns,
                 std::vector<Alignment>& alignments) {
         const Row& from = *table.rows[row];
@@ -395,7 +399,7 @@ private:
             if (row == 0) {
                 alignments.resize(at + 1, Alignment::Start);
                 alignments[at] = alignment.value_or(Alignment::Start);
-            } else if (alignment && *alignment != alignments[at]) {
+            } else if (alignment && *alignment != alignmentOf(alignments, at)) {
                 shown_.lose(u"formatting of paragraphs");
             }
             out_ += ' ';
