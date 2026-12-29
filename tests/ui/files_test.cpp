@@ -360,6 +360,25 @@ private slots:
         QVERIFY(name.isEmpty() || files.contentOf(name) == content);
     }
 
+    // The message belongs to code of the window that still runs.
+    void aWindowStaysWhileAMessageWaits() {
+        const FakeFiles files;
+        MainWindow window(newDocument(), fakeTools(), {});
+        QVERIFY(isReady(window));
+        Answers answers;
+        bool hasClosed = true;
+        answers.then([&](QDialog& dialog) {
+            hasClosed = window.close();
+            QVERIFY(clickOn(dialog, "OK"));
+        });
+        window.open(files.path("none.docx"), true);
+        QTRY_VERIFY(!hasClosed);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QVERIFY(window.isVisible());
+        QVERIFY(answers.areDone());
+        QVERIFY(window.close());
+    }
+
     void aFileThatChangesWhileItOpensIsReadAgain() {
         Edited it;
         std::atomic<int> reads = 0;

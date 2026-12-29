@@ -169,6 +169,10 @@ void MainWindow::act(FileAction what) {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
+    if (QApplication::activeModalWidget()) { // it lives on the stack of code that needs the window
+        event->ignore();
+        return;
+    }
     canvas_->endComposition();
     if (hasAgreedToClose_ || !saver_->hasToFinish()) {
         opener_->cancel();
