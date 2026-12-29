@@ -12,7 +12,8 @@ public:
                              const CancelToken& cancel) override;
 };
 
-// Whether a file that TextExporter made of the document has its text (SPEC 8.7, step 3).
-Result<void> verifyText(const Document& document, ByteSource& file, const CancelToken& cancel);
+// Whether a file that TextExporter made of the document with this context has its text (SPEC 8.7, step 3).
+Result<void> verifyText(const Document& document, ByteSource& file, const CancelToken& cancel,
+                        const ExportContext& context = {});
 
 } // namespace de

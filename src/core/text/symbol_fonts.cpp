@@ -1,4 +1,4 @@
-#include "platform/symbol_fonts.h"
+#include "core/text/symbol_fonts.h"
 
 #include <algorithm>
 #include <iterator>

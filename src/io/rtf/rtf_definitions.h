@@ -112,6 +112,7 @@ private:
     };
     Color color(int number) const;
     std::optional<std::u16string> font(int number) const;
+    bool isSign(const RtfLook& said) const;
     RunProps runOf(const RtfLook& said, bool all) const;
     ParagraphProps paragraphOf(const RtfParagraph& said, bool all, NumId oldList) const;
     ParagraphProps differenceOf(ParagraphProps wanted, const ParagraphProps& base) const;

@@ -5,6 +5,7 @@
 #include "core/style/overlay.h"
 #include "core/text/legal_text.h"
 #include "io/base/unicode.h"
+#include "io/rtf/rtf_code_pages.h"
 #include "io/rtf/rtf_names.h"
 
 #include <algorithm>
@@ -50,7 +51,7 @@ std::vector<TabStop> tabDifference(const std::vector<TabStop>& wanted, const std
 std::size_t bytesOf(const RunProps& props) {
     std::size_t result = sizeof(props);
     for (const auto* const font :
-         {&props.fontAscii, &props.fontHighAnsi, &props.fontEastAsia, &props.fontComplex})
+         {&props.fontAscii, &props.fontHighAnsi, &props.fontEastAsia, &props.fontComplex, &props.symbolFont})
         result += *font ? (*font)->size() * 2 : 0;
     return result + (props.style ? props.style->size() : 0);
 }
@@ -113,6 +114,17 @@ Shading RtfDefinitions::shading(const RtfShade& said) const {
     return result;
 }
 
+// As the writer says it, for each script. The font alone may be that of a text with signs in it.
+bool RtfDefinitions::isSign(const RtfLook& said) const {
+    if (!said.said.has(LookField::Font) || !said.said.has(LookField::HighFont) ||
+        !said.said.has(LookField::EastFont) || said.said.has(LookField::OtherFont) ||
+        said.highFont != said.font || said.eastFont != said.font)
+        return false;
+    const auto found = fonts.find(said.font);
+    return found != fonts.end() && !found->second.name.empty() &&
+           codePageOfCharset(found->second.charset.value_or(1)) == symbolCodePage;
+}
+
 RunProps RtfDefinitions::runOf(const RtfLook& said, bool all) const {
     RunProps result;
     const auto has = [&](LookField field) { return all || said.said.has(field); };
@@ -143,6 +155,12 @@ RunProps RtfDefinitions::runOf(const RtfLook& said, bool all) const {
          font(said.otherFont));
     result.fontHighAnsi = said.said.has(LookField::HighFont) ? font(said.highFont) : result.fontAscii;
     result.fontEastAsia = said.said.has(LookField::EastFont) ? font(said.eastFont) : result.fontAscii;
+    if (isSign(said)) {
+        result.symbolFont = font(said.font);
+        for (auto* each :
+             {&result.fontAscii, &result.fontHighAnsi, &result.fontEastAsia, &result.fontComplex})
+            each->reset();
+    }
 
     flag(result.caps, LookField::Caps);
     flag(result.smallCaps, LookField::SmallCaps);

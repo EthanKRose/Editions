@@ -6,6 +6,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace de {
 
@@ -30,7 +31,8 @@ public:
     std::string shading(const Shading& shading, std::string_view percent, std::string_view color,
                         std::string_view fill);
 
-    int fontNumber(const std::u16string& name);
+    // `isSign`: the font of RunProps::symbolFont, which has signs whatever its name.
+    int fontNumber(const std::u16string& name, bool isSign = false);
     std::string fontTable() const;
     std::string colorTable() const;
 
@@ -41,7 +43,7 @@ private:
     int colorNumber(const Color& color);
     std::string languages(const RunProps& props);
 
-    std::map<std::u16string, int> fonts_;
+    std::map<std::pair<std::u16string, bool>, int> fonts_; // by the name, and whether it has signs
     std::map<std::uint32_t, int> colors_;
     bool hasLostLanguage_ = false;
 };

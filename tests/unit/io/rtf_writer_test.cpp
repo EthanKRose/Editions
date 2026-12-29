@@ -139,3 +139,60 @@ TEST_CASE("rtf writer: formatting that is only kept is told, wherever it is") {
     end.mark.sectionBreak = ref(page);
     CHECK(std::ranges::count(writtenBy(RtfExporter(), doc(end, p(u"b"))).lost, told.front()) == 1);
 }
+
+TEST_CASE("rtf writer: a sign keeps the font that it is from") {
+    RunProps props = only(&RunProps::symbolFont, u"Wingdings");
+    props.fontAscii = u"Georgia";
+    props.bold = true;
+    const Document document = doc(p({r(u"a", only(&RunProps::fontAscii, u"MT Extra")), r(u"\uF0FC", props),
+                                     r(u"\uF020", only(&RunProps::symbolFont, u"MT Extra"))}));
+    const WrittenText written = writtenBy(RtfExporter(), document);
+    CHECK(written.lost.empty());
+    CHECK(has(written.file, "\\fcharset2 Wingdings;"));
+    CHECK((has(written.file, "\\fcharset0 MT Extra;") && has(written.file, "\\fcharset2 MT Extra;")));
+    for (const Document& read :
+         {readRtf(written.file).document, readBack(rtfOf(sliceOf(document, true))).content}) {
+        REQUIRE(paragraphAt(read, 0)->text == u"a\uF0FC\uF020");
+        CHECK((!lookAt(read, 0, 0).symbolFont && lookAt(read, 0, 0).fontAscii == u"MT Extra"));
+        CHECK((lookAt(read, 0, 1).symbolFont == u"Wingdings" && lookAt(read, 0, 1).bold == true));
+        CHECK(lookAt(read, 0, 1).fontAscii != u"Wingdings"); // what is typed there is no sign
+        CHECK(lookAt(read, 0, 2).symbolFont == u"MT Extra");
+    }
+}
+
+TEST_CASE("rtf writer: fields have the pages of the finished layout") {
+    const Document document = doc(p({deleted(field(FieldKind::PageRef, u"PAGEREF b", u"b", u"1")), r(u"x"),
+                                     field(FieldKind::PageRef, u"PAGEREF a", u"a", u"2"),
+                                     field(FieldKind::PageRef, u"PAGEREF c", u"c", u"3")}));
+    const BlockId id = paragraphAt(document, 0)->id;
+    ExportContext context;
+    context.pageValues[{id, 0}] = {u"71", false}; // of the one that is deleted
+    context.pageValues[{id, 2}] = {u"72", false};
+    const std::string file = writtenBy(RtfExporter(), document, context).file;
+    CHECK(shown(readRtf(file).document) == "x723\n");
+    MemorySource source(bytesOf(file));
+    CHECK(verifyRtf(document, source, {}, context).ok());
+}
+
+TEST_CASE("rtf writer: each section says how the next one starts") {
+    SectionProps next = *defaultDocument(PageSize::A4).finalSection, continuous = next;
+    next.start = SectionStart::NextPage;
+    continuous.start = SectionStart::Continuous;
+    // The first two are the same object, as after a copy.
+    const Ref<SectionProps> shared = ref(next), other = ref(continuous);
+    std::vector<Paragraph> ends(4, p(u"a"));
+    ends[0].mark.sectionBreak = ends[1].mark.sectionBreak = shared;
+    ends[2].mark.sectionBreak = other;
+    Document document = doc(ends[0], ends[1], ends[2], ends[3]);
+    document.finalSection = shared;
+    const std::string file = writtenBy(RtfExporter(), document).file;
+    const auto startAfter = [&](std::size_t number) {
+        std::size_t at = 0;
+        for (std::size_t i = 0; i < number; ++i)
+            at = file.find("\\sectd", at) + 6;
+        return file.substr(at, file.find('\n', at) - at);
+    };
+    CHECK(startAfter(1).empty());
+    CHECK(startAfter(2) == "\\sbknone");
+    CHECK(startAfter(3).empty());
+}

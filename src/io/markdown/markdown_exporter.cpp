@@ -28,7 +28,8 @@ namespace de {
 namespace {
 
 constexpr std::uint32_t largestNumber = 999'999'999; // that a list may have
-constexpr Emu step = fromPoints(36);                 // of the indents that the reader gives
+constexpr std::size_t mostLength = Limits().textFile;
+constexpr Emu step = fromPoints(36); // of the indents that the reader gives
 
 // The number of each list paragraph, whatever its list shows of it.
 std::unordered_map<BlockId, std::uint32_t> numbersOf(Document document) {
@@ -61,7 +62,7 @@ std::unordered_map<BlockId, std::uint32_t> numbersOf(Document document) {
 class MarkdownWriter {
 public:
     MarkdownWriter(const Document& document, const ExportContext& context, const CancelToken& cancel)
-        : shown_(document), pictures_(context.form.pictures), cancel_(cancel),
+        : shown_(document, context), pictures_(context.form.pictures), cancel_(cancel),
           styles_(*shown_.document().styles), levels_(*shown_.document().numbering, styles_),
           numbers_(numbersOf(shown_.document())), labels_(labelsOf(context.form.definitions)) {
         for (ListLabel& label : computeListLabels(shown_.document()))
@@ -72,6 +73,8 @@ public:
 
     const std::string& file() const { return out_; }
     const std::u16string& seen() const { return seen_; }
+    // It has stopped, as nobody could open the file again.
+    bool isTooLong() const { return out_.size() > mostLength; }
     LossReport takeReport() { return shown_.takeReport(); }
 
 private:
@@ -99,7 +102,7 @@ private:
     // Recurses with the nesting of blocks, which importers and commands cap (SPEC 8.6).
     void add(const BlockList& blocks) {
         for (const Block& block : blocks) {
-            if (cancel_.stop_requested())
+            if (cancel_.stop_requested() || isTooLong())
                 return;
             std::visit([&](const auto& node) { add(*node); }, block);
         }
@@ -338,48 +341,29 @@ private:
 
     // ---- Tables ----
 
+    static std::size_t columnsOf(const Row& row) {
+        std::size_t result = row.props->gridBefore.value_or(0);
+        for (const Ref<Cell>& cell : row.cells)
+            result += std::max(cell->props->gridSpan.value_or(1), 1U);
+        return result;
+    }
+
     void add(const Table& table) {
         endCode();
         std::size_t columns = 0;
-        std::vector<std::vector<std::string>> rows;
-        std::vector<Alignment> alignments;
-        for (std::uint32_t row = 0; row < table.rows.size(); ++row) {
-            const Row& from = *table.rows[row];
-            std::vector<std::string> cells(from.props->gridBefore.value_or(0));
-            for (std::uint32_t column = 0; column < from.cells.size(); ++column) {
-                const Cell& cell = *from.cells[column];
-                const std::uint32_t span = std::max(cell.props->gridSpan.value_or(1), 1U);
-                if (span > 1 || cell.props->verticalMerge == VerticalMerge::Start)
-                    shown_.lose(u"merged cells");
-                std::vector<MarkdownPiece> pieces;
-                std::optional<Alignment> alignment;
-                if (cell.props->verticalMerge != VerticalMerge::Continue) // else it does not show
-                    addCell(cell.children, placeOf(table, row, column), pieces, alignment);
-                alignments.resize(std::max(alignments.size(), cells.size() + 1), Alignment::Start);
-                if (row == 0)
-                    alignments[cells.size()] = alignment.value_or(Alignment::Start);
-                else if (alignment && *alignment != alignments[cells.size()])
-                    shown_.lose(u"formatting of paragraphs");
-                std::string text;
-                write(text, std::move(pieces), MarkdownPlace::Cell, "");
-                cells.push_back(std::move(text));
-                cells.resize(cells.size() + span - 1);
-            }
-            columns = std::max(columns, cells.size());
-            rows.push_back(std::move(cells));
-        }
+        for (const Ref<Row>& row : table.rows)
+            columns = std::max(columns, columnsOf(*row));
         if (columns == 0)
             return;
         startBlock(0);
-        alignments.resize(columns, Alignment::Start);
-        for (std::size_t row = 0; row < rows.size(); ++row) {
-            rows[row].resize(columns);
-            out_ += '|';
-            for (const std::string& cell : rows[row])
-                out_ += ' ' + cell + " |";
-            out_ += '\n';
+        std::vector<Alignment> alignments;
+        for (std::uint32_t row = 0; row < table.rows.size(); ++row) {
+            if (cancel_.stop_requested())
+                return;
+            addRow(table, row, columns, alignments);
             if (row > 0)
                 continue;
+            alignments.resize(columns, Alignment::Start);
             out_ += '|';
             for (const Alignment each : alignments)
                 out_ += each == Alignment::Center ? " :---: |"
@@ -387,6 +371,41 @@ private:
                                                   : " --- |";
             out_ += '\n';
         }
+    }
+    // `alignments`: of the columns, which the first row decides.
+    void addRow(const Table& table, std::uint32_t row, std::size_t columns,
+                std::vector<Alignment>& alignments) {
+        const Row& from = *table.rows[row];
+        std::size_t at = 0;
+        const auto fillTo = [&](std::size_t end) {
+            for (; at < end && !isTooLong(); ++at)
+                out_ += "  |";
+        };
+        out_ += '|';
+        fillTo(from.props->gridBefore.value_or(0));
+        for (std::uint32_t column = 0; column < from.cells.size() && !isTooLong(); ++column) {
+            const Cell& cell = *from.cells[column];
+            const std::uint32_t span = std::max(cell.props->gridSpan.value_or(1), 1U);
+            if (span > 1 || cell.props->verticalMerge == VerticalMerge::Start)
+                shown_.lose(u"merged cells");
+            std::vector<MarkdownPiece> pieces;
+            std::optional<Alignment> alignment;
+            if (cell.props->verticalMerge != VerticalMerge::Continue) // else it does not show
+                addCell(cell.children, placeOf(table, row, column), pieces, alignment);
+            if (row == 0) {
+                alignments.resize(at + 1, Alignment::Start);
+                alignments[at] = alignment.value_or(Alignment::Start);
+            } else if (alignment && *alignment != alignments[at]) {
+                shown_.lose(u"formatting of paragraphs");
+            }
+            out_ += ' ';
+            write(out_, std::move(pieces), MarkdownPlace::Cell, "");
+            out_ += " |";
+            ++at;
+            fillTo(at + span - 1);
+        }
+        fillTo(columns);
+        out_ += '\n';
     }
 
     // All text of a cell in one paragraph. Recurses with the nesting of blocks.
@@ -534,11 +553,15 @@ Result<LossReport> MarkdownExporter::write(const Document& document, const Expor
         MarkdownWriter writer(document, context, cancel);
         if (cancel.stop_requested())
             return cancelledError();
+        if (writer.isTooLong())
+            return tooLarge("the file", mostLength);
         const TextForm& form = context.form;
         std::string text = form.frontMatter + writer.file();
         if (!form.definitions.empty())
             text += (writer.file().empty() ? "" : "\n") + form.definitions;
         const std::string file = encodeText(toUtf16(text), form);
+        if (file.size() > mostLength)
+            return tooLarge("the file", mostLength);
         if (const auto done = sink.write(std::as_bytes(std::span(file))); !done)
             return done.error();
         return writer.takeReport();

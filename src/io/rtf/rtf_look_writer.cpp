@@ -72,8 +72,9 @@ std::string rtfTwips(std::string_view word, Emu length) {
 
 // ---- Fonts and colors ------------------------------------------------------------------------------------
 
-int RtfLookWriter::fontNumber(const std::u16string& name) {
-    return fonts_.try_emplace(name, static_cast<int>(fonts_.size())).first->second;
+int RtfLookWriter::fontNumber(const std::u16string& name, bool isSign) {
+    return fonts_.try_emplace({name, isSign || isSymbolFont(name)}, static_cast<int>(fonts_.size()))
+        .first->second;
 }
 
 int RtfLookWriter::colorNumber(const Color& color) {
@@ -83,15 +84,15 @@ int RtfLookWriter::colorNumber(const Color& color) {
 }
 
 std::string RtfLookWriter::fontTable() const {
-    std::vector<const std::u16string*> names(fonts_.size());
-    for (const auto& [name, number] : fonts_)
-        names[static_cast<std::size_t>(number)] = &name;
+    std::vector<const std::pair<std::u16string, bool>*> fonts(fonts_.size());
+    for (const auto& [font, number] : fonts_)
+        fonts[static_cast<std::size_t>(number)] = &font;
     std::string result = "{\\fonttbl";
-    for (std::size_t i = 0; i < names.size(); ++i) {
-        std::u16string name = *names[i];
+    for (std::size_t i = 0; i < fonts.size(); ++i) {
+        std::u16string name = fonts[i]->first;
         std::ranges::replace(name, u';', u' ');
         result += "{" + rtfWord("f", static_cast<std::int64_t>(i)) + "\\fnil" +
-                  (isSymbolFont(name) ? "\\fcharset2 " : "\\fcharset0 ") + rtfText(name) + ";}";
+                  (fonts[i]->second ? "\\fcharset2 " : "\\fcharset0 ") + rtfText(name) + ";}";
     }
     return result + "}\n";
 }
@@ -162,7 +163,14 @@ std::string RtfLookWriter::characters(const RunProps& props) {
     const auto writeFont = [this](std::string_view word, const std::u16string& name) {
         return rtfWord(word, fontNumber(name));
     };
-    pair(props.fontAscii, props.fontComplex, "f", writeFont);
+    // Of all scripts, and each of them said: so the reader tells it from the font of a text.
+    const std::optional<std::u16string>& sign = props.symbolFont;
+    const int signFont = sign ? fontNumber(*sign, true) : 0;
+    if (sign)
+        own +=
+            rtfWord("f", signFont) + rtfWord("hich\\af", signFont) + rtfWord("dbch\\af", signFont) + "\\loch";
+    else
+        pair(props.fontAscii, props.fontComplex, "f", writeFont);
     pair(props.size, props.sizeComplex, "fs",
          [](std::string_view word, Emu size) { return halfPoints(word, std::max(size, 2 * halfPoint)); });
     pair(props.bold, props.boldComplex, "b", writeFlag);
@@ -173,8 +181,8 @@ std::string RtfLookWriter::characters(const RunProps& props) {
     if (!other.empty() || props.rightToLeft)
         result += std::string(isRightToLeft ? "\\rtlch" : "\\ltrch") + "\\fcs0";
     result += own;
-    const bool hasHigh = props.fontHighAnsi && props.fontHighAnsi != props.fontAscii;
-    const bool hasEast = props.fontEastAsia && props.fontEastAsia != props.fontAscii;
+    const bool hasHigh = !sign && props.fontHighAnsi && props.fontHighAnsi != props.fontAscii;
+    const bool hasEast = !sign && props.fontEastAsia && props.fontEastAsia != props.fontAscii;
     if (hasHigh)
         result += rtfWord("hich\\af", fontNumber(*props.fontHighAnsi));
     if (hasEast)

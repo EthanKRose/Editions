@@ -1,5 +1,6 @@
 #include "io/markdown/markdown_exporter.h"
 #include "io/markdown/markdown_importer.h"
+#include "support/fields.h"
 #include "support/text_files.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -243,4 +244,36 @@ TEST_CASE("markdown writer: paragraphs of one style of code that follow one anot
         many.push_back(block(std::move(each)));
     }
     CHECK(write(withBody(plain(), BlockList(many))).file.size() == 20'000 * 10 + 8);
+}
+
+TEST_CASE("markdown writer: signs are the characters that they show, or are told as lost") {
+    const auto sign = [](char16_t code, const std::u16string& font) {
+        return p({r(std::u16string(1, code), only(&RunProps::symbolFont, font))});
+    };
+    CHECK(line(sign(u'\uF0FC', u"Wingdings")) == "\u2713");
+    CHECK(line(sign(u'\uF02A', u"Symbol")) == "\u2217");
+    CHECK(write(plain(sign(u'\uF0FC', u"Wingdings"))).lost.empty());
+    CHECK(write(plain(sign(u'\uF0FC', u"Webdings"))).lost == Lost{"signs that only their own font has"});
+}
+
+TEST_CASE("markdown writer: fields have the pages of the finished layout") {
+    const Document document = plain(p({r(u"x"), field(FieldKind::PageRef, u"PAGEREF a", u"a", u"1")}));
+    ExportContext context;
+    context.pageValues[{std::get<Ref<Paragraph>>(*body(document).begin())->id, 1}] = {u"77", false};
+    const std::string file = write(document, context).file;
+    CHECK(file == "x77\n");
+    MemorySource source(bytesOf(file));
+    CHECK(verifyMarkdown(document, context, source, {}).ok());
+}
+
+TEST_CASE("markdown writer: a file that could not be opened again is not written") {
+    Row first;
+    first.cells.assign(1000, ref(cell(p())));
+    Table wide = table(first);
+    wide.rows.resize(25'000, ref(row(cell(p(u"a")))));
+    MemorySink sink;
+    const auto result = MarkdownExporter().write(plain(wide), {}, sink, {});
+    REQUIRE_FALSE(result.ok());
+    CHECK(result.error().message == "the file: at most 64 MB");
+    CHECK(sink.bytes().empty());
 }

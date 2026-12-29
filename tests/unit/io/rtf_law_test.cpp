@@ -171,6 +171,9 @@ Paragraph someParagraph(Random& random) {
             props.style = "Sign";
         Piece piece = r(someText(random), props);
         if (oneIn(random, 12)) {
+            props.symbolFont = oneOf<std::u16string>(random, {u"Wingdings", u"Symbol", u"MT Extra"});
+            piece = r(oneOf<std::u16string>(random, {u"\uF0FC", u"\uF0B7\uF020"}), props);
+        } else if (oneIn(random, 12)) {
             Image image;
             image.blob = picture();
             image.pixelWidth = image.pixelHeight = 1;
@@ -372,6 +375,9 @@ RunProps comparable(RunProps look) {
     look.shading = usual(valueOf(look.shading));
     if (valueOf(look.underline).style == UnderlineStyle::None)
         look.underline = Underline{UnderlineStyle::None, {}};
+    if (look.symbolFont) // RTF has one font for a text, which is that of the sign
+        for (auto* each : {&look.fontAscii, &look.fontHighAnsi, &look.fontEastAsia, &look.fontComplex})
+            each->reset();
     return look;
 }
 ParagraphProps comparable(ParagraphProps look) {

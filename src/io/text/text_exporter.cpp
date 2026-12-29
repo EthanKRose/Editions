@@ -18,7 +18,8 @@ namespace {
 
 class TextWriter {
 public:
-    TextWriter(const Document& document, const CancelToken& cancel) : shown_(document), cancel_(cancel) {
+    TextWriter(const Document& document, const ExportContext& context, const CancelToken& cancel)
+        : shown_(document, context), cancel_(cancel) {
         add(shown_.body(), {});
     }
 
@@ -109,7 +110,7 @@ private:
 Result<LossReport> TextExporter::write(const Document& document, const ExportContext& context, ByteSink& sink,
                                        const CancelToken& cancel) {
     try {
-        TextWriter writer(document, cancel);
+        TextWriter writer(document, context, cancel);
         if (cancel.stop_requested())
             return cancelledError();
         const std::string file = encodeText(writer.text(), context.form);
@@ -121,7 +122,8 @@ Result<LossReport> TextExporter::write(const Document& document, const ExportCon
     }
 }
 
-Result<void> verifyText(const Document& document, ByteSource& file, const CancelToken& cancel) {
+Result<void> verifyText(const Document& document, ByteSource& file, const CancelToken& cancel,
+                        const ExportContext& context) {
     try {
         const auto bytes = readAll(file, Limits().textFile, cancel);
         if (!bytes)
@@ -130,7 +132,7 @@ Result<void> verifyText(const Document& document, ByteSource& file, const Cancel
         const auto decoded = decodeText(bytes.value(), report);
         if (!decoded)
             return decoded.error();
-        const TextWriter writer(document, cancel);
+        const TextWriter writer(document, context, cancel);
         if (cancel.stop_requested())
             return cancelledError();
         if (decoded.value().text != writer.text())

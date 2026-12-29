@@ -2,6 +2,7 @@
 #include "io/docx/docx_importer.h"
 #include "io/text/text_exporter.h"
 #include "io/text/text_importer.h"
+#include "support/fields.h"
 #include "support/text_files.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -246,4 +247,28 @@ TEST_CASE("text file: a new document that was a .docx file meanwhile loses nothi
         const std::string file = writtenBy(DocxExporter(), document).file;
         CHECK(writtenBy(TextExporter(), readBy(DocxImporter(), file).document).lost.empty());
     }
+}
+
+TEST_CASE("text file: signs are the characters that they show, or are told as lost") {
+    const auto sign = [](char16_t code, const std::u16string& font) {
+        return r(std::u16string(1, code), only(&RunProps::symbolFont, font));
+    };
+    const WrittenText known =
+        write(plain(p({sign(u'\uF0FC', u"Wingdings"), sign(u'\uF061', u"Symbol"), r(u"a")})));
+    CHECK(known.file == "\u2713\u03B1a");
+    CHECK(known.lost.empty());
+    const Document document = plain(p({sign(u'\uF0FC', u"Webdings")}));
+    const WrittenText unknown = write(document);
+    CHECK(unknown.lost == Lost{"signs that only their own font has"});
+    CHECK(verified(document, unknown.file) == "");
+}
+
+TEST_CASE("text file: fields have the pages of the finished layout") {
+    const Document document = plain(p({r(u"x"), field(FieldKind::PageRef, u"PAGEREF a", u"a", u"1")}));
+    ExportContext context;
+    context.pageValues[{std::get<Ref<Paragraph>>(*body(document).begin())->id, 1}] = {u"77", false};
+    const std::string file = write(document, context).file;
+    CHECK(file == "x77");
+    MemorySource source(bytesOf(file));
+    CHECK(verifyText(document, source, {}, context).ok());
 }

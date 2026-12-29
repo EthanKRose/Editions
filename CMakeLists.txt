@@ -252,7 +252,7 @@ if(BUILD_TESTING)
     add_executable(rtf_memory_test tests/unit/io/rtf_memory_test.cpp)
     target_include_directories(rtf_memory_test PRIVATE tests)
     target_compile_definitions(rtf_memory_test PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
-    target_link_libraries(rtf_memory_test PRIVATE de_io_rtf Catch2::Catch2WithMain)
+    target_link_libraries(rtf_memory_test PRIVATE de_io_rtf de_io_markdown Catch2::Catch2WithMain)
     de_set_warnings(rtf_memory_test)
     catch_discover_tests(rtf_memory_test TEST_PREFIX "io: " PROPERTIES TIMEOUT 120)
 

@@ -1,4 +1,4 @@
-#include "platform/symbol_fonts.h"
+#include "core/text/symbol_fonts.h"
 
 #include "layout/page_builder.h"
 #include "platform/qt_text_shaper.h"

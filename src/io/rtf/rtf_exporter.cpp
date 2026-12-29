@@ -28,13 +28,15 @@ enum class Purpose : std::uint8_t { File, Clipboard, Check };
 
 class RtfWriter {
 public:
-    RtfWriter(const Document& document, Purpose purpose, bool endsOpen, const CancelToken& cancel)
-        : purpose_(purpose), cancel_(cancel), shown_(document, ShownFor::Formatting),
+    RtfWriter(const Document& document, const ExportContext& context, Purpose purpose, bool endsOpen,
+              const CancelToken& cancel)
+        : purpose_(purpose), cancel_(cancel), shown_(document, context, ShownFor::Formatting),
           definitions_(shown_.document(), shown_.styles(), looks_), defaults_(definitions_.defaults()) {
         if (purpose != Purpose::Clipboard)
             definitions_.addAllStyles();
         for (ListLabel& each : computeListLabels(shown_.document()))
             labels_.emplace(each.paragraph, std::move(each));
+        collectStarts();
         add(shown_.body());
         if (!endsOpen)
             finishParagraph("\\par");
@@ -142,23 +144,26 @@ private:
         // Of an empty paragraph, programs take \sect alone for no paragraph at all.
         finishParagraph(isEmpty ? "\\par\\sect" : "\\sect");
         out_ += "\\sectd";
-        if (nextStart(*paragraph.mark.sectionBreak) == SectionStart::Continuous)
+        if (const auto next = nextStarts_.find(paragraph.id);
+            next != nextStarts_.end() && next->second == SectionStart::Continuous)
             out_ += "\\sbknone";
         out_ += '\n';
     }
 
-    // How the section behind the one with these properties starts, which that one says itself.
-    SectionStart nextStart(const SectionProps& ended) {
-        bool isFound = false;
-        for (const Block& each : shown_.body()) {
-            const auto* const paragraph = std::get_if<Ref<Paragraph>>(&each);
-            if (paragraph == nullptr || !(*paragraph)->mark.sectionBreak)
-                continue;
-            if (isFound)
-                return (*paragraph)->mark.sectionBreak->start.value_or(SectionStart::NextPage);
-            isFound = (*paragraph)->mark.sectionBreak.get() == &ended;
-        }
-        return shown_.document().finalSection->start.value_or(SectionStart::NextPage);
+    // How each section starts, which the one before says itself.
+    void collectStarts() {
+        std::optional<BlockId> last;
+        const auto starts = [&](const SectionProps& section) {
+            if (last)
+                nextStarts_[*last] = section.start.value_or(SectionStart::NextPage);
+        };
+        for (const Block& each : shown_.body())
+            if (const auto* const paragraph = std::get_if<Ref<Paragraph>>(&each);
+                paragraph != nullptr && (*paragraph)->mark.sectionBreak) {
+                starts(*(*paragraph)->mark.sectionBreak);
+                last = (*paragraph)->id;
+            }
+        starts(*shown_.document().finalSection);
     }
 
     Ref<ParagraphProps> startParagraph(const Ref<ParagraphProps>& props, const TablePlace& place) {
@@ -242,7 +247,7 @@ private:
                 const std::u16string* const font = piece.look->fontAscii ? &*piece.look->fontAscii : nullptr;
                 const std::u16string* const complex =
                     piece.look->fontComplex ? &*piece.look->fontComplex : font;
-                const bool isSymbol = (font != nullptr && isSymbolFont(*font)) ||
+                const bool isSymbol = piece.look->symbolFont || (font != nullptr && isSymbolFont(*font)) ||
                                       (complex != nullptr && isSymbolFont(*complex));
                 out_ += " " + rtfText(piece.text, isSymbol);
                 seen_ += piece.text;
@@ -406,6 +411,7 @@ private:
     RtfDefinitionWriter definitions_;
     std::string defaults_;
     std::unordered_map<BlockId, ListLabel> labels_;
+    std::unordered_map<BlockId, SectionStart> nextStarts_; // by the paragraph that ends the section before
 
     std::string out_;
     std::u16string seen_;
@@ -417,10 +423,10 @@ std::span<const std::byte> bytesOf(const std::string& text) { return std::as_byt
 
 } // namespace
 
-Result<LossReport> RtfExporter::write(const Document& document, const ExportContext& /*context*/,
-                                      ByteSink& sink, const CancelToken& cancel) {
+Result<LossReport> RtfExporter::write(const Document& document, const ExportContext& context, ByteSink& sink,
+                                      const CancelToken& cancel) {
     try {
-        RtfWriter writer(document, Purpose::File, false, cancel);
+        RtfWriter writer(document, context, Purpose::File, false, cancel);
         if (cancel.stop_requested())
             return cancelledError();
         for (const std::string& each : {writer.start(), writer.content(), std::string("}\n")})
@@ -432,13 +438,14 @@ Result<LossReport> RtfExporter::write(const Document& document, const ExportCont
     }
 }
 
-Result<void> verifyRtf(const Document& document, ByteSource& file, const CancelToken& cancel) {
+Result<void> verifyRtf(const Document& document, ByteSource& file, const CancelToken& cancel,
+                       const ExportContext& context) {
     try {
         const auto read = RtfImporter().read(file, {}, cancel);
         if (!read)
             return read.error();
-        const RtfWriter wanted(document, Purpose::Check, false, cancel);
-        const RtfWriter written(read.value().document, Purpose::Check, false, cancel);
+        const RtfWriter wanted(document, context, Purpose::Check, false, cancel);
+        const RtfWriter written(read.value().document, {}, Purpose::Check, false, cancel);
         if (cancel.stop_requested())
             return cancelledError();
         if (read.value().isPartial || written.seen() != wanted.seen())
@@ -451,7 +458,7 @@ Result<void> verifyRtf(const Document& document, ByteSource& file, const CancelT
 }
 
 std::string rtfOf(const Slice& slice) {
-    RtfWriter writer(slice.content, Purpose::Clipboard, slice.openEnd, {});
+    RtfWriter writer(slice.content, {}, Purpose::Clipboard, slice.openEnd, {});
     return writer.start() + writer.content() + "}\n";
 }
 

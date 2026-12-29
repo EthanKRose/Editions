@@ -1,4 +1,5 @@
-// How much memory reading takes, in a program of its own, as it counts all that is allocated.
+// How much memory reading and writing takes, in a program of its own, as it counts all that is allocated.
+#include "io/markdown/markdown_exporter.h"
 #include "support/rtf.h"
 
 #include <algorithm>
@@ -140,4 +141,19 @@ TEST_CASE("rtf memory: a small file that names something large many times") {
                 rtf(repeated("{\\pict\\pngblip 89504e470d0a1a0a0000000d494844520000000100000001}", 4000)));
     checkMemory("links", rtf("{\\field{\\*\\fldinst HYPERLINK \"" + name + "\"}{\\fldrslt" +
                              repeated("{\\b x}y", 20'000) + "}}"));
+}
+
+TEST_CASE("markdown memory: rows are filled up in the file, not in the memory") {
+    Row first;
+    first.cells.assign(1000, ref(cell(p())));
+    Table wide = table(first);
+    wide.rows.resize(3000, ref(row(cell(p(u"a")))));
+    const Document document = doc(wide);
+    MemorySink sink;
+    const std::size_t before = used;
+    most = before;
+    REQUIRE(MarkdownExporter().write(document, {}, sink, {}).ok());
+    const std::size_t taken = most - before, size = sink.bytes().size();
+    REQUIRE(size > 9'000'000);
+    CHECK(taken / kilobyte < 9 * size / kilobyte); // the text in two encodings, as it grows
 }

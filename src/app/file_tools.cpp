@@ -81,9 +81,9 @@ Result<void> verifyFile(const Document& document, const ExportContext& context, 
     if (context.format == FileFormat::Markdown)
         return verifyMarkdown(document, context, source, cancel);
     if (context.format == FileFormat::Text)
-        return verifyText(document, source, cancel);
+        return verifyText(document, source, cancel, context);
     if (context.format == FileFormat::Rtf)
-        return verifyRtf(document, source, cancel);
+        return verifyRtf(document, source, cancel, context);
     return verifyDocx(document, source, cancel);
 }
 

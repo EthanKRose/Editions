@@ -27,8 +27,8 @@ struct ExportContext {
     // For whoever chooses the exporter, and how the text file was that this one follows.
     FileFormat format = FileFormat::Docx;
     TextForm form = {};
-    // Of the fields that show pages, by paragraph and offset, if the layout of this version is finished. For
-    // .docx. A field without a value here keeps its saved result.
+    // Of the fields that show pages, by paragraph and offset, if the layout of this version is finished. A
+    // field without a value here keeps its saved result.
     std::map<std::pair<BlockId, std::uint32_t>, FieldValue> pageValues = {};
 };
 

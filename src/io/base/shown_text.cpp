@@ -1,8 +1,10 @@
 #include "io/base/shown_text.h"
 
 #include "core/commands/resolve_revisions.h"
+#include "core/edit/block_path.h"
 #include "core/edit/editor.h"
 #include "core/style/default_document.h"
+#include "core/text/symbol_fonts.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -13,12 +15,6 @@
 namespace de {
 
 namespace {
-
-Document accepted(const Document& document) {
-    Editor editor(document);
-    const Transaction all = resolveRevisions(editor.context(), {}, Resolution::Accept);
-    return all.steps.empty() || !editor.run(all) ? document : editor.document();
-}
 
 // Its saved result. Recurses with the nesting of fields, which importers and commands cap (SPEC 8.6).
 std::u16string savedText(const InlineSlice& saved) {
@@ -61,9 +57,46 @@ bool hasUsualLook(const StyleSheet& sheet) {
 
 } // namespace
 
-ShownDocument::ShownDocument(const Document& document, ShownFor purpose)
-    : purpose_(purpose), document_(accepted(document)), fields_(computeFieldValues(document_)) {
-    countParts(document);
+ShownDocument::ShownDocument(const Document& document, const ExportContext& context, ShownFor purpose)
+    : purpose_(purpose), document_(document), pages_(context.pageValues) {
+    countParts(acceptAll());
+    fields_ = computeFieldValues(document_);
+}
+
+// Gives what the document was before.
+Document ShownDocument::acceptAll() {
+    if (resolveRevisions(Editor(document_).context(), {}, Resolution::Accept).steps.empty())
+        return document_;
+    // The places of the fields change, so they take their pages with them.
+    Transaction shown;
+    for (const auto& [place, value] : std::exchange(pages_, {})) {
+        const auto path = findNode(document_, place.first);
+        const auto* const found =
+            path && !path->levels.empty() ? std::get_if<Ref<Paragraph>>(&path->levels.front().node) : nullptr;
+        if (found == nullptr || place.second >= (*found)->text.size() ||
+            (*found)->text[place.second] != objectCharacter)
+            continue;
+        const auto before = std::u16string_view((*found)->text).substr(0, place.second);
+        const auto index = static_cast<std::size_t>(std::ranges::count(before, objectCharacter));
+        const auto* const field = std::get_if<Ref<Field>>(&(*found)->objects[index]);
+        if (field == nullptr)
+            continue;
+        Field now = **field;
+        now.cached = {value.text, {}, {}};
+        if (!value.text.empty())
+            now.cached.runs = {
+                Run{static_cast<std::uint32_t>(value.text.size()), emptyOf<RunProps>(), {}, {}}};
+        shown.steps.emplace_back(
+            ReplaceObject{place.first, place.second, std::make_shared<const Field>(std::move(now))});
+    }
+    Editor editor(document_);
+    if (!shown.steps.empty())
+        static_cast<void>(editor.run(shown)); // else the saved pages stay
+    Document before = editor.document();
+    const Transaction all = resolveRevisions(editor.context(), {}, Resolution::Accept);
+    if (editor.run(all))
+        document_ = editor.document();
+    return before;
 }
 
 void ShownDocument::countParts(const Document& before) {
@@ -102,6 +135,12 @@ std::vector<ShownPiece> ShownDocument::piecesOf(const Paragraph& paragraph, cons
         const bool isHidden = !isFormatted && like.look->hidden.value_or(false);
         if (isHidden)
             lose(u"hidden text");
+        const std::u16string signFont = isFormatted ? std::u16string() : like.look->symbolFont.value_or(u"");
+        if (!signFont.empty() && like.direct->symbolFont) { // the character says it, or it is told as lost
+            RunProps direct = *like.direct;
+            direct.symbolFont.reset();
+            like.direct = std::make_shared<const RunProps>(std::move(direct));
+        }
         const std::u16string_view text(paragraph.text);
         std::u16string seen;
         const auto flush = [&] {
@@ -112,7 +151,9 @@ std::vector<ShownPiece> ShownDocument::piecesOf(const Paragraph& paragraph, cons
         };
         for (std::uint32_t at = start; at < run.end; ++at) {
             if (text[at] != objectCharacter) {
-                seen += text[at];
+                seen += signFont.empty() ? text[at] : shownFor(signFont, text[at]);
+                if (!signFont.empty() && !isHidden && seen.back() >= 0xF020 && seen.back() <= 0xF0FF)
+                    lose(u"signs that only their own font has");
                 continue;
             }
             const InlineObject& held = paragraph.objects[object++];
@@ -124,7 +165,9 @@ std::vector<ShownPiece> ShownDocument::piecesOf(const Paragraph& paragraph, cons
                 result.back().image = *image;
             } else if (const auto* field = std::get_if<Ref<Field>>(&held)) {
                 lose(u"fields, which stay as text");
-                const FieldValue* const value = fields_.find(paragraph.id, at);
+                const auto page = pages_.find({paragraph.id, at});
+                const FieldValue* const value =
+                    page != pages_.end() ? &page->second : fields_.find(paragraph.id, at);
                 seen += value ? value->text : savedText((*field)->cached);
             } else if (std::holds_alternative<Ref<NoteRef>>(held)) {
                 lose(u"notes");

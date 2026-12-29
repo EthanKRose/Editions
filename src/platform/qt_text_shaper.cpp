@@ -1,8 +1,8 @@
 #include "platform/qt_text_shaper.h"
 
 #include "core/text/graphemes.h"
+#include "core/text/symbol_fonts.h"
 #include "platform/qt_text_shaper_parts.h"
-#include "platform/symbol_fonts.h"
 
 #include <QByteArray>
 #include <QFontDatabase>
