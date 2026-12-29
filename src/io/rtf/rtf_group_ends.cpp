@@ -39,6 +39,7 @@ std::optional<Link> linkOf(const std::u16string& code) {
 
 // A font, style or list can be named by any number of texts, so nothing here is endless. Word takes 253.
 constexpr std::size_t longestName = 255;
+constexpr std::size_t longestLabel = 100; // on each side of the number: a list has room for 255 in all
 
 std::u16string trimmed(std::u16string_view text) {
     const std::size_t start = text.find_first_not_of(u' ');
@@ -137,10 +138,10 @@ void RtfReading::finish(State& closed) {
         paragraph().oldList = oldLists_.size();
         break;
     case Place::OldListBefore:
-        oldList.before = collected;
+        oldList.before = collected.substr(0, longestLabel);
         break;
     case Place::OldListAfter:
-        oldList.after = collected;
+        oldList.after = collected.substr(0, longestLabel);
         break;
     case Place::Label:
         blocks.setLabel(collected, closed.look);

@@ -269,7 +269,8 @@ void RtfReading::addBytes(std::string_view bytes) {
         const int page = kindOf(codePageNow()) == CodePageKind::Known ? codePageNow() : 1252;
         for (const char each : bytes) {
             const auto byte = static_cast<unsigned char>(each);
-            collected += byte < 0x20 ? char16_t{byte} : characterOf(page, byte);
+            const bool isLength = collected.empty();
+            collected += isLength || byte < 0x20 ? char16_t{byte} : characterOf(page, byte);
         }
         return;
     }

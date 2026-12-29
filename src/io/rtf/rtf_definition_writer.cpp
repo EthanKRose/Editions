@@ -25,6 +25,8 @@ std::string levelText(std::u16string_view text) {
     std::string content, places;
     std::size_t length = 0;
     for (std::size_t i = 0; i < text.size() && length < mostLength; ++i) {
+        if (length + 1 == mostLength && (text[i] & 0xFC00U) == 0xD800U)
+            break; // not half of a character
         ++length;
         const bool isNumber =
             text[i] == u'%' && i + 1 < text.size() && text[i + 1] >= u'1' && text[i + 1] <= u'9';

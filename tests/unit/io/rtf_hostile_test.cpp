@@ -169,3 +169,42 @@ TEST_CASE("rtf limits: long names are cut, and then stay the same") {
     const std::string once = writtenBy(RtfExporter(), read).file;
     CHECK(writtenBy(RtfExporter(), readRtf(once).document).file == once);
 }
+
+TEST_CASE("rtf limits: labels of lists with more than 127 characters") {
+    const auto labelOf = [](const Document& document) {
+        return document.numbering->abstracts.at(0).levels.at(0).text;
+    };
+    const auto saved = [&labelOf](const std::u16string& label) {
+        NumberingLevel level;
+        level.format = NumberFormat::Bullet;
+        level.text = label;
+        AbstractNumbering list;
+        list.id = {1};
+        list.levels = {level};
+        Numbering numbering;
+        numbering.abstracts = {list};
+        numbering.instances = {{{1}, {1}, {}}};
+        ParagraphProps listed;
+        listed.numbering = NumId{1};
+        listed.numberingLevel = 0U;
+        Paragraph paragraph = p(u"x");
+        paragraph.props = ref(listed);
+        Document document = doc(paragraph);
+        document.numbering = ref(numbering);
+        return labelOf(readRtf(writtenBy(RtfExporter(), document).file).document);
+    };
+    for (const std::size_t length : {127U, 128U, 200U, 255U}) {
+        CAPTURE(length);
+        CHECK(saved(std::u16string(length, u'a')) == std::u16string(length, u'a'));
+    }
+    CHECK(saved(std::u16string(300, u'a')) == std::u16string(255, u'a'));
+    CHECK(saved(std::u16string(254, u'a') + u"\U0001F600") == std::u16string(254, u'a')); // not half of it
+
+    const std::string old(300, 'a');
+    const Document read =
+        readRtf(rtf("{\\*\\pn\\pnlvlbody\\pndec{\\pntxtb " + old + "}{\\pntxta " + old + "}}x\\par"))
+            .document;
+    CHECK(labelOf(read) == std::u16string(100, u'a') + u"%1" + std::u16string(100, u'a'));
+    const std::string once = writtenBy(RtfExporter(), read).file;
+    CHECK(writtenBy(RtfExporter(), readRtf(once).document).file == once);
+}
