@@ -167,6 +167,24 @@ TEST_CASE("rtf limits: columns behind the farthest edge stay when another row en
     CHECK(writtenBy(RtfExporter(), again.document).file == once);
 }
 
+TEST_CASE("rtf limits: a font without a name counts as not said") {
+    for (const char* words : {R"(\f1\rtlch\af8\ltrch)", R"(\f1\hich\af8\loch)", R"(\f1\dbch\af8\loch)",
+                              R"(\rtlch\f1\ltrch\af8\rtlch)"}) {
+        CAPTURE(words);
+        const Document read =
+            readRtf(rtf(R"(\ls1 a)",
+                        std::string(R"({\fonttbl{\f8 ;}}{\*\listtable{\list{\listlevel\levelnfc0)"
+                                    R"({\leveltext\'02\'00.;})") +
+                            words + R"(}\listid7}}{\*\listoverridetable{\listoverride\listid7\ls1}})"))
+                .document;
+        const RunProps& look = *read.numbering->abstracts.at(0).levels.at(0).run;
+        for (const auto* font : {&look.fontAscii, &look.fontHighAnsi, &look.fontEastAsia, &look.fontComplex})
+            CHECK(*font == u"Georgia");
+        const std::string once = writtenBy(RtfExporter(), read).file;
+        CHECK(writtenBy(RtfExporter(), readRtf(once).document).file == once);
+    }
+}
+
 TEST_CASE("rtf limits: styles inside of the fonts") {
     const std::string once =
         writtenBy(RtfExporter(), readRtf(R"({\rtf1{\fonttbl{\stylesheet{\s1 b;}}}a})").document).file;

@@ -151,10 +151,16 @@ RunProps RtfDefinitions::runOf(const RtfLook& said, bool all) const {
          said.flags.has(LookField::Italic), said.flags.has(LookField::OtherItalic));
     pair(result.size, result.sizeComplex, LookField::Size, LookField::OtherSize, said.size * halfPoint,
          said.otherSize * halfPoint);
-    pair(result.fontAscii, result.fontComplex, LookField::Font, LookField::OtherFont, font(said.font),
-         font(said.otherFont));
-    result.fontHighAnsi = said.said.has(LookField::HighFont) ? font(said.highFont) : result.fontAscii;
-    result.fontEastAsia = said.said.has(LookField::EastFont) ? font(said.eastFont) : result.fontAscii;
+    // A font without a name counts as not said, as the writer could not say it either.
+    const auto fontOr = [&](LookField field, int number, const std::optional<std::u16string>& usual) {
+        const std::optional<std::u16string> own = said.said.has(field) ? font(number) : std::nullopt;
+        return own ? own : usual;
+    };
+    const std::optional<std::u16string> main = has(LookField::Font) ? font(said.font) : std::nullopt;
+    pair(result.fontAscii, result.fontComplex, LookField::Font, LookField::OtherFont, main,
+         fontOr(LookField::OtherFont, said.otherFont, main));
+    result.fontHighAnsi = fontOr(LookField::HighFont, said.highFont, result.fontAscii);
+    result.fontEastAsia = fontOr(LookField::EastFont, said.eastFont, result.fontAscii);
     if (isSign(said)) {
         result.symbolFont = font(said.font);
         for (auto* each :
