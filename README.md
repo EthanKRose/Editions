@@ -9,8 +9,10 @@ A cross-platform desktop word processor in C++20 and Qt 6 Widgets, with its own 
 
 Early development. You can write on real pages with fonts, colours, styles, lists, borders, pictures, tables,
 headers, footers, page numbers and page setup, find and replace text, copy, paste, undo and zoom. It opens
-and saves `.docx` files, exports PDF and prints. Its files are not yet tested with Word itself, so keep a copy of
-what matters.
+and saves `.docx`, RTF, Markdown and plain text, exports PDF, prints, and brings back your text after a crash.
+
+Its files are not yet tested with Word itself, so keep a copy of what matters. What it does with each part of a
+`.docx` file, and what is lost, is in [docs/DOCX_SUPPORT.md](docs/DOCX_SUPPORT.md).
 
 The design is in [docs/SPEC.md](docs/SPEC.md) and the milestones are in [docs/PLAN.md](docs/PLAN.md).
 
@@ -37,7 +39,7 @@ On other systems, build it as below. Each package holds the licenses of all that
 ## Build
 
 You need CMake 3.28 or later, Ninja, a C++20 compiler and Qt 6.8 or later (CI uses 6.12.1). The first
-configure downloads utf8proc, and Catch2 for the tests.
+configure downloads utf8proc, pugixml, miniz and md4c, and Catch2 for the tests.
 
 Each command below configures, builds and tests. Use `release` instead of `debug` for an optimised build.
 On macOS and Linux, the `asan` preset builds with AddressSanitizer and UndefinedBehaviorSanitizer.
