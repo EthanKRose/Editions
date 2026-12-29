@@ -138,7 +138,10 @@ std::vector<std::string> rtfSeeds() {
         R"({\rtf1\trowd\trgaph100\trleft-100\trrh300\clvmgf\clbrdrt\brdrs\cellx1000\clcbpat1\cellx3000 a\intbl\cell b\par c\cell\row\trowd\clvmrg\cellx1000\clmgf\cellx2000\clmrg\cellx3000)"
         R"(\intbl\cell x\cell y\cell\row\pard after{\pict\pngblip\picwgoal300\pichgoal200\piccropl20\picscalex50 89504e470d0a1a0a0000000d494844520000000100000002}{\pict\jpegblip\bin4 )"
         "\xFF\xD8\xFF\xE0"
-        R"(}{\v h}{\deleted d}\par})"};
+        R"(}{\v h}{\deleted d}\par})",
+        fixture("rtf/garden.rtf"),
+        fixture("rtf/libreoffice.rtf"),
+        fixture("rtf/textedit.rtf")};
 }
 
 } // namespace fuzz
