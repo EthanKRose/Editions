@@ -111,9 +111,11 @@ bool isXml(const Part& part) {
     return part.contentType.ends_with("+xml") || part.contentType.ends_with("/xml");
 }
 
-// The notes and comments that text refers to, and those that are there, such as "endnote 2".
+// The notes and comments that the text of a package refers to, and those that it has, such as "endnote 2".
+// Not from endnotes, which we do not write.
 struct References {
     std::set<std::string> asked, there;
+    std::set<std::string> ranges, marks; // of comments: what they are on, and the sign that Word shows
 
     static bool isList(const Part& part) { // of notes or comments
         return part.contentType.ends_with("notes+xml") || part.contentType.ends_with("comments+xml");
@@ -124,24 +126,32 @@ struct References {
                 if (each.namespaceUri() == wordUri)
                     there.insert(nameOf(each, each.localName()));
     }
-    void addText(const XmlElement& root) {
+    void addText(const Part& part, const XmlElement& root) {
+        const std::string_view type = part.contentType;
+        if (!type.ends_with(".main+xml") && !type.ends_with("header+xml") && !type.ends_with("footer+xml") &&
+            !type.ends_with("footnotes+xml") && !type.ends_with("comments+xml"))
+            return;
         forEachElement(root, [&](const XmlElement& each) {
+            if (each.namespaceUri() != wordUri)
+                return true;
             if (each.is(wordUri, "footnoteReference"))
                 asked.insert(nameOf(each, "footnote"));
             else if (each.is(wordUri, "endnoteReference"))
                 asked.insert(nameOf(each, "endnote"));
+            else if (each.is(wordUri, "commentReference"))
+                marks.insert(nameOf(each, "comment"));
             else if (each.is(wordUri, "commentRangeStart"))
-                asked.insert(nameOf(each, "the reference to comment"));
-            if (each.is(wordUri, "commentReference")) {
-                asked.insert(nameOf(each, "comment"));
-                there.insert(nameOf(each, "the reference to comment"));
-            }
-            return true;
+                ranges.insert(nameOf(each, "comment"));
+            return !each.localName().ends_with("Pr"); // there is no text in properties
         });
     }
     std::set<std::string> missing() const {
         std::set<std::string> result;
-        std::ranges::set_difference(asked, there, std::inserter(result, result.end()));
+        for (const std::set<std::string>* const all : {&asked, &marks})
+            std::ranges::set_difference(*all, there, std::inserter(result, result.end()));
+        for (const std::string& each : ranges)
+            if (there.contains(each) && !marks.contains(each))
+                result.insert("the reference to " + each);
         return result;
     }
 
@@ -173,7 +183,7 @@ std::set<std::string> missingBefore(const OpcPackage* original, const CancelToke
             if (!part.isDamaged && isXml(part))
                 if (const auto xml = OpcPackage::xmlOf(part, Limits(), cancel)) {
                     references.addList(part, xml.value().root());
-                    references.addText(xml.value().root());
+                    references.addText(part, xml.value().root());
                 }
     return references.missing();
 }
@@ -212,7 +222,7 @@ Result<void> checkParts(const OpcPackage& written, const OpcPackage* original, c
                 return failed("the relationship " + id + " leads nowhere", part.entry.name);
         }
         references.addList(part, xml.value().root());
-        references.addText(xml.value().root());
+        references.addText(part, xml.value().root());
     }
     if (const std::set<std::string> missing = references.missing(); !missing.empty()) {
         const std::set<std::string> known = missingBefore(original, cancel);
