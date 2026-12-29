@@ -136,7 +136,7 @@ void PartWriting::repair(const XmlElement& root, const std::vector<RelationshipR
     forEachElement(root, [&](const XmlElement& each) {
         std::vector<std::pair<std::string, std::string>> changed;
         for (const XmlAttribute& attribute : each.attributes()) {
-            if (attribute.namespaceUri != relationshipUri)
+            if (!isRelationshipId(attribute))
                 continue;
             const auto known =
                 std::ranges::find(relationships, attribute.value, &RelationshipRef::originalId);
@@ -290,7 +290,7 @@ std::unordered_set<std::string> PartWriting::idsIn(const XmlElement& root) const
     std::unordered_set<std::string> result;
     forEachElement(root, [&](const XmlElement& each) {
         for (const XmlAttribute& attribute : each.attributes())
-            if (attribute.namespaceUri == relationshipUri)
+            if (isRelationshipId(attribute))
                 result.emplace(attribute.value);
         return true;
     });
@@ -316,17 +316,22 @@ std::unordered_set<std::string> PartWriting::idsIn(const XmlElement& root) const
     return result;
 }
 
+// Those that the part named before and does not any more, and those of the kinds that we write ourselves.
 void PartWriting::removeUnnamed(std::string_view written) {
-    const Part* const original = document.isNew ? nullptr : document.document.original->find(name);
-    if (original == nullptr || original->isDamaged)
-        return;
-    const auto old = OpcPackage::xmlOf(*original, Limits(), document.cancel);
-    document.checkStop();
-    if (!old)
-        return;
-    const std::unordered_set<std::string> before = idsIn(old.value().root());
+    const std::array<std::string, 4> own{
+        std::string(relationshipUri) + "/image", std::string(relationshipUri) + "/hyperlink",
+        std::string(relationshipUri) + "/header", std::string(relationshipUri) + "/footer"};
+    std::unordered_set<std::string> before;
+    if (const Part* const original = document.isNew ? nullptr : document.document.original->find(name);
+        original != nullptr && !original->isDamaged) {
+        const auto old = OpcPackage::xmlOf(*original, Limits(), document.cancel);
+        document.checkStop();
+        if (old)
+            before = idsIn(old.value().root());
+    }
     const auto isUnused = [&](const Relationship& each) {
-        return before.contains(each.id) && !used_.contains(each.id);
+        return !used_.contains(each.id) &&
+               (before.contains(each.id) || std::ranges::find(own, each.type) != own.end());
     };
     if (std::ranges::none_of(relationships_, isUnused))
         return;
@@ -334,7 +339,13 @@ void PartWriting::removeUnnamed(std::string_view written) {
     document.checkStop();
     if (!now)
         return;
-    const std::unordered_set<std::string> after = idsIn(now.value().root());
+    std::unordered_set<std::string> after = idsIn(now.value().root());
+    // Also what only looks like an ID: something that we do not know can name a part in its own way.
+    forEachElement(now.value().root(), [&](const XmlElement& each) {
+        for (const XmlAttribute& attribute : each.attributes())
+            after.emplace(attribute.value);
+        return true;
+    });
     std::erase_if(relationships_,
                   [&](const Relationship& each) { return isUnused(each) && !after.contains(each.id); });
 }
@@ -342,12 +353,6 @@ void PartWriting::removeUnnamed(std::string_view written) {
 void PartWriting::finish(std::string contentType) {
     const std::string xml = out.finish();
     removeUnnamed(xml);
-    const std::array<std::string, 4> named{
-        std::string(relationshipUri) + "/image", std::string(relationshipUri) + "/hyperlink",
-        std::string(relationshipUri) + "/header", std::string(relationshipUri) + "/footer"};
-    std::erase_if(relationships_, [&](const Relationship& each) {
-        return !used_.contains(each.id) && std::ranges::find(named, each.type) != named.end();
-    });
     document.setPart(name, std::move(contentType), xml);
     DocxWriting::check(document.package.setRelationships(name, std::move(relationships_)));
 }

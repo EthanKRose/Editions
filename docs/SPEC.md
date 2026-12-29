@@ -858,7 +858,15 @@ All are constants in one `Limits` struct (which contains core's `DocumentLimits`
 
 1. Take a save snapshot (5.3).
 2. Export it into **our own** temporary file in the app data folder.
-3. For docx, verify the temporary file: check the ZIP directory and every CRC; scan each XML part we wrote for characters and character references that XML 1.0 forbids; check that every `r:*` attribute in those parts resolves to a relationship of the expected type, except references that were broken on import; text inside fields is not compared, since a save updates it; it also fails if something would be lost on opening the new file that was not lost on opening the original; run our importer. It must succeed with the same block count and text hash. **(P)** This costs about the time of an open, on the I/O worker, and catches writer bugs before they reach the user's file.
+3. For docx, verify the temporary file:
+   - Check the ZIP directory and every CRC.
+   - Scan each XML part we wrote for characters and character references that XML 1.0 forbids.
+   - Every `r:*` attribute and `o:relid` in those parts resolves to a relationship of the expected type. Every footnote, endnote and comment that they refer to is in its part, and every comment range has its reference. What already led nowhere on import may stay so.
+   - Run our importer. It must succeed, without a loss that opening the original did not have too.
+   - The two documents have the same body, headers, footers, notes and comments. For each of these, compared in their order: the text; the paragraphs, table rows and cells; and a sign for each picture, kept object or block, and note reference. The number of comments on it is compared too. The rule is one of its own and does not use what the writer decided to leave out.
+   - Not compared: formatting; what is in a field, since a save updates it, except the text of a link; page and column breaks; empty paragraphs right behind a table of contents, since such a field may end in a paragraph of its own; and which picture or object it is.
+
+   **(P)** This costs about the time of an open, on the I/O worker, and catches writer bugs before they reach the user's file.
 4. If the report has a `Lost` item the user has not accepted for this document, ask: Save, Save a copy, Cancel.
 5. Stream the verified bytes into a `QSaveFile` for the target, with direct-write fallback off, and compare the hash of what was written with the verified one.
 6. If the target changed on disk since it was opened or last saved (size, time, then hash), ask before replacing it.

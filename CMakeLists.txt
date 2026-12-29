@@ -195,6 +195,7 @@ if(BUILD_TESTING)
         tests/fuzz/fuzz_entries.cpp
         tests/fuzz/seeds.cpp
         tests/unit/io/byte_stream_test.cpp
+        tests/unit/io/docx_check_test.cpp
         tests/unit/io/docx_comments_test.cpp
         tests/unit/io/docx_damage_test.cpp
         tests/unit/io/docx_deleted_test.cpp

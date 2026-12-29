@@ -13,6 +13,9 @@ namespace de {
 
 // Internal to the .docx importer: content that is kept without being understood (SPEC 8.4).
 
+// Whether the value is the ID of a relationship: r:id and its like, and o:relid of older drawings.
+bool isRelationshipId(const XmlAttribute& attribute);
+
 // UTF-8 text from the file as the model may hold it. Only U+FFFC can be in XML and not in the model.
 std::string legalUtf8(std::string_view text);
 std::u16string legalUtf16(std::string_view text);

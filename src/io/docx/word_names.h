@@ -19,6 +19,7 @@ namespace de {
 inline constexpr std::string_view wordUri = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 inline constexpr std::string_view relationshipUri =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+inline constexpr std::string_view officeUri = "urn:schemas-microsoft-com:office:office"; // of older drawings
 inline constexpr std::string_view drawingUri = "http://schemas.openxmlformats.org/drawingml/2006/main";
 inline constexpr std::string_view word2010Uri = "http://schemas.microsoft.com/office/word/2010/wordml";
 inline constexpr std::string_view dateUtcUri =

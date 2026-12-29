@@ -408,10 +408,10 @@ void StoryWriter::writeObject(const Content& content, const Run& run, const Inli
         const bool areRuns = root.is(wordUri, keptRuns);
         // Kept where the importer understands it elsewhere, such as text beside runs or a run in one: it
         // stood in a wrong place. There it stays, or it would become content of the document.
-        const bool isStray =
-            opaque.role == MarkerRole::None &&
-            (root.is(wordUri, "r") || root.is(wordUri, "hyperlink") || isChange(root) ||
-             MoveRanges::isMarker(root) || RangeMarkers::isMarker(root) || isWrapper(root, true));
+        const bool isStray = opaque.role == MarkerRole::None &&
+                             (root.is(wordUri, "r") || root.is(wordUri, "pPr") ||
+                              root.is(wordUri, "hyperlink") || isChange(root) || MoveRanges::isMarker(root) ||
+                              RangeMarkers::isMarker(root) || isWrapper(root, true));
         if (!areRuns && (isStray || !isBesideRuns(root))) {
             out_.raw(text, kept.namespaces);
             return;

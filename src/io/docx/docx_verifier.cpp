@@ -2,17 +2,17 @@
 
 #include "io/base/unicode.h"
 #include "io/docx/docx_importer.h"
-#include "io/docx/field_code.h"
+#include "io/docx/docx_summary.h"
 #include "io/docx/opc_package.h"
 #include "io/docx/part_name.h"
 #include "io/docx/unknown_content.h"
 #include "io/docx/word_names.h"
-#include "io/docx/written_content.h"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <exception>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <new>
@@ -20,7 +20,6 @@
 #include <set>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -96,7 +95,7 @@ std::set<std::string> brokenIds(const OpcPackage& package, const Part& part, con
     std::set<std::string> result;
     forEachElement(root, [&](const XmlElement& element) {
         for (const XmlAttribute& each : element.attributes()) {
-            if (each.namespaceUri != relationshipUri)
+            if (!isRelationshipId(each))
                 continue;
             const auto found = known.find(each.value);
             if (found == known.end() || !found->second ||
@@ -112,6 +111,46 @@ bool isXml(const Part& part) {
     return part.contentType.ends_with("+xml") || part.contentType.ends_with("/xml");
 }
 
+// The notes and comments that text refers to, and those that are there, such as "endnote 2".
+struct References {
+    std::set<std::string> asked, there;
+
+    static bool isList(const Part& part) { // of notes or comments
+        return part.contentType.ends_with("notes+xml") || part.contentType.ends_with("comments+xml");
+    }
+    void addList(const Part& part, const XmlElement& root) {
+        if (isList(part))
+            for (const XmlElement& each : childrenOf(root))
+                if (each.namespaceUri() == wordUri)
+                    there.insert(nameOf(each, each.localName()));
+    }
+    void addText(const XmlElement& root) {
+        forEachElement(root, [&](const XmlElement& each) {
+            if (each.is(wordUri, "footnoteReference"))
+                asked.insert(nameOf(each, "footnote"));
+            else if (each.is(wordUri, "endnoteReference"))
+                asked.insert(nameOf(each, "endnote"));
+            else if (each.is(wordUri, "commentRangeStart"))
+                asked.insert(nameOf(each, "the reference to comment"));
+            if (each.is(wordUri, "commentReference")) {
+                asked.insert(nameOf(each, "comment"));
+                there.insert(nameOf(each, "the reference to comment"));
+            }
+            return true;
+        });
+    }
+    std::set<std::string> missing() const {
+        std::set<std::string> result;
+        std::ranges::set_difference(asked, there, std::inserter(result, result.end()));
+        return result;
+    }
+
+private:
+    static std::string nameOf(const XmlElement& element, std::string_view kind) {
+        return std::string(kind) + " " + std::string(element.attribute(wordUri, "id").value_or(""));
+    }
+};
+
 // All broken IDs of a package that was opened: those may stay as they are.
 std::set<std::string> brokenBefore(const OpcPackage* original, const CancelToken& cancel) {
     std::set<std::string> result;
@@ -126,14 +165,34 @@ std::set<std::string> brokenBefore(const OpcPackage* original, const CancelToken
     return result;
 }
 
+// What already led nowhere in a package that was opened.
+std::set<std::string> missingBefore(const OpcPackage* original, const CancelToken& cancel) {
+    References references;
+    if (original != nullptr)
+        for (const auto& [key, part] : original->parts())
+            if (!part.isDamaged && isXml(part))
+                if (const auto xml = OpcPackage::xmlOf(part, Limits(), cancel)) {
+                    references.addList(part, xml.value().root());
+                    references.addText(xml.value().root());
+                }
+    return references.missing();
+}
+
 Result<void> checkParts(const OpcPackage& written, const OpcPackage* original, const CancelToken& cancel) {
     std::optional<std::set<std::string>> before;
+    References references; // of the parts that we wrote, to any part
     for (const auto& [key, part] : written.parts()) {
         const Part* const old = original == nullptr ? nullptr : original->find(part.entry.name);
         const bool isOld = old != nullptr && old->entry.crc == part.entry.crc &&
                            old->entry.size == part.entry.size && old->isDamaged == part.isDamaged;
-        if (!isXml(part) || isOld)
+        if (!isXml(part))
             continue;
+        if (isOld) {
+            if (!part.isDamaged && References::isList(part))
+                if (const auto xml = OpcPackage::xmlOf(part, Limits(), cancel))
+                    references.addList(part, xml.value().root());
+            continue;
+        }
         const auto bytes = OpcPackage::bytesOf(part, cancel);
         if (!bytes)
             return bytes.error();
@@ -152,154 +211,19 @@ Result<void> checkParts(const OpcPackage& written, const OpcPackage* original, c
             if (!before->contains(id))
                 return failed("the relationship " + id + " leads nowhere", part.entry.name);
         }
+        references.addList(part, xml.value().root());
+        references.addText(xml.value().root());
+    }
+    if (const std::set<std::string> missing = references.missing(); !missing.empty()) {
+        const std::set<std::string> known = missingBefore(original, cancel);
+        for (const std::string& each : missing)
+            if (!known.contains(each))
+                return failed(each + " is missing", "");
     }
     return {};
 }
 
 // ---- The content ----
-
-template <class Visit> void forEachParagraph(const BlockList& blocks, const Visit& visit) {
-    for (const Block& block : blocks) {
-        if (const auto* paragraph = std::get_if<Ref<Paragraph>>(&block))
-            visit(**paragraph);
-        else if (const auto* wrapper = std::get_if<Ref<Wrapper>>(&block))
-            forEachParagraph((*wrapper)->children, visit);
-        else if (const auto* contents = std::get_if<Ref<FieldBlock>>(&block))
-            forEachParagraph((*contents)->children, visit);
-        else if (const auto* table = std::get_if<Ref<Table>>(&block))
-            for (const Ref<Row>& row : (*table)->rows)
-                for (const Ref<Cell>& cell : row->cells)
-                    forEachParagraph(cell->children, visit);
-    }
-}
-
-// The text and the tables of a story, without what is in fields: a field that goes over paragraphs in one
-// document can be in one paragraph in the other. Empty paragraphs do not count for the same reason.
-class Summary {
-public:
-    explicit Summary(const BlockList& blocks) {
-        findFields(blocks);
-        add(blocks);
-    }
-    std::u16string text;
-    std::vector<StoryId> notes; // that it refers to
-
-private:
-    struct Pair {
-        std::u16string code;
-        bool isStarted = false, isWhole = false;
-    };
-
-    void findFields(const BlockList& blocks) {
-        forEachParagraph(blocks, [this](const Paragraph& paragraph) {
-            for (const InlineObject& object : paragraph.objects) {
-                const auto* const marker = std::get_if<Ref<OpaqueInline>>(&object);
-                if (marker == nullptr || (*marker)->role == MarkerRole::None)
-                    continue;
-                Pair& pair = pairs_[(*marker)->pair];
-                pair.isStarted = pair.isStarted || (*marker)->role == MarkerRole::FieldBegin;
-                pair.isWhole = pair.isStarted && (*marker)->role == MarkerRole::FieldEnd;
-                if ((*marker)->role < MarkerRole::FieldSeparate)
-                    pair.code += codeIn(*(*marker)->xml);
-            }
-        });
-    }
-
-    static std::u16string codeIn(const OpaqueXml& marker) {
-        std::string code;
-        if (const auto xml = XmlDocument::parseFragment(marker.xml, marker.namespaces, Limits(), {}))
-            forEachElement(xml.value().root(), [&](const XmlElement& each) {
-                if (each.is(wordUri, "instrText") || each.is(wordUri, "delInstrText"))
-                    code += each.text();
-                return true;
-            });
-        return legalUtf16(code);
-    }
-
-    void add(const BlockList& blocks) {
-        for (const Block& block : blocks) {
-            if (const auto* paragraph = std::get_if<Ref<Paragraph>>(&block)) {
-                add(**paragraph);
-            } else if (const auto* wrapper = std::get_if<Ref<Wrapper>>(&block)) {
-                add((*wrapper)->children);
-            } else if (const auto* table = std::get_if<Ref<Table>>(&block)) {
-                for (const Ref<Row>& row : (*table)->rows) {
-                    addSign(u'\u0001');
-                    for (const Ref<Cell>& cell : row->cells) {
-                        addSign(u'\u0002');
-                        add(cell->children);
-                    }
-                }
-            } else if (std::holds_alternative<Ref<OpaqueBlock>>(block)) {
-                addSign(u'\u0003');
-            }
-        }
-    }
-
-    void addSign(char16_t sign) { // of something else than text, none of which is legal text
-        if (open_.empty())
-            text += sign;
-    }
-
-    void add(const Paragraph& paragraph) {
-        const std::size_t before = text.size();
-        std::size_t object = 0;
-        for (const char16_t unit : paragraph.text) {
-            if (unit != objectCharacter) {
-                addSign(unit);
-                continue;
-            }
-            const InlineObject& held = paragraph.objects[object++];
-            if (const auto* note = std::get_if<Ref<NoteRef>>(&held); note != nullptr && open_.empty()) {
-                addSign(u'\u0004');
-                notes.push_back((*note)->story);
-            }
-            const auto* const marker = std::get_if<Ref<OpaqueInline>>(&held);
-            if (marker == nullptr || (*marker)->role == MarkerRole::None)
-                continue;
-            // The text of a link stays when the field is read as one.
-            const Pair& pair = pairs_.at((*marker)->pair);
-            if (!pair.isWhole || linkOf(pair.code))
-                continue;
-            if ((*marker)->role == MarkerRole::FieldBegin)
-                open_.insert((*marker)->pair);
-            else if ((*marker)->role == MarkerRole::FieldEnd)
-                open_.erase((*marker)->pair);
-        }
-        if (text.size() != before)
-            text += u'\u0005';
-    }
-
-    std::map<PairId, Pair> pairs_;
-    std::set<PairId> open_;
-};
-
-// Of the body and of what is always written with it. The order of the others can be another one.
-std::vector<std::u16string> summariesOf(const Document& document, const CancelToken& cancel) {
-    std::set<StoryId> others;
-    for (const Comment* const comment : writtenContentOf(document, cancel).comments)
-        others.insert(comment->story);
-    const auto addSection = [&](const SectionProps& section) {
-        for (const auto& each : {section.headerDefault, section.headerFirst, section.headerEven,
-                                 section.footerDefault, section.footerFirst, section.footerEven})
-            if (each)
-                others.insert(*each);
-    };
-    addSection(*document.finalSection);
-    const BlockList& body = document.stories->body()->blocks;
-    forEachParagraph(body, [&](const Paragraph& paragraph) {
-        if (paragraph.mark.sectionBreak)
-            addSection(*paragraph.mark.sectionBreak);
-    });
-    const Summary main(body);
-    others.insert(main.notes.begin(), main.notes.end());
-    std::vector<std::u16string> all{main.text};
-    for (const StoryId id : others)
-        if (const Ref<Story> story = document.stories->find(id))
-            all.push_back(Summary(story->blocks).text);
-    std::ranges::sort(all.begin() + 1, all.end());
-    return all;
-}
 
 // The first thing that the reader of the file cannot keep. Empty if there is none, or if the reader of the
 // original file could not keep it either.
@@ -333,7 +257,8 @@ Result<void> verifyDocx(const Document& document, ByteSource& file, const Cancel
         const auto again = DocxImporter::read(package, Limits(), cancel);
         if (!again)
             return again.error();
-        if (summariesOf(document, cancel) != summariesOf(again.value().document, cancel))
+        const DocumentSummary found = summaryOf(again.value().document);
+        if (!summaryOf(document).isIn(found) && !summaryOf(document, true).isIn(found))
             return failed("its text is another one", "");
         if (const std::u16string lost = lostIn(again.value().report, document, cancel); !lost.empty())
             return failed("something in it is lost when it is opened", toUtf8(lost));
