@@ -227,15 +227,45 @@ std::u16string boundTextOf(std::span<const XmlElement> children) {
     return legalUtf16(text);
 }
 
+namespace {
+
+// The attribute with the stored value, or nothing.
+std::string_view storedValueOf(const XmlElement& control) {
+    if (control.is(wordUri, "date"))
+        return "fullDate";
+    return control.is(wordUri, "comboBox") || control.is(wordUri, "dropDownList") ? "lastValue" : "";
+}
+
+} // namespace
+
 std::vector<XmlElement> bindingsOf(const XmlElement& wrapper) {
     std::vector<XmlElement> result;
-    if (const XmlElement props = wrapper.child(wordUri, "sdtPr"))
-        for (const XmlElement& each :
-             {props.child(wordUri, "dataBinding"), props.child(word2012Uri, "dataBinding"),
-              props.child(wordUri, "showingPlcHdr")})
-            if (each)
-                result.push_back(each);
+    const XmlElement props = wrapper.child(wordUri, "sdtPr");
+    if (!props)
+        return result;
+    for (const XmlElement& each :
+         {props.child(wordUri, "dataBinding"), props.child(word2012Uri, "dataBinding"),
+          props.child(wordUri, "showingPlcHdr")})
+        if (each)
+            result.push_back(each);
+    for (const XmlElement& each : {props.child(wordUri, "date"), props.child(wordUri, "comboBox"),
+                                   props.child(wordUri, "dropDownList")})
+        if (each && each.attribute(wordUri, storedValueOf(each)))
+            result.push_back(each);
+    if (const XmlElement box = props.child(word2010Uri, "checkbox"))
+        if (const XmlElement checked = box.child(word2010Uri, "checked"))
+            result.push_back(checked);
     return result;
+}
+
+void removeBinding(const XmlElement& wrapper, const XmlElement& binding) {
+    const XmlElement props = wrapper.child(wordUri, "sdtPr");
+    if (const std::string_view value = storedValueOf(binding); !value.empty())
+        binding.removeAttribute(wordUri, value);
+    else if (binding.is(word2010Uri, "checked"))
+        props.child(word2010Uri, "checkbox").remove(binding);
+    else
+        props.remove(binding);
 }
 
 OpaqueXml shellOf(const XmlElement& wrapper, const WrapperParts& parts, const PartReading& part) {

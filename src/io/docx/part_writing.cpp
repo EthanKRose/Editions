@@ -230,7 +230,7 @@ PartWriting::Shell PartWriting::shellOf(const OpaqueXml& kept) {
         for (const XmlElement& each : bindings) {
             if (each.localName() == "dataBinding")
                 result.binding = each.name();
-            root.child(wordUri, "sdtPr").remove(each);
+            removeBinding(root, each);
         }
         split(result.freeHead);
     }

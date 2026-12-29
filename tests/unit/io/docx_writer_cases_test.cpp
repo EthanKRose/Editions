@@ -319,6 +319,36 @@ TEST_CASE("docx writer: the range of a move without a date has one, as the forma
     }
 }
 
+TEST_CASE("docx writer: the range of a move has the local time of the move") {
+    const std::string times = " w:author=\"A\" w:date=\"2024-05-01T10:00:00Z\"";
+    const auto half = [&](const std::string& kind, const std::string& id) {
+        return "<w:" + kind + "RangeStart w:id=\"" + id + "\"" + times + " w:name=\"m\"/><w:" + kind +
+               " w:id=\"9\"" + times +
+               " xmlns:w16du=\"http://schemas.microsoft.com/office/word/2023/wordml/word16du\" "
+               "w16du:dateUtc=\"2024-05-01T17:00:00Z\"><w:r><w:t>x</w:t></w:r></w:" +
+               kind + "><w:" + kind + "RangeEnd w:id=\"" + id + "\"/>";
+    };
+    const Document opened =
+        read(docx("<w:p>" + half("moveFrom", "1") + half("moveTo", "2") + "</w:p>")).document;
+    const std::string xml = partOf(write(opened).file, "word/document.xml");
+    for (const std::string name : {"moveFromRangeStart", "moveToRangeStart", "moveFrom", "moveTo"}) {
+        CAPTURE(xml, name);
+        const std::size_t start = xml.find("<w:" + name + " ");
+        REQUIRE(start != std::string::npos);
+        CHECK(has(xml.substr(start, xml.find('>', start) - start), "w:date=\"2024-05-01T10:00:00Z\""));
+    }
+}
+
+TEST_CASE("docx: a color of the theme without the color itself is still there after a save") {
+    const Document opened =
+        read(docx("<w:p><w:r><w:rPr><w:color w:themeColor=\"accent2\"/></w:rPr><w:t>x</w:t></w:r></w:p>"))
+            .document;
+    const Written written = write(opened);
+    CHECK(has(partOf(written.file, "word/document.xml"), "w:themeColor=\"accent2\""));
+    CHECK(linesOf(written.report) == Lines{});
+    CHECK(verified(opened, written.file) == "");
+}
+
 TEST_CASE("docx writer: new IDs of changes are above those in content that is only kept") {
     const std::string kept =
         "<w:p><w:r><w:pict><w:txbxContent><w:p><w:ins w:id=\"41\" w:author=\"A\"/><w:sdt><w:sdtPr><w:id "

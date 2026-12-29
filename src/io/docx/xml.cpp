@@ -175,15 +175,26 @@ std::vector<NamespaceBinding> XmlElement::declarations() const {
     return result;
 }
 
-std::optional<std::string_view> XmlElement::attribute(std::string_view namespaceUri,
-                                                      std::string_view localName) const {
-    for (const pugi::xml_attribute attribute : nodeOf(node_).attributes()) {
+namespace {
+
+pugi::xml_attribute attributeOf(void* node, const XmlScope* scope, std::string_view namespaceUri,
+                                std::string_view localName) {
+    for (const pugi::xml_attribute attribute : nodeOf(node).attributes()) {
         std::string_view declared;
         const auto [prefix, local] = splitName(attribute.name());
         if (local == localName && !isDeclaration(attribute.name(), declared) &&
-            (prefix.empty() ? namespaceUri.empty() : uriOf(scope_, prefix) == namespaceUri))
-            return attribute.value();
+            (prefix.empty() ? namespaceUri.empty() : uriOf(scope, prefix) == namespaceUri))
+            return attribute;
     }
+    return {};
+}
+
+} // namespace
+
+std::optional<std::string_view> XmlElement::attribute(std::string_view namespaceUri,
+                                                      std::string_view localName) const {
+    if (const pugi::xml_attribute found = attributeOf(node_, scope_, namespaceUri, localName))
+        return found.value();
     return {};
 }
 
@@ -263,6 +274,10 @@ void XmlElement::setAttribute(std::string_view name, std::string_view value) con
         attribute = node.append_attribute(key.c_str());
     if (!attribute.set_value(legalXml(value).c_str()))
         throw std::bad_alloc();
+}
+
+void XmlElement::removeAttribute(std::string_view namespaceUri, std::string_view localName) const {
+    nodeOf(node_).remove_attribute(attributeOf(node_, scope_, namespaceUri, localName));
 }
 
 void XmlElement::setText(std::string_view text) const {

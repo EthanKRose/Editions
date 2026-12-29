@@ -1,4 +1,8 @@
 #include "io/docx/story_writer.h"
+#include "io/docx/word_names.h"
+
+#include <algorithm>
+#include <iterator>
 
 namespace de {
 
@@ -53,8 +57,15 @@ void StoryWriter::setMove(bool isFrom, const std::optional<ChangeMark>& mark) {
         return;
     open = OpenMove{*wanted, document_.newId()};
     out_.start(name + "Start");
-    part_.writeInfo(open->id, mark->info->author, mark->info->dateText, {});
-    if (mark->info->dateText.empty()) // required here, unlike at the change, which says that nobody knows
+    UnknownProps localTime;
+    std::ranges::copy_if(mark->info->unknown.attributes, std::back_inserter(localTime.attributes),
+                         [](const UnknownAttribute& each) {
+                             return each.element.empty() && each.namespaceUri == wordUri &&
+                                    each.name.ends_with(":date");
+                         });
+    part_.writeInfo(open->id, mark->info->author, mark->info->dateText, localTime);
+    if (mark->info->dateText.empty() &&
+        localTime.attributes.empty()) // required here, unlike at the change, which says that nobody knows
         out_.attribute("w:date", "1970-01-01T00:00:00Z");
     out_.attribute("w:name", "move" + std::to_string(wanted->value));
     out_.end();

@@ -45,10 +45,11 @@ std::string_view groupOf(std::string_view element, std::string_view attribute) {
     return attribute;
 }
 
-// Whether the element says nothing without w:val, which it must have.
+// Whether the element says nothing without w:val, which it must have. So must w:color, but with a color of
+// the theme alone it is written as it came.
 bool needsValue(std::string_view name) {
-    static constexpr std::array<std::string_view, 11> names{
-        "shd", "top", "left", "start", "bottom", "right", "end", "between", "insideH", "insideV", "color"};
+    static constexpr std::array<std::string_view, 10> names{"shd",   "top", "left",    "start",   "bottom",
+                                                            "right", "end", "between", "insideH", "insideV"};
     return std::ranges::find(names, name) != names.end();
 }
 

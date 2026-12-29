@@ -57,9 +57,12 @@ template <class Visit> void forEachElement(const XmlElement& top, const Visit& v
 // The text of a content control that Word overwrites or treats as a hint if it is that of the file, without
 // spaces: shellOf() keeps it in plainText, and the writer compares.
 std::u16string boundTextOf(std::span<const XmlElement> children);
-// What in a content control makes Word show another text than the one in it: the links to other data, and the
-// flag that the text only stands for one.
+// What in a content control makes Word show another text than the one in it, or says what that text was: the
+// links to other data, the flag that the text only stands for one, and what has the stored value of a date, a
+// list or a check box.
 std::vector<XmlElement> bindingsOf(const XmlElement& wrapper);
+// Takes one of them out of the control, of a date or a list only the stored value.
+void removeBinding(const XmlElement& wrapper, const XmlElement& binding);
 
 std::vector<XmlElement> childrenOf(const XmlElement& element);
 

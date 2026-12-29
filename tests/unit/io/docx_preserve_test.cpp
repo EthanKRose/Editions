@@ -7,11 +7,13 @@
 #include "support/kept.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 using namespace de;
@@ -193,6 +195,36 @@ TEST_CASE("docx writer: a control loses the link to its data when its text is an
     CHECK(linesOf(other.report) == Lines{"Lost UnknownElement w:dataBinding"});
     CHECK(partOf(other.file, "word/document.xml").find("<w:sdtPr><w:alias w:val=\"Name\"/></w:sdtPr>") !=
           std::string::npos);
+    CHECK(verified(editor.document(), other.file) == "");
+}
+
+TEST_CASE("docx writer: a control loses the value it stores when its text is another one") {
+    const auto [props, stored, left] = GENERATE(
+        std::tuple{"<w:date w:fullDate=\"2024-05-01T00:00:00Z\"><w:lid w:val=\"en-US\"/></w:date>",
+                   "w:fullDate", "<w:date><w:lid w:val=\"en-US\"/></w:date>"},
+        std::tuple{"<w:comboBox w:lastValue=\"1\"><w:listItem w:value=\"1\"/></w:comboBox>", "w:lastValue",
+                   "<w:comboBox><w:listItem w:value=\"1\"/></w:comboBox>"},
+        std::tuple{"<w:dropDownList w:lastValue=\"1\"/>", "w:lastValue", "<w:dropDownList/>"},
+        std::tuple{
+            "<w14:checkbox><w14:checked w14:val=\"1\"/><w14:checkedState w14:val=\"2612\"/></w14:checkbox>",
+            "w14:checked ", "<w14:checkbox><w14:checkedState w14:val=\"2612\"/></w14:checkbox>"});
+    CAPTURE(props);
+    Editor editor(
+        read(docx("<w:p><w:sdt xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\">"
+                  "<w:sdtPr>" +
+                  std::string(props) +
+                  "</w:sdtPr><w:sdtContent><w:r><w:t>old</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t>"
+                  "beside</w:t></w:r></w:p>"))
+            .document);
+    replace(editor, u"beside", u"other");
+    CHECK(partOf(write(editor.document()).file, "word/document.xml").find(props) != std::string::npos);
+    replace(editor, u"old", u"new");
+    const Written other = write(editor.document());
+    CHECK(linesOf(other.report) == Lines{}); // nothing that anybody would miss
+    const std::string xml = partOf(other.file, "word/document.xml");
+    CAPTURE(xml);
+    CHECK(xml.find(stored) == std::string::npos);
+    CHECK(xml.find(left) != std::string::npos);
     CHECK(verified(editor.document(), other.file) == "");
 }
 

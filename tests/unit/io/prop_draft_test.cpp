@@ -125,6 +125,10 @@ TEST_CASE("docx writer: colors and fonts of the theme go when the model has othe
               R"(<w:color w:themeColor="accent1"/>)", [](R& props) { props.color = Color{false, 0xFF}; },
               nullptr, false) == R"(<w:color w:val="0000FF"/>)");
     CHECK(run(color, {}, nullptr, true) == R"(<w:color w:val="4472C4"/>)"); // pasted, and there is no theme
+    // Without the color that the format requires, the one of the theme still stays.
+    CHECK(run(R"(<w:color w:themeColor="accent1" w:themeTint="99"/>)", {}, nullptr, false) ==
+          R"(<w:color w:themeColor="accent1" w:themeTint="99"/>)");
+    CHECK(run(R"(<w:color w:themeColor="accent1"/>)", {}, nullptr, true).empty());
 
     const std::string shade =
         R"(<w:shd w:val="clear" w:color="auto" w:fill="DDDDDD" w:themeFill="text1" w:themeFillShade="80"/>)";
