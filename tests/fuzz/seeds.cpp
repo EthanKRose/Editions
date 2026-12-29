@@ -35,7 +35,8 @@ std::string seedOf(std::vector<RawEntry> entries, const std::string& file = {}) 
         const de::OpcPackage package = de::OpcPackage::read(source, {}).value();
         const auto textOf = [](const de::Part& part) {
             std::string text;
-            for (const std::byte each : de::OpcPackage::bytesOf(part).value())
+            const auto bytes = de::OpcPackage::bytesOf(part).value();
+            for (const std::byte each : bytes)
                 text += static_cast<char>(each);
             return text;
         };
