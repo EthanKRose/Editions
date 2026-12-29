@@ -284,8 +284,8 @@ void FileSaver::replace() {
     task_->error.reset();
     task_->replaced.reset();
     work(
-        [](Task& now, const CancelToken& cancel) {
-            const auto replaced = replaceFile(*now.written, now.target, now.known, cancel);
+        [beforeReplacing = tools_.beforeReplacing](Task& now, const CancelToken& cancel) {
+            const auto replaced = replaceFile(*now.written, now.target, now.known, cancel, beforeReplacing);
             if (replaced)
                 now.replaced = replaced.value();
             else

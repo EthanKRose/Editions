@@ -140,6 +140,15 @@ private slots:
 
     // ---- The files ----
 
+    // The others here set their own.
+    void theAppKeepsACopyEvery15SecondsInAFolderOfItsOwn() {
+        const FileTools tools;
+        QCOMPARE(tools.autosaveDelay, std::chrono::milliseconds{15'000});
+        QVERIFY(QDir::isAbsolutePath(tools.recoveryFolder));
+        QVERIFY(tools.recoveryFolder.endsWith("/recovery"));
+        QVERIFY(tools.recoveryFolder != tools.ownFolder);
+    }
+
     void anEntryKeepsWhatTheDocumentDoesNotSay() {
         const FakeFiles files;
         FileState file{files.path("a.docx"),

@@ -44,6 +44,8 @@ struct FileTools {
     std::chrono::milliseconds autosaveDelay{15'000}; // after the first change, and then between two copies
     // For tests: on the worker, right before a file for recovery takes its place.
     std::function<void(const QString& path)> beforeRecoveryRename;
+    // The same before a save puts its file in the place of the old one; see replaceFile().
+    std::function<void()> beforeReplacing;
 
     bool canSave() const { return write != nullptr; }
 };

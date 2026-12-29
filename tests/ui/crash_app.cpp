@@ -137,11 +137,27 @@ FileTools toolsForTheTest() {
             waitForTheEnd("before the rename");
     };
 
+    const bool saves = qEnvironmentVariable("DE_CRASH_DO") == "save";
+    if (saves)
+        tools.beforeReplacing = [] { waitForTheEnd("before the file is replaced"); };
+
     QTimer::singleShot(120'000, qApp, [] { std::_Exit(3); }); // if the test itself has died
     if (qEnvironmentVariable("DE_CRASH_DO") == "recover")
         QTimer::singleShot(0, qApp, recover);
     else
         typeForever(QCoreApplication::arguments().size() > 1);
+    if (saves) {
+        auto* timer = new QTimer(qApp);
+        QObject::connect(timer, &QTimer::timeout, timer, [timer, number] {
+            if (*number < 2) // so that there is a copy for recovery
+                return;
+            timer->stop();
+            for (MainWindow* window : MainWindow::all())
+                if (!window->session().file().path.isEmpty())
+                    press(*window, "save");
+        });
+        timer->start(5);
+    }
     return tools;
 }
 

@@ -3,6 +3,7 @@
 #include "ui/editing.h"
 #include "ui/fake_files.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -21,6 +22,10 @@ namespace {
 
 constexpr int patience = 60'000; // for a machine that is very busy
 constexpr const char* original = "The beginning.";
+
+// A few intervals between two copies, in milliseconds (see crash_app.cpp), and the time that a slow machine
+// may take for the writing itself.
+qint64 mostLoss() { return 3 * qEnvironmentVariableIntegerValue("DE_CRASH_DELAY").value_or(100) + 5000; }
 
 // The app in a process of its own, which is killed at the latest when this goes.
 class App {
@@ -176,7 +181,7 @@ private slots:
         const QList<QByteArray> copies = app.all("writing");
         QVERIFY(recovered.text.size() >= copies[copies.size() - 2].toLongLong());
         QVERIFY(length <= app.all("typed").size() + 1); // one can be typed and not yet told
-        QVERIFY(lossOf(app, length) < 60'000);
+        QVERIFY(lossOf(app, length) < mostLoss());
         if (isFile)
             QCOMPARE(contentOf(path), before);
     }
@@ -211,9 +216,46 @@ private slots:
             return;
         const qsizetype length = app.all("writing")[copy - 1].toLongLong() - QByteArray(original).size();
         QCOMPARE(recovered.text, typed(length) + original);
-        QVERIFY(lossOf(app, length) < 60'000); // the most that can be lost: an interval and one write
+        QVERIFY(lossOf(app, length) < mostLoss()); // the most that can be lost: an interval and one write
         // Without its first note, nobody knows whose document it is.
         QCOMPARE(QString::fromUtf8(recovered.path), at == 1 ? QString() : path);
+    }
+
+    // The new file is complete beside the old one, and only the step is missing that puts it there.
+    void aCrashDuringASaveLeavesTheFileAsItWas() {
+        const QTemporaryDir folder;
+        const QString path = putFile(folder);
+        const QByteArray before = contentOf(path);
+        QVERIFY(!before.isEmpty());
+        App app(folder.path(), {{"DE_CRASH_DO", "save"}}, {path});
+        QVERIFY(app.waitFor("held"));
+        app.kill();
+        QCOMPARE(contentOf(path), before);
+        qInfo("beside it: %s",
+              qPrintable(QDir(folder.path()).entryList({"a.docx?*"}, QDir::Files).join(' ')));
+
+        Recovered recovered;
+        startAgain(folder, recovered);
+        QVERIFY(recovered.isOffered); // what was typed is not lost either
+        QCOMPARE(recovered.text, typed(recovered.text.size() - QByteArray(original).size()) + original);
+        QVERIFY(recovered.text.size() > QByteArray(original).size());
+        QCOMPARE(contentOf(path), before);
+    }
+
+    void onlyOldRemainsOfSavesGoAtTheStart() {
+        const QTemporaryDir folder;
+        QVERIFY(QDir(folder.path()).mkdir("writing"));
+        const auto put = [&](const QString& name, int hours) {
+            QFile file(folder.filePath("writing/" + name));
+            return file.open(QIODevice::WriteOnly) && file.write("x") == 1 && file.flush() &&
+                   file.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-3600 * qint64{hours}),
+                                    QFileDevice::FileModificationTime);
+        };
+        QVERIFY(put("writing-old", 25) && put("writing-new", 23) && put("notes-old", 48));
+        App app(folder.path(), {{"DE_CRASH_DO", "recover"}});
+        QVERIFY(app.hasEndedWell());
+        QCOMPARE(QDir(folder.filePath("writing")).entryList(QDir::Files),
+                 QStringList({"notes-old", "writing-new"}));
     }
 
     void whatARunningAppHasOpenIsNotOffered() {
