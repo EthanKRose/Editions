@@ -55,7 +55,8 @@ private:
             else
                 text_ += piece.isPageBreak ? u"\f" : piece.text;
             RunProps props = *piece.direct;
-            props.language = props.languageEastAsia = props.languageComplex = {};
+            for (auto* each : {&props.language, &props.languageEastAsia, &props.languageComplex})
+                each->reset(); // assigning an empty one makes GCC 13 warn of memory without a value
             props.noSpellCheck.reset();
             hasLook = hasLook || props != RunProps{};
             hasLink = hasLink || piece.link;

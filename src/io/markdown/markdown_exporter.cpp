@@ -480,7 +480,8 @@ private:
         for (auto* each : {&props.bold, &props.boldComplex, &props.italic, &props.italicComplex,
                            &props.strike, &props.noSpellCheck})
             each->reset();
-        props.language = props.languageEastAsia = props.languageComplex = {};
+        for (auto* each : {&props.language, &props.languageEastAsia, &props.languageComplex})
+            each->reset(); // assigning an empty one makes GCC 13 warn of memory without a value
         if (style == codeName || style == pictureName || style == u"Strong" || style == u"Emphasis" ||
             (style == u"Hyperlink" && piece.link))
             props.style.reset();

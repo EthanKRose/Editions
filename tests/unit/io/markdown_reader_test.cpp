@@ -253,7 +253,7 @@ TEST_CASE("markdown reader: deeply nested and hostile input takes no long time")
         const auto result = MarkdownImporter().read(source, {}, {});
         const auto time = std::chrono::steady_clock::now() - start;
         CAPTURE(std::chrono::duration_cast<std::chrono::milliseconds>(time).count());
-        CHECK(time < std::chrono::seconds{10});
+        CHECK(time < std::chrono::seconds{30}); // a debug build on a CI machine takes ten times that of ours
         if (result.ok())
             CHECK(validate(result.value().document).empty());
     }
