@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -88,8 +89,7 @@ inline RunProps lookAt(const Document& document, std::size_t index, std::uint32_
     for (const Run& run : paragraph.runs)
         if (offset < run.end)
             return *StyleResolver().run(document, paragraph.props, run.props);
-    FAIL("no text there");
-    return {};
+    throw std::out_of_range("no text there"); // MSVC warns of a return after FAIL, others miss one
 }
 inline ParagraphProps lookOf(const Document& document, std::size_t index) {
     return *StyleResolver().paragraph(document, paragraphAt(document, index)->props);
