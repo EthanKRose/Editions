@@ -1,11 +1,70 @@
 #include "fuzz/seeds.h"
 
+#include "io/base/byte_stream.h"
+#include "io/docx/opc_package.h"
+#include "io/docx/part_name.h"
 #include "io/docx/zip.h"
 #include "support/package.h"
 #include "support/rich_docx.h"
 #include "support/xml.h"
 
+#include <algorithm>
+#include <cstddef>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
 namespace fuzz {
+
+namespace {
+
+std::string fixture(const std::string& name) {
+    std::ifstream file(DE_FIXTURE_DIR "/" + name, std::ios::binary);
+    if (!file)
+        throw std::runtime_error("no fixture " + name);
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+
+// `entries` with the parts that a real file has instead of their own ones.
+std::string seedOf(std::vector<RawEntry> entries, const std::string& file = {}) {
+    if (!file.empty()) {
+        de::MemorySource source(bytesOf(file));
+        const de::OpcPackage package = de::OpcPackage::read(source, {}).value();
+        const auto textOf = [](const de::Part& part) {
+            std::string text;
+            for (const std::byte each : de::OpcPackage::bytesOf(part).value())
+                text += static_cast<char>(each);
+            return text;
+        };
+        const std::string name = package.mainPart()->entry.name;
+        std::string main = textOf(*package.mainPart());
+        for (const de::Relationship& each : package.relationships(name)) {
+            const std::string kind = each.type.substr(each.type.rfind('/') + 1);
+            const std::string id = kind == "header"      ? "h1"
+                                   : kind == "footer"    ? "f1"
+                                   : kind == "footnotes" ? "notes"
+                                                         : kind;
+            const std::string here = "word/" + id + ".xml";
+            const auto target = de::resolveTarget(name, each.target);
+            if (std::ranges::find(docxParts, here) == docxParts.end() || !target)
+                continue;
+            entryNamed(entries, here).packed = textOf(*package.find(*target));
+            const std::string old = "\"" + each.id + "\"";
+            if (const std::size_t at = main.find(old); at != std::string::npos)
+                main.replace(at, old.size(), "\"" + id + "\"");
+        }
+        entryNamed(entries, "word/document.xml").packed = main;
+    }
+    std::string seed;
+    for (const std::string_view name : docxParts)
+        seed += (seed.empty() ? "" : std::string(1, '\0')) + entryNamed(entries, name).packed;
+    return seed;
+}
+
+} // namespace
 
 std::vector<std::string> zipSeeds() {
     std::vector<RawEntry> odd = smallPackage();
@@ -22,7 +81,8 @@ std::vector<std::string> zipSeeds() {
     packed[2].method = entry.method;
     packed[2].crc = entry.crc;
     packed[2].size = entry.size;
-    return {zipOf(smallPackage()), zipOf(packed), zipOf(odd)};
+    return {zipOf(smallPackage()), zipOf(packed), zipOf(odd), fixture("docx/garden.docx"),
+            fixture("docx/textedit.docx")};
 }
 
 std::vector<std::string> descriptionSeeds() {
@@ -31,11 +91,9 @@ std::vector<std::string> descriptionSeeds() {
 }
 
 std::vector<std::string> docxSeeds() {
-    std::vector<RawEntry> entries = de::test::richDocx();
-    std::string seed;
-    for (const std::string_view name : docxParts)
-        seed += (seed.empty() ? "" : std::string(1, '\0')) + entryNamed(entries, name).packed;
-    return {seed};
+    const std::vector<RawEntry> entries = de::test::richDocx();
+    return {seedOf(entries), seedOf(entries, fixture("docx/garden.docx")),
+            seedOf(entries, fixture("docx/textedit.docx"))};
 }
 
 std::vector<std::string> xmlSeeds() {
