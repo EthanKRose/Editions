@@ -110,8 +110,9 @@ QString plainNameOf(const LossItem& item) {
     // Another severity says that something else happened to it.
     if (item.severity == LossSeverity::Preserved &&
         (item.code == LossCode::NotShown || item.code == LossCode::UnknownElement))
-        if (const auto* found = std::ranges::find(names, item.detail, &Name::detail); found != names.end())
-            return ListDialog::tr(found->words);
+        for (const Name& each : names)
+            if (each.detail == item.detail)
+                return ListDialog::tr(each.words);
     return {};
 }
 
