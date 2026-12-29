@@ -36,6 +36,7 @@ TEMPLATE_TEST_CASE_SIG("docx law: a random document that is written and read aga
         REQUIRE(validate(document).empty());
         const Written written = write(document);
         CHECK(linesOf(written.report) == std::vector<std::string>());
+        CHECK(verified(document, written.file) == "");
         const ImportResult again = read(written.file);
         for (const LossItem& each : again.report.items)
             CHECK(each.severity == LossSeverity::Preserved);

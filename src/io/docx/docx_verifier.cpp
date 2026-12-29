@@ -123,7 +123,8 @@ struct References {
     void addList(const Part& part, const XmlElement& root) {
         if (isList(part))
             for (const XmlElement& each : childrenOf(root))
-                if (each.namespaceUri() == wordUri)
+                if (each.namespaceUri() == wordUri &&
+                    part.contentType.ends_with(std::string(each.localName()) + "s+xml"))
                     there.insert(nameOf(each, each.localName()));
     }
     void addText(const Part& part, const XmlElement& root) {

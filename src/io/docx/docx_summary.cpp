@@ -89,6 +89,7 @@ private:
         bool isStarted = false, isWhole = false;
         // Known when it is whole. The text of a link stays when the field is read as one.
         bool isLink = false, isContents = false;
+        std::size_t start = 0; // the paragraph where it begins
     };
 
     void findFields(const BlockList& blocks) {
@@ -168,6 +169,7 @@ private:
     }
 
     void add(const Paragraph& paragraph) {
+        ++paragraph_;
         addComments(paragraph);
         const bool isEmpty = paragraph.text.empty();
         if (!isEmpty || !isBehindContents_)
@@ -212,20 +214,23 @@ private:
     }
 
     void addMarker(const OpaqueInline& marker, bool isLast) {
-        const Pair& pair = pairs_.at(marker.pair);
+        Pair& pair = pairs_.at(marker.pair);
         if (!pair.isWhole || pair.isLink)
             return;
-        if (marker.role == MarkerRole::FieldBegin)
+        if (marker.role == MarkerRole::FieldBegin) {
             open_.insert(marker.pair);
-        else if (marker.role == MarkerRole::FieldEnd)
+            pair.start = paragraph_;
+        } else if (marker.role == MarkerRole::FieldEnd) {
             open_.erase(marker.pair);
-        isBehindContents_ = isLast && pair.isContents && open_.empty();
+        }
+        isBehindContents_ = isLast && open_.empty() && (pair.isContents || pair.start != paragraph_);
     }
 
     const Places& places_;
     std::map<PairId, Pair> pairs_;
     std::set<PairId> open_;
-    bool isBehindContents_ = false;
+    std::size_t paragraph_ = 0;     // counted
+    bool isBehindContents_ = false; // or behind another field that goes over paragraphs
 };
 
 } // namespace

@@ -10,8 +10,8 @@ namespace de {
 // Internal to the check of a written file: what must be the same in the document and in the file. A summary
 // has the text of a story, and a sign for each paragraph, row and cell, picture, kept object, note and
 // comment. What is in fields does not count, as a save updates it, nor do empty paragraphs right behind a
-// table of contents. It finds the stories by a rule of its own, not with writtenContentOf(), so that a
-// mistake there shows. Formatting is not compared.
+// table of contents or another field that goes over paragraphs. The stories are found by a rule of its own,
+// not with writtenContentOf(), so that a mistake there shows. Formatting is not compared.
 struct DocumentSummary {
     std::vector<std::u16string> stories; // the body first, then those that it leads to, sorted
     // Comments without a place in the text. The file can have more of them: one that only something kept

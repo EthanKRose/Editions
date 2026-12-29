@@ -864,7 +864,7 @@ All are constants in one `Limits` struct (which contains core's `DocumentLimits`
    - Every `r:*` attribute and `o:relid` in those parts resolves to a relationship of the expected type. Every footnote, endnote and comment that they refer to is in its part, and every comment range has its reference. What already led nowhere on import may stay so.
    - Run our importer. It must succeed, without a loss that opening the original did not have too.
    - The two documents have the same body, headers, footers, notes and comments. For each of these, compared in their order: the text; the paragraphs, table rows and cells; and a sign for each picture, kept object or block, and note reference. The number of comments on it is compared too. The rule is one of its own and does not use what the writer decided to leave out.
-   - Not compared: formatting; what is in a field, since a save updates it, except the text of a link; page and column breaks; empty paragraphs right behind a table of contents, since such a field may end in a paragraph of its own; and which picture or object it is.
+   - Not compared: formatting; what is in a field, since a save updates it, except the text of a link; page and column breaks; empty paragraphs right behind a table of contents or another field that goes over paragraphs, since the reader can end it elsewhere; and which picture or object it is.
 
    **(P)** This costs about the time of an open, on the I/O worker, and catches writer bugs before they reach the user's file.
 4. If the report has a `Lost` item the user has not accepted for this document, ask: Save, Save a copy, Cancel.
