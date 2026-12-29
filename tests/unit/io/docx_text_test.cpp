@@ -123,7 +123,8 @@ TEST_CASE("docx: a sign of the Symbol dialog is a character in its own font, and
 
     const Written written = write(result.document);
     const std::string xml = partOf(written.file, "word/document.xml");
-    CHECK(xml.find("<w:r>" + look + sign + sign + "</w:r>") != std::string::npos);
+    const std::string signs = "<w:r>" + look + sign + sign + "</w:r>";
+    CHECK(xml.find(signs) != std::string::npos);
     CHECK(xml.find("<w:t>b\uF0FC</w:t>") != std::string::npos);
     CHECK(xml.find("<w:sym w:font=\"Symbol\" w:char=\"00B7\"/>") != std::string::npos);
     CHECK(verified(result.document, written.file) == "");

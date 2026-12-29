@@ -226,30 +226,32 @@ TEST_CASE("docx: what pages do not show yet is told once for each kind") {
     const std::string by = " w:id=\"1\" w:author=\"A\"";
     const std::string text = "<w:r><w:t>x</w:t></w:r>";
     // Changes of text show as such.
-    CHECK(reportOf("<w:p><w:ins" + by + ">" + text + "</w:ins><w:del" + by +
-                   "><w:r><w:delText>y</w:delText></w:r></w:del></w:p>")
-              .empty());
-    CHECK(reportOf(
-              "<w:p><w:pPr><w:rPr><w:ins" + by + "/></w:rPr><w:pPrChange" + by +
-              "><w:pPr/></w:pPrChange></w:pPr><w:r><w:rPr><w:b/><w:rPrChange" + by +
-              "><w:rPr/></w:rPrChange></w:rPr><w:t>x</w:t></w:r></w:p>"
-              "<w:tbl><w:tblPr><w:tblPrChange" +
-              by +
-              "><w:tblPr/></w:tblPrChange></w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:trPr><w:ins" +
-              by + "/></w:trPr><w:tc><w:tcPr><w:cellIns" + by +
-              "/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/><w:sectPr><w:sectPrChange" + by +
-              "><w:sectPr/></w:sectPrChange></w:sectPr>") == Lines{shown("rPrChange") + " (7)"});
+    const std::string ofText = "<w:p><w:ins" + by + ">" + text + "</w:ins><w:del" + by +
+                               "><w:r><w:delText>y</w:delText></w:r></w:del></w:p>";
+    CHECK(reportOf(ofText).empty());
+    const std::string others =
+        "<w:p><w:pPr><w:rPr><w:ins" + by + "/></w:rPr><w:pPrChange" + by +
+        "><w:pPr/></w:pPrChange></w:pPr><w:r><w:rPr><w:b/><w:rPrChange" + by +
+        "><w:rPr/></w:rPrChange></w:rPr><w:t>x</w:t></w:r></w:p>"
+        "<w:tbl><w:tblPr><w:tblPrChange" +
+        by + "><w:tblPr/></w:tblPrChange></w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:trPr><w:ins" +
+        by + "/></w:trPr><w:tc><w:tcPr><w:cellIns" + by +
+        "/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/><w:sectPr><w:sectPrChange" + by +
+        "><w:sectPr/></w:sectPrChange></w:sectPr>";
+    CHECK(reportOf(others) == Lines{shown("rPrChange") + " (7)"});
 
     // How the first section starts makes no difference.
     const std::string continuous = "<w:type w:val=\"continuous\"/>";
     const auto section = [](const std::string& inside) {
         return "<w:p><w:pPr><w:sectPr>" + inside + "</w:sectPr></w:pPr></w:p>";
     };
-    CHECK(reportOf("<w:p/><w:sectPr>" + continuous + "<w:cols w:num=\"1\"/></w:sectPr>").empty());
-    CHECK(reportOf(section(continuous + "<w:cols w:num=\"2\"/>") + section("<w:type w:val=\"nextPage\"/>") +
-                   section("<w:type w:val=\"oddPage\"/>") + "<w:p/><w:sectPr>" + continuous +
-                   "<w:cols w:num=\"3\"/></w:sectPr>") ==
-          Lines{shown("cols") + " (2)", shown("type") + " (2)"});
+    const std::string one = "<w:p/><w:sectPr>" + continuous + "<w:cols w:num=\"1\"/></w:sectPr>";
+    CHECK(reportOf(one).empty());
+    const std::string several = section(continuous + "<w:cols w:num=\"2\"/>") +
+                                section("<w:type w:val=\"nextPage\"/>") +
+                                section("<w:type w:val=\"oddPage\"/>") + "<w:p/><w:sectPr>" + continuous +
+                                "<w:cols w:num=\"3\"/></w:sectPr>";
+    CHECK(reportOf(several) == Lines{shown("cols") + " (2)", shown("type") + " (2)"});
 
     const auto note = [](const std::string& id) {
         return "<w:footnote w:id=\"" + id + "\"><w:p/></w:footnote>";

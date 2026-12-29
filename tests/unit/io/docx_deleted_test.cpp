@@ -46,8 +46,10 @@ std::vector<DocxPart> threads() {
                    "<c:commentExtensible c:durableId=\"2C9A0003\" c:dateUtc=\"2026-01-02T01:04:05Z\"/>"),
         companion("people", "2011", "people", "2012/wordml", person("Ann") + person("Bo") + person("Cy"))};
 }
-const std::string twoComments = "<w:p>" + words("a ") + marked("1", words("secret")) + words(" b ") +
-                                marked("3", words("other")) + "</w:p>";
+std::string twoComments() {
+    return "<w:p>" + words("a ") + marked("1", words("secret")) + words(" b ") + marked("3", words("other")) +
+           "</w:p>";
+}
 
 void remove(Editor& editor, std::u16string_view text) {
     const auto& line = get<Paragraph>(body(editor.document()), 0);
@@ -74,7 +76,7 @@ Lines partsWith(std::string_view file, std::string_view text) {
 } // namespace
 
 TEST_CASE("docx writer: a comment goes from all parts with its text, and with its replies") {
-    Editor editor(read(docx(twoComments, threads())).document);
+    Editor editor(read(docx(twoComments(), threads())).document);
     remove(editor, u"secret");
     const Written written = write(editor.document());
     CHECK(verified(editor.document(), written.file) == "");
@@ -94,7 +96,7 @@ TEST_CASE("docx writer: a comment goes from all parts with its text, and with it
 }
 
 TEST_CASE("docx writer: a comment stays when its text is only marked as deleted") {
-    Editor editor(read(docx(twoComments, threads())).document);
+    Editor editor(read(docx(twoComments(), threads())).document);
     editor.setTracking(true);
     remove(editor, u"secret");
     const Written written = write(editor.document());
@@ -107,7 +109,7 @@ TEST_CASE("docx writer: a person stays whom something else names") {
     const std::string change = "<w:ins w:id=\"9\" w:author=\"Ann\">" + words("new") + "</w:ins>";
     const std::string box = run("<w:pict><w:txbxContent><w:p><w:ins w:id=\"8\" w:author=\"Bo\">" +
                                 words("in") + "</w:ins></w:p></w:txbxContent></w:pict>");
-    Editor editor(read(docx(twoComments + "<w:p>" + change + box + "</w:p>", threads())).document);
+    Editor editor(read(docx(twoComments() + "<w:p>" + change + box + "</w:p>", threads())).document);
     remove(editor, u"secret");
     const Written written = write(editor.document());
     CHECK(partsWith(written.file, "root words") == Lines{});

@@ -46,8 +46,9 @@ char16_t characterOf(const XmlElement& element) {
 // The character that a w:sym names, or 0 if it is none that text can have.
 char16_t signOf(std::string_view code) {
     unsigned value = 0;
-    const char* const end = code.data() + code.size();
-    const auto [stop, problem] = std::from_chars(code.data(), end, value, 16);
+    const char* const start = code.data();
+    const char* const end = start + code.size();
+    const auto [stop, problem] = std::from_chars(start, end, value, 16);
     const auto sign = static_cast<char16_t>(value);
     const bool isSign = !code.empty() && code.size() <= 4 && problem == std::errc() && stop == end &&
                         value >= 0x20 && legalText({&sign, 1}).front() == sign;
@@ -205,7 +206,8 @@ void StoryReader::readRun(const XmlElement& element) {
         if (child.is(wordUri, "rPr")) {
             if (!std::exchange(isFirst, false))
                 document_.add(LossSeverity::Approximated, LossCode::Repeated, child.name());
-        } else if (!isPassing(child) && readFieldPart(element, child, own)) {
+        } else if ((!isPassing(child) && readFieldPart(element, child, own)) ||
+                   (child.is(wordUri, "sym") && readSign(child, look))) {
             continue;
         } else if (child.is(wordUri, "t") || child.is(wordUri, "delText")) {
             reportLeaf(child, document_);
@@ -215,8 +217,6 @@ void StoryReader::readRun(const XmlElement& element) {
             content_.add(std::u16string_view(&character, 1), look, document_);
         } else if (child.is(wordUri, "br")) {
             readBreak(child, look);
-        } else if (child.is(wordUri, "sym") && readSign(child, look)) {
-            continue;
         } else if (const Ref<Image> image =
                        child.is(wordUri, "drawing") ? readPicture(child, part_) : nullptr) {
             content_.add(image, look, document_);
