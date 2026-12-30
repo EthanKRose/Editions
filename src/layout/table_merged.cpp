@@ -229,7 +229,7 @@ private:
 
         Emu height = isAll ? heightOf(layout, least) : layout.height;
         if (!isAll) { // the page ends here, so there is room for all that goes on below
-            next_.emplace();
+            BreakState next;
             for (Merge& merge : merges_)
                 if (merge.isOpen) {
                     if (!merge.isLast)
@@ -238,8 +238,9 @@ private:
                 }
             for (const RowCell& cell : layout.cells) {
                 const Merge* merge = cell.isMergedUp ? openAt(cell.place) : nullptr;
-                next_->cells.push_back(merge ? merge->cell.next : cell.next);
+                next.cells.push_back(merge ? merge->cell.next : cell.next);
             }
+            next_ = std::move(next);
         }
         height = std::max(std::min(height, end - y_), layout.roomAbove);
         if (isForced) { // it has lines, although the cell around it may leave it no room
@@ -293,16 +294,17 @@ private:
 
     // The page ends before this row, in the merged cells that go on in it.
     void endBefore(std::uint32_t row) {
-        next_.emplace();
         for (Merge& merge : merges_)
             if (merge.isOpen)
                 endAt(merge, std::min(y_, room_), isFirstForced_ && !merge.isCarried && merge.row == 0);
+        BreakState next;
         Ref<RowLook> held[2];
         const RowPair rows = flow_.pairOf(node_, row, held);
         for (std::size_t i = 0; i < rows.below->cells.size(); ++i) {
             const Merge* merge = de::isMergedUp(rows, i) ? openAt(rows.belowLook->places[i]) : nullptr;
-            next_->cells.push_back(merge ? merge->cell.next : BreakState());
+            next.cells.push_back(merge ? merge->cell.next : BreakState());
         }
+        next_ = std::move(next);
         isCut_ = true;
     }
 
