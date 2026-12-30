@@ -1,5 +1,6 @@
 #include "core/commands/images.h"
 #include "core/commands/notes.h"
+#include "core/commands/sections.h"
 #include "core/edit/block_path.h"
 #include "platform/placed_images.h"
 #include "support/pictures.h"
@@ -343,6 +344,42 @@ private slots:
         press(window, Qt::Key_Right);
         press(window, "undo");
         QVERIFY(documentOf(window) == saved);
+    }
+
+    // A press that leaves the file as it was makes no step: the next one must not take an earlier one along.
+    void arrowKeysBackAndForthLeaveEarlierEditsAlone() {
+        MainWindow window(withFloat(10, floating(100, 50, WrapMode::InFront)), fakeTools());
+        QVERIFY(isReady(window));
+        const BlockId block = paragraph(window, 3)->id;
+        QVERIFY(window.canvas().run([block](const EditContext&) {
+            Transaction result;
+            result.selectionAfter = Selection{{block, 0}, {block, 0}};
+            return result;
+        }));
+        type(window, "TYPED");
+        const Document typed = documentOf(window);
+        selectByClick(window);
+        press(window, Qt::Key_Right);
+        press(window, Qt::Key_Left);
+        press(window, Qt::Key_Right);
+        QVERIFY(textOf(window).contains("TYPED"));
+        press(window, "undo");
+        QVERIFY(documentOf(window) == typed);
+    }
+
+    void aChangeBetweenTwoPressesStays() {
+        MainWindow window(withFloat(10, floating(100, 50, WrapMode::InFront)), fakeTools());
+        QVERIFY(isReady(window));
+        selectByClick(window);
+        press(window, Qt::Key_Right);
+        QVERIFY(window.canvas().run([](const EditContext& context) {
+            return setColumns(context, {.count = 2}, SectionScope::Selected);
+        }));
+        const Document two = documentOf(window);
+        press(window, Qt::Key_Right);
+        QCOMPARE(documentOf(window).finalSection->columnCount.value_or(1), std::uint32_t{2});
+        press(window, "undo");
+        QVERIFY(documentOf(window) == two);
     }
 
     void arrowKeysWithAPictureInTheLineGoOnAsBefore() {

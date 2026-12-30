@@ -326,7 +326,7 @@ private:
         bool isDragged = false; // or else it is a click so far
     };
     struct Nudged { // by the arrow keys: what that left, so that the next press can tell
-        Ref<StoryMap> stories;
+        StateId state;
         Position at;
     };
     std::optional<OnPage> selectedFloat(); // lays out the page with it if that is missing

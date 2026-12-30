@@ -232,8 +232,8 @@ bool PageCanvas::moveToPage(std::size_t target) {
     return run(make(aimed(make, layout, to, target, corner)), Affinity::Before);
 }
 
-// One point, or ten with Shift. Presses that follow one another are one undo step: the step before is taken
-// back and made again with the new place.
+// One point, or ten with Shift. Presses that follow one another are one undo step: each names the state that
+// the last one left, and the editor joins it to that step only if nothing has happened since.
 bool PageCanvas::nudge(int key, bool isFar) {
     const int across = key == Qt::Key_Left ? -1 : key == Qt::Key_Right ? 1 : 0;
     const int down = key == Qt::Key_Up ? -1 : key == Qt::Key_Down ? 1 : 0;
@@ -250,15 +250,21 @@ bool PageCanvas::nudge(int key, bool isFar) {
     if (corner.x == rect.x && corner.y == rect.y)
         return true;
     const Position at = found->picture.at.value_or(Position{});
-    const auto make = [](const FloatLayout& placed) -> Command {
-        return [placed](const EditContext& context) { return setImageLayout(context, placed); };
+    const std::optional<StateId> joins =
+        nudged_ && nudged_->at == at ? std::optional(nudged_->state) : std::nullopt;
+    const auto make = [joins](const FloatLayout& placed) -> Command {
+        return [placed, joins](const EditContext& context) {
+            Result<Transaction> made = setImageLayout(context, placed);
+            if (made.ok())
+                made.value().joins = joins;
+            return made;
+        };
     };
     const FloatLayout layout = aimed(make, movedTo(found->picture, corner), at, found->page, corner);
-    // Not over a save, which the undo would take back too.
-    if (nudged_ && nudged_->stories == editor.document().stories && nudged_->at == at && editor.isModified())
-        editor.undo();
-    if (run(make(layout), caret().affinity))
-        nudged_ = Nudged{editor.document().stories, at};
+    const StateId before = editor.state();
+    // A press that changes nothing made no step, and there is none to join.
+    if (run(make(layout), caret().affinity) && editor.state() != before)
+        nudged_ = Nudged{editor.state(), at};
     return true;
 }
 
