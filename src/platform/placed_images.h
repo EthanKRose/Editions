@@ -9,8 +9,9 @@
 
 namespace de {
 
-// Whether a letter that is no space has this place, as high as its line.
-bool hasLetterAt(const PageLayout& page, Point at);
+// Whether a line of text has this place, over the whole width of its column or cell. `inHeaders`: of a header
+// or footer, else of the body and its notes.
+bool hasLineAt(const PageLayout& page, Point at, bool inHeaders);
 
 // A picture on a page.
 struct PlacedImage {
@@ -33,16 +34,22 @@ struct PlacedImage {
 // in its lines, and the others beside and in front of it.
 std::vector<PlacedImage> placedImages(const PageLayout& page);
 
-// The one that shows at this place, or null; of several, the one in front. One behind the text only shows
-// where there are no letters. `isMeant` says which ones count.
+inline bool isOfHeaders(RegionKind region) {
+    return region == RegionKind::Header || region == RegionKind::Footer;
+}
+
+// The one that is meant at this place, or null; of several, the one in front. The lines of the text have
+// their place before one behind it, unless `isThroughText`. `isMeant` says which ones count.
 template <class IsMeant>
-std::optional<PlacedImage> imageAt(const PageLayout& page, Point at, const IsMeant& isMeant) {
+std::optional<PlacedImage> imageAt(const PageLayout& page, Point at, bool isThroughText,
+                                   const IsMeant& isMeant) {
     std::vector<PlacedImage> all = placedImages(page);
     for (auto each = all.rbegin(); each != all.rend(); ++each) {
         const Rect& shown = each->shown;
         const bool isBehind = each->image->layout && each->image->layout->wrap == WrapMode::Behind;
         if (at.x >= shown.x && at.x < shown.x + shown.width && at.y >= shown.y &&
-            at.y < shown.y + shown.height && isMeant(*each) && !(isBehind && hasLetterAt(page, at)))
+            at.y < shown.y + shown.height && isMeant(*each) &&
+            !(isBehind && !isThroughText && hasLineAt(page, at, isOfHeaders(each->region))))
             return std::move(*each);
     }
     return {};

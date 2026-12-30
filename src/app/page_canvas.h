@@ -310,8 +310,9 @@ private:
         QPointF moved; // the same
         PageRect picture;
     };
-    std::optional<Position> pictureAt(QPointF at) const; // on the pages that are laid out
-    bool selectPictureAt(QPointF at);                    // false if there is none
+    // On the pages that are laid out. `isThroughText`: also one that is under a line of text.
+    std::optional<Position> pictureAt(QPointF at, bool isThroughText = false) const;
+    bool selectPictureAt(QPointF at, bool isThroughText = false); // false if there is none
     std::optional<PageRect> findSelectedPicture() const;
     std::optional<FrameHandle> handleUnder(QPointF at) const;
     void showPointer(QPointF at);

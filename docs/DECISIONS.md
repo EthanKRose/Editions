@@ -178,5 +178,5 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-30 | Text goes around 200 pictures of a page or a cell, and over more | Bounds the time for files made to be slow |
 | 2026-12-30 | Balancing columns does not move pictures again | Each trial would need restarts of its own |
 | 2026-12-30 | A picture that gets text around it stays where it was in its line | Else it would jump to the start of the paragraph |
-| 2026-12-30 | A click on letters over a picture behind the text is one in the text | The picture can be selected beside them; Word needs another tool for it |
+| 2026-12-30 | A click on a line over a picture behind the text is one in the text, also beside its letters | Text is written there, and the caret must get to the end of each line. The picture is selected where no line is, or with Ctrl (Command); Word needs another tool for it |
 | 2026-12-30 | Of merged rows whose first notes find no room, only the first line is placed | Before, all rows were, and their notes came pages later |

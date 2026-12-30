@@ -123,16 +123,23 @@ private slots:
         QCOMPARE(selection(window).anchor, selection(window).head);
     }
 
-    void aClickOnLettersOverAPictureIsOneInTheText() {
-        MainWindow window(
-            paper(p({obj(plain(Qt::green, placed(WrapMode::Behind, 0, 0))), r(u"words over it")})),
-            fakeTools());
+    void aClickOnALineOverAPictureIsOneInTheText() {
+        MainWindow window(paper(p({obj(plain(Qt::green, placed(WrapMode::Behind, 100, 0))), r(u"words")})),
+                          fakeTools());
         QVERIFY(isReady(window));
         const QRectF area = areaOf(window, pictureAt(window, at(1, 0)).rect);
         QTRY_COMPARE(colorAt(shown(window), area.center() + QPointF(0, 10)), QColor(Qt::green));
         click(window, at(1, 3));
         QCOMPARE(selection(window), (Selection{at(1, 3), at(1, 3)}));
+        const QPointF behindTheEnd(area.left() + area.width() / 4, area.top() + 4); // of the line
+        clickAt(window, behindTheEnd);
+        QCOMPARE(selection(window), (Selection{at(1, 6), at(1, 6)}));
         clickAt(window, area.center() + QPointF(0, 10));
+        QVERIFY(isSelected(window, at(1, 0)));
+        clickAt(window, behindTheEnd);
+        QVERIFY(!isSelected(window, at(1, 0)));
+        QTest::mouseClick(window.canvas().viewport(), Qt::LeftButton, Qt::ControlModifier,
+                          behindTheEnd.toPoint());
         QVERIFY(isSelected(window, at(1, 0)));
     }
 

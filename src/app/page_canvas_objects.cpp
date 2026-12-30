@@ -20,22 +20,22 @@ constexpr double leastPoints = 5, mostPoints = toPoints(maxLength);
 } // namespace
 
 // Those that a click can mean.
-std::optional<Position> PageCanvas::pictureAt(QPointF at) const {
+std::optional<Position> PageCanvas::pictureAt(QPointF at, bool isThroughText) const {
     const LayoutState& state = session_.layout().state();
     const Place place = placeAt(at);
     if (place.page >= state.pages.size())
         return {};
     const std::optional<PlacedImage> found =
-        imageAt(*state.pages[place.page], place.point, [&](const PlacedImage& each) {
+        imageAt(*state.pages[place.page], place.point, isThroughText, [&](const PlacedImage& each) {
             return each.at && !each.isRepeated && isHere(place.page, each.region);
         });
     return found ? found->at : std::nullopt;
 }
 
-bool PageCanvas::selectPictureAt(QPointF at) {
+bool PageCanvas::selectPictureAt(QPointF at, bool isThroughText) {
     endComposition();
     session_.layout().ensurePage(placeAt(at).page);
-    const std::optional<Position> found = pictureAt(at);
+    const std::optional<Position> found = pictureAt(at, isThroughText);
     if (!found)
         return false;
     if (edited_)

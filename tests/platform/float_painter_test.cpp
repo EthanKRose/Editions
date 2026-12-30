@@ -65,9 +65,9 @@ QColor colorAt(const LayoutState& state, int x, int y) {
     PagePainter().paint(painter, *state.pages.at(0), options);
     return image.pixelColor(x, y);
 }
-std::optional<Position> found(const LayoutState& state, double x, double y) {
-    const auto image =
-        imageAt(*state.pages.at(0), {pt(x), pt(y)}, [](const PlacedImage& each) { return each.at; });
+std::optional<Position> found(const LayoutState& state, double x, double y, bool isThroughText = false) {
+    const auto image = imageAt(*state.pages.at(0), {pt(x), pt(y)}, isThroughText,
+                               [](const PlacedImage& each) { return each.at; });
     return image ? image->at : std::nullopt;
 }
 
@@ -94,7 +94,8 @@ TEST_CASE("paint: pictures lie over one another by their order, and those behind
     CHECK(all[2].at == Position{{1}, 0});
     CHECK(found(state, 60, 20) == Position{{1}, 0});
     CHECK(found(state, 80, 20) == Position{{1}, 1});
-    CHECK(found(state, 130, 20) == Position{{1}, 2});
+    CHECK_FALSE(found(state, 130, 20)); // on the line, but through it
+    CHECK(found(state, 130, 20, true) == Position{{1}, 2});
     CHECK_FALSE(found(state, 200, 20));
 }
 
@@ -105,10 +106,27 @@ TEST_CASE("paint: text has the clicks before a picture behind it, and one in the
         pagesOf(doc(p({obj(square(Qt::green, WrapMode::Behind, 0, 0)), r(u"ab cd"), obj(line)})));
     const double y = 45; // the line is as high as the picture in it
     CHECK_FALSE(found(state, 12, y));
-    CHECK(found(state, 22, y) == Position{{1}, 0}); // through the space
+    CHECK_FALSE(found(state, 22, y)); // on the space
     CHECK(found(state, 45, y) == Position{{1}, 6});
     CHECK(colorAt(state, 45, 30) == QColor(Qt::red)); // 35 to 75
     CHECK(colorAt(state, 32, 30) == QColor(Qt::green));
+
+    // A line has its whole column, also without letters. The first two are over the picture.
+    ParagraphProps props;
+    props.indentStart = pt(20);
+    const LayoutState low =
+        pagesOf(doc(p({obj(square(Qt::green, WrapMode::Behind, 0, 0))}), with(props, p(u"ab"))));
+    const PageLayout& page = *low.pages.at(0);
+    const PlacedFragment& last = page.items.at(1);
+    const double second = toPoints(last.origin.y),
+                 end = second + toPoints(last.fragment->lines.at(0).line->height);
+    REQUIRE(end < 48);
+    for (const double at : {second - 2, second + 2, end - 2}) {
+        CHECK_FALSE(found(low, 12, at));
+        CHECK_FALSE(found(low, 48, at));
+        CHECK(found(low, 12, at, true) == Position{{1}, 0}); // that looks through the text
+    }
+    CHECK(found(low, 12, end + 1) == Position{{1}, 0});
 }
 
 TEST_CASE("paint: the place that a picture has on the page can be given to it") {

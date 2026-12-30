@@ -629,7 +629,7 @@ What else holds:
 - **Balanced columns** (7.4) keep the floats where they were found first. Each trial is a step of the job.
 - **Cells.** A float that takes room does not begin above its paragraph, makes the cell as high as it is, and goes to the next page with its line. If a line cannot stand anywhere else, it goes through the float. One in a repeated header row repeats with it.
 - **Headers and footers** do not get higher for a float. They are on every page that shows the story, at the same place.
-- **Order.** Behind the text, then the text, then all others; in each group those of headers and footers first, then by `stackOrder`, then by their place in the text. A click means the one that shows there; one behind the text only where no letter is.
+- **Order.** Behind the text, then the text, then all others; in each group those of headers and footers first, then by `stackOrder`, then by their place in the text. A click means the one that shows there. A line of the text has the clicks over the whole width of its column, also behind its end and if it is empty: a picture behind the text gets those where no line is, and all of them with Ctrl (on macOS Command).
 - `PlacedFloat` holds the picture, its rectangle, its place in the text, and the point that a position by column and paragraph counts from (`from`). A picture that is dragged to a point, or leaves its line, gets `point - from`.
 
 ### 7.7 Tables (M3; merged cells M5)

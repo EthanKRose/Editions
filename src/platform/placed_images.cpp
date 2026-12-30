@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <iterator>
 #include <variant>
 
 namespace de {
@@ -33,23 +32,15 @@ template <class Placed> Rect shownPart(const PageLayout& page, const Placed& pla
 
 } // namespace
 
-bool hasLetterAt(const PageLayout& page, Point at) {
-    for (const PlacedFragment& placed : page.items) {
-        const Fragment& fragment = *placed.fragment;
-        for (const PlacedLine& line : fragment.lines) {
-            const Emu top = placed.origin.y + line.y, x = at.x - placed.origin.x;
-            if (!fragment.content || at.y < top || at.y >= top + line.line->height)
-                continue;
-            for (const LinePart& part : line.line->parts) {
-                const std::vector<PlacedCluster>& clusters = part.glyphs.clusters;
-                const auto next = std::ranges::upper_bound(clusters, x - part.x, {}, &PlacedCluster::x);
-                if (part.kind == LinePart::Kind::Text && x >= part.x && x < part.x + part.width &&
-                    next != clusters.begin() && fragment.content->text[std::prev(next)->begin] != u' ')
-                    return true;
-            }
-        }
-    }
-    return false;
+bool hasLineAt(const PageLayout& page, Point at, bool inHeaders) {
+    return std::ranges::any_of(page.items, [&](const PlacedFragment& placed) {
+        const Emu x = at.x - placed.origin.x, y = at.y - placed.origin.y;
+        return placed.fragment->content && isOfHeaders(placed.region) == inHeaders && x >= 0 &&
+               x < placed.width &&
+               std::ranges::any_of(
+                   placed.fragment->lines,
+                   [y](const PlacedLine& line) { return y >= line.y && y < line.y + line.line->height; });
+    });
 }
 
 std::vector<PlacedImage> placedImages(const PageLayout& page) {

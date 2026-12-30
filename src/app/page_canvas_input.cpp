@@ -439,7 +439,8 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
         dragged_ = {anchor, anchor};
         pointer_ = event->position();
         drag(pointer_);
-    } else if (!selectPictureAt(event->position()) && !selectBesidePointer(event->position())) {
+    } else if (!selectPictureAt(event->position(), event->modifiers().testFlag(Qt::ControlModifier)) &&
+               !selectBesidePointer(event->position())) {
         press(event->position(), isThird ? Unit::Paragraph : Unit::Character);
     }
 }
