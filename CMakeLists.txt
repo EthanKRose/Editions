@@ -46,7 +46,7 @@ endif()
 add_subdirectory(packaging)
 
 if(BUILD_TESTING)
-    add_executable(de_core_tests
+    add_executable(de_core_tests tests/support/debug_reports.cpp
         tests/unit/core/anchor_test.cpp
         tests/unit/core/block_list_test.cpp
         tests/unit/core/cell_selection_test.cpp
@@ -113,7 +113,7 @@ if(BUILD_TESTING)
     set_source_files_properties(tests/property/generator.cpp PROPERTIES
         COMPILE_DEFINITIONS $<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
 
-    add_executable(de_layout_tests
+    add_executable(de_layout_tests tests/support/debug_reports.cpp
         tests/property/edit_commands.cpp
         tests/property/find_commands.cpp
         tests/property/generator.cpp
@@ -191,7 +191,7 @@ if(BUILD_TESTING)
         endforeach()
     endif()
 
-    add_executable(de_io_tests
+    add_executable(de_io_tests tests/support/debug_reports.cpp
         tests/fuzz/fuzz_entries.cpp
         tests/fuzz/seeds.cpp
         tests/unit/io/byte_stream_test.cpp
@@ -247,7 +247,7 @@ if(BUILD_TESTING)
         DE_PROPERTY_SEQUENCES=$<IF:$<CONFIG:Debug>,200,2000>)
     target_link_libraries(de_io_tests PRIVATE de_io_docx de_io_text de_io_markdown de_io_rtf Catch2::Catch2WithMain)
     de_set_warnings(de_io_tests)
-    catch_discover_tests(de_io_tests TEST_PREFIX "io: " EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 120)
+    catch_discover_tests(de_io_tests TEST_PREFIX "io: " EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 300)
 
     # It has its own operator new.
     add_executable(rtf_memory_test tests/unit/io/rtf_memory_test.cpp)

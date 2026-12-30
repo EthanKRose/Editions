@@ -30,17 +30,21 @@ void addHeaders(const SectionProps& section, std::set<StoryId>& stories) {
             stories.insert(*each);
 }
 
+// Not in the function: MSVC gives a lambda there another copy, whose iterators are other ones.
+constexpr std::array<std::string_view, 3> mentionNames{"footnoteReference", "endnoteReference",
+                                                       "commentReference"};
+
 void addMentions(const OpaqueXml& kept, const CancelToken& cancel, std::set<std::string>& mentions) {
-    constexpr std::array<std::string_view, 3> names{"footnoteReference", "endnoteReference",
-                                                    "commentReference"};
     // Most have none, and are not parsed for it.
-    if (std::ranges::none_of(names, [&](auto name) { return kept.xml.find(name) != std::string::npos; }))
+    if (std::ranges::none_of(mentionNames,
+                             [&](auto name) { return kept.xml.find(name) != std::string::npos; }))
         return;
     const auto xml = XmlDocument::parseFragment(kept.xml, kept.namespaces, Limits(), cancel);
     if (!xml)
         return;
     forEachElement(xml.value().root(), [&](const XmlElement& each) {
-        if (each.namespaceUri() == wordUri && std::ranges::find(names, each.localName()) != names.end())
+        if (each.namespaceUri() == wordUri &&
+            std::ranges::find(mentionNames, each.localName()) != mentionNames.end())
             mentions.insert(std::string(each.localName()) + " " +
                             std::string(each.attribute(wordUri, "id").value_or("")));
         return true;
