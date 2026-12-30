@@ -310,7 +310,7 @@ TEST_CASE("a page number in a note is that of the page with the note") {
 }
 
 TEST_CASE("a note that does not fit beside a line has the next column for itself") {
-    const auto high = [](Document document, double height, int lines) {
+    const auto high = [](const Document& document, double height, int lines) {
         return withNote(document, 1,
                         blocks(named('A', lines,
                                      only(&ParagraphProps::lineSpacing,
