@@ -1,5 +1,6 @@
 #include "layout/geometry.h"
 
+#include "layout/page_builder.h"
 #include "support/carets.h"
 #include "support/notes.h"
 
@@ -7,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -88,6 +90,30 @@ TEST_CASE("the caret in a note is where its text is, on each of its pages") {
     CHECK(last.rect.x == pt(10));
     CHECK(last.rect.y == pt(50));
     CHECK_FALSE(geometry.caretRect({{{300}, 0}, Before}));
+}
+
+TEST_CASE("a place in a note that is on no page yet has no caret") {
+    // One paragraph is on the first page and the start of the second one; a third begins on a later page.
+    const Document document = withNote(pages(p({r(u"a1"), noteRef(1)}), named('b', 4)), 1,
+                                       blocks(named('A', 1), named('B', 6), named('C', 1)));
+    FakeShaper shaper;
+    FlowCache cache(shaper);
+    LayoutJob job({}, document, computeDerivedData(document), cache);
+    while (job.state().pages.empty())
+        job.step();
+    REQUIRE(notesIn(job.state()) == Texts{"a1 ~ 1:A1 B1 B2.."});
+    const LayoutState state = job.state();
+    const Geometry geometry(state);
+    const auto rectOf = [&](std::uint64_t block, std::uint32_t offset) {
+        return geometry.caretRect({{{block}, offset}, Before});
+    };
+    CHECK(rectOf(100, 2));
+    CHECK(rectOf(101, 4)); // in its second line
+    CHECK_FALSE(rectOf(101, 16));
+    CHECK_FALSE(rectOf(102, 0));
+    const LayoutState all = laidOut(document);
+    CHECK(Geometry(all).caretRect({{{101}, 16}, Before}));
+    CHECK(Geometry(all).caretRect({{{102}, 0}, Before}));
 }
 
 TEST_CASE("the keys stay in a note, and go over its pages") {

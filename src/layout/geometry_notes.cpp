@@ -92,10 +92,13 @@ std::optional<Geometry::Alone> Geometry::noteAlone(StoryId id, std::size_t page)
             only.items[i].inColumn = column;
     }
     for (std::size_t i = 0; i < pages.size(); ++i) {
-        // A page ends in the leaf that the next one begins with.
+        // A page ends in the leaf that the next one begins with. If that is not laid out yet, the note goes
+        // on in the last leaf that it has, or behind it.
+        const bool isLast = i + 1 == pages.size();
         std::size_t end = leaves.all.size();
-        if (i + 1 < pages.size() && !pages[i + 1].items.empty()) {
-            const BlockId next = pages[i + 1].items.front().fragment->block;
+        if (isLast ? parts.back().note->goesOn && !pages[i].items.empty() : !pages[i + 1].items.empty()) {
+            const BlockId next =
+                (isLast ? pages[i].items.back() : pages[i + 1].items.front()).fragment->block;
             const auto leaf = std::ranges::find(leaves.all, next, &Leaf::id);
             end = leaves.unitOf(static_cast<std::size_t>(leaf - leaves.all.begin()));
             pages[i].end.block = next;

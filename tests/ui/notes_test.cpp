@@ -6,6 +6,7 @@
 #include <chrono>
 
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 using namespace de;
@@ -114,6 +115,41 @@ private slots:
         layout.ensureLaidOut(inNote.position);
         QVERIFY(place());
         QVERIFY(!layout.state().isComplete());
+    }
+
+    void theViewFollowsTheCaretInALongNote() {
+        LayoutTools tools = fakeTools();
+        tools.workerDelay = std::chrono::hours{1};
+        tools.clock = [] { return std::chrono::steady_clock::time_point(); };
+        std::vector<Block> list;
+        for (std::uint64_t i = 1; i <= 3000; ++i) {
+            Paragraph each = p(u"text");
+            each.id = {i};
+            list.push_back(block(std::move(each)));
+        }
+        MainWindow window(withBody(pages(p()), BlockList(list)), tools);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        window.canvas().setZoom(4);
+        click(window, at(1, 4));
+        press(window, "insertFootnote");
+        const auto isCaretInView = [&window] {
+            const QRect caret = window.canvas().inputMethodQuery(Qt::ImCursorRectangle).toRect();
+            return caret.height() > 0 && window.canvas().viewport()->rect().contains(caret);
+        };
+        QVERIFY(isCaretInView());
+        for (int i = 0; i < 14; ++i) {
+            press(window, Qt::Key_Return);
+            QVERIFY2(isCaretInView(), qPrintable(QString::number(i)));
+            type(window, "a");
+            QVERIFY2(isCaretInView(), qPrintable(QString::number(i)));
+            QVERIFY(showsCaret(window));
+        }
+        const Geometry geometry(window.session().layout().state());
+        const std::optional<PageRect> place = geometry.caretRect(window.canvas().caret());
+        QVERIFY(place && place->page > 2); // five lines are on a page
+        QVERIFY(!window.session().layout().state().isComplete());
     }
 };
 
