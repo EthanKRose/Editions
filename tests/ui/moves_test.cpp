@@ -21,10 +21,12 @@
 #include <QTest>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -337,8 +339,17 @@ private slots:
         press(window, Qt::Key_Right);
         press(window, "undo");
         QVERIFY(documentOf(window) == once);
-        // A save keeps what it saved in reach.
+        // So do an undo and its redo, though they bring the same document back.
         press(window, "redo");
+        const Document twice = documentOf(window);
+        press(window, "undo");
+        press(window, "redo");
+        press(window, Qt::Key_Right);
+        press(window, "undo");
+        QVERIFY(documentOf(window) == twice);
+        press(window, "undo");
+        press(window, "redo");
+        // A save keeps what it saved in reach.
         window.session().editor().markSaved(window.session().editor().takeSaveSnapshot().state);
         const Document saved = documentOf(window);
         press(window, Qt::Key_Right);
@@ -393,6 +404,271 @@ private slots:
         press(window, Qt::Key_Right);
         QVERIFY(documentOf(window) == before);
         QCOMPARE(selection(window), (Selection{{block, 1}, {block, 1}}));
+    }
+
+    // The caret can stand before the anchor of a picture, as at the start of a paragraph of many Word files.
+    void shiftAndArrowsThatSelectGoOnSelecting() {
+        MainWindow window(withFloat(10, floating(100, 50)), fakeTools());
+        QVERIFY(isReady(window));
+        const BlockId block = paragraph(window, 1)->id;
+        QVERIFY(window.canvas().run([block](const EditContext&) {
+            Transaction result;
+            result.selectionAfter = Selection{{block, 0}, {block, 0}};
+            return result;
+        }));
+        const Document before = documentOf(window);
+        for (int i = 0; i < 5; ++i)
+            press(window, Qt::Key_Right, Qt::ShiftModifier);
+        QVERIFY(documentOf(window) == before);
+        QCOMPARE(selection(window), (Selection{{block, 0}, {block, 5}}));
+    }
+
+    void anEmptyParagraphKeepsItsLookWhenAPictureIsDroppedIntoIt() {
+        ParagraphProps centred;
+        centred.alignment = Alignment::Center;
+        std::vector<Block> list;
+        for (std::uint64_t i = 1; i <= 120; ++i) {
+            Paragraph made = i == 2 ? p({obj(floating(100, 50))}) : p(i > 40 ? u"" : u"some words of a line");
+            made.id = {i};
+            if (i == 2) // alone in a paragraph that looks like no other
+                made.props = ref(centred);
+            list.push_back(block(std::move(made)));
+        }
+        MainWindow window(withBody(defaultDocument(PageSize::A4), BlockList(list)), fakeTools());
+        QVERIFY(isReady(window));
+        QTRY_VERIFY(window.session().layout().state().isComplete());
+        window.canvas().setZoom(0.25);
+        const QPointF from = areaOf(window, drawn(window)).center();
+        const QPointF to = window.canvas().pageRect(1).topLeft() + QPointF(200, 200) * scaleOf(window);
+        pressOn(window, from);
+        moveTo(window, to);
+        release(window, to);
+        const Drawn now = drawn(window);
+        QCOMPARE(now.page, std::size_t{1});
+        QVERIFY(now.picture.at);
+        const Ref<Paragraph> into =
+            paragraphsOf(documentOf(window)).at(now.picture.at.value_or(Position{}).block);
+        QVERIFY(into->id.value > 40);
+        QVERIFY(!into->props || !into->props->alignment);
+    }
+
+    void aPictureDroppedOnATableOfContentsGoesBesideIt() {
+        const Document made = withFloat(120, floating(100, 50));
+        std::vector<Block> list(body(made).begin(), body(made).end());
+        FieldBlock field = contents(p(u"Chapter one"), p(u"Chapter two"), p(u"Chapter three"));
+        field.id = {5000};
+        field.children = Numberer(5001).list(field.children);
+        list.insert(list.begin() + 70, block(field));
+        MainWindow window(withBody(made, BlockList(list)), fakeTools());
+        QVERIFY(isReady(window));
+        QTRY_VERIFY(window.session().layout().state().isComplete());
+        window.canvas().setZoom(0.25);
+        const auto place =
+            Geometry(window.session().layout().state()).caretRect({{{5002}, 3}, Affinity::After});
+        QVERIFY(place);
+        const QPointF from = areaOf(window, drawn(window)).center();
+        const QPointF to = window.canvas().pageRect(place->page).topLeft() +
+                           QPointF(120, toPoints(place->rect.y) + 22) * scaleOf(window);
+        pressOn(window, from);
+        moveTo(window, to);
+        release(window, to);
+        QCOMPARE(drawn(window).page, place->page);
+        const BlockId into = drawn(window).picture.at.value_or(Position{}).block;
+        QVERIFY2(into.value < 5000, qPrintable(QString::number(into.value)));
+    }
+
+    // It pushes the line of its own anchor to the next page if it comes down on it.
+    void keysDoNotPushAPictureOffItsPage() {
+        std::vector<Block> list;
+        for (std::uint64_t i = 1; i <= 60; ++i) {
+            Paragraph made = p(u"some words of a line");
+            made.id = {i};
+            list.push_back(block(std::move(made)));
+        }
+        const Document plain = withBody(defaultDocument(PageSize::A4), BlockList(list));
+        MainWindow probe(plain, fakeTools());
+        QVERIFY(isReady(probe));
+        QTRY_VERIFY(probe.session().layout().state().isComplete());
+        std::uint64_t last = 0; // the paragraph at the foot of the first page
+        for (std::uint64_t i = 1; i <= 60; ++i) {
+            const auto found =
+                Geometry(probe.session().layout().state()).caretRect({{{i}, 0}, Affinity::After});
+            if (found && found->page == 0)
+                last = i;
+        }
+        QVERIFY(last > 4);
+        for (std::uint64_t anchor = last - 3; anchor <= last; ++anchor) {
+            Paragraph holding = p({obj(floating(0, -40)), r(u"some words of a line")});
+            holding.id = {anchor};
+            std::vector<Block> changed = list;
+            changed[anchor - 1] = block(std::move(holding));
+            MainWindow window(withBody(plain, BlockList(changed)), fakeTools());
+            QVERIFY(isReady(window));
+            QTRY_VERIFY(window.session().layout().state().isComplete());
+            select(window, {{anchor}, 0}, {{anchor}, 1});
+            const std::size_t page = drawn(window).page;
+            for (int i = 0; i < 50; ++i) {
+                press(window, Qt::Key_Down);
+                QCOMPARE(drawn(window).page, page);
+            }
+        }
+    }
+
+    void aCommentAtAPointBesideThePictureStaysOne() {
+        Document made = withFloat(120, floating(100, 50));
+        Paragraph words = p(u"comment");
+        words.id = {100000};
+        made = withStory(made, {{3}, StoryKind::Comment, blocks(words), {}});
+        Comment comment;
+        comment.id = {1};
+        comment.story = {3};
+        made.comments = ref(CommentTable({comment}));
+        AnchorRecord record;
+        record.anchor = {{7}, AnchorKind::CommentRange, {{2}, 0}, {{2}, 0}};
+        record.payload = ref(AnchorPayload{{}, {}, {1}, {}});
+        made.anchors = ref(AnchorTable(std::vector<AnchorRecord>{record}));
+        MainWindow window(made, fakeTools());
+        QVERIFY(isReady(window));
+        QTRY_VERIFY(window.session().layout().state().isComplete());
+        window.canvas().setZoom(0.25);
+        const QPointF from = areaOf(window, drawn(window)).center();
+        const QPointF to = window.canvas().pageRect(1).topLeft() + QPointF(200, 200) * scaleOf(window);
+        pressOn(window, from);
+        moveTo(window, to);
+        release(window, to);
+        QCOMPARE(drawn(window).page, std::size_t{1});
+        QCOMPARE(documentOf(window).anchors->size(), std::size_t{1});
+        QCOMPARE(documentOf(window).comments->all().size(), std::size_t{1});
+        press(window, "undo");
+        QVERIFY(documentOf(window) == made);
+    }
+
+    // The layout can be behind when the button is let go.
+    void aPictureCanBeLetGoBeforeItsPageIsLaidOutAgain() {
+        std::vector<Block> list;
+        for (std::uint64_t i = 1; i <= 600; ++i) {
+            Paragraph made = i == 300 ? p({obj(floating(100, 0)), r(u"here")}) : p(u"some words of a line");
+            made.id = {i};
+            list.push_back(block(std::move(made)));
+        }
+        MainWindow window(withBody(defaultDocument(PageSize::A4), BlockList(list)), fakeTools());
+        QVERIFY(isReady(window));
+        QTRY_VERIFY(window.session().layout().state().isComplete());
+        select(window, {{300}, 0}, {{300}, 1});
+        const QPointF from = areaOf(window, drawn(window)).center();
+        pressOn(window, from);
+        moveTo(window, from + QPointF(40, 20));
+        QVERIFY(window.canvas().run([](const EditContext& context) {
+            return setColumns(context, {.count = 2}, SectionScope::Selected);
+        }));
+        release(window, from + QPointF(40, 20));
+        QTRY_VERIFY(window.session().layout().state().isComplete());
+        QVERIFY(isPictureSelected(window));
+    }
+
+    void theViewFollowsAPictureThatTheKeysMoveOutOfSight() {
+        MainWindow window(withFloat(40, floating(100, 50, WrapMode::InFront)), fakeTools());
+        QVERIFY(isReady(window));
+        window.canvas().setZoom(2);
+        selectByClick(window);
+        const auto isSeen = [&window] {
+            return QRectF(window.canvas().viewport()->rect()).contains(areaOf(window, drawn(window)));
+        };
+        for (const Qt::Key key : {Qt::Key_Down, Qt::Key_Up}) {
+            for (int i = 0; i < 40; ++i)
+                press(window, key, Qt::ShiftModifier);
+            QVERIFY(isSeen());
+        }
+    }
+
+    // Typing, moves by keys and by drops, page setup, undo and redo in a random order. After each step that
+    // changes something, one undo gives the document of before it, or of before the presses that it joins.
+    void everyStepCanBeUndoneExactlyAndTakesNothingElseAlong() {
+        const Document original = withFloat(70, floating(100, 50, WrapMode::InFront));
+        MainWindow window(original, fakeTools());
+        QVERIFY(isReady(window));
+        QTRY_VERIFY(window.session().layout().state().isComplete());
+        window.canvas().setZoom(0.25);
+        Editor& editor = window.session().editor();
+        struct Version {
+            Document document;
+            StateId state;
+        };
+        const auto now = [&] { return Version{editor.document(), editor.state()}; };
+        const auto isAt = [&](const Version& version) {
+            return editor.state() == version.state && editor.document() == version.document;
+        };
+        std::vector<Version> past, future;
+        std::mt19937 random(7); // the same numbers everywhere
+        const auto pick = [&random](std::uint32_t count) { return static_cast<int>(random() % count); };
+        bool wasKey = false; // the last change was a move by a key
+        int joins = 0;
+        for (int step = 0; step < 300; ++step) {
+            const int what = pick(10);
+            const Version before = now();
+            const QString words = textOf(window).remove(QChar(0xFFFC));
+            if (what >= 8) { // undo or redo
+                std::vector<Version>& from = what == 8 ? past : future;
+                std::vector<Version>& to = what == 8 ? future : past;
+                if (from.empty())
+                    continue;
+                press(window, what == 8 ? "undo" : "redo");
+                QVERIFY2(isAt(from.back()), qPrintable(QString::number(step)));
+                to.push_back(before);
+                from.pop_back();
+                wasKey = false;
+                QTRY_VERIFY(window.session().layout().state().isComplete());
+                continue;
+            }
+            if (what < 4) { // a key
+                if (!isPictureSelected(window))
+                    selectByClick(window);
+                const std::array keys{Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down};
+                press(window, keys[static_cast<std::size_t>(pick(4))],
+                      pick(3) == 0 ? Qt::ShiftModifier : Qt::NoModifier);
+            } else if (what == 4) {
+                const BlockId block = paragraph(window, static_cast<std::size_t>(3 + pick(60)))->id;
+                QVERIFY(window.canvas().run([block](const EditContext&) {
+                    Transaction result;
+                    result.selectionAfter = Selection{{block, 0}, {block, 0}};
+                    return result;
+                }));
+                type(window, "x");
+            } else if (what < 7) { // a drop, near or on another page
+                dragBy(window, QPointF(pick(120) - 60, pick(2) == 0 ? pick(60) - 30 : pick(500) - 200));
+            } else {
+                const std::uint32_t count = 1 + static_cast<std::uint32_t>(pick(2));
+                QVERIFY(window.canvas().run([count](const EditContext& context) {
+                    return setColumns(context, {.count = count}, SectionScope::Selected);
+                }));
+            }
+            QTRY_VERIFY(window.session().layout().state().isComplete());
+            if (what != 4)
+                QCOMPARE(textOf(window).remove(QChar(0xFFFC)), words);
+            if (editor.state() == before.state) {
+                QVERIFY2(editor.document() == before.document, qPrintable(QString::number(step)));
+                continue;
+            }
+            const Version after = now();
+            QVERIFY(editor.undo()); // not by the menu, which would end the presses that are joined
+            const bool isJoined = wasKey && what < 4 && !past.empty() && isAt(past.back());
+            QVERIFY2(isJoined || isAt(before), qPrintable(QString::number(step)));
+            QVERIFY(editor.redo());
+            QVERIFY2(isAt(after), qPrintable(QString::number(step)));
+            QTRY_VERIFY(window.session().layout().state().isComplete()); // for the next step
+            joins += isJoined ? 1 : 0;
+            if (!isJoined)
+                past.push_back(before);
+            future.clear();
+            wasKey = what < 4;
+        }
+        QVERIFY(joins > 10);
+        while (!past.empty()) {
+            press(window, "undo");
+            QVERIFY(isAt(past.back()));
+            past.pop_back();
+        }
+        QVERIFY(editor.document() == original);
     }
 
     // The third paragraph's picture reaches up over the second one, whose place moves with its own picture:
@@ -498,8 +774,10 @@ private slots:
         press(window, Qt::Key_Right, Qt::ShiftModifier);
         QVERIFY(isPictureSelected(window));
         const Rect old = drawn(window).picture.rect;
-        press(window, Qt::Key_Right, Qt::ShiftModifier);
-        QCOMPARE(drawn(window).picture.rect.x, old.x + pt(10));
+        press(window, Qt::Key_Right); // Shift would go on selecting
+        QCOMPARE(drawn(window).picture.rect.x, old.x + pt(1));
+        press(window, Qt::Key_Right, Qt::ShiftModifier); // and after a move it moves too
+        QCOMPARE(drawn(window).picture.rect.x, old.x + pt(11));
 
         // The menu of the key opens at the picture, not at its place in the text.
         for (int i = 0; i < 4; ++i)
