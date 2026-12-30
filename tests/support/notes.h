@@ -217,21 +217,35 @@ private:
 
 // ---- At random ----
 
-// The document with more references, to new notes with up to 30 lines, and with other numbers. Where pages
-// have room for only a letter or two, notes are short, or there would be thousands of pages.
+// The narrower of the height of a page and the width of a column, in the section that has least.
+inline Emu leastRoom(const Document& document) {
+    const auto roomOf = [](const SectionProps& section) {
+        const auto columns = static_cast<Emu>(std::max(section.columnCount.value_or(1), 1U));
+        const Emu width = section.pageWidth.value_or(0) - section.marginLeft.value_or(0) -
+                          section.marginRight.value_or(0) - (columns - 1) * section.columnSpacing.value_or(0);
+        return std::min(width / columns, section.pageHeight.value_or(0) - section.marginTop.value_or(0) -
+                                             section.marginBottom.value_or(0));
+    };
+    Emu least = roomOf(*document.finalSection);
+    for (const auto& [id, paragraph] : paragraphsOf(document))
+        if (paragraph->mark.sectionBreak)
+            least = std::min(least, roomOf(*paragraph->mark.sectionBreak));
+    return least;
+}
+
+// The document with more references, to new notes with up to 30 lines, and with other numbers. Where a column
+// has room for only a letter or two, notes are short, or there would be thousands of pages.
 inline Document withRandomNotes(Document document, std::mt19937& random) {
     const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
-    const SectionProps& last = *document.finalSection;
-    const bool isTiny =
-        std::min(last.pageWidth.value_or(0) - last.marginLeft.value_or(0) - last.marginRight.value_or(0),
-                 last.pageHeight.value_or(0) - last.marginTop.value_or(0) - last.marginBottom.value_or(0)) <
-        pt(25);
+    const bool isTiny = leastRoom(document) < pt(25);
     std::uint64_t next = 9'000'000 + 100'000 * pick(1000); // apart from what other calls made
     std::vector<Story> notes;
     BlockList list = body(document);
+    std::size_t left = 5; // paragraphs that get notes: the time of the tests grows with all of their lines
     for (const auto& [id, paragraph] : paragraphsOf(document)) {
-        if (pick(4) != 0)
+        if (left == 0 || pick(4) != 0)
             continue;
+        --left;
         list = withParagraph(list, id, [&](Paragraph& each) {
             const std::size_t count = pick(6) == 0 ? 12 : 1 + pick(2);
             std::vector<Piece> pieces;
