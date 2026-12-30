@@ -700,6 +700,14 @@ TEST_CASE("an edit in balanced columns reaches as far as their end moves") {
     CHECK(plain.to(withText(one, 3, u"1\n2\n3\n4\n5")) == 2);
 }
 
+TEST_CASE("a note that only another note refers to shows nowhere, and its edits lay out no page") {
+    const Document document =
+        withNote(withNote(pages(p({r(u"a"), noteRef(1)}), p(u"b")), 1, blocks(p({r(u"A"), noteRef(2)}))), 2,
+                 blocks(p(u"B")));
+    Editing editing(document);
+    CHECK(editing.to(withNote(document, 2, blocks(p(u"other")))) == 0);
+}
+
 TEST_CASE("an edit in a note lays out only the pages with that note") {
     Document document = longText(30);
     std::uint64_t note = 1;
