@@ -184,6 +184,17 @@ TEST_CASE("pdf: pictures", "[pictures]") {
             CHECK(std::abs(red - (40 + row)) <= 12);
         }
     }
+    SECTION("one beside the text is in the file, or in the report if it cannot be read") {
+        const auto floating = [](Image image) {
+            image.layout = FloatLayout();
+            return laidOut(doc(p({r(u"ab"), obj(std::move(image))})));
+        };
+        CHECK(written(floating(imageOf(quarters(20, 20)))).file.pictures().size() == 1);
+        const Written result = written(floating(imageOf(bytesOf("no picture"), 60, 40)));
+        REQUIRE(result.report.items.size() == 1);
+        CHECK(result.report.items.front().code == LossCode::UnreadablePicture);
+        CHECK(result.report.items.front().first == Position{{1}, 2});
+    }
     SECTION("one that cannot be read is in the report once, wherever it repeats") {
         Image damaged = imageOf(bytesOf("no picture"), 60, 40);
         SectionProps last = section(300, 200);
