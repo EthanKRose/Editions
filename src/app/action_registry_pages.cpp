@@ -46,8 +46,9 @@ void ActionRegistry::addPages() {
         [&canvas] { canvas.run(insertPageBreak); }, canBreak)
         .startsGroup = true;
     add(
-        "columnBreak", page, tr("Insert Col&umn Break"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Return)},
-        [&canvas] { canvas.run(insertColumnBreak); }, canBreak);
+        "columnBreak", page, tr("Insert Col&umn Break"),
+        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Return)}, [&canvas] { canvas.run(insertColumnBreak); },
+        canBreak);
     const auto addSectionBreak = [&](const char* id, const QString& text, const QKeySequence& keys,
                                      SectionStart start) {
         add(
@@ -58,8 +59,8 @@ void ActionRegistry::addPages() {
             },
             canBreak);
     };
-    addSectionBreak("sectionBreak", tr("Insert S&ection Break, Next Page"),
-                    Qt::CTRL | Qt::SHIFT | Qt::Key_Return, SectionStart::NextPage);
+    addSectionBreak("sectionBreak", tr("Insert S&ection Break, Next Page"), Qt::SHIFT | Qt::Key_F11,
+                    SectionStart::NextPage);
     addSectionBreak("sectionBreakContinuous", tr("Insert Section Break, Con&tinuous"),
                     Qt::ALT | Qt::SHIFT | Qt::Key_Return, SectionStart::Continuous);
     addSectionBreak("sectionBreakEven", tr("Insert Section Break, E&ven Page"), Qt::CTRL | Qt::Key_F11,

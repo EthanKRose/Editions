@@ -2,13 +2,17 @@
 #include "app/number_text.h"
 #include "app/table_dialog.h"
 #include "core/commands/sections.h"
+#include "core/edit/block_path.h"
 #include "ui/controls.h"
 
 #include <QContextMenuEvent>
+#include <QDialogButtonBox>
 #include <QHelpEvent>
 #include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
+#include <QPushButton>
+#include <QScrollBar>
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QTableWidget>
@@ -16,8 +20,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -81,6 +87,38 @@ bool inContextMenu(MainWindow& window, QContextMenuEvent::Reason reason, QPoint 
 
 QPoint caretPlace(MainWindow& window) {
     return window.canvas().inputMethodQuery(Qt::ImCursorRectangle).toRect().center();
+}
+
+// Two columns of 100 and 200 points, with the caret in the first paragraph.
+void giveOwnWidths(MainWindow& window) {
+    caretIn(window, 0);
+    QVERIFY(window.canvas().run([](const EditContext& context) {
+        return setColumns(context,
+                          {.count = 2, .unequal = {{fromPoints(100), fromPoints(20)}, {fromPoints(200), 0}}},
+                          SectionScope::Selected);
+    }));
+}
+
+// Opens the editor of a cell as a person does, and types into it.
+void typeInCell(QTableWidget& widths, int row, const QString& text) {
+    widths.setFocus();
+    widths.setCurrentCell(row, 0);
+    widths.editItem(widths.item(row, 0));
+    auto* editor = qobject_cast<QLineEdit*>(QApplication::focusWidget());
+    QVERIFY(editor && widths.isAncestorOf(editor));
+    editor->selectAll();
+    QTest::keyClick(editor, Qt::Key_Delete);
+    QTest::keyClicks(editor, text);
+}
+
+bool isInNote(MainWindow& window) {
+    const std::optional<BlockPath> path = findNode(documentOf(window), head(window).block);
+    return path && path->story->kind == StoryKind::Footnote;
+}
+
+bool hasFocusIn(const QWidget& widget) {
+    const QWidget* focus = QApplication::focusWidget();
+    return focus && (focus == &widget || widget.isAncestorOf(focus));
 }
 
 } // namespace
@@ -343,6 +381,188 @@ private slots:
         QVERIFY(
             inDialog<SplitCellDialog>(window, "splitCell", [](SplitCellDialog& dialog) { dialog.accept(); }));
         QVERIFY(notice().contains("not tracked"));
+    }
+
+    // With buttons that take no focus by a click, as on macOS, the editor is still open.
+    void aWrongWidthInAnOpenCellIsNotTaken() {
+        for (const char* wrong : {"abc", "", "999999999"}) {
+            MainWindow window(withTable(), fakeTools());
+            QVERIFY(isReady(window));
+            giveOwnWidths(window);
+            const Document before = documentOf(window);
+            QVERIFY(inDialog<ColumnsDialog>(window, "columns", [wrong](ColumnsDialog& dialog) {
+                typeInCell(field<QTableWidget>(dialog, "Widths of the columns"), 0, wrong);
+                QPushButton* ok = dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                ok->setFocusPolicy(Qt::TabFocus);
+                QTest::mouseClick(ok, Qt::LeftButton);
+                QVERIFY(dialog.isVisible());
+            }));
+            QVERIFY2(documentOf(window) == before, wrong);
+        }
+    }
+
+    void tabLeavesTheTableOfWidths() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        giveOwnWidths(window);
+        QVERIFY(inDialog<ColumnsDialog>(window, "columns", [](ColumnsDialog& dialog) {
+            auto& widths = field<QTableWidget>(dialog, "Widths of the columns");
+            typeInCell(widths, 0, "5");
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+            QVERIFY(!hasFocusIn(widths));
+            QCOMPARE(widths.item(0, 0)->text(), QString("5"));
+            // Only going through it opens no editor, and Tab leaves too.
+            widths.setFocus();
+            QTest::keyClick(&widths, Qt::Key_Down);
+            QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(&widths));
+            QTest::keyClick(&widths, Qt::Key_Backtab, Qt::ShiftModifier);
+            QVERIFY(!hasFocusIn(widths));
+        }));
+    }
+
+    void equalAndBackIsAChangeOfOwnWidths() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        giveOwnWidths(window);
+        QVERIFY(inDialog<ColumnsDialog>(window, "columns", [](ColumnsDialog& dialog) {
+            click(dialog, "Equal width");
+            click(dialog, "Equal width");
+            dialog.accept();
+        }));
+        const std::vector<Column> own = sectionOf(window, 0).unequalColumns.value_or(std::vector<Column>());
+        QCOMPARE(own.size(), std::size_t{2});
+        QCOMPARE(own.front().width, own.back().width); // as the table showed
+    }
+
+    void aRefusalOfOwnWidthsLeavesThemToBeCorrected() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        giveOwnWidths(window);
+        QVERIFY(inDialog<ColumnsDialog>(window, "columns", [](ColumnsDialog& dialog) {
+            auto& widths = field<QTableWidget>(dialog, "Widths of the columns");
+            widths.item(0, 0)->setText(numberText(1000));
+            dialog.accept();
+            QVERIFY(dialog.isVisible());
+            QVERIFY(hasFocusIn(widths));
+            // A new number counts once its field is left, not at each letter.
+            fill(dialog, "Number of columns", "3");
+            QCOMPARE(widths.rowCount(), 2);
+            widths.setFocus();
+            QCOMPARE(widths.rowCount(), 3);
+        }));
+    }
+
+    void aFileWithVeryManyColumnsFillsNoMoreThanTheMost() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        caretIn(window, 0);
+        QVERIFY(window.canvas().run([](const EditContext& context) {
+            return applySectionProps(
+                context,
+                [](const SectionProps& section) {
+                    SectionProps result = section;
+                    result.unequalColumns = std::vector<Column>(200'000, Column{fromPoints(40), 0});
+                    return result;
+                },
+                SectionScope::Selected);
+        }));
+        QVERIFY(inDialog<ColumnsDialog>(window, "columns", [](ColumnsDialog& dialog) {
+            QCOMPARE(field<QTableWidget>(dialog, "Widths of the columns").rowCount(),
+                     static_cast<int>(mostSectionColumns));
+        }));
+    }
+
+    void untouchedFieldsStayAsTheyAreInEachSection() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        caretIn(window, 0);
+        press(window, "sectionBreak");
+        for (const std::size_t section : {std::size_t{0}, std::size_t{1}})
+            QVERIFY(window.canvas().run([section](const EditContext& context) {
+                return setColumns(context, {.count = static_cast<std::uint32_t>(section) + 2},
+                                  SectionScope::Selected, section);
+            }));
+        caretIn(window, 0);
+        const Document before = documentOf(window);
+        QVERIFY(inDialog<ColumnsDialog>(window, "columns", [](ColumnsDialog& dialog) {
+            click(dialog, "Line between");
+            choose(dialog, "Apply to", "Whole document");
+            dialog.accept();
+        }));
+        for (const std::size_t section : {std::size_t{0}, std::size_t{1}}) {
+            QCOMPARE(sectionOf(window, section).columnCount.value_or(1),
+                     static_cast<std::uint32_t>(section) + 2);
+            QVERIFY(sectionOf(window, section).columnSeparator.value_or(false));
+        }
+        press(window, "undo");
+        QVERIFY(documentOf(window) == before); // one step for both
+    }
+
+    void aRightClickBesideASelectedLineKeepsTheSelection() {
+        MainWindow window(
+            withBody(defaultDocument(PageSize::A4), Numberer(1).list(blocks(p(u"a first line that is long"),
+                                                                            p(u""), p(u"ab"), p(u"after")))),
+            fakeTools());
+        QVERIFY(isReady(window));
+        std::vector<QPoint> beside;
+        for (const std::size_t index : {std::size_t{1}, std::size_t{2}}) {
+            const BlockId id = paragraph(window, index)->id;
+            const auto end = static_cast<std::uint32_t>(paragraph(window, index)->text.size());
+            select(window, {id, end}, {id, end});
+            QVERIFY(window.canvas().run([](const EditContext&) { return Transaction{}; }));
+            beside.push_back(caretPlace(window) + QPoint(60, 0));
+        }
+        const Selection all{{paragraph(window, 0)->id, 0}, {paragraph(window, 2)->id, 2}};
+        select(window, all.anchor, all.head);
+        for (const QPoint at : beside) {
+            QVERIFY(inContextMenu(window, QContextMenuEvent::Mouse, at, [](QMenu& /*menu*/) {}));
+            QVERIFY(window.session().editor().selection() == all);
+        }
+    }
+
+    void aRightClickOutsideTheEditedHeaderOpensNothing() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        caretIn(window, 0);
+        const QPoint body = caretPlace(window);
+        press(window, "editHeader");
+        type(window, "abc");
+        press(window, "selectAll");
+        const Selection selected = window.session().editor().selection();
+        QVERIFY(!inContextMenu(window, QContextMenuEvent::Mouse, body, [](QMenu& /*menu*/) {}));
+        QVERIFY(window.session().editor().selection() == selected);
+    }
+
+    void theMenuKeyOpensInsideTheCanvas() {
+        MainWindow window(manyPages(100), fakeTools());
+        QVERIFY(isReady(window));
+        window.canvas().verticalScrollBar()->setValue(window.canvas().verticalScrollBar()->maximum());
+        QVERIFY(window.canvas().inputMethodQuery(Qt::ImCursorRectangle).toRect().bottom() < 0);
+        QVERIFY(inContextMenu(window, QContextMenuEvent::Keyboard, {0, 0}, [&window](QMenu& menu) {
+            const int top = window.canvas().viewport()->mapToGlobal(QPoint(0, 0)).y();
+            QVERIFY2(menu.pos().y() >= top, qPrintable(QString::number(menu.pos().y())));
+        }));
+    }
+
+    // Ctrl with Alt is AltGr on Windows: what it types there is typed, and no key of ours.
+    void noKeyWithCtrlAndAltTakesAwayACharacter() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        for (const ActionRegistry::Entry& entry : window.registry().entries())
+            for (const QKeySequence& keys : entry.action->shortcuts())
+                if (keys[0].keyboardModifiers().testFlags(Qt::ControlModifier | Qt::AltModifier))
+                    QCOMPARE(entry.id, QString("insertFootnote"));
+        caretIn(window, 0);
+        QTest::sendKeyEvent(QTest::Click, &window.canvas(), Qt::Key_F, QString("["),
+                            Qt::ControlModifier | Qt::AltModifier);
+        const QString text = QString::fromStdU16String(paragraph(window, 0)->text);
+#ifdef Q_OS_MACOS // where these are Command and Option, which type nothing
+        QVERIFY(isInNote(window));
+        QVERIFY(!text.contains('['));
+#else
+        QVERIFY(!isInNote(window));
+        QVERIFY(text.contains('['));
+#endif
     }
 };
 

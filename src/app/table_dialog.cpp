@@ -233,6 +233,7 @@ SplitCellDialog::SplitCellDialog(const EditContext& context, QWidget* parent)
     rows_ = add(tr("&Rows:"), tr("Rows"), maxNewTableCells, 1);
     column().addLayout(form);
     addButtons();
+    watchFields(); // a refusal is gone once a number is changed
     columns_->setFocus();
     columns_->selectAll();
 }

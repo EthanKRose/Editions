@@ -62,7 +62,7 @@ void ActionRegistry::addTables() {
             return why + QChar('.');
         };
     };
-    Entry& merge = add("mergeCells", table, tr("&Merge Cells"), {QKeySequence(Qt::CTRL | Qt::Key_F7)},
+    Entry& merge = add("mergeCells", table, tr("&Merge Cells"), {QKeySequence(Qt::SHIFT | Qt::Key_F7)},
                        [this] { runUntracked(mergeCells); });
     merge.startsGroup = true;
     merge.whyNot = whyNot(false, mergeCells);

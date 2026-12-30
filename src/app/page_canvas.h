@@ -246,7 +246,7 @@ private:
     // On these pages, also those that are of the version before.
     std::vector<PageRect> selectedRects(std::size_t first, std::size_t last) const;
     bool hasSelection() const; // that is not empty
-    bool isOnSelection(QPointF at) const;
+    bool isOnSelection(QPointF at);
     void restartBlinking();
     Caret shownCaret() const; // that of the document, of the composed text or of a file that is dragged
 

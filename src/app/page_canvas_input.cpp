@@ -1,6 +1,7 @@
 // The part of PageCanvas that turns keys and the mouse into commands and selections.
 #include "app/page_canvas.h"
 #include "app/selection_ends.h"
+#include "core/commands/tables.h"
 #include "core/commands/text.h"
 #include "core/style/resolver.h"
 #include "core/text/graphemes.h"
@@ -440,9 +441,23 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
     }
 }
 
-bool PageCanvas::isOnSelection(QPointF at) const {
+// On what is painted as selected, or for a selection of text also beside it: in a short or empty line.
+bool PageCanvas::isOnSelection(QPointF at) {
     if (!hasSelection() || session_.layout().state().pages.empty())
         return false;
+    const Selection selection = session_.editor().selection();
+    const std::optional<TableArea> cells = touchedArea(session_.editor().document(), selection);
+    if (const std::optional<Caret> caret = cells && !cells->isOneCell ? std::nullopt : caretAt(at)) {
+        const Ref<Leaves> here = leavesAround(session_.layout().state(), selection.head.block);
+        const auto order = [&here](const Position& of) {
+            const auto leaf = std::ranges::find(here->all, of.block, &Leaf::id);
+            return std::pair{leaf - here->all.begin(), of.offset};
+        };
+        const auto [from, to] = endsOf(*here, selection);
+        if (std::ranges::find(here->all, caret->position.block, &Leaf::id) != here->all.end() &&
+            order(from) <= order(caret->position) && order(caret->position) <= order(to))
+            return true;
+    }
     const std::size_t page = placeAt(at).page;
     return std::ranges::any_of(selectedRects(page, page + 1), [this, at](const PageRect& each) {
         return toViewport(each.page, each.rect).contains(at);
@@ -450,15 +465,21 @@ bool PageCanvas::isOnSelection(QPointF at) const {
 }
 
 void PageCanvas::contextMenuEvent(QContextMenuEvent* event) {
+    endDrag();
+    event->accept();
     QPoint at = event->globalPos();
     if (event->reason() == QContextMenuEvent::Keyboard) {
-        at = viewport()->mapToGlobal(inputMethodQuery(Qt::ImCursorRectangle).toRect().bottomLeft());
+        // At the caret, or as near to it as the view goes.
+        const QRect caret = inputMethodQuery(Qt::ImCursorRectangle).toRect();
+        const QRect view = viewport()->geometry();
+        at = mapToGlobal(QPoint(std::clamp(caret.left(), view.left(), view.right()),
+                                std::clamp(caret.bottom(), view.top(), view.bottom())));
     } else if (!isOnSelection(event->pos()) && !selectPictureAt(event->pos())) {
-        press(event->pos(), Unit::Character); // the menu is about what is under the pointer
+        if (!press(event->pos(), Unit::Character))
+            return; // or the menu would be about the text somewhere else
         endDrag();
     }
     Q_EMIT contextMenuWanted(at);
-    event->accept();
 }
 
 void PageCanvas::mouseDoubleClickEvent(QMouseEvent* event) {

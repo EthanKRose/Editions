@@ -28,6 +28,7 @@ private:
     std::vector<Column> equalWidths() const; // of the number and space that are shown
     std::vector<Column> ownWidths() const;   // as the table shows them
     void showWidths();                       // of shown_
+    void takeCount();                        // equal columns, if their number is another one now
     void enable();                           // the fields that mean something now
 
     EditContext context_; // of the time when the dialog was opened
