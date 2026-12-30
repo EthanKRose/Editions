@@ -2,6 +2,7 @@
 // message and the end of the program.
 #if defined(_MSC_VER) && defined(_DEBUG)
 #include <crtdbg.h>
+#include <initializer_list>
 
 namespace {
 
