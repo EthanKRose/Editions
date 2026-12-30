@@ -831,6 +831,36 @@ private slots:
         press(window, "editHeader");
         QVERIFY(notice().contains("not tracked")); // a header that was not there
     }
+
+    // One step of a tracked change and one that is not.
+    void aStepThatIsPartlyUntrackedSaysSo() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        window.session().editor().setTracking(true);
+        const auto notice = [&window] { return window.statusBar()->currentMessage(); };
+        caretIn(window, 1);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [](TableDialog& dialog) {
+            choose(dialog, "Table alignment", "Center");
+            fill(dialog, "Column width", "1");
+            dialog.accept();
+        }));
+        QVERIFY(notice().contains("not tracked"));
+        caretIn(window, 0);
+        press(window, "editHeader");
+        type(window, "x");
+        QVERIFY(notice().isEmpty());
+        press(window, "differentFirstPage"); // which also makes the header of the first page
+        QVERIFY(notice().contains("not tracked"));
+    }
+
+    void insertFootnoteSaysWhyNotInAHeader() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        press(window, "editHeader");
+        const QAction* insert = actionOf(window, "insertFootnote");
+        QVERIFY(!insert->isEnabled());
+        QVERIFY(insert->toolTip().contains("header or footer"));
+    }
 };
 
 QTEST_MAIN(LayoutCommandsTest)
