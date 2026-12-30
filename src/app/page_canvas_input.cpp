@@ -6,6 +6,7 @@
 #include "core/text/graphemes.h"
 
 #include <QChar>
+#include <QContextMenuEvent>
 #include <QFocusEvent>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -404,6 +405,14 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
             pastePlain(QClipboard::Selection);
         return;
     }
+    // The context menu that follows is about what is under the pointer.
+    if (event->button() == Qt::RightButton) {
+        if (!isOnSelection(event->position()) && !selectPictureAt(event->position())) {
+            press(event->position(), Unit::Character);
+            endDrag();
+        }
+        return;
+    }
     if (event->button() != Qt::LeftButton) {
         event->ignore();
         return;
@@ -430,6 +439,24 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
     } else if (!selectPictureAt(event->position()) && !selectBesidePointer(event->position())) {
         press(event->position(), isThird ? Unit::Paragraph : Unit::Character);
     }
+}
+
+bool PageCanvas::isOnSelection(QPointF at) const {
+    if (!hasSelection() || session_.layout().state().pages.empty())
+        return false;
+    const std::size_t page = placeAt(at).page;
+    return std::ranges::any_of(selectedRects(page, page + 1), [this, at](const PageRect& each) {
+        return toViewport(each.page, each.rect).contains(at);
+    });
+}
+
+void PageCanvas::contextMenuEvent(QContextMenuEvent* event) {
+    const QPoint at =
+        event->reason() == QContextMenuEvent::Keyboard
+            ? viewport()->mapToGlobal(inputMethodQuery(Qt::ImCursorRectangle).toRect().bottomLeft())
+            : event->globalPos();
+    Q_EMIT contextMenuWanted(at);
+    event->accept();
 }
 
 void PageCanvas::mouseDoubleClickEvent(QMouseEvent* event) {

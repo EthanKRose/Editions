@@ -11,6 +11,8 @@
 #include <optional>
 #include <vector>
 
+class QSpinBox;
+
 namespace de {
 
 class BordersPage;
@@ -44,6 +46,22 @@ private:
     CheckField *splits_ = nullptr, *repeats_ = nullptr;
     ValueBox<VerticalAlignment>* vertical_ = nullptr;
     BordersPage* borders_ = nullptr;
+};
+
+// Asks into how many rows and columns the cell with the selection is split.
+class SplitCellDialog : public FieldDialog {
+    Q_OBJECT
+
+public:
+    SplitCellDialog(const EditContext& context, QWidget* parent);
+    void accept() override; // or says why the cell cannot be split like that
+
+    // As one undo step.
+    Result<Transaction> change(const EditContext& context) const;
+
+private:
+    EditContext context_; // of the time when the dialog was opened
+    QSpinBox *columns_ = nullptr, *rows_ = nullptr;
 };
 
 } // namespace de

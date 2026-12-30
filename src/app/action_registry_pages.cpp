@@ -1,5 +1,6 @@
 // The menu Page of the ActionRegistry: headers, footers, breaks and the page setup.
 #include "app/action_registry.h"
+#include "app/columns_dialog.h"
 #include "app/document_session.h"
 #include "app/one_step.h"
 #include "app/page_canvas.h"
@@ -38,15 +39,33 @@ void ActionRegistry::addPages() {
     const auto canBreak = [this, &canvas] { return !canvas.edited() && !isInTable_; };
     add("pageSetup", page, tr("Page &Setup…"), {QKeySequence(Qt::CTRL | Qt::Key_F9)},
         [this] { askForPages(); });
+    add("columns", page, tr("Co&lumns…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F9)},
+        [this] { askForColumns(); });
     add(
         "pageBreak", page, tr("Insert Page &Break"), {QKeySequence(Qt::CTRL | Qt::Key_Return)},
         [&canvas] { canvas.run(insertPageBreak); }, canBreak)
         .startsGroup = true;
     add(
-        "sectionBreak", page, tr("Insert S&ection Break"),
-        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Return)},
-        [&canvas] { canvas.run([](const EditContext& context) { return insertSectionBreak(context); }); },
-        canBreak);
+        "columnBreak", page, tr("Insert Col&umn Break"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Return)},
+        [&canvas] { canvas.run(insertColumnBreak); }, canBreak);
+    const auto addSectionBreak = [&](const char* id, const QString& text, const QKeySequence& keys,
+                                     SectionStart start) {
+        add(
+            id, page, text, {keys},
+            [&canvas, start] {
+                canvas.run(
+                    [start](const EditContext& context) { return insertSectionBreak(context, start); });
+            },
+            canBreak);
+    };
+    addSectionBreak("sectionBreak", tr("Insert S&ection Break, Next Page"),
+                    Qt::CTRL | Qt::SHIFT | Qt::Key_Return, SectionStart::NextPage);
+    addSectionBreak("sectionBreakContinuous", tr("Insert Section Break, Con&tinuous"),
+                    Qt::ALT | Qt::SHIFT | Qt::Key_Return, SectionStart::Continuous);
+    addSectionBreak("sectionBreakEven", tr("Insert Section Break, E&ven Page"), Qt::CTRL | Qt::Key_F11,
+                    SectionStart::EvenPage);
+    addSectionBreak("sectionBreakOdd", tr("Insert Section Break, Odd Pa&ge"),
+                    Qt::CTRL | Qt::SHIFT | Qt::Key_F11, SectionStart::OddPage);
 
     const auto addPart = [&](const char* id, const QString& text, const QString& name,
                              const QKeySequence& keys, RegionKind kind) -> Entry& {
@@ -152,6 +171,15 @@ void ActionRegistry::askForPages() {
     if (dialog.exec() == QDialog::Accepted)
         canvas_.run([&dialog](const EditContext& now) { return dialog.change(now); },
                     canvas_.caret().affinity);
+}
+
+void ActionRegistry::askForColumns() {
+    canvas_.endComposition();
+    const std::optional<EditedPart>& edited = canvas_.edited();
+    ColumnsDialog dialog(session_.editor().context(),
+                         edited ? std::optional(edited->area.section) : std::nullopt, &canvas_);
+    if (dialog.exec() == QDialog::Accepted)
+        runUntracked([&dialog](const EditContext& now) { return dialog.change(now); });
 }
 
 } // namespace de

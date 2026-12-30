@@ -155,7 +155,8 @@ Q_SIGNALS:
     void message(const QString& text);
     // Files that are no pictures were dropped here.
     void documentsDropped(const QStringList& files);
-    void escapePressed(); // with nothing in the canvas to end by it
+    void escapePressed();              // with nothing in the canvas to end by it
+    void contextMenuWanted(QPoint at); // on the screen
     // A double click on a picture, which is selected.
     void pictureActivated();
 
@@ -166,6 +167,7 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     bool viewportEvent(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
@@ -244,6 +246,7 @@ private:
     // On these pages, also those that are of the version before.
     std::vector<PageRect> selectedRects(std::size_t first, std::size_t last) const;
     bool hasSelection() const; // that is not empty
+    bool isOnSelection(QPointF at) const;
     void restartBlinking();
     Caret shownCaret() const; // that of the document, of the composed text or of a file that is dragged
 

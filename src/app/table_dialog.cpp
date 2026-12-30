@@ -3,12 +3,14 @@
 #include "app/borders_page.h"
 #include "app/number_text.h"
 #include "app/one_step.h"
+#include "core/base/document_limits.h"
 #include "core/commands/table_grid.h"
 #include "layout/region.h"
 
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -214,6 +216,40 @@ Result<Transaction> TableDialog::change(const EditContext& context) const {
     if (!columns.empty())
         commands.emplace_back([&columns](const EditContext& now) { return setColumnWidths(now, columns); });
     return inOneStep(context, commands);
+}
+
+SplitCellDialog::SplitCellDialog(const EditContext& context, QWidget* parent)
+    : FieldDialog(tr("Split Cell"), parent), context_(context) {
+    auto* form = new QFormLayout;
+    const auto add = [form](const QString& label, const QString& name, std::size_t most, int now) {
+        auto* box = new QSpinBox;
+        box->setAccessibleName(name);
+        box->setRange(1, static_cast<int>(most));
+        box->setValue(now);
+        form->addRow(label, box);
+        return box;
+    };
+    columns_ = add(tr("&Columns:"), tr("Columns"), DocumentLimits().tableColumns, 2);
+    rows_ = add(tr("&Rows:"), tr("Rows"), maxNewTableCells, 1);
+    column().addLayout(form);
+    addButtons();
+    columns_->setFocus();
+    columns_->selectAll();
+}
+
+Result<Transaction> SplitCellDialog::change(const EditContext& context) const {
+    return splitCell(context, static_cast<std::size_t>(rows_->value()),
+                     static_cast<std::size_t>(columns_->value()));
+}
+
+void SplitCellDialog::accept() {
+    if (const Result<Transaction> made = change(context_); !made.ok()) {
+        QString why = QString::fromStdString(made.error().message);
+        why.front() = why.front().toUpper();
+        complain(why + QChar('.'), columns_);
+        return;
+    }
+    FieldDialog::accept();
 }
 
 } // namespace de

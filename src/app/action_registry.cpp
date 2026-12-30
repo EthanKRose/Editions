@@ -14,6 +14,7 @@
 #include <QFileDialog>
 #include <QKeySequence>
 #include <QList>
+#include <QMenu>
 #include <QMimeData>
 #include <QStandardPaths>
 #include <QStringList>
@@ -101,6 +102,10 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, boo
     addPictures();
     addTables();
     addPages();
+    context_ = new QMenu(&canvas_);
+    context_->setAccessibleName(tr("Context menu"));
+    context_->setToolTipsVisible(true);
+    connect(&canvas_, &PageCanvas::contextMenuWanted, this, &ActionRegistry::showContextMenu);
     connect(&look_, &LookReader::lookChanged, this, &ActionRegistry::showState);
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &ActionRegistry::readClipboard);
     readClipboard();
@@ -123,6 +128,15 @@ void ActionRegistry::showState() {
     for (const Entry& entry : entries_) {
         if (entry.isEnabled)
             entry.action->setEnabled(entry.isEnabled());
+        if (entry.whyNot) {
+            const QString reason = entry.whyNot();
+            entry.action->setEnabled(reason.isEmpty());
+            entry.action->setStatusTip(reason);
+            QString name = entry.action->text();
+            const QString tip = tr("%1 (%2)").arg(
+                name.remove(QChar('&')), entry.action->shortcut().toString(QKeySequence::NativeText));
+            entry.action->setToolTip(reason.isEmpty() ? tip : tr("%1: %2").arg(tip, reason));
+        }
         if (entry.isChecked)
             entry.action->setChecked(entry.isChecked(look()));
     }
@@ -142,6 +156,31 @@ ActionRegistry::Entry& ActionRegistry::add(const char* id, const QString& menu, 
     if (run)
         connect(action, &QAction::triggered, this, [this, run] { canvas_.holdPictures(run); });
     return entries_.emplace_back(Entry{QLatin1String(id), menu, action, std::move(isEnabled)});
+}
+
+void ActionRegistry::showContextMenu(QPoint at) {
+    context_->clear(); // which keeps the actions, as they are the menu bar's
+    for (const char* id : {"cut", "copy", "paste"})
+        context_->addAction(action(id));
+    if (isInTable_) {
+        context_->addSeparator();
+        for (const char* id : {"mergeCells", "splitCell"})
+            context_->addAction(action(id));
+    }
+    context_->popup(at);
+}
+
+void ActionRegistry::runUntracked(const std::function<Result<Transaction>(const EditContext&)>& command) {
+    bool isToBeTold = false;
+    const bool isDone = canvas_.run(
+        [&](const EditContext& now) {
+            Result<Transaction> made = command(now);
+            isToBeTold = now.tracking && made.ok() && !made.value().steps.empty();
+            return made;
+        },
+        canvas_.caret().affinity);
+    if (isDone && isToBeTold)
+        Q_EMIT canvas_.message(tr("This change is not tracked."));
 }
 
 QAction* ActionRegistry::action(const char* id) const {
