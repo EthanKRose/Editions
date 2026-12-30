@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -20,6 +21,9 @@ class QLabel;
 class QVBoxLayout;
 
 namespace de {
+
+// What a command says why it refuses, as a sentence.
+QString sentence(const std::string& message);
 
 // The parts of the dialogs for formatting. A field begins with what the selection has in common, and is blank
 // where that is mixed. changed() is empty as long as a field shows that, so that a dialog changes only what

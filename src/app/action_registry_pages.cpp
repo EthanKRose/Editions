@@ -180,7 +180,8 @@ void ActionRegistry::askForColumns() {
     ColumnsDialog dialog(session_.editor().context(),
                          edited ? std::optional(edited->area.section) : std::nullopt, &canvas_);
     if (dialog.exec() == QDialog::Accepted)
-        runUntracked([&dialog](const EditContext& now) { return dialog.change(now); });
+        canvas_.run([&dialog](const EditContext& now) { return dialog.change(now); },
+                    canvas_.caret().affinity);
 }
 
 } // namespace de

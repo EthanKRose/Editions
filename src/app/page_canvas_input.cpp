@@ -106,14 +106,42 @@ const Leaf* nextText(const LayoutState& state, BlockId block) {
 
 // ---- Commands ----
 
+namespace {
+
+// What SPEC 6.4 lists as not tracked. Table widths that go with other table formats are not told.
+bool isNeverTracked(UndoLabel label) {
+    switch (label) {
+    case UndoLabel::ColumnWidths:
+    case UndoLabel::ResizeImage:
+    case UndoLabel::ImageText:
+    case UndoLabel::ImageWrap:
+    case UndoLabel::ImageOrder:
+    case UndoLabel::MergeCells:
+    case UndoLabel::SplitCell:
+    case UndoLabel::Columns:
+    case UndoLabel::HeaderFooter:
+    case UndoLabel::CreateStyle:
+    case UndoLabel::ChangeStyle:
+    case UndoLabel::DeleteStyle:
+        return true;
+    default:
+        return false;
+    }
+}
+
+} // namespace
+
 bool PageCanvas::run(const Command& command, Affinity caret, bool isShown) {
     endComposition();
     Editor& editor = session_.editor();
-    QString reason;
+    QString reason, notice;
     try {
         const Result<Transaction> made = command(editor.context());
         if (const Result<void> result = made.ok() ? editor.run(made.value()) : made.error(); !result.ok())
             reason = QString::fromStdString(result.error().message);
+        else if (editor.context().tracking && !made.value().steps.empty() &&
+                 isNeverTracked(made.value().label))
+            notice = tr("This change is not tracked.");
     } catch (const std::bad_alloc&) {
         reason = tr("out of memory");
     }
@@ -124,7 +152,7 @@ bool PageCanvas::run(const Command& command, Affinity caret, bool isShown) {
     }
     affinity_ = caret;
     wantedX_.reset();
-    Q_EMIT message({});
+    Q_EMIT message(notice);
     showCaret(isShown && !hasSelection());
     return true;
 }
@@ -265,7 +293,7 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
     if (event->key() == Qt::Key_Escape) {
         if (edited_)
             leaveHeader();
-        else
+        else if (!leaveNote())
             Q_EMIT escapePressed();
         return;
     }
@@ -319,6 +347,18 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
 }
 
 bool PageCanvas::focusNextPrevChild(bool /*next*/) { return false; }
+
+// With Ctrl and Alt, AltGr on Windows types a character; the text must not be lost to a shortcut.
+bool PageCanvas::event(QEvent* event) {
+    if (event->type() == QEvent::ShortcutOverride) {
+        const auto& key = static_cast<const QKeyEvent&>(*event);
+        if (key.modifiers().testFlags(Qt::ControlModifier | Qt::AltModifier) && isTyped(key)) {
+            event->accept();
+            return true;
+        }
+    }
+    return QAbstractScrollArea::event(event);
+}
 
 void PageCanvas::focusInEvent(QFocusEvent* /*event*/) {
     restartBlinking();

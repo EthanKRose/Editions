@@ -255,9 +255,8 @@ void ColumnsDialog::accept() {
         return;
     }
     if (const Result<Transaction> made = change(context_); !made.ok()) {
-        QString why = QString::fromStdString(made.error().message);
-        why.front() = why.front().toUpper();
-        complain(why + QChar('.'), widths_->isEnabled() ? static_cast<QWidget*>(widths_) : count_);
+        complain(sentence(made.error().message),
+                 widths_->isEnabled() ? static_cast<QWidget*>(widths_) : count_);
         return;
     }
     FieldDialog::accept();

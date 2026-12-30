@@ -1,9 +1,9 @@
 // The menu Format of the ActionRegistry.
 #include "app/action_registry.h"
+#include "app/dialog_fields.h"
 #include "app/document_session.h"
 #include "app/format_choices.h"
 #include "app/image_dialog.h"
-#include "app/one_step.h"
 #include "app/page_canvas.h"
 #include "core/commands/format.h"
 #include "core/commands/images.h"
@@ -203,25 +203,64 @@ void ActionRegistry::addPictures() {
             if (!old)
                 return;
             ImageDialog dialog(old->image->width, old->image->height,
-                               QString::fromStdU16String(old->image->altText), QLocale::system(), &canvas_);
+                               QString::fromStdU16String(old->image->altText), QLocale::system(), &canvas_,
+                               old->image->layout);
             if (dialog.exec() != QDialog::Accepted)
                 return;
-            canvas_.run(
-                [&dialog](const EditContext& context) {
-                    return inOneStep(context, {[&](const EditContext& now) {
-                                                   return resizeImage(now, dialog.imageWidth(),
-                                                                      dialog.imageHeight());
-                                               },
-                                               [&](const EditContext& now) {
-                                                   return setImageText(now, dialog.text().toStdU16String());
-                                               }});
-                },
-                canvas_.caret().affinity);
+            canvas_.run([&dialog](const EditContext& now) { return dialog.change(now); },
+                        canvas_.caret().affinity);
         },
         [selected] { return selected().has_value(); });
     image.startsGroup = true;
     // Not inside the event of the mouse, which the dialog would hold up.
     connect(&canvas_, &PageCanvas::pictureActivated, image.action, &QAction::trigger, Qt::QueuedConnection);
+
+    // Tight and through are not offered: they look as square does. A file that has them keeps them.
+    const QString format = tr("F&ormat");
+    QMenu* wraps = addMenu("wrapText", format, tr("Wrap Te&xt"), Qt::SHIFT | Qt::Key_F6);
+    entries_.back().whyNot = [this] {
+        const Result<Transaction> made = wrapImage(session_.editor().context(), WrapMode::Square);
+        return made.ok() ? QString() : sentence(made.error().message);
+    };
+    const auto addWrap = [&](const QString& text, std::optional<WrapMode> mode) {
+        addChoice(
+            wraps, text,
+            [selected, mode](const TextLook& /*look*/) {
+                const std::optional<SelectedImage> now = selected();
+                if (!now)
+                    return false;
+                return now->image->layout ? mode == now->image->layout->wrap : !mode;
+            },
+            [this, mode] {
+                canvas_.run([mode](const EditContext& context) {
+                    return mode ? wrapImage(context, *mode) : setImageLayout(context, {});
+                });
+            });
+    };
+    addWrap(tr("In &Line with Text"), {});
+    addWrap(tr("&Square"), WrapMode::Square);
+    addWrap(tr("&Top and Bottom"), WrapMode::TopAndBottom);
+    addWrap(tr("&Behind Text"), WrapMode::Behind);
+    addWrap(tr("In &Front of Text"), WrapMode::InFront);
+
+    QMenu* order = addMenu("order", format, tr("&Order"), Qt::CTRL | Qt::SHIFT | Qt::Key_F5);
+    entries_.back().whyNot = [this] {
+        const EditContext context = session_.editor().context();
+        const Result<Transaction> front = orderImage(context, StackMove::ToFront);
+        if (!front.ok())
+            return sentence(front.error().message);
+        const Result<Transaction> back = orderImage(context, StackMove::ToBack);
+        return front.value().steps.empty() && back.value().steps.empty()
+                   ? tr("No other picture is in front of it or behind it.")
+                   : QString();
+    };
+    for (const auto& [text, to] : {std::pair{tr("Send to Bac&k"), StackMove::ToBack},
+                                   std::pair{tr("Send &Backward"), StackMove::Backward},
+                                   std::pair{tr("Bring &Forward"), StackMove::Forward},
+                                   std::pair{tr("Bring to F&ront"), StackMove::ToFront}})
+        order->addAction(text, this, [this, move = to] {
+            canvas_.run([move](const EditContext& context) { return orderImage(context, move); });
+        });
 }
 
 } // namespace de

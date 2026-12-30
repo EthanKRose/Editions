@@ -1,10 +1,14 @@
 #include "app/action_registry.h"
 
 #include "app/clipboard.h"
+#include "app/dialog_fields.h"
 #include "app/document_session.h"
 #include "app/icons.h"
 #include "app/new_images.h"
 #include "app/page_canvas.h"
+#include "app/selection_ends.h"
+#include "core/commands/images.h"
+#include "core/commands/notes.h"
 #include "core/commands/tables.h"
 #include "platform/image_decoder.h"
 
@@ -95,6 +99,7 @@ ActionRegistry::ActionRegistry(DocumentSession& session, PageCanvas& canvas, boo
 
     add("insertTable", insert, tr("&Table…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B)},
         [this] { askForNewTable(); });
+    addNotes();
 
     addDialogs();
     addText();
@@ -167,20 +172,40 @@ void ActionRegistry::showContextMenu(QPoint at) {
         for (const char* id : {"mergeCells", "splitCell"})
             context_->addAction(action(id));
     }
+    const Editor& editor = session_.editor();
+    if (selectedImage(editor.document(), editor.selection())) {
+        context_->addSeparator();
+        for (const char* id : {"image", "wrapText", "order"})
+            context_->addAction(action(id));
+    }
+    if (action("deleteFootnote")->isEnabled()) {
+        context_->addSeparator();
+        context_->addAction(action("deleteFootnote"));
+    }
     context_->popup(at);
 }
 
-void ActionRegistry::runUntracked(const std::function<Result<Transaction>(const EditContext&)>& command) {
-    bool isToBeTold = false;
-    const bool isDone = canvas_.run(
-        [&](const EditContext& now) {
-            Result<Transaction> made = command(now);
-            isToBeTold = now.tracking && made.ok() && !made.value().steps.empty();
-            return made;
+void ActionRegistry::addNotes() {
+    const QString insert = tr("&Insert");
+    PageCanvas& canvas = canvas_;
+    // The key that Word has for this, which also leads back from a note.
+    add(
+        "insertFootnote", insert, tr("&Footnote"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_F)},
+        [&canvas] {
+            if (!canvas.leaveNote())
+                canvas.run(insertFootnote);
         },
-        canvas_.caret().affinity);
-    if (isDone && isToBeTold)
-        Q_EMIT canvas_.message(tr("This change is not tracked."));
+        [&canvas] { return !canvas.edited(); });
+    add("deleteFootnote", insert, tr("Delete Foot&note"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F6)},
+        [&canvas] { canvas.run(deleteFootnote); })
+        .whyNot = [this] {
+        const EditContext context = session_.editor().context();
+        // In a note there is one, and asking the command would go through all the text at each key.
+        if (noteAround(context.document, context.selection.head.block))
+            return QString();
+        const Result<Transaction> made = deleteFootnote(context);
+        return made.ok() ? QString() : sentence(made.error().message);
+    };
 }
 
 QAction* ActionRegistry::action(const char* id) const {

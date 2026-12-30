@@ -1,5 +1,6 @@
 // The menu Table of the ActionRegistry, and what inserts a table.
 #include "app/action_registry.h"
+#include "app/dialog_fields.h"
 #include "app/document_session.h"
 #include "app/page_canvas.h"
 #include "app/table_dialog.h"
@@ -57,13 +58,11 @@ void ActionRegistry::addTables() {
             const std::optional<TableArea> area = touchedArea(context.document, context.selection);
             if (area && area->isOneCell == isOneCell)
                 return QString();
-            QString why = QString::fromStdString(command(context).error().message);
-            why.front() = why.front().toUpper();
-            return why + QChar('.');
+            return sentence(command(context).error().message);
         };
     };
     Entry& merge = add("mergeCells", table, tr("&Merge Cells"), {QKeySequence(Qt::SHIFT | Qt::Key_F7)},
-                       [this] { runUntracked(mergeCells); });
+                       [&canvas] { canvas.run(mergeCells); });
     merge.startsGroup = true;
     merge.whyNot = whyNot(false, mergeCells);
     add("splitCell", table, tr("Split C&ell…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F7)}, [this] {
@@ -75,7 +74,7 @@ void ActionRegistry::askForSplit() {
     canvas_.endComposition();
     SplitCellDialog dialog(session_.editor().context(), &canvas_);
     if (dialog.exec() == QDialog::Accepted)
-        runUntracked([&dialog](const EditContext& now) { return dialog.change(now); });
+        canvas_.run([&dialog](const EditContext& now) { return dialog.change(now); });
 }
 
 void ActionRegistry::askForNewTable() {

@@ -76,11 +76,10 @@ private:
     void addText();                  // characters,
     void addParagraphs();            // paragraphs and lists,
     void addPictures();              // and a picture
+    void addNotes();                 // footnotes, in the menu Insert
     void addTables();                // the menu Table
     void addPages();                 // the menu Page
     void showContextMenu(QPoint at); // on the screen
-    // Runs a command that is not tracked (SPEC 6.4), and says so if tracking is on.
-    void runUntracked(const std::function<Result<Transaction>(const EditContext&)>& command);
     void askForColumns();
     void askForSplit();
     void askForPages();

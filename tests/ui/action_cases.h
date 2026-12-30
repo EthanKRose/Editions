@@ -2,6 +2,7 @@
 
 #include "app/clipboard.h"
 #include "app/find_bar.h"
+#include "core/commands/images.h"
 #include "support/pictures.h"
 #include "ui/controls.h"
 #include "ui/fake_files.h"
@@ -29,6 +30,14 @@ namespace de::test {
 
 // ---- The document and its places ----
 
+// A picture beside the text.
+inline Image floating(std::uint32_t order) {
+    Image image = imageOf(quarters(20, 20));
+    image.layout = FloatLayout{};
+    image.layout->stackOrder = order;
+    return image;
+}
+
 // Two sections. The second one has a header, on page 2.
 inline Document everything() {
     const std::vector<Block> list{
@@ -37,8 +46,8 @@ inline Document everything() {
         block(table(row(cell(p(u"Some words in a cell")), cell(p(u"two"))),
                     row(cell(p(u"three")), cell(p(u"four"))))),
         block(p({r(u"Some words and "), obj(imageOf(quarters(60, 40))), r(u" a picture")})),
-        block(p(u"the end of the section")),
-        block(p(u"Some words on another page")),
+        block(p({r(u"the end of the section"), obj(floating(1))})),
+        block(p({r(u"Some words on another page"), obj(floating(3))})),
     };
     Document result = withBody(defaultDocument(PageSize::A4), Numberer(1).list(BlockList(list)));
     NumberingLevel level;
@@ -191,6 +200,14 @@ inline void enterPath(QDialog& dialog, const QString& path) {
     dialog.findChild<QLineEdit*>()->setText(path);
 }
 inline void enterNew(QDialog& dialog) { enterPath(dialog, testFiles().path("new")); }
+// Puts the selected picture beside the text, with one behind it and one in front of it.
+inline void betweenTwo(MainWindow& window) {
+    QVERIFY(window.canvas().run([](const EditContext& context) {
+        FloatLayout layout;
+        layout.stackOrder = 2;
+        return setImageLayout(context, layout);
+    }));
+}
 inline QString picturePath() {
     static const QTemporaryDir directory;
     QString path = directory.filePath("a.png");
@@ -249,6 +266,8 @@ inline const std::vector<Case>& cases() {
              dialog.findChild<QLineEdit*>()->setText(picturePath());
          }},
         {"insertTable", "document", {}, everywhere, Opens::Dialog},
+        {"insertFootnote", "document", {}, outOfHeader},
+        {"deleteFootnote", "document", after({"insertFootnote"}), outOfHeader},
         {"font", textOrNext, {}, everywhere, Opens::Dialog, [](QDialog& dialog) { click(dialog, "Italic"); }},
         {"paragraph",
          "document",
@@ -289,6 +308,8 @@ inline const std::vector<Case>& cases() {
          "picture",
          Opens::Dialog,
          [](QDialog& dialog) { field<QPlainTextEdit>(dialog, "Alternative text").setPlainText("A flag"); }},
+        {"wrapText", "document", {}, "picture", Opens::Menu},
+        {"order", "document", betweenTwo, "picture", Opens::Menu},
         {"insertRowsAbove", "document", {}, "cell"},
         {"insertRowsBelow", "document", {}, "cell"},
         {"insertColumnsLeft", "document", {}, "cell"},

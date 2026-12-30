@@ -44,7 +44,10 @@ inline std::optional<Document> savedAndOpened(const Document& document) {
     if (!again)
         return fail("not opened: " + again.error().message);
     for (const std::string& line : linesOf(again.value().report))
-        return fail("the opened file tells of a loss: " + line);
+        // Until the page shows pictures beside the text, the reader says so of a file that has one. It is
+        // no loss, and the comparison below checks that the picture is as it was.
+        if (!line.starts_with("Preserved NotShown wp:anchor"))
+            return fail("the opened file tells of a loss: " + line);
     return std::move(again).value().document;
 }
 
@@ -90,6 +93,23 @@ public:
             each = ref(std::move(style));
         }
         document.styles = ref(std::move(sheet));
+        // A file says how the number at the start of a note looks; a new note leaves that to the writer.
+        std::vector<Ref<Story>> stories;
+        for (Ref<Story> each : *document.stories) {
+            if (each->kind == StoryKind::Footnote && each->hasNumber && !each->numberLook) {
+                Story note = *each;
+                RunProps look; // the style for it, if the file has one, else raised
+                for (const Ref<Style>& style : document.styles->styles)
+                    if (style->kind == StyleKind::Character && toUtf8(style->name) == "footnote reference")
+                        look.style = style->id;
+                if (!look.style)
+                    look.verticalPosition = VerticalPosition::Superscript;
+                note.numberLook = ref(std::move(look));
+                each = ref(std::move(note));
+            }
+            stories.push_back(std::move(each));
+        }
+        document.stories = ref(StoryMap(std::move(stories)));
         return document;
     }
 

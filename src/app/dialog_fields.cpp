@@ -24,6 +24,13 @@ LengthUnit usualUnit() {
 
 // ---- Numbers ----
 
+QString sentence(const std::string& message) {
+    QString result = QString::fromStdString(message);
+    if (!result.isEmpty())
+        result.front() = result.front().toUpper();
+    return result + QChar('.');
+}
+
 NumberField::NumberField(const QString& name, double least, double most, double step,
                          std::optional<double> now)
     : least_(least), most_(most), step_(step), first_(now ? numberText(*now) : QString()) {

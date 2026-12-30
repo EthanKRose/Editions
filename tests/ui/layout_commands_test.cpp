@@ -1,8 +1,12 @@
 #include "app/columns_dialog.h"
+#include "app/image_dialog.h"
 #include "app/number_text.h"
 #include "app/table_dialog.h"
+#include "core/commands/images.h"
+#include "core/commands/notes.h"
 #include "core/commands/sections.h"
 #include "core/edit/block_path.h"
+#include "support/pictures.h"
 #include "ui/controls.h"
 
 #include <QContextMenuEvent>
@@ -11,6 +15,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSpinBox>
@@ -119,6 +124,33 @@ bool isInNote(MainWindow& window) {
 bool hasFocusIn(const QWidget& widget) {
     const QWidget* focus = QApplication::focusWidget();
     return focus && (focus == &widget || widget.isAncestorOf(focus));
+}
+
+// A picture in the line, and two beside the text that are behind and in front of where it would be.
+Document withPictures() {
+    const auto floating = [](std::uint32_t order) {
+        Image image = imageOf(quarters(20, 20));
+        image.layout = FloatLayout{};
+        image.layout->stackOrder = order;
+        return image;
+    };
+    return withBody(
+        defaultDocument(PageSize::A4),
+        Numberer(1).list(blocks(p({obj(imageOf(quarters(60, 40)))}), p({r(u"one "), obj(floating(1))}),
+                                p({r(u"three "), obj(floating(3))}))));
+}
+
+void selectPicture(MainWindow& window) {
+    const BlockId id = paragraph(window, 0)->id;
+    QVERIFY(window.canvas().run([id](const EditContext&) {
+        Transaction result;
+        result.selectionAfter = Selection{{id, 0}, {id, 1}};
+        return result;
+    }));
+}
+
+ImageLayout layoutOfFirst(MainWindow& window) {
+    return std::get<Ref<Image>>(paragraph(window, 0)->objects.at(0))->layout;
 }
 
 } // namespace
@@ -563,6 +595,146 @@ private slots:
         QVERIFY(!isInNote(window));
         QVERIFY(text.contains('['));
 #endif
+    }
+
+    void aFootnoteIsInsertedAndTheSameKeyOrEscapeGoesBack() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        caretIn(window, 0);
+        const Document before = documentOf(window);
+        const BlockId body = head(window).block;
+
+        press(window, "insertFootnote");
+        QVERIFY(isInNote(window));
+        QVERIFY(showsCaret(window));
+        const Position inNote = head(window);
+        press(window, "insertFootnote"); // back, behind the reference
+        QCOMPARE(head(window), (Position{body, 2}));
+        QVERIFY(showsCaret(window));
+        press(window, "undo");
+        QVERIFY(documentOf(window) == before); // one step
+
+        press(window, "redo");
+        select(window, inNote, inNote);
+        press(window, Qt::Key_Escape);
+        QCOMPARE(head(window), (Position{body, 2}));
+    }
+
+    void aFootnoteIsDeletedFromItsNoteOrBesideItsReference() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        caretIn(window, 0);
+        const Document before = documentOf(window);
+        QVERIFY(!actionOf(window, "deleteFootnote")->isEnabled());
+        QVERIFY(actionOf(window, "deleteFootnote")->toolTip().contains("no footnote"));
+        press(window, "insertFootnote");
+        const Document with = documentOf(window);
+
+        QVERIFY(actionOf(window, "deleteFootnote")->isEnabled()); // in the note
+        QVERIFY(inContextMenu(window, QContextMenuEvent::Keyboard, {0, 0}, [&window](QMenu& menu) {
+            QVERIFY(menu.actions().contains(actionOf(window, "deleteFootnote")));
+        }));
+        press(window, "deleteFootnote");
+        QVERIFY(documentOf(window) == before);
+        QVERIFY(window.session().editor().undoLabel() == UndoLabel::DeleteFootnote);
+        press(window, "undo");
+        QVERIFY(documentOf(window) == with);
+
+        press(window, Qt::Key_Escape); // beside the reference
+        QVERIFY(!isInNote(window));
+        press(window, "deleteFootnote");
+        QVERIFY(documentOf(window) == before);
+    }
+
+    void theMenuWrapsAPictureAndPutsItBack() {
+        MainWindow window(withPictures(), fakeTools());
+        QVERIFY(isReady(window));
+        selectPicture(window);
+        const Document before = documentOf(window);
+        QVERIFY(choiceOf(window, "wrapText", "In Line with Text")->isChecked());
+        for (const auto& [name, mode] :
+             {std::pair{"Square", WrapMode::Square}, std::pair{"Top and Bottom", WrapMode::TopAndBottom},
+              std::pair{"Behind Text", WrapMode::Behind}, std::pair{"In Front of Text", WrapMode::InFront}}) {
+            choiceOf(window, "wrapText", name)->trigger();
+            QVERIFY2(layoutOfFirst(window) && layoutOfFirst(window)->wrap == mode, name);
+            QVERIFY2(choiceOf(window, "wrapText", name)->isChecked(), name);
+            press(window, "undo");
+            QVERIFY2(documentOf(window) == before, name);
+        }
+        choiceOf(window, "wrapText", "Square")->trigger();
+        choiceOf(window, "wrapText", "In Line with Text")->trigger();
+        QVERIFY(!layoutOfFirst(window));
+    }
+
+    void thePictureIsOrderedAmongTheOthers() {
+        MainWindow window(withPictures(), fakeTools());
+        QVERIFY(isReady(window));
+        selectPicture(window);
+        QVERIFY(!actionOf(window, "order")->isEnabled()); // in the line
+        QVERIFY(actionOf(window, "order")->toolTip().contains("in the line"));
+        QVERIFY(window.canvas().run([](const EditContext& context) {
+            FloatLayout layout;
+            layout.stackOrder = 2;
+            return setImageLayout(context, layout);
+        }));
+        const Document before = documentOf(window);
+        QVERIFY(actionOf(window, "order")->isEnabled());
+        for (const char* name : {"Send to Back", "Send Backward", "Bring Forward", "Bring to Front"}) {
+            choiceOf(window, "order", name)->trigger();
+            QVERIFY2(!(documentOf(window) == before), name);
+            press(window, "undo");
+            QVERIFY2(documentOf(window) == before, name);
+        }
+        QVERIFY(inContextMenu(window, QContextMenuEvent::Keyboard, {0, 0}, [&window](QMenu& menu) {
+            QVERIFY(menu.actions().contains(actionOf(window, "wrapText")));
+            QVERIFY(menu.actions().contains(actionOf(window, "order")));
+        }));
+    }
+
+    void thePictureDialogHasWrappingAndPosition() {
+        MainWindow window(withPictures(), fakeTools());
+        QVERIFY(isReady(window));
+        selectPicture(window);
+        const Document before = documentOf(window);
+        const auto position = [](const char* name, const QDialog& dialog) {
+            return field<QLineEdit>(const_cast<QDialog&>(dialog), name).isEnabled();
+        };
+        QVERIFY(inDialog<ImageDialog>(window, "image", [&position](ImageDialog& dialog) {
+            QVERIFY(!position("From the left of the column", dialog)); // in the line
+            choose(dialog, "Wrap text", "Square");
+            QVERIFY(position("From the left of the column", dialog));
+            fill(dialog, "From the left of the column", "3");
+            fill(dialog, "From the top of the paragraph", "-1");
+            dialog.accept();
+        }));
+        const ImageLayout made = layoutOfFirst(window);
+        QVERIFY(made && made->wrap == WrapMode::Square);
+        QVERIFY(made->horizontal.offset > 0 && made->vertical.offset < 0);
+        QVERIFY(made->horizontal.origin == FloatOrigin::Column && !made->horizontal.alignment);
+        const Document wrapped = documentOf(window);
+        QVERIFY(inDialog<ImageDialog>(window, "image", [](ImageDialog& dialog) { dialog.accept(); }));
+        QVERIFY(documentOf(window) == wrapped); // nothing touched
+        press(window, "undo");
+        QVERIFY(documentOf(window) == before);
+    }
+
+    // SPEC 6.4 lists these too.
+    void whatElseIsNotTrackedSaysSo() {
+        MainWindow window(withPictures(), fakeTools());
+        QVERIFY(isReady(window));
+        window.session().editor().setTracking(true);
+        const auto notice = [&window] { return window.statusBar()->currentMessage(); };
+        selectPicture(window);
+        QVERIFY(inDialog<ImageDialog>(window, "image", [](ImageDialog& dialog) {
+            field<QPlainTextEdit>(dialog, "Alternative text").setPlainText("A flag");
+            dialog.accept();
+        }));
+        QVERIFY(notice().contains("not tracked"));
+        caretIn(window, 1);
+        type(window, "x"); // which is
+        QVERIFY(notice().isEmpty());
+        press(window, "editHeader");
+        QVERIFY(notice().contains("not tracked")); // a header that was not there
     }
 };
 

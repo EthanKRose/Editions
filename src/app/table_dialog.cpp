@@ -245,9 +245,7 @@ Result<Transaction> SplitCellDialog::change(const EditContext& context) const {
 
 void SplitCellDialog::accept() {
     if (const Result<Transaction> made = change(context_); !made.ok()) {
-        QString why = QString::fromStdString(made.error().message);
-        why.front() = why.front().toUpper();
-        complain(why + QChar('.'), columns_);
+        complain(sentence(made.error().message), columns_);
         return;
     }
     FieldDialog::accept();

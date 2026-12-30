@@ -2,6 +2,7 @@
 #include "app/one_step.h"
 #include "app/page_canvas.h"
 #include "app/selection_ends.h"
+#include "core/commands/notes.h"
 #include "core/edit/block_path.h"
 #include "layout/empty_page.h"
 #include "layout/running_stories.h"
@@ -123,6 +124,18 @@ void PageCanvas::followSelection() {
         return;
     viewport()->update();
     setAccessibleDescription(editedName());
+}
+
+bool PageCanvas::leaveNote() {
+    const Document& document = session_.editor().document();
+    const Ref<Story> note = noteAround(document, session_.editor().selection().head.block);
+    const std::optional<Position> reference = note ? referenceTo(document, note->id) : std::nullopt;
+    if (!reference)
+        return false;
+    endComposition();
+    const Position behind{reference->block, reference->offset + 1};
+    select(behind, {behind, Affinity::Before}, true);
+    return true;
 }
 
 void PageCanvas::leaveHeader() {

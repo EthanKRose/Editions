@@ -139,6 +139,8 @@ public:
     // Goes to that of the page with the caret, or of the current one. If it has none, it gets one.
     void editHeader(RegionKind kind);
     void leaveHeader(); // to where the caret was in the body
+    // From a footnote to behind its reference. False if the caret is in none.
+    bool leaveNote();
     // Changes which headers or footers there are, and goes to the one that the page shows then. That is one
     // undo step, also if it has to be made. Only while one is edited.
     void changeHeaders(const Command& command);
@@ -166,6 +168,7 @@ protected:
     void scrollContentsBy(int dx, int dy) override;
     void wheelEvent(QWheelEvent* event) override;
     bool viewportEvent(QEvent* event) override;
+    bool event(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
