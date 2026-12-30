@@ -143,6 +143,8 @@ public:
 
     std::string problem() {
         std::map<FloatId, std::size_t> places; // the page with the place in the text
+        if (!isWhole())
+            return "a paragraph is not there once, line by line";
         for (std::size_t i = 0; i < state_.pages.size(); ++i)
             for (const PlacedFragment& item : state_.pages[i]->items)
                 for (const PlacedLine& line : item.fragment->lines)
@@ -186,6 +188,27 @@ private:
     template <class Item> static bool isOnce(const Item& item) {
         return (item.region == RegionKind::Body || item.region == RegionKind::Note) && !item.isRepeated;
     }
+    // Of the paragraphs outside of tables.
+    bool isWhole() const {
+        std::map<BlockId, std::uint32_t> ends;
+        for (const Ref<PageLayout>& page : state_.pages)
+            for (const PlacedFragment& item : page->items) {
+                if (item.region != RegionKind::Body || item.cell != noCell || !item.fragment->content)
+                    continue;
+                std::uint32_t& end = ends[item.fragment->block];
+                for (const PlacedLine& line : item.fragment->lines) {
+                    if (line.line->begin != end)
+                        return false;
+                    end = line.line->end;
+                }
+            }
+        for (const Ref<PageLayout>& page : state_.pages)
+            for (const PlacedFragment& item : page->items)
+                if (item.region == RegionKind::Body && item.cell == noCell && item.fragment->content &&
+                    ends[item.fragment->block] != item.fragment->content->text.size())
+                    return false;
+        return true;
+    }
     static bool isOverText(const PageLayout& page, const std::vector<Exclusion>& floats) {
         for (const PlacedFragment& item : page.items) {
             if (item.region != RegionKind::Body || item.cell != noCell || !item.fragment->content)
@@ -199,6 +222,8 @@ private:
                         const Emu right = item.origin.x + part.x +
                                           (i + 1 < clusters.size() ? clusters[i + 1].x : part.width);
                         const LineRoom room{floats, 0, 0};
+                        if (left < item.origin.x || right > item.origin.x + item.width)
+                            continue; // one that has no room in its column reaches out of it
                         if (c != u' ' && room.below(item.origin.y + line.y, line.line->height, left, right))
                             return true;
                     }

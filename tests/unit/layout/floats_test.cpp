@@ -1,5 +1,6 @@
 #include "layout/placed_floats.h"
 
+#include "support/columns.h"
 #include "support/floats.h"
 #include "support/notes.h"
 
@@ -338,6 +339,23 @@ TEST_CASE("a float in a header row is on each page that repeats it") {
     CHECK(floatsOn(*state.pages[1]) == Texts{"20 30 50 30"});
     CHECK_FALSE(state.pages[0]->floats[0].isRepeated);
     CHECK(state.pages[1]->floats[0].isRepeated);
+}
+
+TEST_CASE("the rest of a paragraph is on a page once when its columns are made as low as they can be") {
+    // One word is in a line of the first column and two are in one of the second, with five lines in each.
+    // The paragraph stays together, so no trial with less room takes a part of it into the first column. The
+    // float is in the margin of the page, but lines look for it.
+    SectionProps props = continuous(columned(2));
+    props.unequalColumns = std::vector<Column>{{pt(20), pt(5)}, {pt(45), pt(0)}};
+    Paragraph lines = p({r(words(u'a', 20)), obj(floated(5, 10, WrapMode::Square, 400))});
+    lines.props = ref(only(&ParagraphProps::keepLinesTogether, true));
+    const LayoutState state = laidOut(inSection(doc(ending(props, lines), p(u"c")), props));
+    std::string all;
+    for (const std::string& page : columnsOn(state))
+        all += page;
+    std::erase(all, ' ');
+    CHECK(all == "a001a002a003a004a005|a006a007a008a009a010a011a012a013a014a015"
+                 "a016a017a018a019a020|c|");
 }
 
 // ---- That it ends ----

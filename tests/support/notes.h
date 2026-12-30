@@ -213,10 +213,12 @@ private:
                std::ranges::none_of(leaves.all, [](const Leaf& leaf) { return leaf.paragraph; });
     }
 
-    // One line that is too high may lie over what is below it.
+    // One line that is too high may lie over what is below it. So may the rest of a row that began in a
+    // wider column, over what is beside its own.
     static bool isOverText(const PageLayout& page) {
         const auto end = [](const Rect& rect) { return rect.y + rect.height; };
         for (const PlacedNote& note : page.notes) {
+            const Emu width = std::min(note.rect.width, page.columns[note.inColumn].rect.width);
             if (end(note.rect) > end(page.body.rect) && note.items > 0 &&
                 page.items[note.firstItem].fragment->lines.size() > 1)
                 return true;
@@ -226,7 +228,7 @@ private:
                 const PlacedLine& last = item.fragment->lines.back();
                 const bool isFirst =
                     item.origin.y == page.columns[item.inColumn].rect.y || item.fragment->lines.size() == 1;
-                if (!isFirst && item.origin.x < note.rect.x + note.rect.width &&
+                if (!isFirst && item.origin.x < note.rect.x + width &&
                     note.rect.x < item.origin.x + item.width &&
                     item.origin.y + last.y + last.line->height > note.rect.y)
                     return true;

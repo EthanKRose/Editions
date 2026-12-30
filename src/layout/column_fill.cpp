@@ -374,9 +374,11 @@ void ColumnFill::finishBehindBreak(const Spot& next, bool isColumn) {
 
 void ColumnFill::finish(const Spot& next, Cause cause) {
     text_->see(std::max(at_.leaf, next.leaf));
+    // Beside floats, a place has other lines, so only counted from the start of the paragraph they compare.
     std::erase_if(pieces_, [&next](const Piece& piece) {
         return piece.first.leaf > next.leaf ||
-               (piece.first.leaf == next.leaf && piece.first.line >= next.line && !next.inside);
+               (piece.first.leaf == next.leaf && piece.first.linesBefore() >= next.linesBefore() &&
+                !next.inside);
     });
     hasEnded_ = true;
     end_.cause = cause;
@@ -392,7 +394,7 @@ void ColumnFill::finish(const Spot& next, Cause cause) {
     leaveNotes();
     Piece& last = pieces_.back();
     if (last.first.leaf == next.leaf)
-        last.lines = std::min(last.lines, next.line - last.first.line);
+        last.lines = std::min(last.lines, next.linesBefore() - last.first.linesBefore());
     end_.next.isInBox = next.linesBefore() == 0 && text_->isJoined(last.first.leaf, next.leaf, room_.width);
 }
 
