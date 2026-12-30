@@ -72,6 +72,7 @@ Drawn drawn(MainWindow& window) {
             if (each.image->layout && !each.isRepeated)
                 return {page, each};
     qFatal("no picture");
+    return {}; // MSVC does not see that qFatal() ends the program
 }
 
 double scaleOf(MainWindow& window) { return window.canvas().zoom() * 96 / 72; }
