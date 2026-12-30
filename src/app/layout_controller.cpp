@@ -1,6 +1,9 @@
 #include "app/layout_controller.h"
 
+#include "app/selection_ends.h"
+#include "core/commands/notes.h"
 #include "layout/derived_data.h"
+#include "layout/geometry.h"
 #include "layout/layout_passes.h"
 #include "layout/page_numbers.h"
 #include "platform/qt_text_shaper.h"
@@ -104,6 +107,16 @@ void LayoutController::layOut(const Document& document, bool isAnother) try {
 }
 
 void LayoutController::ensureLaidOut(const Position& position) {
+    if (!job_)
+        return;
+    if (const Ref<Story> note = noteAround(state_.document, position.block)) {
+        // It is with its reference, or begins on the next page, and can go on over others.
+        if (const std::optional<Position> reference = referenceTo(state_.document, note->id))
+            ensureLaidOut(*reference);
+        while (job_ && !state_.isComplete() && !Geometry(state_).caretRect({position, Affinity::After}))
+            ensurePage(state_.pages.size());
+        return;
+    }
     const std::vector<Leaf>& leaves = state_.leaves->all;
     const auto found = std::ranges::find(leaves, position.block, &Leaf::id);
     const auto leaf = static_cast<std::size_t>(found - leaves.begin());
