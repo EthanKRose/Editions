@@ -155,7 +155,6 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Known problems
 
-- One damaged RTF file found by fuzzing is not the same after it is read and written a second time. Being fixed.
 - In a table of 1,600 rows with fitted columns, a key that makes the longest word of a column longer places all rows up to the caret again: 16 to 23 ms (p95, offscreen), about one key in ten. Faster only with rows placed on several threads, or an old page shown for a moment. Decide in M8, with the other work on speed.
 - At 400% zoom on a sharp screen a key takes 12 to 18 ms (p95, offscreen), over 16 in some runs: the page is wider than the window, so most keys scroll sideways and all of the window is painted again. Keeping the picture in tiles would solve it. Decide in M8.
 - WebP pictures show only where Qt has its `qtimageformats` plugin; the Homebrew Qt here has not. To decide with the installers (M8).
