@@ -21,12 +21,7 @@ public:
 
     // But for the numbers of their notes and for their sections.
     bool isSame(const Leaf& a, const Leaf& b) {
-        if (!a.paragraph != !b.paragraph || !(a.place == b.place))
-            return false;
-        if (!a.paragraph)
-            return a.opaque == b.opaque;
-        return *a.paragraph == *b.paragraph && hasSameList(a) &&
-               (!a.hasFields || hasSameValues(**a.paragraph)) && (!a.hasNotes || hasSameNotes(**a.paragraph));
+        return isSameInNote(a, b) && (!a.hasNotes || hasSameNotes(**a.paragraph));
     }
 
     bool isSameNote(StoryId id) {
@@ -43,6 +38,16 @@ private:
         return result;
     }
 
+    // A reference in a note shows only its number, and what it refers to is on no page.
+    bool isSameInNote(const Leaf& a, const Leaf& b) {
+        if (!a.paragraph != !b.paragraph || !(a.place == b.place))
+            return false;
+        if (!a.paragraph)
+            return a.opaque == b.opaque;
+        return *a.paragraph == *b.paragraph && hasSameList(a) &&
+               (!a.hasFields || hasSameValues(**a.paragraph));
+    }
+
     bool looksSame(const Ref<Story>& a, const Ref<Story>& b) {
         if (!a || !b)
             return a == b;
@@ -50,7 +55,7 @@ private:
             return false;
         const Leaves before(*a, before_.document.finalSection), after(*b, after_.document.finalSection);
         return std::ranges::equal(before.all, after.all,
-                                  [this](const Leaf& x, const Leaf& y) { return isSame(x, y); }) &&
+                                  [this](const Leaf& x, const Leaf& y) { return isSameInNote(x, y); }) &&
                (a == b || !hasTables(*a, *b));
     }
     // Leaves do not say what rows look like.

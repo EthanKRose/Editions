@@ -165,6 +165,8 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-29 | A line with notes waits while notes before it are left | The notes that a page leaves are then of one line at most, so a checkpoint stays small. Costs some empty room when many long notes follow one another |
 | 2026-12-29 | Editions draws its own line above the notes; another separator of the file is kept and told | Nearly all files have the plain line |
 | 2026-12-29 | The number in front of a note is no text of it | It cannot be deleted or edited by mistake, and always fits its reference |
+| 2026-12-29 | A merged cell that goes over a page break is not moved whole to the next page, even if it would fit there; only its rows move | As with long rows, no large gap at the end of a page. `cantSplit` still holds for each row |
+| 2026-12-29 | A header row that is merged with the rows below it repeats alone, with all of its text | Else a header would stop repeating because of one merged cell |
 | 2026-12-29 | The column break is Ctrl+Shift+Return, the section break of the next page Shift+F11 | Word's key for the column break; Ctrl+Alt+Return is AltGr+Return on Windows |
 | 2026-12-29 | Merge Cells is Shift+F7 | Ctrl+F7 shows windows on KDE |
 | 2026-12-29 | Insert Footnote is Ctrl+Alt+F; where AltGr+F types a character, the character wins | Word's key; the key event carries the text |

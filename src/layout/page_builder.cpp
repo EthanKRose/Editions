@@ -126,7 +126,7 @@ private:
         using Cause = ColumnEnd::Cause;
         const ColumnEnd& end = column.end();
         return end.cause == Cause::ColumnBreak || (end.cause == Cause::Full && !column.isEmpty()) ||
-               (end.cause == Cause::Document && !end.next.notes.isEmpty());
+               (end.next.ended && !column.isEmpty());
     }
     // Whether a section begins below the one before it. Its margins above and below count on the next page.
     bool isOnThisPage(std::size_t section) const {
@@ -275,7 +275,9 @@ private:
     // Goes on here with the pages of the base, if one of them starts here and nothing changed behind it, or
     // else with a new page.
     void begin(std::size_t first, const Checkpoint& start) {
-        if (first >= back_ && first < leaves().size()) {
+        // Of cells that go on here, all of the text must be the same, from the first row on.
+        if (first >= back_ && first < leaves().size() &&
+            (!start.inside || state_.leaves->mergedUnitsOf(first).first >= back_)) {
             const std::size_t leaf = first - back_ + backInBase_;
             const auto startOf = [this](std::size_t page) {
                 return page > 0 ? base_.reach[page - 1].end : 0;

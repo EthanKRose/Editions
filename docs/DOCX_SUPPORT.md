@@ -100,7 +100,7 @@ This page says what Editions does with `.docx` files at the end of milestone M4:
 |---|---|---|---|---|---|
 | Rows, columns, cells, tables in tables | Yes | Yes | Yes | Yes | At most 32 levels |
 | Cells merged across columns | Yes | Yes | No | Yes | Merging and splitting come with M5 |
-| Cells merged down rows | Yes | Partly | No | Yes | Not finished over a page break (M5) |
+| Cells merged down rows | Yes | Yes | No | Yes | Merging and splitting come with M5 |
 | Table styles, header row, bands | Yes | Yes | No | Yes | |
 | Widths and alignment | Yes | Yes | Partly | Yes | No control for indent and fixed layout |
 | Row height, rows that do not split, repeated header rows | Yes | Yes | Yes | Yes | |

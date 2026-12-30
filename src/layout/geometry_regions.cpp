@@ -133,6 +133,12 @@ std::optional<Caret> Geometry::hitTest(std::size_t page, Point point, RegionKind
             return std::nullopt;
         const auto there = std::ranges::min_element(
             alone->pages, {}, [page](std::size_t each) { return each > page ? each - page : page - each; });
+        const bool isBefore = page < alone->pages.front();
+        if (isBefore || page > alone->pages.back()) { // a drag that has left the note behind
+            const Caret end =
+                Geometry(alone->state).moveCaret({}, isBefore ? Move::DocumentStart : Move::DocumentEnd);
+            return end.position.block == BlockId{} ? std::nullopt : std::optional(end);
+        }
         return Geometry(alone->state).hitTest(static_cast<std::size_t>(there - alone->pages.begin()), point);
     }
     if (region != RegionKind::Body) {
@@ -170,7 +176,7 @@ std::vector<PageRect> Geometry::cellRects(const SelectedCells& selected, std::si
     for (const Ref<Cell>& cell : selected.cells)
         cells.insert(cell.get());
     const std::vector<Ref<Row>>& rows = selected.area.table->rows;
-    // Over several pages, each row has a box of its own for a merged cell. By the first column, the merge
+    // A merged cell has a box on each of its pages. By the first column, the merge
     // that was looked up last, since the way up to its start can be long.
     struct Merge {
         std::size_t start = 0, end = 0;

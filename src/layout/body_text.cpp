@@ -134,18 +134,20 @@ std::optional<PlacedRows> BodyText::headerFor(const Spot& place, Emu height) {
     if (count == 0 || count >= row + 1)
         return {};
     PlacedRows result;
+    TableAt header = tableAt(first->table);
+    header.end = count;
     std::uint32_t notes = notesBeforeTables_[first->table];
     while (result.rows < count) {
-        const LeafRow& header = state_.leaves->rows[firstRow + result.rows];
+        const std::size_t leaf = state_.leaves->rows[firstRow + result.rows].first;
         const std::optional<PlacedRows> placed =
-            tables_.place(tableAt(first->table), static_cast<std::uint32_t>(result.rows), header.first, notes,
-                          nullptr, height / 2 - result.height, false, result.rows > 0);
-        if (!placed || placed->next || result.rows + placed->rows > count)
+            tables_.place(header, static_cast<std::uint32_t>(result.rows), leaf, notes, nullptr,
+                          height / 2 - result.height, false, result.rows > 0);
+        if (!placed || placed->next)
             return {};
         append(result.content, placed->content, {0, result.height});
         result.height += placed->height;
         result.rows += placed->rows;
-        notes += tables_.notesIn(header.first, state_.leaves->rows[firstRow + result.rows - 1].end);
+        notes += tables_.notesIn(leaf, state_.leaves->rows[firstRow + result.rows - 1].end);
     }
     std::erase_if(result.content.lines, [&result](const TableLine& line) { // the row below has them
         return line.isAcross && line.rect.y == result.height;

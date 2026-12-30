@@ -1,5 +1,6 @@
 #include "layout/geometry.h"
 
+#include "layout/page_builder.h"
 #include "support/carets.h"
 #include "support/notes.h"
 
@@ -7,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -60,6 +62,22 @@ TEST_CASE("a click in a note goes there, and one for the body never does") {
     CHECK(found(Geometry(none).areaAt(0, {pt(10), pt(55)})).kind == RegionKind::Body);
 }
 
+TEST_CASE("a drag out of a note over other pages goes to its end or its start") {
+    const LayoutState state = laidOut(
+        withNotes(pages(named('x', 6), p({r(u"a"), noteRef(1)}), named('y', 9)), {3})); // on the second page
+    REQUIRE(state.pages.size() > 2);
+    REQUIRE(state.pages[1]->notes.size() == 1);
+    const Geometry geometry(state);
+    for (const double y : {0., 35., 70.}) {
+        INFO("at " << y);
+        const auto on = [&](std::size_t page) {
+            return found(geometry.hitTest(page, {pt(20), pt(y)}, RegionKind::Note, StoryId{100})).position;
+        };
+        CHECK(on(0) == Position{{100}, 0});
+        CHECK(on(2) == Position{{100}, 8}); // "A1\nA2\nA3"
+    }
+}
+
 TEST_CASE("the caret in a note is where its text is, on each of its pages") {
     const LayoutState state = threePages();
     const Geometry geometry(state);
@@ -72,6 +90,30 @@ TEST_CASE("the caret in a note is where its text is, on each of its pages") {
     CHECK(last.rect.x == pt(10));
     CHECK(last.rect.y == pt(50));
     CHECK_FALSE(geometry.caretRect({{{300}, 0}, Before}));
+}
+
+TEST_CASE("a place in a note that is on no page yet has no caret") {
+    // One paragraph is on the first page and the start of the second one; a third begins on a later page.
+    const Document document = withNote(pages(p({r(u"a1"), noteRef(1)}), named('b', 4)), 1,
+                                       blocks(named('A', 1), named('B', 6), named('C', 1)));
+    FakeShaper shaper;
+    FlowCache cache(shaper);
+    LayoutJob job({}, document, computeDerivedData(document), cache);
+    while (job.state().pages.empty())
+        job.step();
+    REQUIRE(notesIn(job.state()) == Texts{"a1 ~ 1:A1 B1 B2.."});
+    const LayoutState state = job.state();
+    const Geometry geometry(state);
+    const auto rectOf = [&](std::uint64_t block, std::uint32_t offset) {
+        return geometry.caretRect({{{block}, offset}, Before});
+    };
+    CHECK(rectOf(100, 2));
+    CHECK(rectOf(101, 4)); // in its second line
+    CHECK_FALSE(rectOf(101, 16));
+    CHECK_FALSE(rectOf(102, 0));
+    const LayoutState all = laidOut(document);
+    CHECK(Geometry(all).caretRect({{{101}, 16}, Before}));
+    CHECK(Geometry(all).caretRect({{{102}, 0}, Before}));
 }
 
 TEST_CASE("the keys stay in a note, and go over its pages") {
@@ -108,6 +150,9 @@ TEST_CASE("from a reference to its note, and back") {
     CHECK_FALSE(geometry.acrossNote({{1}, 1}));
     CHECK_FALSE(geometry.acrossNote({{7}, 0}));
     CHECK(found(geometry.acrossNote({{200}, 7})).position == Position{{2}, 3});
+    // Behind the space that a note begins with, where the caret is in a new one.
+    const LayoutState spaced = laidOut(withNote(pages(p({r(u"a"), noteRef(1)})), 1, blocks(p(u" note"))));
+    CHECK(found(Geometry(spaced).acrossNote({{1}, 1})).position == Position{{100}, 1});
 }
 
 TEST_CASE("each place in the notes of random documents has a caret, and a click finds it") {

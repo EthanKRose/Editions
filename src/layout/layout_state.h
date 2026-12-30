@@ -80,12 +80,11 @@ struct PlacedFragment {
 };
 bool operator==(const PlacedFragment&, const PlacedFragment&); // deep
 
-// The part of a cell that is on the page. Cells merged into one are one, unless a page ends in them: then
-// each has its own box, and only the first one has content.
+// The part of a cell that is on the page. Cells merged into one are one box on each page.
 struct CellBox {
     Rect rect; // from the middle of the borders beside it, and from the top of its upper one, to the next one
     BlockId table;
-    std::uint32_t row = 0, rows = 1;       // in the table; `rows` of those merged into it
+    std::uint32_t row = 0, rows = 1;       // the first one here, in the table; with those merged into it
     std::uint32_t column = 0, columns = 1; // of the grid
     std::uint32_t around = noCell;         // the cell that the table is in, an index in Content::cells
     Shading shading;
@@ -200,6 +199,10 @@ struct LayoutState {
     std::vector<Ref<std::vector<Emu>>> columns;
 
     bool isComplete() const { return !pages.empty() && pages.back()->end.isEnd(); }
+    // Whether the pages that there are have the leaf up to its end, also if its cell goes on in later rows.
+    bool hasAllOf(std::size_t leaf) const {
+        return isComplete() || (!reach.empty() && reach.back().end > leaves->lastUnitOf(leaf));
+    }
 };
 // Whether the pages are the same, deeply but for pages they share.
 bool operator==(const LayoutState&, const LayoutState&);

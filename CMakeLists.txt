@@ -147,6 +147,7 @@ if(BUILD_TESTING)
         tests/unit/layout/line_golden_test.cpp
         tests/unit/layout/main.cpp
         tests/unit/layout/notes_limits_test.cpp
+        tests/unit/layout/notes_merged_test.cpp
         tests/unit/layout/notes_test.cpp
         tests/unit/layout/offset_map_test.cpp
         tests/unit/layout/page_builder_test.cpp
@@ -155,6 +156,7 @@ if(BUILD_TESTING)
         tests/unit/layout/page_random_test.cpp
         tests/unit/layout/sections_test.cpp
         tests/unit/layout/shaped_store_test.cpp
+        tests/unit/layout/table_merged_test.cpp
         tests/unit/layout/table_test.cpp
         tests/unit/layout/table_widths_test.cpp)
     target_include_directories(de_layout_tests PRIVATE tests)

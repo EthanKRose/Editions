@@ -1,9 +1,11 @@
 #include "app/layout_controller.h"
 
+#include "layout/geometry.h"
 #include "layout/page_builder.h"
 #include "support/fake_shaper.h"
 #include "support/page_numbers.h"
 #include "support/pages.h"
+#include "support/tables.h"
 
 #include <QCoreApplication>
 #include <QEventLoop>
@@ -321,6 +323,39 @@ TEST_CASE("layout: a key that changes the columns of a table shows its own row a
     CHECK(session.state().pages.size() == 17); // five rows on each
     CHECK(session.signaled.size() == signaled + 1);
     session.finish();
+}
+
+TEST_CASE("layout: a key in a merged cell shows its place at once, also below the visible pages") {
+    // Nine lines of text beside ten rows, then a cell over twenty; five lines are on a page.
+    const auto merged = [](VerticalMerge merge, Cell cell) {
+        return with(only(&CellProps::verticalMerge, merge), std::move(cell));
+    };
+    Table table = fixedTable({50, 50});
+    for (int i = 0; i < 30; ++i)
+        table.rows.push_back(
+            ref(row(i == 0 || i == 10 ? merged(VerticalMerge::Start, cell(rows(i == 0 ? 9 : 1)))
+                                      : merged(VerticalMerge::Continue, cell(p())),
+                    cell(p(u"b")))));
+    const Document document = pages(table, p());
+    const Table& shown = get<Table>(body(document), 0);
+    const auto typeAt = [&](std::size_t row, std::size_t column, std::size_t page) {
+        const BlockId id = std::get<Ref<Paragraph>>(shown.rows[row]->cells[column]->children.at(0))->id;
+        const std::u16string before = paragraphsOf(document).at(id)->text;
+        Session session(document, true);
+        session.finish();
+        session.change(withText(document, id.value, before + u"y"));
+        const Position end{id, static_cast<std::uint32_t>(before.size() + 1)};
+        session.controller->ensureLaidOut(end);
+        const std::optional<PageRect> place = Geometry(session.state()).caretRect({end, Affinity::Before});
+        REQUIRE(place);
+        CHECK(place->page == page);
+        // The rest of the merged rows is left, unless the pages from the last layout serve again.
+        CHECK((session.state().isComplete() ? row == 0 : session.state().pages.size() == page + 1));
+    };
+    typeAt(0, 0, 1);
+    typeAt(1, 1, 0);
+    typeAt(10, 0, 2);
+    typeAt(11, 1, 2);
 }
 
 TEST_CASE("layout: what the worker has laid out costs no shaping at once") {

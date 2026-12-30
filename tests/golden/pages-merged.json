@@ -1,0 +1,131 @@
+[
+{"page": 1, "width": 120, "height": 80, "body": [10, 10, 100, 60], "blocks": [
+  {"block": "4", "x": 13, "lines": [
+    {"range": "0-2", "y": 11, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "h1"}]}]},
+  {"block": "6", "x": 38, "lines": [
+    {"range": "0-2", "y": 11, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "h2"}]}]},
+  {"block": "8", "x": 63, "lines": [
+    {"range": "0-2", "y": 11, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "h3"}]}]},
+  {"block": "11", "x": 13, "lines": [
+    {"range": "0-3", "y": 22, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b1"}]},
+    {"range": "3-6", "y": 32, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b2"}]},
+    {"range": "6-9", "y": 42, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b3"}]},
+    {"range": "9-12", "y": 52, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b4"}]}]},
+  {"block": "13", "x": 38, "lines": [
+    {"range": "0-3", "y": 22, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "c1"}]},
+    {"range": "3-5", "y": 32, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "c2"}]}]},
+  {"block": "15", "x": 63, "lines": [
+    {"range": "0-2", "y": 22, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "x1"}]}]},
+  {"block": "20", "x": 38, "lines": [
+    {"range": "0-3", "y": 43, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "d1"}]},
+    {"range": "3-6", "y": 53, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "d2"}]}]},
+  {"block": "22", "x": 63, "lines": [
+    {"range": "0-3", "y": 43, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "e1"}]},
+    {"range": "3-6", "y": 53, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "e2"}]}]}],
+  "cells": [
+    {"table": "1", "row": 0, "column": 0, "rect": [10, 10, 25, 11]},
+    {"table": "1", "row": 0, "column": 1, "rect": [35, 10, 25, 11]},
+    {"table": "1", "row": 0, "column": 2, "rect": [60, 10, 30, 11]},
+    {"table": "1", "row": 1, "column": 0, "rect": [10, 21, 25, 42], "shaded": true},
+    {"table": "1", "row": 1, "column": 1, "rect": [35, 21, 25, 21]},
+    {"table": "1", "row": 1, "column": 2, "rect": [60, 21, 30, 21]},
+    {"table": "1", "row": 2, "column": 1, "rect": [35, 42, 25, 21]},
+    {"table": "1", "row": 2, "column": 2, "rect": [60, 42, 30, 21]}],
+  "lines": [[9.5, 10, 81, 1], [9.5, 10, 1, 11], [34.5, 10, 1, 11], [59.5, 10, 1, 11], [89.5, 10, 1, 11], [9.5, 21, 81, 1], [9.5, 21, 1, 21], [34.5, 21, 1, 21], [59.5, 21, 1, 21], [89.5, 21, 1, 21], [34.5, 42, 56, 1], [9.5, 42, 1, 21], [34.5, 42, 1, 21], [59.5, 42, 1, 21], [89.5, 42, 1, 21], [9.5, 63, 81, 1]]},
+{"page": 2, "width": 120, "height": 80, "body": [10, 10, 100, 60], "blocks": [
+  {"block": "11", "x": 13, "lines": [
+    {"range": "12-15", "y": 11, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b5"}]},
+    {"range": "15-18", "y": 21, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b6"}]},
+    {"range": "18-21", "y": 31, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b7"}]},
+    {"range": "21-24", "y": 41, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b8"}]},
+    {"range": "24-26", "y": 51, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b9"}]}]},
+  {"block": "20", "x": 38, "lines": [
+    {"range": "6-9", "y": 11, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "d3"}]},
+    {"range": "9-12", "y": 21, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "d4"}]},
+    {"range": "12-14", "y": 31, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "d5"}]}]},
+  {"block": "22", "x": 63, "lines": [
+    {"range": "6-9", "y": 11, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "e3"}]},
+    {"range": "9-12", "y": 21, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "e4"}]},
+    {"range": "12-15", "y": 31, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "e5"}]},
+    {"range": "15-18", "y": 41, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "e6"}]},
+    {"range": "18-20", "y": 51, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "e7"}]}]}],
+  "cells": [
+    {"table": "1", "row": 2, "column": 0, "rect": [10, 10, 25, 51], "shaded": true},
+    {"table": "1", "row": 2, "column": 1, "rect": [35, 10, 25, 51]},
+    {"table": "1", "row": 2, "column": 2, "rect": [60, 10, 30, 51]}],
+  "lines": [[9.5, 10, 81, 1], [9.5, 10, 1, 51], [34.5, 10, 1, 51], [59.5, 10, 1, 51], [89.5, 10, 1, 51], [9.5, 61, 81, 1]]},
+{"page": 3, "width": 120, "height": 80, "body": [10, 10, 100, 60], "blocks": [
+  {"block": "4", "x": 13, "repeated": true, "lines": [
+    {"range": "0-2", "y": 11, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "h1"}]}]},
+  {"block": "6", "x": 38, "repeated": true, "lines": [
+    {"range": "0-2", "y": 11, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "h2"}]}]},
+  {"block": "8", "x": 63, "repeated": true, "lines": [
+    {"range": "0-2", "y": 11, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "h3"}]}]},
+  {"block": "29", "x": 63, "lines": [
+    {"range": "0-2", "y": 22, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "f1"}]}]},
+  {"block": "32", "x": 13, "lines": [
+    {"range": "0-2", "y": 43.5, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "g1"}]}]},
+  {"block": "34", "x": 38, "lines": [
+    {"range": "0-2", "y": 33, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "i1"}]}]},
+  {"block": "36", "x": 63, "lines": [
+    {"range": "0-2", "y": 33, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "j1"}]}]},
+  {"block": "41", "x": 38, "lines": [
+    {"range": "0-3", "y": 44, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "k1"}]},
+    {"range": "3-5", "y": 54, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "k2"}]}]},
+  {"block": "43", "x": 63, "lines": [
+    {"range": "0-2", "y": 44, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "l1"}]}]}],
+  "cells": [
+    {"table": "1", "row": 0, "column": 0, "rect": [10, 10, 25, 11], "repeated": true},
+    {"table": "1", "row": 0, "column": 1, "rect": [35, 10, 25, 11], "repeated": true},
+    {"table": "1", "row": 0, "column": 2, "rect": [60, 10, 30, 11], "repeated": true},
+    {"table": "1", "row": 3, "column": 0, "rect": [10, 21, 25, 11], "shaded": true},
+    {"table": "1", "row": 3, "column": 1, "rect": [35, 21, 25, 11]},
+    {"table": "1", "row": 3, "column": 2, "rect": [60, 21, 30, 11]},
+    {"table": "1", "row": 4, "column": 0, "rect": [10, 32, 25, 32], "shaded": true},
+    {"table": "1", "row": 4, "column": 1, "rect": [35, 32, 25, 11]},
+    {"table": "1", "row": 4, "column": 2, "rect": [60, 32, 30, 11]},
+    {"table": "1", "row": 5, "column": 1, "rect": [35, 43, 25, 21]},
+    {"table": "1", "row": 5, "column": 2, "rect": [60, 43, 30, 21]}],
+  "lines": [[9.5, 10, 81, 1], [9.5, 10, 1, 11], [34.5, 10, 1, 11], [59.5, 10, 1, 11], [89.5, 10, 1, 11], [9.5, 21, 81, 1], [9.5, 21, 1, 11], [34.5, 21, 1, 11], [59.5, 21, 1, 11], [89.5, 21, 1, 11], [9.5, 32, 81, 1], [9.5, 32, 1, 11], [34.5, 32, 1, 11], [59.5, 32, 1, 11], [89.5, 32, 1, 11], [34.5, 43, 56, 1], [9.5, 43, 1, 21], [34.5, 43, 1, 21], [59.5, 43, 1, 21], [89.5, 43, 1, 21], [9.5, 64, 81, 1]]},
+{"page": 4, "width": 120, "height": 80, "body": [10, 10, 100, 60], "blocks": [
+  {"block": "44", "x": 10, "lines": [
+    {"range": "0-2", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "z1"}]}]}]}
+]

@@ -1,6 +1,9 @@
 #include "app/layout_controller.h"
 
+#include "app/selection_ends.h"
+#include "core/commands/notes.h"
 #include "layout/derived_data.h"
+#include "layout/geometry.h"
 #include "layout/layout_passes.h"
 #include "layout/page_numbers.h"
 #include "platform/qt_text_shaper.h"
@@ -16,11 +19,6 @@ namespace de {
 
 namespace {
 
-// Whether the leaf is on the pages up to its end.
-bool reaches(const LayoutState& state, std::size_t leaf) {
-    return state.isComplete() || (!state.reach.empty() && state.reach.back().end > leaf);
-}
-
 // The first leaf that is another paragraph than before, or 0 if all are the same.
 std::size_t firstEdited(const LayoutState& before, const LayoutState& after) {
     const std::vector<Leaf>&old = before.leaves->all, &now = after.leaves->all;
@@ -29,6 +27,19 @@ std::size_t firstEdited(const LayoutState& before, const LayoutState& after) {
     };
     const auto first = std::ranges::mismatch(old, now, isSame).in2;
     return first == now.end() ? 0 : static_cast<std::size_t>(first - now.begin());
+}
+
+// Whether the pages that there are have all of the leaf's own text. The cell that it is in can go on: rows
+// that are merged with it over many pages are not worth waiting for.
+bool hasTextOf(const LayoutState& state, std::size_t leaf) {
+    if (state.hasAllOf(leaf))
+        return true;
+    // First whether they come so far, as this is asked for each row and the geometry looks for the paragraph.
+    const Leaf& found = state.leaves->all[leaf];
+    if (!found.paragraph || state.reach.empty() || state.reach.back().end < state.leaves->unitOf(leaf))
+        return false;
+    const auto length = static_cast<std::uint32_t>((*found.paragraph)->text.size());
+    return Geometry(state).caretRect({{found.id(), length}, Affinity::After}).has_value();
 }
 
 struct Start {
@@ -91,7 +102,7 @@ void LayoutController::layOut(const Document& document, bool isAnother) try {
         state_.isComplete() || changed < std::max(state_.leaves->all.size(), job->state().leaves->all.size());
     while (job->step()) {
         const LayoutState& now = job->state();
-        if ((!hasGoal || reaches(now, changed)) &&
+        if ((!hasGoal || (changed < now.leaves->all.size() && hasTextOf(now, changed))) &&
             (now.pages.size() >= visibleEnd_ || tools_.clock() - start >= budget))
             break;
     }
@@ -104,12 +115,22 @@ void LayoutController::layOut(const Document& document, bool isAnother) try {
 }
 
 void LayoutController::ensureLaidOut(const Position& position) {
+    if (!job_)
+        return;
+    if (const Ref<Story> note = noteAround(state_.document, position.block)) {
+        // It is with its reference, or begins on the next page, and can go on over others.
+        if (const std::optional<Position> reference = referenceTo(state_.document, note->id))
+            ensureLaidOut(*reference);
+        while (job_ && !state_.isComplete() && !Geometry(state_).caretRect({position, Affinity::After}))
+            ensurePage(state_.pages.size());
+        return;
+    }
     const std::vector<Leaf>& leaves = state_.leaves->all;
     const auto found = std::ranges::find(leaves, position.block, &Leaf::id);
     const auto leaf = static_cast<std::size_t>(found - leaves.begin());
-    if (!job_ || found == leaves.end() || reaches(state_, leaf))
+    if (!job_ || found == leaves.end() || hasTextOf(state_, leaf))
         return;
-    layOutUntil([leaf](const LayoutState& state) { return reaches(state, leaf); });
+    layOutUntil([leaf](const LayoutState& state) { return hasTextOf(state, leaf); });
 }
 
 void LayoutController::ensurePage(std::size_t page) {

@@ -150,4 +150,29 @@ TEST_CASE("golden pages: a row split over pages below a repeated header row, and
           headed);
 }
 
+TEST_CASE("golden pages: merged cells over pages, below a repeated header row and beside a split row") {
+    const auto merged = [](VerticalMerge merge, Cell inside, CellProps look = {}) {
+        look.verticalMerge = merge;
+        return with(look, std::move(inside));
+    };
+    const auto rest = [&merged] { return merged(VerticalMerge::Continue, cell(p())); };
+    TableProps props = ruled(1);
+    props.marginStart = props.marginEnd = pt(3);
+    CellProps look = only(&CellProps::shading, filled());
+    look.verticalAlignment = VerticalAlignment::Center;
+    // `b` goes over three rows and both pages, and `d` begins in a row that is split. `g` is in the middle of
+    // its cell, which is on one page.
+    check("pages-merged",
+          doc(tableOf(props, {25, 25, 30},
+                      with(headerRow(), row(cell(p(u"h1")), cell(p(u"h2")), cell(p(u"h3")))),
+                      row(merged(VerticalMerge::Start, cell(rows(u'b', 9)), look), cell(rows(u'c', 2)),
+                          cell(rows(u'x', 1))),
+                      row(rest(), merged(VerticalMerge::Start, cell(rows(u'd', 5))), cell(rows(u'e', 7))),
+                      row(rest(), rest(), cell(rows(u'f', 1))),
+                      row(merged(VerticalMerge::Start, cell(rows(u'g', 1)), look), cell(rows(u'i', 1)),
+                          cell(rows(u'j', 1))),
+                      row(rest(), cell(rows(u'k', 2)), cell(rows(u'l', 1)))),
+              p(u"z1")));
+}
+
 } // namespace de::test::page_golden

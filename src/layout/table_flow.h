@@ -7,7 +7,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace de {
@@ -22,6 +24,8 @@ struct TableAt {
         std::uint32_t last = 0, below = 0;
     };
     std::optional<Header> header = {};
+    // Rows from here on do not count as merged with those above: a header repeats without them.
+    std::uint32_t end = std::numeric_limits<std::uint32_t>::max();
 };
 
 // Rows of a table, or a part of one, that are placed below one another.
@@ -31,7 +35,9 @@ struct PlacedRows {
     Emu below = 0;        // how far the lines at the end reach below that
     std::size_t rows = 0; // that are finished
     std::uint32_t lines = 0;
-    std::optional<BreakState> next; // the last one goes on here
+    // Where the row behind these goes on: it has begun, or cells that are merged with it have. Then the page
+    // is full.
+    std::optional<BreakState> next;
 };
 
 // Lays out rows of tables for the version of the document in the state, and remembers them in the store of
@@ -44,8 +50,9 @@ struct PlacedRows {
 //   those below a table are below it. Margins that leave no room in a cell are none.
 // - In a cell, a page can end behind any line: the rules for keeping lines together, and breaks of pages,
 //   count only outside of tables. Nested tables do not repeat their headers. Word does the same.
-// - The text of merged cells goes down over all their rows if these are on one page; what is missing is added
-//   to the last one. Otherwise each row stands alone: the first one has all of the text.
+// - The text of merged cells goes down over all their rows, also over the ends of pages; what is missing is
+//   added to the last row. While the cell goes on in a next row, none gets higher for its text, except that
+//   the first one has room for a line of it.
 // - An exact height cuts off what is too high, unless the row is higher than a page.
 //
 // Recurses with the nesting of tables, which importers and commands cap (DocumentLimits::blockNesting).
@@ -67,9 +74,9 @@ public:
     // many as are merged with it, or a part of it. Nothing if all of the row should go to the next page.
     // `leaf` is its first leaf, `notesBefore` counts the numbered notes before that.
     //
-    // `from`: the cells of a row that began on an earlier page, or null. `mustPlace`: this is a new page, so
-    // something of it is placed, even if it is too high. `isBelowRow`: the row above is right above it, and
-    // has drawn the line between them.
+    // `from`: the `next` that an earlier page ended with in this row, or null. `mustPlace`: this is a new
+    // page, so something of it is placed, even if it is too high. `isBelowRow`: the row above is right above
+    // it, and has drawn the line between them.
     std::optional<PlacedRows> place(const TableAt& table, std::uint32_t row, std::size_t leaf,
                                     std::uint32_t notesBefore, const BreakState* from, Emu room,
                                     bool mustPlace, bool isBelowRow);
@@ -93,6 +100,13 @@ public:
 private:
     struct CellFlow;
     struct Unit;
+    class MergedRows;
+
+    // How high the box of a cell is on the page, and over how many rows.
+    struct Extent {
+        Emu height = 0;
+        std::uint32_t rows = 1;
+    };
 
     RowPair pairOf(const Table& table, std::uint32_t below, Ref<RowLook> (&held)[2]);
     Ref<RowEntry> entryOf(const Table& table, std::uint32_t row);
@@ -101,8 +115,9 @@ private:
     Ref<RowNeeds> needsOf(const Table& table, std::uint32_t row, std::size_t leaf);
     ContentWidths needsOf(const BlockList& blocks, std::size_t& leaf);
 
-    // All but the content of the cells.
-    RowLayout frameOf(const TableAt& table, std::uint32_t row);
+    // All but the content of the cells. `isCut`: a page ends right above the row, so there are lines also
+    // above cells that go on from the row before.
+    RowLayout frameOf(const TableAt& table, std::uint32_t row, bool isCut = false);
     Ref<RowLayout> rowOf(const TableAt& table, std::uint32_t row, std::size_t leaf,
                          std::uint32_t notesBefore);
     // `known`: the whole row with the same text, for other columns or neighbours, or null.
@@ -110,18 +125,45 @@ private:
               const BreakState* from, Emu room, bool mustPlace, const RowLayout* known);
     // How far lines reach below this height, except for those that a row of an exact height cuts off.
     static Emu overflowOf(const Content& content, Emu height);
+    // Puts into the cell what fits of its blocks, with this room for them and the margins.
+    void flowInto(RowCell& cell, const BlockList& blocks, std::size_t leaf, std::uint32_t notesBefore,
+                  const BreakState& from, Emu room, bool mustPlace);
     CellFlow flowCell(const BlockList& blocks, std::size_t leaf, std::uint32_t notesBefore, Emu width,
                       const BreakState& from, Emu room, bool mustPlace);
-    std::vector<Unit> unitsOf(const BlockList& blocks, std::size_t leaf);
+    Ref<std::vector<Unit>> unitsOf(const BlockList& blocks, std::size_t leaf);
 
+    // The same as place() for a row that is merged with others, and these.
     std::optional<PlacedRows> placeMerged(const TableAt& table, std::uint32_t row, std::size_t leaf,
-                                          std::uint32_t notesBefore, Emu room, bool isBelowRow);
-    // Puts a row of this height below `to`. `heights`: of each cell with those merged into it, or null.
+                                          std::uint32_t notesBefore, const BreakState* from, Emu room,
+                                          bool mustPlace, bool isBelowRow);
+    // Puts a row of this height below `to`. `extents`: of each cell with those merged into it, or null.
     static void add(PlacedRows& to, const TableAt& table, std::uint32_t row, const RowLayout& layout,
-                    Emu height, const std::vector<Emu>* heights, bool isBelowRow);
+                    Emu height, const std::vector<Extent>* extents, bool isBelowRow);
+    static void addCell(PlacedRows& to, const TableAt& table, std::uint32_t row, const RowCell& cell,
+                        Emu roomAbove, const Extent& extent, bool isClipped);
+
+    // Of rows of a table from `first` on: the row and the index of the cell in which each cell starts, and
+    // how many leaves come before the row, with one more entry for the end.
+    struct MergeStarts {
+        std::uint32_t first = 0;
+        std::vector<std::vector<std::pair<std::uint32_t, std::uint32_t>>> cells;
+        std::vector<std::size_t> leaves;
+    };
+    // Has the row. Kept, as a merged cell over many pages would else be followed up on each of them.
+    const MergeStarts& startsOf(const Table& table, std::uint32_t row);
 
     const LayoutState& state_;
     FlowCache& cache_;
+    std::map<const Table*, MergeStarts> starts_;
+
+    // Of the last long cell: each of its pages would else look at all of its blocks. It is in the document of
+    // the state, which holds it.
+    struct LongCell {
+        const BlockList* blocks = nullptr;
+        std::size_t leaf = 0;
+        Ref<std::vector<Unit>> units;
+    };
+    LongCell longCell_;
 
     // The lines below the row that was made last, which are those above the next one. The looks are of one
     // version of a row in one table.

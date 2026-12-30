@@ -232,11 +232,10 @@ TEST_CASE("a page that ends in merged cells shows all text once") {
     const LayoutState state = on(fixedTable({20, 20}, row(start, lettered(u'b')), row(rest, lettered(u'c')),
                                             row(rest, lettered(u'd', 4))),
                                  p(u"z"));
-    // Not all fit, so each row stands alone.
+    // The text goes down beside the rows, and the cell goes on, empty.
     CHECK(linesOn(state) ==
-          Pages{"a 0,0  a 0,10  a 0,20  b 20,0  c 20,30  d 20,40", "d 20,0  d 20,10  d 20,20  z 0,30"});
-    CHECK(shown::cells(*state.pages.at(0)) ==
-          "0,0 20x30  20,0 20x30  0,30 20x10  20,30 20x10  0,40 20x10  20,40 20x10");
+          Pages{"a 0,0  a 0,10  a 0,20  b 20,0  c 20,10  d 20,20  d 20,30  d 20,40", "d 20,0  z 0,10"});
+    CHECK(shown::cells(*state.pages.at(0)) == "0,0 20x50  20,0 20x10  20,10 20x10  20,20 20x30");
 }
 
 TEST_CASE("paragraphs in a cell: space, borders, hidden ones, and an opaque block") {
@@ -351,7 +350,8 @@ TEST_CASE("rows of a nested table that only go on with a merged cell fill pages 
         inner.rows.push_back(ref(row(with(merged(VerticalMerge::Continue), cell(p())))));
     const LayoutState state = on(fixedTable({20}, row(cell(inner, p(u"b")))), p(u"z"));
     CHECK(linesOn(state) == Pages{"a 0,0", "", "b 0,30  z 0,40"});
-    CHECK(state.pages.at(1)->cells.size() == 6); // the one around, and five
+    REQUIRE(state.pages.at(1)->cells.size() == 2); // the one around, and one over five rows
+    CHECK(state.pages.at(1)->cells.at(1).rows == 5);
 }
 
 TEST_CASE("header rows repeat on each page of the table") {

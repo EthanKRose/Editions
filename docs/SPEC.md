@@ -590,7 +590,7 @@ FlowResult flowBlock(const Block&, const BreakState& from, Region&, Emu y, FlowC
 1. A line is charged with its own height **plus** the minimum of each new note it refers to: the separator if it is the first, and the note's first line (the whole note if it has fewer than 3 lines).
 2. If that total does not fit, or the note minimum does not fit in the note area, the line and all following content go to the next region. The space stays empty. The builder never returns to try the line again without its note.
 3. Notes that fit take the space. If the rest of a note does not fit, it is split and the remainder is **carried** to the next region.
-4. Carried notes are placed first in the next region, using at most its height minus one body line. More is carried on.
+4. Carried notes are placed first in the next region, using at most its height minus one body line, or minus the least part of a row with its repeated header. More is carried on. If nothing of them fits beside that, the region has only notes, and the text waits.
 5. If the first line of an empty page does not fit with its note, the line is placed anyway and its whole note is carried.
 
 Available body height only shrinks while a region is filled, and refused lines are not retried, so one pass is enough. Each region takes at least one body line or one carried note line, so it terminates.
@@ -600,6 +600,8 @@ What else holds:
 - While notes are left, a line that has notes of its own waits for the next region if these cannot all begin beside them. A region can so have only notes, and does if the text has ended. So the notes that are left are always those of one line or one row part, and the checkpoint keeps them (7.9).
 - A note of fewer than 3 lines is not split, unless it does not fit on a page of its own.
 - A part of a row is as high as fits together with its notes: found by halving, at most 8 trials. The notes stand below the row in the order of its cells. A repeated header row has its notes once.
+- A note of a merged cell is on the page of its reference, which can be beside later rows of the group and before or behind the notes of these. So numbers, which follow the document, need not be in order over the pages of one group. While rows of a group go on, what is beside a waiting line goes on too.
+- Where the text ends, at a page break or at the end of a section, the notes that are left still go on in the next columns of the page.
 - A section begins below another one only if no note is left. A balanced section fits only if none of its notes is left.
 - Above the notes is a line, 2 inches long, or as wide as the column over notes that go on from another place, in the middle of 9 points. A separator of the file that is more than a line is kept and told, and not shown.
 - A note is broken into lines as a story of its own. If it goes on in a column of another width, its lines from there on are broken again.
@@ -622,6 +624,8 @@ What else holds:
 - Header rows repeat on each page. They are dropped if they take more than half the region.
 - If a row does not fit on a new page below the repeated header, the header is dropped for that page. If the row still does not fit, it is split, even if it is `cantSplit`.
 - `TableGrid` turns `vMerge` cells into rectangles. A vertical merge's content is one flow across its rows; missing height is added to the last row. If a page break falls inside, the break state of the merged cell continues in the next row part.
+- While a merged cell goes on in a next row, no row gets higher for its text, except that the first one has room for a line. If a page ends between two of its rows, it has a border there, and its text begins at the top on both sides. A page on which only a low row of it fits can have none of its text. It has one box on each page, with the numbers of the rows there.
+- A header row whose cell is merged with rows below that are no headers repeats without those: all of the text of that cell is in it.
 - **Borders:** a cell's own border beats the table's, also if it is "none". Of two cells the heavier wins: lines times the number of the style, then the order of the style list, then the width, then the darker color, then the first. The rule is in `core/style/shown_border.h`, for layout and for the commands. Borders beside a cell take no room; those above a row are in the row.
 - Space before a paragraph and cell margins that are higher than the page give way to the text, as in the body.
 - In cells, page breaks and the rules for keeping lines together do not count. If all rows are headers, none repeat.
@@ -682,7 +686,7 @@ struct LayoutState { DocumentRef doc; std::vector<Ref<PageLayout>> pages; TableW
 - any page that holds a float anchored in the block;
 - for a block in a note story, the page found as if the paragraph with the reference were dirty. A page that only shows the rest of a note is found by the notes in its checkpoint.
 
-**When to stop.** At the start of a new page, if no dirty block remains ahead and the checkpoint equals the start of some old page, all old pages from there on are reused. A changed odd or even parity counts as a difference when headers or margins differ.
+**When to stop.** At the start of a new page, if no dirty block remains ahead and the checkpoint equals the start of some old page, all old pages from there on are reused. If the page starts in merged cells, that also needs all blocks to be the same from the first of their rows on, since the text of the cells comes from there. A changed odd or even parity counts as a difference when headers or margins differ.
 
 **Reused pages that change.** If the page number or page count shifted, reused pages that show it are laid out again, and so are pages with a changed header. Such a page can hold less than before, for example when its header wraps to a second line. So its new `end` is compared with the `start` of the next reused page. If they differ, normal layout continues from there until the stop rule holds again.
 
@@ -1008,7 +1012,7 @@ These are targets to test, not measurements. The shaping experiment gives the fi
 | Unit | Each step with its inverse and mapping; style resolution, graphemes (Unicode's own test file), list labels. The modified flag after save, undo and different edits, and after typing on across a save | M1 |
 | Property | Seeded random command sequences (20 to 200 commands, tracking on and off, tables, several authors). The commands include paste, splits inside content controls, deletions across container edges and rows of merged cells. After every transaction: `validate`. After undoing all: deep equality with the original, anchors and IDs included. After redoing all: equality with the final state. Accept and reject laws (6.5) | M1 |
 | Layout oracle | After random edits, incremental layout equals a full layout that starts from the same field values. Includes a second edit before the worker finishes, and from M3 changes to sections, settings, headers and table widths | M2 |
-| Golden layout | JSON of page, region, line and text-range positions. Mostly with `FakeShaper`, exact on all systems. A smaller set with `QtTextShaper` and bundled fonts; tolerance 0.25 pt for positions, none for break offsets. From M3, `pages-tables`: a split row with one short and one page-long cell below a repeated header row | M2 |
+| Golden layout | JSON of page, region, line and text-range positions. Mostly with `FakeShaper`, exact on all systems. A smaller set with `QtTextShaper` and bundled fonts; tolerance 0.25 pt for positions, none for break offsets. From M3, `pages-tables`: a split row with one short and one page-long cell below a repeated header row. From M5, `pages-merged`: merged cells over a page break | M2 |
 | Termination | Generated bad cases: notes taller than a page, floats that push their anchors, one-character columns. Rows that never fit, also below a repeated header, already in M3 | M3, M5 |
 | Round trip | docx to model to docx to model: equal models. One fixture per import repair and per field form. Schema order. Opaque content moved to another part. Control characters, checked with a second XML parser. Opaque XML compared in canonical form, unknown parts byte for byte. LibreOffice as a second reader where available | M4 |
 | Fuzz | libFuzzer on each importer, on whole packages, on the lists of content types and relationships, and on XML, with address and undefined-behaviour sanitizers; seeds from the fixtures. In CI on Linux Clang (Apple's Clang has no libFuzzer runtime): 60 s per target on each push, 1 hour before a release | M4 |

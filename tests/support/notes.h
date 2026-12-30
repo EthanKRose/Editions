@@ -85,7 +85,8 @@ inline Texts notesIn(const Document& document) { return notesIn(laidOut(document
 // ---- The rules ----
 
 // What is wrong with the notes of these pages, or nothing: each is there once, whole, in the order of the
-// references, beside its reference if that is not the first thing in its column, and over no text.
+// references, beside its reference if that is not the first thing in its column, and over no text. What is
+// left of a note, or a whole one, comes first in the next column, before any text.
 class NotesCheck {
 public:
     explicit NotesCheck(const LayoutState& state) : state_(state) {}
@@ -105,12 +106,16 @@ public:
                 return "a note is before its reference" + where;
             if ((first.page != use.page || first.note->inColumn != use.column) && !use.isFirst)
                 return "a note is not beside its reference" + where;
+            if (isPutOff({use.page, use.column}, first))
+                return "a note does not begin in the next column" + where;
             std::vector<Part> all{first};
             while (parts_[part].note->goesOn) {
                 ++part;
                 if (part == parts_.size() || !parts_[part].note->isBegun ||
                     parts_[part].note->story != use.story)
                     return "a note does not go on" + where;
+                if (isPutOff({all.back().page, all.back().note->inColumn}, parts_[part]))
+                    return "a note does not go on in the next column" + where;
                 all.push_back(parts_[part]);
             }
             ++part;
@@ -136,6 +141,26 @@ private:
         std::size_t page = 0;
         const PlacedNote* note = nullptr;
     };
+
+    // Whether a column between has room or text, but no notes. Those of a section below another one can be
+    // too low.
+    bool isPutOff(std::pair<std::size_t, std::uint32_t> from, const Part& to) const {
+        for (std::size_t page = from.first; page <= to.page; ++page) {
+            const PageLayout& layout = *state_.pages[page];
+            const std::uint32_t begin = page == from.first ? from.second + 1 : 0;
+            const auto end =
+                page == to.page ? to.note->inColumn : static_cast<std::uint32_t>(layout.columns.size());
+            for (std::uint32_t column = begin; column < end; ++column) {
+                const auto isIn = [column](const auto& each) { return each.inColumn == column; };
+                const bool hasText = std::ranges::any_of(layout.items, [&](const PlacedFragment& item) {
+                    return item.region == RegionKind::Body && isIn(item);
+                });
+                if ((hasText || layout.columns[column].band == 0) && std::ranges::none_of(layout.notes, isIn))
+                    return true;
+            }
+        }
+        return false;
+    }
 
     void collect(std::size_t index) {
         const PageLayout& page = *state_.pages[index];

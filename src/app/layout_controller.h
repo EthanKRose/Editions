@@ -72,8 +72,8 @@ public:
     // Before a Geometry is asked about a click, a caret or a key, the place must be in state(). These two see
     // to that. They show a wait cursor after 200 ms.
     //
-    // Lays out at once up to the end of the paragraph, however long it takes. Nothing for a block that is
-    // not a leaf of the body.
+    // Lays out at once up to the end of the paragraph, however long it takes. For one in a note, up to
+    // the page with it. Nothing for a block of another story.
     void ensureLaidOut(const Position& position);
     // The same up to and with this page, or the end of the document. For a click on an old one of pages(),
     // whose text may be gone.
