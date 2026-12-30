@@ -180,3 +180,6 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-30 | A picture that gets text around it stays where it was in its line | Else it would jump to the start of the paragraph |
 | 2026-12-30 | A click on letters over a picture behind the text is one in the text | The picture can be selected beside them; Word needs another tool for it |
 | 2026-12-30 | Of merged rows whose first notes find no room, only the first line is placed | Before, all rows were, and their notes came pages later |
+| 2026-12-30 | A picture dragged to another page moves in the text by cut and paste, untracked | No command gives a new place in the text; like its other changes it is not tracked, and one that a tracked change holds stays put, or the change would be accepted |
+| 2026-12-30 | Presses of the arrow keys are joined by undoing the last one and making it again | The history joins only typing; a save in between ends the step |
+| 2026-12-30 | A moved picture is laid out on a copy before the change is made, and its offsets corrected | Beside other pictures the paragraph moves with it. Some places no offset reaches, where the paragraph jumps by a line |

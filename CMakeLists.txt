@@ -370,7 +370,7 @@ if(BUILD_TESTING)
     catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
 
     foreach(name IN ITEMS main_window page_canvas editing input_method clipboard images toolbar
-                          format_dialogs lists find_bar floats tables layout_commands headers notes files text_files recovery crash actions)
+                          format_dialogs lists find_bar floats tables layout_commands headers notes moves files text_files recovery crash actions)
         add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h tests/ui/editing.h tests/ui/controls.h)
         target_include_directories(${name}_test PRIVATE tests)
         # PrintSupport: they set a printer that writes files.
@@ -384,6 +384,8 @@ if(BUILD_TESTING)
     endforeach()
     target_sources(actions_test PRIVATE tests/ui/action_cases.h tests/ui/saved.h)
     target_link_libraries(actions_test PRIVATE de_io_docx Catch2::Catch2)
+    target_sources(moves_test PRIVATE tests/ui/saved.h)
+    target_link_libraries(moves_test PRIVATE de_io_docx Catch2::Catch2)
     target_compile_definitions(files_test PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
     # The app itself, which works in a folder of the test and is killed there.
     add_executable(crash_app tests/ui/crash_app.cpp tests/ui/window_test.h)
@@ -429,7 +431,7 @@ if(BUILD_TESTING)
             PROPERTIES ENVIRONMENT "${ui_test_environment};DE_PARTS=6;DE_PART=${part}")
     endforeach()
     # Windows often scales by 150%, and then widgets can begin between two pixels.
-    foreach(name IN ITEMS page_canvas editing images floats toolbar find_bar tables headers notes)
+    foreach(name IN ITEMS page_canvas editing images floats toolbar find_bar tables headers notes moves)
         add_test(NAME ui_${name}_at_150 COMMAND ${name}_test)
         set_tests_properties(ui_${name}_at_150
             PROPERTIES ENVIRONMENT "${ui_test_environment};QT_SCALE_FACTOR=1.5" RUN_SERIAL ON)
