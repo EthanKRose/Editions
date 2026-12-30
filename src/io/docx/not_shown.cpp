@@ -27,6 +27,19 @@ public:
         }
     }
 
+    // Text around the outline of a picture, and places that depend on a letter or on the side of the sheet.
+    static bool isShownSimpler(const ImageLayout& layout) {
+        if (!layout)
+            return false;
+        const auto isSimpler = [](const FloatPosition& position) {
+            return position.origin == FloatOrigin::Line || position.origin == FloatOrigin::Character ||
+                   position.alignment == FloatAlignment::Inside ||
+                   position.alignment == FloatAlignment::Outside;
+        };
+        return layout->wrap == WrapMode::Tight || layout->wrap == WrapMode::Through ||
+               isSimpler(layout->horizontal) || isSimpler(layout->vertical);
+    }
+
     void add(const SectionProps& section) { count(changes, section.propsChange != nullptr); }
 
 private:
@@ -39,7 +52,7 @@ private:
             count(changes, run.marks && run.marks->formatted);
         for (const InlineObject& object : paragraph.objects)
             if (const auto* image = std::get_if<Ref<Image>>(&object))
-                count(pictures, (*image)->layout.has_value());
+                count(pictures, isShownSimpler((*image)->layout));
         if (paragraph.mark.sectionBreak)
             add(*paragraph.mark.sectionBreak);
     }
