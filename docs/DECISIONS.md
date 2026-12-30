@@ -153,3 +153,7 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-28 | RTF comes before a picture in a paste | Word offers a picture of its text as well |
 | 2026-12-28 | No tables for East Asian code pages in the RTF reader | Large, and nearly all programs write `\u` too. Costs: such characters of old files are lost, which is told |
 | 2026-12-28 | The parts of a deleted chart, SmartArt drawing or embedded object go from the saved `.docx` file | A person's deleted data must not stay in a file they pass on. Custom XML stays, since other content can be bound to it |
+| 2026-12-29 | A footnote is removed with its last reference, not kept unseen | Nothing in the document is out of sight, and files do not grow; undo is a step like any other |
+| 2026-12-29 | Merging refuses cells whose first one is tracked when others are not | Otherwise accepting or rejecting that cell later would take their text along |
+| 2026-12-29 | Columns, merged cells and the layout of pictures are not tracked | `.docx` has no reliable record for them |
+| 2026-12-29 | Deleting the first row of a merged cell moves its content to the next row of the cell | Text that the user has not selected must not go. The same when a tracked deletion is accepted |
