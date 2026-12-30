@@ -461,10 +461,10 @@ private slots:
         QCOMPARE(drawn(window).picture.rect.x, old.x + pt(10));
 
         // The menu of the key opens at the picture, not at its place in the text.
-        press(window, Qt::Key_Down, Qt::ShiftModifier);
-        for (int i = 0; i < 12; ++i)
+        for (int i = 0; i < 4; ++i)
             press(window, Qt::Key_Down, Qt::ShiftModifier);
         const QRectF area = areaOf(window, drawn(window));
+        QVERIFY(area.bottom() < window.canvas().viewport()->height()); // in sight also in a scaled window
         QContextMenuEvent event(QContextMenuEvent::Keyboard, {0, 0}, {0, 0});
         QCoreApplication::sendEvent(window.canvas().viewport(), &event);
         auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
