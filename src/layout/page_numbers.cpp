@@ -114,7 +114,8 @@ std::size_t pageOf(const LayoutState& state, std::size_t leaf, std::uint32_t off
     const std::size_t unit = state.leaves->unitOf(leaf), last = state.pages.size() - 1;
     auto page = static_cast<std::size_t>(std::ranges::lower_bound(reach, unit, {}, &LayoutState::Reach::end) -
                                          reach.begin());
-    if (page >= last || reach[page].end != unit)
+    const std::size_t lastUnit = state.leaves->mergedUnitsOf(leaf).second;
+    if (page >= last || reach[page].end > lastUnit)
         return std::min(page, last);
     // The next page begins in it, or right before it.
     const Leaf& found = state.leaves->all[leaf];
@@ -145,7 +146,7 @@ std::size_t pageOf(const LayoutState& state, std::size_t leaf, std::uint32_t off
             if (item.fragment->lines.front().line->begin <= display)
                 result = page;
         }
-        if (reach[page].end != unit)
+        if (reach[page].end > lastUnit)
             break;
     }
     return result;

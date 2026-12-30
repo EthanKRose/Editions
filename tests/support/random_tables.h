@@ -249,6 +249,76 @@ inline Table longTable(std::mt19937& random, std::uint64_t& id, int depth = 0) {
     return result;
 }
 
+// A table in which most cells are merged with those above, in each column for itself, with rows of any height
+// that may not be split, headers that reach into the rows below, high text and tables of the same kind in
+// cells.
+inline Table mergedTable(std::mt19937& random, std::uint64_t& id, int depth = 0) {
+    const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
+    Table result;
+    result.id = {id++};
+    TableProps props = only(&TableProps::fixedLayout, true);
+    if (pick(2) == 0)
+        props.borderTop = props.borderBottom = props.borderInsideH = props.borderInsideV =
+            Border{BorderStyle::Single, static_cast<std::uint32_t>(4 + pick(60)), 0, {}};
+    result.props = ref(props);
+    const std::size_t rows = 1 + pick(depth > 0 ? 5 : 14), columns = 1 + pick(4), headers = pick(3);
+    const std::size_t startsOneIn = 2 + pick(8);
+    result.grid.assign(columns, pt(25));
+    for (std::size_t i = 0; i < rows; ++i) {
+        Row row;
+        row.id = {id++};
+        RowProps look;
+        if (i < headers)
+            look.repeatAsHeader = true;
+        look.cantSplit = pick(3) == 0;
+        if (pick(4) == 0) {
+            look.height = pt(static_cast<double>(pick(90)));
+            look.heightRule = pick(2) == 0 ? HeightRule::AtLeast : HeightRule::Exactly;
+        }
+        row.props = ref(look);
+        for (std::size_t j = 0; j < columns; ++j) {
+            Cell cell;
+            cell.id = {id++};
+            CellProps cellLook;
+            if (j + 1 < columns && pick(8) == 0)
+                cellLook.gridSpan = 2;
+            cellLook.verticalMerge =
+                i == 0 || pick(startsOneIn) == 0 ? VerticalMerge::Start : VerticalMerge::Continue;
+            cellLook.verticalAlignment = static_cast<VerticalAlignment>(pick(3));
+            if (pick(12) == 0)
+                cellLook.marginTop = pt(static_cast<double>(pick(80)));
+            cell.props = ref(cellLook);
+            j += cellLook.gridSpan.value_or(1) - 1;
+            std::u16string text;
+            for (std::size_t lines = pick(4) == 0 ? pick(25) : pick(3); lines > 0; --lines)
+                text += u"ab\n";
+            Paragraph inside = p(text + u"c");
+            inside.id = {id++};
+            if (depth < 2 && pick(10) == 0)
+                cell.children = BlockList(
+                    std::vector<Block>{block(mergedTable(random, id, depth + 1)), block(std::move(inside))});
+            else
+                cell.children = blocks(std::move(inside));
+            row.cells.push_back(ref(std::move(cell)));
+        }
+        result.rows.push_back(ref(std::move(row)));
+    }
+    return *repairTable(ref(result));
+}
+
+// A few of them, with paragraphs around them.
+inline Document withMergedTables(const Document& document, std::mt19937& random) {
+    std::uint64_t id = 3'000'000;
+    std::vector<Block> added;
+    for (std::size_t count = 1 + random() % 3; count > 0; --count) {
+        added.push_back(block(mergedTable(random, id)));
+        Paragraph behind = p(u"p");
+        behind.id = {id++};
+        added.push_back(block(std::move(behind)));
+    }
+    return withBody(document, body(document).insert(0, added));
+}
+
 // Changes the looks of all tables this often. `isLong`: also puts a long one at the start.
 inline Document withTableLooks(Document document, std::mt19937& random, std::size_t changes,
                                bool isLong = false) {

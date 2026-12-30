@@ -1,5 +1,7 @@
 #include "layout/leaves.h"
 
+#include "core/commands/table_grid.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <variant>
@@ -79,6 +81,26 @@ const LeafRow* Leaves::rowOf(std::size_t leaf) const {
 std::size_t Leaves::unitOf(std::size_t leaf) const {
     const LeafRow* row = rowOf(leaf);
     return row ? row->first : leaf;
+}
+
+std::pair<std::size_t, std::size_t> Leaves::mergedUnitsOf(std::size_t leaf) const {
+    const LeafRow* row = rowOf(leaf);
+    if (!row)
+        return {leaf, leaf};
+    const LeafTable& table = tables[row->table];
+    const std::vector<Ref<Row>>& nodes = (*table.table)->rows;
+    const auto goesOn = [&nodes](std::size_t index) { // from the row before
+        return index > 0 && index < nodes.size() &&
+               std::ranges::any_of(
+                   nodes[index]->cells, [](const Ref<Cell>& cell) { return continues(*cell); });
+    };
+    const LeafRow* const first = &rows[table.firstRow];
+    auto from = static_cast<std::size_t>(row - first), to = from;
+    while (goesOn(from))
+        --from;
+    while (goesOn(to + 1))
+        ++to;
+    return {first[from].first, first[to].first};
 }
 
 std::size_t leavesIn(const Row& row) {

@@ -138,11 +138,11 @@ TableFlow::CellFlow TableFlow::flowCell(const BlockList& blocks, std::size_t lea
             std::optional<PlacedRows> rows =
                 place(nested, unit.row, unit.leaf, notesBefore, inside.cells.empty() ? nullptr : &inside,
                       room - top, isForced, isBelowRow);
-            inside = {};
             if (!rows) {
-                stop(i, 0, {});
+                stop(i, 0, std::move(inside.cells)); // still where it was, if it has begun
                 break;
             }
+            inside = {};
             append(result.content, rows->content, {0, top});
             result.lines += std::max(rows->lines, rows->rows > 0 ? 1U : 0U);
             stack.push_back({nullptr, 0, 0, top, false});
@@ -231,12 +231,13 @@ PlacedRows TableFlow::story(const BlockList& blocks, Emu width) {
 
 // ---- Rows ----
 
-RowLayout TableFlow::frameOf(const TableAt& table, std::uint32_t row) {
+RowLayout TableFlow::frameOf(const TableAt& table, std::uint32_t row, bool isCut) {
     Ref<RowLook> held[2], lower[2];
     const RowPair up = pairOf(*table.table, row, held), down = pairOf(*table.table, row + 1, lower);
     const Row& node = *up.below;
     const RowLook& look = *up.belowLook;
     RowPair touching = up; // the row that is right above it on the page
+    touching.isApart = isCut;
     Ref<RowLook> header;
     if (table.header && table.header->below == row) {
         header = lookOf(*table.table, table.header->last);
@@ -245,7 +246,7 @@ RowLayout TableFlow::frameOf(const TableAt& table, std::uint32_t row) {
     const std::vector<Emu>& columns = *table.columns;
 
     RowLayout result;
-    const bool isKnown = !header && held[0] && last_.above == held[0] && last_.below == held[1] &&
+    const bool isKnown = !header && !isCut && held[0] && last_.above == held[0] && last_.below == held[1] &&
                          last_.columns == table.columns;
     result.top = isKnown ? std::move(last_.lines) : linesAcross(table.props, touching, columns);
     result.bottom = linesAcross(table.props, down, columns);
@@ -304,13 +305,31 @@ Emu TableFlow::overflowOf(const Content& content, Emu height) {
     return result;
 }
 
+void TableFlow::flowInto(RowCell& cell, const BlockList& blocks, std::size_t leaf, std::uint32_t notesBefore,
+                         const BreakState& from, Emu room, bool mustPlace) {
+    const Emu inside = room - cell.marginTop - cell.marginBottom;
+    CellFlow flow = flowCell(blocks, leaf, notesBefore, cell.contentWidth, from, inside, mustPlace);
+    if (mustPlace) { // margins higher than the page give way to the first line, the lower one first
+        const Emu missing = overflowOf(flow.content, inside);
+        const Emu lower = std::min(missing, cell.marginBottom);
+        cell.marginBottom -= lower;
+        cell.marginTop -= std::min(missing - lower, cell.marginTop);
+    }
+    cell.contentHeight = flow.height;
+    cell.leastWidth = flow.leastWidth;
+    cell.mostWidth = flow.mostWidth;
+    cell.lines = flow.lines;
+    cell.isDone = flow.isDone;
+    cell.next = std::move(flow.next);
+    cell.content = std::make_shared<const Content>(std::move(flow.content));
+}
+
 void TableFlow::fill(RowLayout& layout, const Row& row, std::size_t leaf, std::uint32_t notesBefore,
                      const BreakState* from, Emu room, bool mustPlace, const RowLayout* known) {
     layout.height = layout.roomAbove;
     for (std::size_t i = 0; i < row.cells.size(); ++i) {
         RowCell& cell = layout.cells[i];
         const std::size_t end = leaf + leavesIn(row.cells[i]->children);
-        Emu around = layout.roomAbove + cell.marginTop + cell.marginBottom;
         if (cell.isMergedUp) { // as high as an empty line, since the row may have nothing else
             cell.content = emptyOf<Content>();
             if (end > leaf)
@@ -323,35 +342,23 @@ void TableFlow::fill(RowLayout& layout, const Row& row, std::size_t leaf, std::u
                    cell.contentWidth <= known->cells[i].mostWidth) {
             const RowCell& old = known->cells[i];
             Content content = *old.content;
-            for (PlacedFragment& item : content.items) {
+            for (PlacedFragment& item : content.items)
                 item.width = cell.contentWidth;
-                layout.lines += static_cast<std::uint32_t>(item.fragment->lines.size());
-            }
+            cell.lines = old.lines;
+            layout.lines += cell.lines;
             cell.content = std::make_shared<const Content>(std::move(content));
             cell.contentHeight = old.contentHeight;
             cell.next = old.next;
             cell.leastWidth = old.leastWidth;
             cell.mostWidth = old.mostWidth;
         } else {
-            CellFlow flow = flowCell(row.cells[i]->children, leaf, notesBefore, cell.contentWidth,
-                                     from ? from->cells[i] : BreakState(), room - around, mustPlace);
-            layout.lines += flow.lines;
-            layout.isDone = layout.isDone && flow.isDone;
-            cell.contentHeight = flow.height;
-            cell.leastWidth = flow.leastWidth;
-            cell.mostWidth = flow.mostWidth;
-            cell.next = std::move(flow.next);
-            if (mustPlace) { // margins higher than the page give way to the first line, the lower one first
-                const Emu missing = overflowOf(flow.content, room - around);
-                const Emu lower = std::min(missing, cell.marginBottom);
-                const Emu upper = std::min(missing - lower, cell.marginTop);
-                cell.marginBottom -= lower;
-                cell.marginTop -= upper;
-                around -= lower + upper;
-            }
-            cell.content = std::make_shared<const Content>(std::move(flow.content));
+            flowInto(cell, row.cells[i]->children, leaf, notesBefore, from ? from->cells[i] : BreakState(),
+                     room - layout.roomAbove, mustPlace);
+            layout.lines += cell.lines;
+            layout.isDone = layout.isDone && cell.isDone;
         }
-        layout.height = std::max(layout.height, around + cell.contentHeight);
+        layout.height = std::max(layout.height,
+                                 layout.roomAbove + cell.marginTop + cell.marginBottom + cell.contentHeight);
         notesBefore += notesIn(leaf, end);
         leaf = end;
     }

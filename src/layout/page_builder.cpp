@@ -220,14 +220,6 @@ private:
         const std::size_t count = table.table->rows.size();
         if (row == 0 && !at_.inside)
             notesBeforeTable_ = notes;
-        // The next row has a say in the border between them, so also in whether this one fits; and all of
-        // them if they are merged.
-        std::size_t last = row + 1;
-        while (!tables_.isMergedUp(*table.table, row) &&
-               tables_.isMergedUp(*table.table, static_cast<std::uint32_t>(last)))
-            ++last;
-        see(rows[index - row + std::min(last, count - 1)].first);
-
         const bool isBelowRow = !isEmpty && row > 0;
         if (isEmpty)
             y_ = header_ ? header_->height : 0;
@@ -236,11 +228,17 @@ private:
         if (!isEmpty && mayBreakBefore(at_))
             lastBreak_ = at_;
         const auto place = [&](bool mustPlace) {
-            return tables_.place(table, row, at_.leaf, notes, at_.inside.get(), page_.body.rect.height - y_,
-                                 mustPlace, isBelowRow);
+            std::optional<PlacedRows> result =
+                tables_.place(table, row, at_.leaf, notes, at_.inside.get(), page_.body.rect.height - y_,
+                              mustPlace, isBelowRow);
+            // The row behind has a say in the border between them, so also in whether the last one fits.
+            const std::size_t last = row + (result ? result->rows + (result->next ? 1 : 0) : 1);
+            see(rows[index - row + std::min(last, count - 1)].first);
+            return result;
         };
         std::optional<PlacedRows> placed = place(isEmpty && !header_);
-        if (isEmpty && header_ && (!placed || placed->next)) { // the row needs the room of the header
+        if (isEmpty && header_ &&
+            (!placed || (placed->next && placed->rows == 0))) { // the row needs the room of the header
             header_.reset();
             table.header.reset();
             y_ = 0;
@@ -255,8 +253,12 @@ private:
         below_ = placed->below;
         const std::optional<BreakState> rest = std::exchange(placed->next, {});
         pieces_.push_back({at_, y, lines, std::move(placed)});
+        for (std::size_t i = index + 1; i < behind + (rest ? 1 : 0); ++i)
+            countedOf(rows[i].first);
         if (rest)
-            endPage({at_.leaf, at_.line + lines, std::make_shared<const BreakState>(*rest)}, false);
+            endPage({rows[behind].first, behind == index ? at_.line + lines : 0,
+                     std::make_shared<const BreakState>(*rest)},
+                    false);
         else
             at_ = {shownFrom(rows[behind - 1].end)};
     }
@@ -274,18 +276,20 @@ private:
         if (count == 0 || count >= row + 1)
             return {};
         PlacedRows result;
+        TableAt header = tableAt(first->table);
+        header.end = count;
         std::uint32_t notes = notesBeforeTable_;
         while (result.rows < count) {
-            const LeafRow& header = state_.leaves->rows[firstRow + result.rows];
-            const std::optional<PlacedRows> placed = tables_.place(
-                tableAt(first->table), static_cast<std::uint32_t>(result.rows), header.first, notes, nullptr,
-                page_.body.rect.height / 2 - result.height, false, result.rows > 0);
-            if (!placed || placed->next || result.rows + placed->rows > count)
+            const std::size_t leaf = state_.leaves->rows[firstRow + result.rows].first;
+            const std::optional<PlacedRows> placed =
+                tables_.place(header, static_cast<std::uint32_t>(result.rows), leaf, notes, nullptr,
+                              page_.body.rect.height / 2 - result.height, false, result.rows > 0);
+            if (!placed || placed->next)
                 return {};
             append(result.content, placed->content, {0, result.height});
             result.height += placed->height;
             result.rows += placed->rows;
-            notes += tables_.notesIn(header.first, state_.leaves->rows[firstRow + result.rows - 1].end);
+            notes += tables_.notesIn(leaf, state_.leaves->rows[firstRow + result.rows - 1].end);
         }
         std::erase_if(result.content.lines, [&result](const TableLine& line) { // the row below has them
             return line.isAcross && line.rect.y == result.height;
@@ -374,7 +378,9 @@ private:
     // Goes on here with the pages of the base, if one of them starts here and nothing changed behind it, or
     // else with a new page.
     void begin(const Spot& next, const Checkpoint& start) {
-        if (next.leaf >= back_ && next.leaf < leaves().size()) {
+        // Of cells that go on here, all of the text must be the same, from the first row on.
+        if (next.leaf >= back_ && next.leaf < leaves().size() &&
+            (!next.inside || state_.leaves->mergedUnitsOf(next.leaf).first >= back_)) {
             const std::size_t leaf = next.leaf - back_ + backInBase_;
             const auto startOf = [this](std::size_t page) {
                 return page > 0 ? base_.reach[page - 1].end : 0;

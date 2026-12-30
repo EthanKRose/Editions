@@ -528,6 +528,24 @@ TEST_CASE("merged rows at the end of a table move up together when the last one 
     CHECK(editing.state.pages.size() == 1);
 }
 
+TEST_CASE("a page with the rest of a merged cell is laid out again when its text changes, which is in an "
+          "earlier row") {
+    const auto merged = [](VerticalMerge merge, Cell cell) {
+        return with(only(&CellProps::verticalMerge, merge), std::move(cell));
+    };
+    const Cell rest = merged(VerticalMerge::Continue, cell(p()));
+    const Document document = pages(fixedTable(
+        {40, 40}, row(merged(VerticalMerge::Start, cell(p(u"a\na\na\na\na\na\na"))), cell(rows(3))),
+        row(rest, cell(rows(2))), row(rest, cell(rows(2)))));
+    Editing editing(document);
+    REQUIRE(editing.state.pages.size() == 2);
+    REQUIRE(editing.state.pages[1]->start.inside);
+    const auto& first =
+        std::get<Ref<Paragraph>>(get<Table>(body(document), 0).rows[0]->cells[0]->children.at(0));
+    editing.to(withText(document, first->id.value, u"a\na\na\na\na\na\naa"));
+    CHECK(editing.state.pages[1]->items.at(0).fragment->lines.back().line->end == 14);
+}
+
 TEST_CASE("the place of a paragraph in a table counts") {
     Table two = table(row(cell(rows(12))), row(cell(rows(1)))); // the first page sees only the first row
     TableProps props = only(&TableProps::style, "T");

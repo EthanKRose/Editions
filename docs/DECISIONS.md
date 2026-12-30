@@ -157,3 +157,5 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-29 | Merging refuses cells whose first one is tracked when others are not | Otherwise accepting or rejecting that cell later would take their text along |
 | 2026-12-29 | Columns, merged cells and the layout of pictures are not tracked | `.docx` has no reliable record for them |
 | 2026-12-29 | Deleting the first row of a merged cell moves its content to the next row of the cell | Text that the user has not selected must not go. The same when a tracked deletion is accepted |
+| 2026-12-29 | A merged cell that goes over a page break is not moved whole to the next page, even if it would fit there; only its rows move | As with long rows, no large gap at the end of a page. `cantSplit` still holds for each row |
+| 2026-12-29 | A header row that is merged with the rows below it repeats alone, with all of its text | Else a header would stop repeating because of one merged cell |

@@ -4,6 +4,7 @@
 #include "core/style/resolver.h"
 
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace de {
@@ -46,6 +47,10 @@ struct Leaves {
     const LeafRow* rowOf(std::size_t leaf) const; // null for one that is in no table
     // The first leaf of its row, or itself.
     std::size_t unitOf(std::size_t leaf) const;
+    // The first leaves of the first and the last row that are merged with its row, with those between: pages
+    // on which something of the leaf can be do not end before the first, and only the last one ends behind
+    // the second. Both are unitOf() for all others.
+    std::pair<std::size_t, std::size_t> mergedUnitsOf(std::size_t leaf) const;
 };
 
 // How many leaves there are in these blocks.

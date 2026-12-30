@@ -121,13 +121,13 @@ TEST_CASE("clicks where a cell shows nothing, and in tables in cells") {
     CHECK(nested.click(22, 15) == "j0");
     CHECK(nested.click(2, 25) == "b0");
     CHECK(nested.click(42, 25) == "c0");
-    // Merged cells over the end of a page: the later ones have no text.
+    // A merged cell over the end of a page: it goes on there without text.
     const Named cut(
         fixedTable({40, 40}, row(with(merged(VerticalMerge::Start), text(u"a")), text(u"b\nb\nb")),
                    row(with(merged(VerticalMerge::Continue), text(u"hidden")), text(u"c\nc\nc\nc"))),
         p(u"z"));
     REQUIRE(cut.state.pages.size() == 2);
-    CHECK(cut.click(2, 35) == "c0"); // the closest that has a place
+    CHECK(cut.click(2, 35) == "a0");
     CHECK(cut.click(2, 5, 1) == "c4");
 }
 
@@ -246,24 +246,54 @@ TEST_CASE("cells selected over pages, without repeated headers") {
 TEST_CASE("a merged cell is selected as a whole, also where the page ends in it") {
     const auto start = [](Cell cell) { return with(merged(VerticalMerge::Start), std::move(cell)); };
     const auto rest = [] { return with(merged(VerticalMerge::Continue), cell(p())); };
-    // The rows are not on one page, so each has a box of its own for the merged cell.
+    // The merged cell has a box on each page.
     const Named state(fixedTable({40, 30}, row(start(text(u"a")), text(u"b\nb\nb")),
                                  row(rest(), text(u"c\nc")), row(rest(), text(u"d"))),
                       p(u"z"));
     REQUIRE(state.state.pages.size() == 2);
     // The two cells beside it reach into it, so it is selected, and all of it shows that.
     CHECK(state.selected(state.at(u'c'), state.at(u'd')) == Rects{"0: 40,30 30x20", "1: 40,0 30x10"});
-    CHECK(state.selected(state.at(u'a'), state.at(u'd')) == Rects{"0: 0,0 40x30", "0: 40,0 30x30",
-                                                                  "0: 0,30 40x20", "0: 40,30 30x20",
-                                                                  "1: 0,0 40x10", "1: 40,0 30x10"});
+    CHECK(state.selected(state.at(u'a'), state.at(u'd')) ==
+          Rects{"0: 0,0 40x50", "0: 40,0 30x30", "0: 40,30 30x20", "1: 0,0 40x10", "1: 40,0 30x10"});
     // A wide cell in between reaches into the first column.
     const Named wide(fixedTable({40, 30}, row(start(text(u"a")), text(u"b\nb\nb")),
                                 row(rest(), text(u"c\nc")), row(rest(), text(u"d")),
                                 row(text(u"e"), text(u"f"))),
                      p(u"z"));
-    CHECK(wide.selected(wide.at(u'c'), wide.at(u'e')) ==
-          Rects{"0: 0,0 40x30", "0: 0,30 40x20", "0: 40,30 30x20", "1: 0,0 40x10", "1: 40,0 30x10",
-                "1: 0,10 40x10", "1: 40,10 30x10"});
+    CHECK(wide.selected(wide.at(u'c'), wide.at(u'e')) == Rects{"0: 0,0 40x50", "0: 40,30 30x20",
+                                                               "1: 0,0 40x10", "1: 40,0 30x10",
+                                                               "1: 0,10 40x10", "1: 40,10 30x10"});
+}
+
+TEST_CASE("keys, carets and selections in a merged cell whose text goes over pages") {
+    const auto start = [](Cell cell) { return with(merged(VerticalMerge::Start), std::move(cell)); };
+    const auto rest = [] { return with(merged(VerticalMerge::Continue), cell(p())); };
+    // Page 1: a a a a | b b, c c; page 2: a a | c, d.
+    const Named state(p(u"x"),
+                      fixedTable({40, 40}, row(start(text(u"a\na\na\na\na\na")), text(u"b\nb")),
+                                 row(rest(), text(u"c\nc\nc")), row(rest(), text(u"d"))),
+                      p(u"z"));
+    REQUIRE(state.state.pages.size() == 2);
+    const Geometry geometry(state.state);
+    CHECK(found(geometry.caretRect({state.at(u'a', 6)})).page == 0);
+    CHECK(found(geometry.caretRect({state.at(u'a', 8)})).page == 1);
+    CHECK(found(geometry.caretRect({state.at(u'c', 4)})).page == 1);
+    CHECK(state.click(2, 5, 1) == "a8");
+    CHECK(state.click(42, 5, 1) == "c4");
+    CHECK(state.keys(state.at(u'a'), Move::Down, 0) == "a2 a4 a6 a8 a10 z0");
+    CHECK(state.keys(state.at(u'z'), Move::Up, 0) == "a10 a8 a6 a4 a2 a0 x0");
+    CHECK(state.keys(state.at(u'b'), Move::Down, 41) == "b2 c0 c2 c4 d0 z1");
+    CHECK(state.keys(state.at(u'a', 9), Move::Right).starts_with("a10 a11 b0 b1 "));
+    CHECK(state.keys(state.at(u'b', 1), Move::Left).starts_with("b0 a11 a10 a9 a8 a7 "));
+    // Text within the cell, on both pages, and from before the table to behind it.
+    const auto pagesOf = [&](Selection selection) {
+        std::string pages;
+        for (const PageRect& rect : geometry.selectionRects(selection))
+            pages += std::to_string(rect.page);
+        return pages;
+    };
+    CHECK(pagesOf({state.at(u'a', 6), state.at(u'a', 9)}) == "01");
+    CHECK(pagesOf({state.at(u'x'), state.at(u'b', 1)}) == "00000011");
 }
 
 TEST_CASE("the next and the previous cell") {

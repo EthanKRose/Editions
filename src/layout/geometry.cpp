@@ -45,9 +45,9 @@ std::optional<Geometry::LineAt> Geometry::textNeighbour(LineAt at, bool isNext) 
     if (!leaf)
         return std::nullopt;
     // The rest of the paragraph can be on another page, with cells beside it in between.
-    const std::size_t unit = state_.leaves->unitOf(*leaf);
-    while (isNext ? state_.reach[at.page].end == unit && at.page + 1 < pages.size()
-                  : at.page > 0 && state_.reach[at.page - 1].end == unit) {
+    const std::size_t unit = state_.leaves->unitOf(*leaf), last = state_.leaves->mergedUnitsOf(*leaf).second;
+    while (isNext ? state_.reach[at.page].end <= last && at.page + 1 < pages.size()
+                  : at.page > 0 && state_.reach[at.page - 1].end >= unit) {
         at.page = isNext ? at.page + 1 : at.page - 1;
         const PageLayout& page = *pages[at.page];
         if (const auto part = partOf(page, fragment.block); part != page.items.end())
@@ -119,6 +119,7 @@ std::optional<Geometry::LineAt> Geometry::lineOf(std::size_t leaf, const Caret& 
     std::uint32_t offset = 0;
     const InlineContent* content = nullptr;
     const Line* line = nullptr;
+    const std::size_t last = std::max(leaf, state_.leaves->mergedUnitsOf(leaf).second);
     for (std::size_t page = firstPageOf(leaf); page < state_.pages.size(); ++page) {
         const std::vector<PlacedFragment>& items = state_.pages[page]->items;
         const auto item = partOf(*state_.pages[page], caret.position.block);
@@ -136,7 +137,7 @@ std::optional<Geometry::LineAt> Geometry::lineOf(std::size_t leaf, const Caret& 
                 result = LineAt{page, static_cast<std::size_t>(item - items.begin()), i};
             }
         }
-        if (state_.reach[page].end > leaf)
+        if (state_.reach[page].end > last)
             return result;
     }
     // The paragraph may go on where there are no pages yet.
@@ -211,10 +212,12 @@ std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::
         from = {state_.leaves->all[*first].id(), 0};
     }
     std::vector<PageRect> result;
+    const std::size_t lastUnit = std::max(*last, state_.leaves->mergedUnitsOf(*last).second);
     for (std::size_t page = std::max(firstPageOf(*first), firstPage);
          page < std::min(state_.pages.size(), lastPage); ++page) {
         const std::vector<PlacedFragment>& items = state_.pages[page]->items;
-        std::size_t leaf = page > 0 ? state_.reach[page - 1].end : 0; // those on a page are in their order
+        // Those on a page are in their order, from the first cell on that goes on there.
+        std::size_t leaf = page > 0 ? state_.leaves->mergedUnitsOf(state_.reach[page - 1].end).first : 0;
         for (std::size_t i = 0; i < items.size(); ++i) {
             const Fragment& fragment = *items[i].fragment;
             if (items[i].region != RegionKind::Body) // these are behind the body
@@ -244,7 +247,7 @@ std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::
                 if (fragment.lines[line].line->end >= begin && fragment.lines[line].line->begin <= end)
                     LineView(state_, {page, i, line}).select(begin, end, leaf < *last, result);
         }
-        if (state_.reach[page].end > *last)
+        if (state_.reach[page].end > lastUnit)
             break;
     }
     return result;

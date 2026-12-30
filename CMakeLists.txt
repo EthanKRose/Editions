@@ -148,6 +148,7 @@ if(BUILD_TESTING)
         tests/unit/layout/page_numbers_test.cpp
         tests/unit/layout/page_random_test.cpp
         tests/unit/layout/shaped_store_test.cpp
+        tests/unit/layout/table_merged_test.cpp
         tests/unit/layout/table_test.cpp
         tests/unit/layout/table_widths_test.cpp)
     target_include_directories(de_layout_tests PRIVATE tests)

@@ -126,7 +126,7 @@ std::vector<PageRect> Geometry::cellRects(const SelectedCells& selected, std::si
     for (const Ref<Cell>& cell : selected.cells)
         cells.insert(cell.get());
     const std::vector<Ref<Row>>& rows = selected.area.table->rows;
-    // Over several pages, each row has a box of its own for a merged cell. By the first column, the merge
+    // A merged cell has a box on each of its pages. By the first column, the merge
     // that was looked up last, since the way up to its start can be long.
     struct Merge {
         std::size_t start = 0, end = 0;
