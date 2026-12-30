@@ -1,0 +1,50 @@
+[
+{"page": 1, "width": 300, "height": 130, "body": [10, 10, 280, 110], "columns": [[10, 10, 130, 80.33346], [160, 10, 130, 90.33346]], "blocks": [
+  {"block": "1", "x": 10, "lines": [
+    {"range": "0-17", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 40, "width": 0, "anchor": "0-1"},
+      {"x": 40, "width": 80, "text": "aaa bbb ccc ddd "}]},
+    {"range": "17-34", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 40, "width": 15, "text": "eee"},
+      {"x": 55, "width": 5, "object": "20-21", "height": 0},
+      {"x": 60, "width": 65, "text": " fff ggg hhh "}]},
+    {"range": "34-45", "y": 30, "height": 10, "baseline": 8, "parts": [
+      {"x": 40, "width": 55, "text": "iii jjj kkk"}]}]},
+  {"block": "2", "x": 10, "lines": [
+    {"range": "0-3", "y": 40, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b1"}]},
+    {"range": "3-6", "y": 50, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b2"}]},
+    {"range": "6-9", "y": 60, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b3"}]},
+    {"range": "9-12", "y": 70, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b4"}]},
+    {"range": "12-15", "y": 80, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b5"}]}]},
+  {"block": "2", "x": 160, "lines": [
+    {"range": "15-18", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b6"}]},
+    {"range": "18-21", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b7"}]},
+    {"range": "21-24", "y": 30, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b8"}]},
+    {"range": "24-26", "y": 40, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b9"}]}]},
+  {"block": "3", "x": 160, "lines": [
+    {"range": "0-5", "y": 50, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 20, "text": "last"},
+      {"x": 20, "width": 5, "object": "4-5", "height": 0}]}]},
+  {"block": "4", "x": 10, "region": "note", "lines": [
+    {"range": "0-26", "y": 99.33346, "height": 10.66654, "baseline": 8.66654, "parts": [
+      {"x": 0, "width": 3.33331, "label": true},
+      {"x": 3.33331, "width": 130, "text": "a note that goes over two "}]},
+    {"range": "26-31", "y": 110, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 25, "text": "lines"}]}]},
+  {"block": "5", "x": 160, "region": "note", "lines": [
+    {"range": "0-5", "y": 109.33346, "height": 10.66654, "baseline": 8.66654, "parts": [
+      {"x": 0, "width": 3.33331, "label": true},
+      {"x": 3.33331, "width": 25, "text": "short"}]}]}],
+  "floats": [
+    {"block": "1", "anchor": 0, "rect": [10, 10, 40, 25]}],
+  "lines": [[10, 94.58346, 130, 0.5], [160, 104.58346, 130, 0.5]]}
+]
