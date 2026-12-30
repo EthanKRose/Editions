@@ -600,6 +600,7 @@ What else holds:
 - While notes are left, a line that has notes of its own waits for the next region if these cannot all begin beside them. A region can so have only notes, and does if the text has ended. So the notes that are left are always those of one line or one row part, and the checkpoint keeps them (7.9).
 - A note of fewer than 3 lines is not split, unless it does not fit on a page of its own.
 - A part of a row is as high as fits together with its notes: found by halving, at most 8 trials. The notes stand below the row in the order of its cells. A repeated header row has its notes once.
+- A note of a merged cell is on the page of its reference, which can be beside later rows of the group and before or behind the notes of these. So numbers, which follow the document, need not be in order over the pages of one group. While rows of a group go on, what is beside a waiting line goes on too.
 - Where the text ends, at a page break or at the end of a section, the notes that are left still go on in the next columns of the page.
 - A section begins below another one only if no note is left. A balanced section fits only if none of its notes is left.
 - Above the notes is a line, 2 inches long, or as wide as the column over notes that go on from another place, in the middle of 9 points. A separator of the file that is more than a line is kept and told, and not shown.
