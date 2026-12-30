@@ -656,7 +656,8 @@ private slots:
              {std::pair{"Square", WrapMode::Square}, std::pair{"Top and Bottom", WrapMode::TopAndBottom},
               std::pair{"Behind Text", WrapMode::Behind}, std::pair{"In Front of Text", WrapMode::InFront}}) {
             choiceOf(window, "wrapText", name)->trigger();
-            QVERIFY2(layoutOfFirst(window) && layoutOfFirst(window)->wrap == mode, name);
+            const ImageLayout wrapped = layoutOfFirst(window);
+            QVERIFY2(wrapped && wrapped->wrap == mode, name);
             QVERIFY2(choiceOf(window, "wrapText", name)->isChecked(), name);
             press(window, "undo");
             QVERIFY2(documentOf(window) == before, name);
@@ -708,9 +709,12 @@ private slots:
             dialog.accept();
         }));
         const ImageLayout made = layoutOfFirst(window);
-        QVERIFY(made && made->wrap == WrapMode::Square);
-        QVERIFY(made->horizontal.offset > 0 && made->vertical.offset < 0);
-        QVERIFY(made->horizontal.origin == FloatOrigin::Column && !made->horizontal.alignment);
+        QVERIFY(made.has_value());
+        if (made) { // said so, which the linter does not take from a test's macro
+            QVERIFY(made->wrap == WrapMode::Square);
+            QVERIFY(made->horizontal.offset > 0 && made->vertical.offset < 0);
+            QVERIFY(made->horizontal.origin == FloatOrigin::Column && !made->horizontal.alignment);
+        }
         const Document wrapped = documentOf(window);
         QVERIFY(inDialog<ImageDialog>(window, "image", [](ImageDialog& dialog) { dialog.accept(); }));
         QVERIFY(documentOf(window) == wrapped); // nothing touched
