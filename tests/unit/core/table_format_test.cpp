@@ -12,6 +12,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Formatting of tables, rows and cells, as text (support/table_notation.h).
@@ -205,6 +206,32 @@ TEST_CASE("setting column widths takes the widths of cells and of the table alon
     }
 }
 
+TEST_CASE("no width gets larger than a file can hold when columns get wider") {
+    // As in files whose grid says next to nothing, while the table is as wide as the page.
+    for (const TableWidth& before :
+         {TableWidth{WidthKind::Percent, 5000}, TableWidth{WidthKind::Length, fromPoints(2)},
+          TableWidth{WidthKind::Length, fromPoints(3)}}) {
+        const std::int64_t most = before.kind == WidthKind::Percent ? 30'000 : fromPoints(1584);
+        Session s(tables::withTable(tables::parse(u"@a b"), [&before](Table& table) {
+            table.grid = {fromPoints(1), fromPoints(1)};
+            table.props = ref(only(&TableProps::width, before));
+            tables::changeRow(table, 0, [&before](Row& row) {
+                for (Ref<Cell>& each : row.cells) {
+                    Cell cell = *each;
+                    cell.props = ref(only(&CellProps::width, before));
+                    each = ref(std::move(cell));
+                }
+            });
+        }));
+        REQUIRE(
+            s.editor.run(setColumnWidths(s.editor.context(), {fromPoints(1500), fromPoints(1500)}).value())
+                .ok());
+        CHECK(s.table().props->width == TableWidth{before.kind, most});
+        for (const Ref<Cell>& cell : s.table().rows[0]->cells)
+            CHECK(cell->props->width.value_or(TableWidth()).value <= most);
+    }
+}
+
 TEST_CASE("setting column widths refuses what does not fit the table") {
     Session s(u"a @b");
     const auto isRefused = [&s](const std::vector<Emu>& widths) {
@@ -215,6 +242,7 @@ TEST_CASE("setting column widths refuses what does not fit the table") {
     CHECK(isRefused({1, 1, 1}));
     CHECK(isRefused({1, 0}));
     CHECK(isRefused({-1, 1}));
+    CHECK(isRefused({fromPoints(1584) + 1, 1})); // no page is wider, and no file may say so
     CHECK(isRefused({std::numeric_limits<Emu>::max(), std::numeric_limits<Emu>::max()}));
     CHECK_FALSE(isRefused({1, 1}));
     Session outside(u"a b");
