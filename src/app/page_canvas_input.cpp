@@ -405,14 +405,6 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
             pastePlain(QClipboard::Selection);
         return;
     }
-    // The context menu that follows is about what is under the pointer.
-    if (event->button() == Qt::RightButton) {
-        if (!isOnSelection(event->position()) && !selectPictureAt(event->position())) {
-            press(event->position(), Unit::Character);
-            endDrag();
-        }
-        return;
-    }
     if (event->button() != Qt::LeftButton) {
         event->ignore();
         return;
@@ -451,10 +443,13 @@ bool PageCanvas::isOnSelection(QPointF at) const {
 }
 
 void PageCanvas::contextMenuEvent(QContextMenuEvent* event) {
-    const QPoint at =
-        event->reason() == QContextMenuEvent::Keyboard
-            ? viewport()->mapToGlobal(inputMethodQuery(Qt::ImCursorRectangle).toRect().bottomLeft())
-            : event->globalPos();
+    QPoint at = event->globalPos();
+    if (event->reason() == QContextMenuEvent::Keyboard) {
+        at = viewport()->mapToGlobal(inputMethodQuery(Qt::ImCursorRectangle).toRect().bottomLeft());
+    } else if (!isOnSelection(event->pos()) && !selectPictureAt(event->pos())) {
+        press(event->pos(), Unit::Character); // the menu is about what is under the pointer
+        endDrag();
+    }
     Q_EMIT contextMenuWanted(at);
     event->accept();
 }

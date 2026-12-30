@@ -298,14 +298,14 @@ private slots:
         }));
     }
 
-    void aRightClickGoesThereButKeepsWhatItHits() {
+    void theContextMenuOfAClickGoesThereButKeepsWhatItHits() {
         MainWindow window(withTable(), fakeTools());
         QVERIFY(isReady(window));
         caretIn(window, 2);
         const QPoint second = caretPlace(window);
         caretIn(window, 1);
-        const auto right = [&window](QPoint at) {
-            QTest::mouseClick(window.canvas().viewport(), Qt::RightButton, {}, at);
+        const auto right = [&window](QPoint at) { // what a right click asks for
+            QVERIFY(inContextMenu(window, QContextMenuEvent::Mouse, at, [](QMenu& /*menu*/) {}));
         };
         right(second);
         QCOMPARE(head(window).block, paragraph(window, 2)->id);
