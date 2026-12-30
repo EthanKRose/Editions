@@ -160,7 +160,9 @@ Result<Transaction> setColumns(const EditContext& context, const SectionColumns&
         }
         result.steps.push_back(stepFor(context.document, sections[i], std::move(now)));
     }
-    return result.steps.empty() ? Transaction{} : result;
+    if (result.steps.empty())
+        return Transaction{};
+    return result;
 }
 
 } // namespace de
