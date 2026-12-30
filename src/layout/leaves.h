@@ -4,17 +4,27 @@
 #include "core/style/resolver.h"
 
 #include <cstddef>
+#include <functional>
+#include <string>
 #include <vector>
 
 namespace de {
+
+// The number that stands in front of the text of a footnote.
+struct NoteMark {
+    std::u16string text;
+    Ref<RunProps> look; // that the note asks for; never null
+};
 
 // A block that holds no others: a paragraph or an opaque block. The document keeps it alive.
 struct Leaf {
     const Ref<Paragraph>* paragraph = nullptr; // null: an opaque block
     const OpaqueBlock* opaque = nullptr;
     TablePlace place = {};
-    std::size_t section = 0; // an index in Leaves::sections
-    bool hasFields = false, hasNotes = false;
+    std::size_t section = 0;                  // an index in Leaves::sections
+    bool hasFields = false, hasNotes = false; // references to notes, also in the saved result of a field
+    NumberFormat noteFormat = NumberFormat::Decimal; // of these
+    const NoteMark* mark = nullptr;                  // of the note that begins with this paragraph, or null
 
     BlockId id() const { return paragraph ? (*paragraph)->id : opaque->id; }
 };
@@ -41,12 +51,19 @@ struct Leaves {
     Leaves() = default;
     explicit Leaves(const Document& document);
     Leaves(const Story& story,
-           const Ref<SectionProps>& section); // of a header or footer, with this one section
+           const Ref<SectionProps>& section); // of a header, footer or note, with this one section
 
     const LeafRow* rowOf(std::size_t leaf) const; // null for one that is in no table
     // The first leaf of its row, or itself.
     std::size_t unitOf(std::size_t leaf) const;
 };
+
+// How the notes of a section are numbered: every value is set. What it does not say itself is as in the
+// document. A document has its first number from its first section.
+NoteNumbering noteNumbering(const DocSettings& settings, const SectionProps& section);
+
+// The references to notes among these objects, in order, also those in the saved results of fields.
+void eachNote(const std::vector<InlineObject>& objects, const std::function<void(const NoteRef&)>& visit);
 
 // How many leaves there are in these blocks.
 std::size_t leavesIn(const BlockList& blocks);

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace de {
@@ -43,5 +44,18 @@ private:
     std::size_t index_;
     std::vector<bool> hasText_; // of each cell, also in the tables in it
 };
+
+// Takes something of a page into another one, as a part of its body. `firstCell`: the cell that becomes the
+// first one there.
+inline void takeFragment(PageLayout& to, PlacedFragment item, std::uint32_t firstCell) {
+    item.region = RegionKind::Body;
+    item.cell = item.cell == noCell ? noCell : item.cell - firstCell;
+    to.items.push_back(std::move(item));
+}
+inline void takeCell(PageLayout& to, CellBox cell, std::uint32_t firstCell) {
+    cell.region = RegionKind::Body;
+    cell.around = cell.around == noCell ? noCell : cell.around - firstCell;
+    to.cells.push_back(cell);
+}
 
 } // namespace de

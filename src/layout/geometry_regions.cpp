@@ -121,10 +121,20 @@ std::optional<Geometry::Regions::Piece> Geometry::Regions::beyond(std::size_t co
 
 // ---- Questions ----
 
-std::optional<Caret> Geometry::hitTest(std::size_t page, Point point, RegionKind region) const {
+std::optional<Caret> Geometry::hitTest(std::size_t page, Point point, RegionKind region, StoryId note) const {
     const auto& pages = state_.pages;
     if (page >= pages.size())
         return std::nullopt;
+    if (region == RegionKind::Note) {
+        if (const PlacedNote* closest = note == StoryId{} ? closestNote(*pages[page], point) : nullptr)
+            note = closest->story;
+        const std::optional<Alone> alone = noteAlone(note, page);
+        if (!alone)
+            return std::nullopt;
+        const auto there = std::ranges::min_element(
+            alone->pages, {}, [page](std::size_t each) { return each > page ? each - page : page - each; });
+        return Geometry(alone->state).hitTest(static_cast<std::size_t>(there - alone->pages.begin()), point);
+    }
     if (region != RegionKind::Body) {
         const std::optional<Alone> alone = aloneAt(page, region, false);
         return alone ? Geometry(alone->state).hitTest(0, {point.x, std::min(point.y, alone->end - 1)})

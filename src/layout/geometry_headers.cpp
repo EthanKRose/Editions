@@ -1,6 +1,10 @@
 #include "layout/geometry.h"
 
+#include "core/edit/block_path.h"
+#include "layout/geometry_regions.h"
+
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <utility>
 
@@ -27,6 +31,11 @@ std::optional<PageArea> Geometry::areaAt(std::size_t page, Point point) const {
         result.kind = RegionKind::Header;
     else if (point.y >= body.y + body.height)
         result.kind = RegionKind::Footer;
+    else if (const PlacedNote* note = noteAt(at, point)) {
+        result.kind = RegionKind::Note;
+        result.story = note->story;
+        return result;
+    }
     if (const StoryId story = regionOf(at, result.kind).story; story != StoryId{})
         result.story = story;
     return result;
@@ -45,17 +54,11 @@ std::optional<Geometry::Alone> Geometry::aloneAt(std::size_t page, RegionKind ki
     only.body.rect = region.rect;
     const auto first = static_cast<std::uint32_t>(std::ranges::find(whole.cells, kind, &CellBox::region) -
                                                   whole.cells.begin());
-    const auto moved = [first](std::uint32_t cell) { return cell == noCell ? noCell : cell - first; };
-    for (CellBox cell : whole.cells)
-        if (cell.region == kind) {
-            cell.region = RegionKind::Body;
-            cell.around = moved(cell.around);
-            only.cells.push_back(cell);
-        }
+    for (const CellBox& cell : whole.cells)
+        if (cell.region == kind)
+            takeCell(only, cell, first);
     for (PlacedFragment item : whole.items)
         if (item.region == kind) {
-            item.region = RegionKind::Body;
-            item.cell = moved(item.cell);
             if (!isWhole && region.isCut) {
                 Fragment shown = *item.fragment;
                 std::erase_if(shown.lines, [end, top = item.origin.y](const PlacedLine& line) {
@@ -65,7 +68,7 @@ std::optional<Geometry::Alone> Geometry::aloneAt(std::size_t page, RegionKind ki
                     continue;
                 item.fragment = std::make_shared<const Fragment>(std::move(shown));
             }
-            only.items.push_back(std::move(item));
+            takeFragment(only, std::move(item), first);
         }
     // If no text shows at all, there is no better place than one that is cut off.
     if (!isWhole && std::ranges::none_of(only.items, [](const PlacedFragment& item) {
@@ -73,7 +76,7 @@ std::optional<Geometry::Alone> Geometry::aloneAt(std::size_t page, RegionKind ki
         }))
         return aloneAt(page, kind, true);
     Alone result;
-    result.page = page;
+    result.pages = {page};
     result.end = end;
     result.state.document = state_.document;
     result.state.leaves = std::make_shared<const Leaves>(*story, state_.document.finalSection);
@@ -87,21 +90,20 @@ std::optional<Geometry::Alone> Geometry::aloneAt(std::size_t page, RegionKind ki
 std::optional<Geometry::Alone> Geometry::aloneWith(BlockId block, std::size_t page, bool isWhole) const {
     if (leafOf(block))
         return std::nullopt;
-    for (const Ref<Story>& story : state_.document.stories->all()) {
-        if (story->kind != StoryKind::Header && story->kind != StoryKind::Footer)
-            continue;
-        const Leaves leaves(*story, state_.document.finalSection);
-        if (std::ranges::find(leaves.all, block, &Leaf::id) == leaves.all.end())
-            continue;
-        const RegionKind kind = story->kind == StoryKind::Header ? RegionKind::Header : RegionKind::Footer;
-        const std::size_t count = state_.pages.size(), from = std::min(page, count - 1);
-        for (std::size_t away = 0; away < count; ++away)
-            for (const std::size_t each :
-                 {from - away, from + away}) // one before the first is behind the last
-                if (each < count && regionOf(*state_.pages[each], kind).story == story->id)
-                    return aloneAt(each, kind, isWhole);
-        break;
-    }
+    const std::optional<BlockPath> path = findNode(state_.document, block);
+    if (!path)
+        return std::nullopt;
+    const Story& story = *path->story;
+    if (story.kind == StoryKind::Footnote)
+        return noteAlone(story.id, page);
+    if (story.kind != StoryKind::Header && story.kind != StoryKind::Footer)
+        return std::nullopt;
+    const RegionKind kind = story.kind == StoryKind::Header ? RegionKind::Header : RegionKind::Footer;
+    const std::size_t count = state_.pages.size(), from = std::min(page, count - 1);
+    for (std::size_t away = 0; away < count; ++away)
+        for (const std::size_t each : {from - away, from + away}) // one before the first is behind the last
+            if (each < count && regionOf(*state_.pages[each], kind).story == story.id)
+                return aloneAt(each, kind, isWhole);
     return std::nullopt;
 }
 

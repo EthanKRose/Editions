@@ -109,7 +109,7 @@ TableFlow::CellFlow TableFlow::flowCell(const BlockList& blocks, std::size_t lea
         inside = {};
     const bool isStart = from == BreakState();
     bool isInBox = false;
-    if (!isStart && inside.line == 0)
+    if (!isStart && inside.line == 0 && inside.from == 0)
         for (std::size_t above = i; above-- > 0;)
             if (!units[above].isHidden) {
                 isInBox = isJoined(above, i);
@@ -121,7 +121,8 @@ TableFlow::CellFlow TableFlow::flowCell(const BlockList& blocks, std::size_t lea
     std::size_t counted = leaf; // the notes before this leaf are in notesBefore
     const auto stop = [&](std::size_t index, std::uint32_t line, std::vector<BreakState> cells) {
         result.isDone = false;
-        result.next = {static_cast<std::uint32_t>(index), line, std::move(cells)};
+        result.next = {static_cast<std::uint32_t>(index), line, std::move(cells),
+                       index == from.block ? from.from : 0};
     };
 
     while (result.isDone && i < units.size()) {
@@ -138,11 +139,11 @@ TableFlow::CellFlow TableFlow::flowCell(const BlockList& blocks, std::size_t lea
             std::optional<PlacedRows> rows =
                 place(nested, unit.row, unit.leaf, notesBefore, inside.cells.empty() ? nullptr : &inside,
                       room - top, isForced, isBelowRow);
-            inside = {};
-            if (!rows) {
-                stop(i, 0, {});
+            if (!rows) { // one that has begun goes on from the same place later
+                stop(i, 0, std::move(inside.cells));
                 break;
             }
+            inside = {};
             append(result.content, rows->content, {0, top});
             result.lines += std::max(rows->lines, rows->rows > 0 ? 1U : 0U);
             stack.push_back({nullptr, 0, 0, top, false});
@@ -158,17 +159,18 @@ TableFlow::CellFlow TableFlow::flowCell(const BlockList& blocks, std::size_t lea
             continue;
         }
 
-        flows.push_back(
-            cache_.get(state_.document, state_.derived, state_.leaves->all[unit.leaf], width, notesBefore));
+        flows.push_back(cache_.get(state_.document, state_.derived, state_.leaves->all[unit.leaf], width,
+                                   notesBefore, inside.from));
         const Flow& flow = flows.back();
         const std::vector<Ref<Line>>& lines = flow.layout->lines;
         const std::size_t next = shownFrom(i + 1);
         const bool isOpen = next < units.size() && isJoined(i, next);
         StackedLines part{&flow, std::min<std::size_t>(inside.line, lines.size() - 1), 0, y + below, isOpen};
+        const bool isNew = part.first == 0 && inside.from == 0;
         inside = {};
         if (above)
             part.y += gapBetween(*above, *flow.props, !stack.empty() && stack.back().isJoined);
-        else if (part.first == 0) {
+        else if (isNew) {
             const Emu line = isInBox ? 0 : roomOf(flow.props->borderTop.value_or(Border()));
             const Emu space = isStart ? spaceBetween(nullptr, *flow.props) : 0;
             part.y += line;
@@ -207,7 +209,8 @@ TableFlow::CellFlow TableFlow::flowCell(const BlockList& blocks, std::size_t lea
         }
     }
     const bool isCut = !result.isDone && result.next.line > 0;
-    const std::vector<std::optional<ParagraphBox>> boxes = boxesOf(stack, width, isInBox, isCut);
+    const std::vector<std::optional<ParagraphBox>> boxes =
+        boxesOf(stack, width, isInBox || from.from > 0, isCut);
     for (std::size_t each = 0; each < stack.size(); ++each)
         if (stack[each].flow)
             result.content.items[placed[each].item].fragment =
@@ -221,12 +224,24 @@ TableFlow::CellFlow TableFlow::flowCell(const BlockList& blocks, std::size_t lea
     return result;
 }
 
-PlacedRows TableFlow::story(const BlockList& blocks, Emu width) {
-    CellFlow flow = flowCell(blocks, 0, 0, width, {}, maxLength, true);
+PlacedRows TableFlow::story(const BlockList& blocks, Emu width, const BreakState& from, Emu room,
+                            bool mustPlace) {
+    CellFlow flow = flowCell(blocks, 0, 0, width, from, room, mustPlace);
     PlacedRows result;
     result.content = std::move(flow.content);
-    result.height = flow.isDone ? flow.height : maxLength;
+    result.height = flow.height;
+    result.lines = flow.lines;
+    if (!flow.isDone)
+        result.next = std::move(flow.next);
     return result;
+}
+
+std::optional<std::size_t> TableFlow::paragraphAt(const BlockList& blocks, const BreakState& at) {
+    const std::vector<Unit> units = unitsOf(blocks, 0);
+    if (!at.cells.empty() || at.block >= units.size() || units[at.block].table ||
+        !state_.leaves->all[units[at.block].leaf].paragraph)
+        return {};
+    return units[at.block].leaf;
 }
 
 // ---- Rows ----
@@ -364,7 +379,11 @@ Ref<RowLayout> TableFlow::rowOf(const TableAt& table, std::uint32_t row, std::si
     const bool isBelowHeader = table.header && table.header->below == row;
     const Ref<Row> above = isBelowHeader ? rows[table.header->last] : row > 0 ? rows[row - 1] : nullptr;
     const Ref<Row> below = row + 1 < rows.size() ? rows[row + 1] : nullptr;
-    const bool hasSameText = known->layout && (!known->hasNotes || known->notesBefore == notesBefore);
+    const NumberFormat format =
+        leaf < state_.leaves->all.size() ? state_.leaves->all[leaf].noteFormat : NumberFormat::Decimal;
+    const bool hasSameText =
+        known->layout &&
+        (!known->hasNotes || (known->notesBefore == notesBefore && known->noteFormat == format));
     const bool isSame = hasSameText && *known->columns == *table.columns;
     if (isSame && known->above == above && known->below == below && known->isBelowHeader == isBelowHeader)
         return known->layout;
@@ -385,6 +404,7 @@ Ref<RowLayout> TableFlow::rowOf(const TableAt& table, std::uint32_t row, std::si
         layout.height = layout.isExact ? layout.least : std::max(layout.height, layout.least);
         entry.columns = table.columns;
         entry.notesBefore = notesBefore;
+        entry.noteFormat = format;
         entry.layout = std::make_shared<const RowLayout>(std::move(layout));
     }
     Ref<RowLayout> result = entry.layout;

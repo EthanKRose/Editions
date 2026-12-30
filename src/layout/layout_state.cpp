@@ -1,6 +1,7 @@
 #include "layout/layout_state.h"
 
 #include <algorithm>
+#include <span>
 #include <utility>
 
 namespace de {
@@ -12,11 +13,20 @@ bool operator==(const Fragment& a, const Fragment& b) {
            isEqual(a.content, b.content) && isEqual(a.labelLook, b.labelLook) && a.box == b.box;
 }
 
+bool NotesLeft::operator==(const NotesLeft& other) const {
+    if (!all || !other.all)
+        return all == other.all;
+    const auto from = [](const NotesLeft& left) { return std::span(*left.all).subspan(left.next); };
+    return at == other.at && width == other.width &&
+           ((all == other.all && next == other.next) || std::ranges::equal(from(*this), from(other)));
+}
+
 bool operator==(const Checkpoint& a, const Checkpoint& b) {
     return a.block == b.block && a.offset == b.offset && a.linesBefore == b.linesBefore &&
            a.notesBefore == b.notesBefore && a.notesBeforeTable == b.notesBeforeTable &&
            (a.inside == b.inside || (a.inside && b.inside && *a.inside == *b.inside)) &&
-           a.isInBox == b.isInBox && a.isAfterBreak == b.isAfterBreak && isEqual(a.section, b.section);
+           a.isInBox == b.isInBox && a.isAfterBreak == b.isAfterBreak && isEqual(a.section, b.section) &&
+           a.notes == b.notes;
 }
 
 bool operator==(const PlacedFragment& a, const PlacedFragment& b) {
@@ -53,7 +63,7 @@ void append(Content& to, const Content& added, Point at, std::uint32_t around) {
 bool operator==(const PageLayout& a, const PageLayout& b) {
     return a.start == b.start && a.end == b.end && a.width == b.width && a.height == b.height &&
            a.body == b.body && a.header == b.header && a.footer == b.footer && a.columns == b.columns &&
-           static_cast<const Content&>(a) == static_cast<const Content&>(b);
+           a.notes == b.notes && static_cast<const Content&>(a) == static_cast<const Content&>(b);
 }
 
 bool LayoutState::Role::operator==(const Role& other) const {

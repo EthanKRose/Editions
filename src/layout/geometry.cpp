@@ -182,7 +182,7 @@ std::optional<PageRect> Geometry::caretRect(const Caret& asked, std::size_t near
         const PlacedFragment& item = alone->state.pages[at->page]->items[at->item];
         if (result->rect.y >= alone->end)
             result->rect.y = item.origin.y + item.fragment->lines[at->line].y;
-        return shownPart(*result, alone->page, alone->end);
+        return shownPart(*result, alone->pages[at->page], alone->end);
     }
     const Caret caret = shown(asked);
     const std::optional<LineAt> at = lineOf(caret);
@@ -196,9 +196,9 @@ std::vector<PageRect> Geometry::selectionRects(const Selection& selection, std::
                                                std::size_t lastPage, std::size_t nearPage) const {
     if (const std::optional<Alone> alone = aloneWith(selection.anchor.block, nearPage, true)) {
         std::vector<PageRect> shown;
-        if (alone->page >= firstPage && alone->page < lastPage)
-            for (const PageRect& each : Geometry(alone->state).selectionRects(selection))
-                if (const auto rect = shownPart(each, alone->page, alone->end))
+        for (const PageRect& each : Geometry(alone->state).selectionRects(selection))
+            if (const std::size_t at = alone->pages[each.page]; at >= firstPage && at < lastPage)
+                if (const auto rect = shownPart(each, at, alone->end))
                     shown.push_back(*rect);
         return shown;
     }

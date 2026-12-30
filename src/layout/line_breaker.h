@@ -67,7 +67,8 @@ struct ParagraphInput {
     const ListLabel* label = nullptr;    // null: no list item
     const RunProps* labelLook = nullptr; // resolved; set with `label`
     Emu defaultTabStop = fromTwips(720);
-    std::uint32_t notesBefore = 0; // how many numbered notes the document has before this paragraph
+    std::uint32_t notesBefore = 0; // the number of the note before this paragraph, or one less than the first
+    NumberFormat noteFormat = NumberFormat::Decimal; // one that writes nothing counts as this one
 };
 
 // The lines of a paragraph in a region of this width, from the one that begins at `fromOffset` on, which is 0

@@ -1,5 +1,6 @@
 #include "layout/line_breaker.h"
 
+#include "core/derived/number_text.h"
 #include "layout/run_font.h"
 
 #include <algorithm>
@@ -268,7 +269,7 @@ private:
         } else if (item.kind == ItemKind::Note) {
             atom.breakAfter = LineBreak::None;
             if (item.isNumberedNote())
-                atom.advance = addShown(atom, decimal(note));
+                atom.advance = addShown(atom, numberOf(note));
         } else if (item.kind == ItemKind::Opaque) {
             const OpaqueXml& xml = *std::get<Ref<OpaqueInline>>(item.object)->xml;
             const std::u16string& shown = xml.label.empty() ? xml.plainText : xml.label;
@@ -278,9 +279,9 @@ private:
         atoms_.push_back(atom);
     }
 
-    static std::u16string decimal(std::uint32_t number) {
-        const std::string digits = std::to_string(number);
-        return {digits.begin(), digits.end()};
+    std::u16string numberOf(std::uint32_t note) const {
+        const std::u16string result = numberText(note, input_.noteFormat);
+        return result.empty() ? numberText(note, NumberFormat::Decimal) : result;
     }
 
     // The width of text that an item shows.

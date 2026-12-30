@@ -74,9 +74,11 @@ public:
                                     std::uint32_t notesBefore, const BreakState* from, Emu room,
                                     bool mustPlace, bool isBelowRow);
 
-    // All of a story, whose leaves are those of the state, below one another as in a cell without margins,
-    // but no more than fits on the highest page.
-    PlacedRows story(const BlockList& blocks, Emu width);
+    // What fits of a story from this place on, whose leaves are those of the state, below one another as in a
+    // cell without margins. `mustPlace`: at least a line, even if that is too high.
+    PlacedRows story(const BlockList& blocks, Emu width, const BreakState& from, Emu room, bool mustPlace);
+    // The leaf that the story goes on in, if that is a paragraph.
+    std::optional<std::size_t> paragraphAt(const BlockList& blocks, const BreakState& at);
 
     // How many numbered notes are in the leaves from this one up to `end`.
     std::uint32_t notesIn(std::size_t leaf, std::size_t end);

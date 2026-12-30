@@ -79,7 +79,7 @@ bool FlowCache::hasSameText(const Entry& a, const Entry& b) {
     return a.defaultTabStop == b.defaultTabStop && a.label == b.label &&
            isEqual(a.flow.props, b.flow.props) && isEqual(a.mark, b.mark) &&
            isEqual(a.flow.labelLook, b.flow.labelLook) && isEqual(a.flow.content, b.flow.content) &&
-           (a.notesBefore == b.notesBefore ||
+           ((a.notesBefore == b.notesBefore && a.noteFormat == b.noteFormat) ||
             std::ranges::none_of(a.flow.content->items, &InlineItem::isNumberedNote));
 }
 
@@ -95,8 +95,18 @@ FlowCache::Entry FlowCache::entryOf(const Document& document, const DerivedData&
         entry.label = *label;
         entry.flow.labelLook = resolver_.label(document, paragraph.props, paragraph.mark.props, leaf.place);
     }
+    if (leaf.mark) {
+        // shortcut: a list label behind the number has its look too; two labels, if a list in a note matters.
+        entry.label = ListLabel{paragraph.id, {}, 0, leaf.mark->text, LabelSuffix::Nothing, Alignment::Start};
+        if (const ListLabel* label = derived.label(paragraph.id)) {
+            entry.label->text += u" " + label->text;
+            entry.label->suffix = label->suffix;
+        }
+        entry.flow.labelLook = resolver_.run(document, paragraph.props, leaf.mark->look, leaf.place);
+    }
     entry.defaultTabStop = document.settings->defaultTabStop;
     entry.notesBefore = notesBefore;
+    entry.noteFormat = leaf.noteFormat;
     return entry;
 }
 
@@ -107,7 +117,8 @@ ParagraphInput FlowCache::inputOf(const Entry& entry) {
             entry.label ? &*entry.label : nullptr,
             entry.flow.labelLook.get(),
             entry.defaultTabStop,
-            entry.notesBefore};
+            entry.notesBefore,
+            entry.noteFormat};
 }
 
 Flow FlowCache::get(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
@@ -148,6 +159,7 @@ Flow FlowCache::get(const Document& document, const DerivedData& derived, const 
 
 ContentWidths FlowCache::widths(const Document& document, const DerivedData& derived, const Leaf& leaf) {
     Entry entry = entryOf(document, derived, leaf, 0);
+    entry.noteFormat = NumberFormat::Decimal; // columns do not depend on the numbers of notes
     const Ref<Entry> known = lines_->find(**leaf.paragraph);
     const bool isSame = known && hasSameText(*known, entry);
     if (isSame && known->content)

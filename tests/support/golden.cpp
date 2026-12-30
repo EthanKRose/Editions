@@ -161,7 +161,11 @@ std::string toJson(const LayoutState& state) {
         // Only what differs from most, as also below.
         const auto addKind = [&out](RegionKind region, bool isRepeated) {
             if (region != RegionKind::Body)
-                out << ", \"region\": \"" << (region == RegionKind::Header ? "header" : "footer") << '"';
+                out << ", \"region\": \""
+                    << (region == RegionKind::Header ? "header"
+                        : region == RegionKind::Note ? "note"
+                                                     : "footer")
+                    << '"';
             out << (isRepeated ? ", \"repeated\": true" : "");
         };
         out << (i > 0 ? ",\n" : "[\n") << "{\"page\": " << i + 1 << ", \"width\": " << points(page.width)

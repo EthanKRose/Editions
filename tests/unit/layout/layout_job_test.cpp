@@ -3,6 +3,7 @@
 #include "support/columns.h"
 #include "support/fake_shaper.h"
 #include "support/headers.h"
+#include "support/notes.h"
 #include "support/pages.h"
 #include "support/tables.h"
 
@@ -697,4 +698,74 @@ TEST_CASE("an edit in balanced columns reaches as far as their end moves") {
     const Document one = pages(named('a', 5), named('b', 5), named('c', 5));
     Editing plain(one);
     CHECK(plain.to(withText(one, 3, u"1\n2\n3\n4\n5")) == 2);
+}
+
+TEST_CASE("an edit in a note lays out only the pages with that note") {
+    Document document = longText(30);
+    std::uint64_t note = 1;
+    for (const std::uint64_t block : {3U, 30U, 60U})
+        document = changed(document, block, [&](Paragraph& each) {
+            const BlockId id = each.id;
+            each = p({r(u"x"), noteRef(note++), r(u"\nx")});
+            each.id = id;
+        });
+    document = withNotes(document, {2, 2, 2});
+    Editing editing(document);
+    const auto edited = [&](const std::u16string& text) {
+        return withStory(document, Story{{200},
+                                         StoryKind::Footnote,
+                                         blocks([&] {
+                                             Paragraph each = p(text);
+                                             each.id = {200};
+                                             return each;
+                                         }()),
+                                         {},
+                                         {},
+                                         true});
+    };
+    CHECK(editing.to(edited(u"B1\nB3")) <= 2);
+    CHECK(editing.to(document) <= 2);
+    // One more line moves the text behind it, up to the end; the pages before stay.
+    CHECK(editing.to(edited(u"B1\nB2\nB3")) < 25);
+    CHECK(editing.to(document) < 25);
+    // A letter beside a reference.
+    CHECK(editing.to(changed(document, 29, [](Paragraph& each) {
+        const BlockId id = each.id;
+        each = p(u"y\nx");
+        each.id = id;
+    })) <= 2);
+    // A note that no reference shows.
+    editing.to(document);
+    CHECK(editing.to(withNote(document, 9, blocks(p(u"z")))) == 0);
+}
+
+TEST_CASE("a note that is taken away or gets longer changes the numbers and pages behind it") {
+    Document document = longText(12);
+    for (const std::uint64_t block : {2U, 7U, 14U, 25U})
+        document = changed(document, block, [&](Paragraph& each) {
+            const BlockId id = each.id;
+            each = p({r(u"x"), noteRef(block), r(u"\nx")});
+            each.id = id;
+        });
+    for (const std::uint64_t block : {2U, 7U, 14U, 25U})
+        document = withNote(document, block, blocks(named('n', 5)));
+    Editing editing(document);
+    for (const std::uint64_t block : {2U, 7U, 14U, 25U}) {
+        INFO("block " << block);
+        editing.to(changed(document, block, [](Paragraph& each) { // without its reference
+            const BlockId id = each.id;
+            each = p(u"x\nx");
+            each.id = id;
+        }));
+        editing.to(document);
+        editing.to(withNote(document, block, blocks(named('n', 20))));
+        editing.to(withNote(document, block, blocks(p())));
+        editing.to(document);
+    }
+    DocSettings settings = *document.settings;
+    settings.footnotes.format = NumberFormat::UpperRoman;
+    Document roman = document;
+    roman.settings = ref(settings);
+    editing.to(roman);
+    editing.to(document);
 }

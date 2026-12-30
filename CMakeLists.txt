@@ -128,6 +128,7 @@ if(BUILD_TESTING)
         tests/unit/layout/flow_cache_test.cpp
         tests/unit/layout/geometry_columns_test.cpp
         tests/unit/layout/geometry_header_test.cpp
+        tests/unit/layout/geometry_notes_test.cpp
         tests/unit/layout/geometry_table_test.cpp
         tests/unit/layout/geometry_test.cpp
         tests/unit/layout/golden_test.cpp
@@ -140,6 +141,8 @@ if(BUILD_TESTING)
         tests/unit/layout/line_breaker_test.cpp
         tests/unit/layout/line_golden_test.cpp
         tests/unit/layout/main.cpp
+        tests/unit/layout/notes_limits_test.cpp
+        tests/unit/layout/notes_test.cpp
         tests/unit/layout/offset_map_test.cpp
         tests/unit/layout/page_builder_test.cpp
         tests/unit/layout/page_golden_test.cpp

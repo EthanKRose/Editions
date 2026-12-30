@@ -37,10 +37,23 @@ std::uint32_t BodyText::Counted::countTo(std::uint32_t offset) {
     return notesBefore + notes;
 }
 
+void BodyText::enterSectionOf(std::size_t leaf) {
+    const std::size_t section = sectionOf(leaf);
+    for (std::size_t each = section_ ? *section_ + 1 : 0; each <= section; ++each) {
+        // shortcut: numbers that begin anew on each page go on; they need the pages before the lines.
+        const NoteNumbering numbering =
+            noteNumbering(*state_.document.settings, *state_.leaves->sections[each]);
+        if (each == 0 || numbering.restart == NoteRestart::EachSection)
+            notes_ = numbering.start.value_or(1) - 1;
+    }
+    section_ = std::max(section, section_.value_or(0));
+}
+
 BodyText::Counted& BodyText::countedOf(std::size_t leaf) {
     const auto found = counted_.find(leaf);
     if (found != counted_.end())
         return found->second;
+    enterSectionOf(leaf);
     Counted counted;
     counted.notesBefore = notes_;
     if (const LeafRow* row = state_.leaves->rowOf(leaf)) {
@@ -150,9 +163,10 @@ Checkpoint BodyText::endPage(const Spot& place, bool isAfterBreak) {
     counted_.erase(counted_.begin(), counted_.lower_bound(place.leaf));
     Checkpoint result;
     result.isAfterBreak = isAfterBreak;
-    result.notesBefore = notes_;
-    if (place.leaf == leaves().size())
+    if (place.leaf == leaves().size()) {
+        result.notesBefore = notes_;
         return result;
+    }
     const Leaf& leaf = leaves()[place.leaf];
     result.block = leaf.id();
     result.section = state_.leaves->sections[leaf.section];
@@ -160,8 +174,11 @@ Checkpoint BodyText::endPage(const Spot& place, bool isAfterBreak) {
     if (row && (place.inside || place.leaf > state_.leaves->tables[row->table].first))
         result.notesBeforeTable = notesBeforeTables_[row->table];
     const auto counted = counted_.find(place.leaf);
-    if (counted == counted_.end()) // not reached yet, so notes_ counts up to it
+    if (counted == counted_.end()) { // not reached yet, so notes_ counts up to it
+        enterSectionOf(place.leaf);
+        result.notesBefore = notes_;
         return result;
+    }
     result.linesBefore = static_cast<std::uint32_t>(place.linesBefore());
     result.inside = place.inside;
     if (!row)
@@ -175,6 +192,7 @@ Spot BodyText::startPage(const Checkpoint& start, std::size_t leaf, bool isNew) 
     if (isNew) {
         counted_.clear();
         notes_ = start.notesBefore;
+        section_ = sectionOf(leaf);
         notesBeforeTables_.clear();
         if (const LeafRow* row = leaf < leaves().size() ? rowOf(leaf) : nullptr)
             notesBeforeTables_[row->table] = start.notesBeforeTable;

@@ -2,6 +2,7 @@
 
 #include "layout/flow_cache.h"
 #include "layout/layout_state.h"
+#include "layout/notes.h"
 #include "layout/section_columns.h"
 #include "layout/table_flow.h"
 
@@ -27,7 +28,7 @@ struct Spot {
 
 // The text of the body of one version of a document, as lines and rows for the columns that it goes through.
 // Remembers those of the page that is being filled, since they may go to another column or to the next page.
-// Of a leaf that is new to it, it is first asked in the order of the text: it counts the notes.
+// Of a leaf that is new to it, it is first asked in the order of the text: it numbers the notes.
 //
 // A paragraph that goes on in a column of another width is broken again there, from its next line on. One
 // with more than `mostRebroken` letters is not, to bound the time: it has the lines of the narrowest column
@@ -39,12 +40,17 @@ public:
     static constexpr std::size_t mostRebroken = 5000;
 
     // `state` gets the columns of tables that it does not have yet.
-    BodyText(LayoutState& state, FlowCache& cache) : state_(state), cache_(cache), tables_(state, cache) {}
+    BodyText(LayoutState& state, FlowCache& cache)
+        : state_(state), cache_(cache), tables_(state, cache), notesText_(state, cache) {}
 
     const Leaves& tree() const { return *state_.leaves; }
     const std::vector<Leaf>& leaves() const { return tree().all; }
     const LeafRow* rowOf(std::size_t leaf) const { return tree().rowOf(leaf); }
-    std::size_t sectionOf(std::size_t leaf) const { return leaves()[leaf].section; }
+    // Behind the last leaf, that of the last one.
+    std::size_t sectionOf(std::size_t leaf) const {
+        const std::vector<Leaf>& all = leaves();
+        return leaf < all.size() ? all[leaf].section : all.empty() ? 0 : all.back().section;
+    }
     const std::vector<ColumnSpan>& columnsOf(std::size_t section);
 
     // Whether pages leave out this leaf. One in a table never is: its row has a line.
@@ -75,12 +81,23 @@ public:
 
     TableFlow& tables() { return tables_; }
     const TableAt& tableAt(std::size_t index); // one of Leaves::tables
+    // The number of the note before this leaf, or one less than the first one of its section. May wrap
+    // around.
     std::uint32_t notesBefore(std::size_t leaf) { return countedOf(leaf).notesBefore; }
-    // Says how many notes are before a table, for its repeated headers. Balancing can begin it again.
+    // Says the same for a table, for its repeated headers. Balancing can begin it again.
     void beginTable(std::size_t index, std::uint32_t notes) { notesBeforeTables_[index] = notes; }
     // The header rows of the table for a column that starts in it behind them, if they take no more than half
     // of this height.
     std::optional<PlacedRows> headerFor(const Spot& place, Emu height);
+
+    // ---- Notes ----
+
+    NoteText& notes() { return notesText_; }
+    std::vector<NoteUse> notesOn(const Flow& flow, const Line& line) const {
+        return flow.content && !flow.content->items.empty() ? de::notesOn(state_, *flow.content, line)
+                                                            : std::vector<NoteUse>();
+    }
+    std::vector<NoteUse> notesOn(const PlacedRows& rows) const { return de::notesOn(state_, rows.content); }
 
     // ---- Pages ----
 
@@ -107,13 +124,17 @@ private:
         std::uint32_t countTo(std::uint32_t offset);
     };
     Counted& countedOf(std::size_t leaf);
+    // Begins the numbers of notes anew if this section, or one before it that was not reached, says so.
+    void enterSectionOf(std::size_t leaf);
     bool isRebroken(std::size_t leaf);
 
     LayoutState& state_;
     FlowCache& cache_;
     TableFlow tables_;
     std::map<std::size_t, Counted> counted_; // by leaf; hidden ones, which have no notes, are missing
-    std::uint32_t notes_ = 0;                // numbered ones in all leaves up to the last in counted_
+    std::uint32_t notes_ = 0; // the number of the last note in all leaves up to the last in counted_
+    std::optional<std::size_t> section_; // that notes_ counts in; none at the start of the document
+    NoteText notesText_;
     std::size_t seen_ = 0;
     std::map<std::size_t, std::uint32_t> notesBeforeTables_; // by table, of those that were begun
     std::map<std::size_t, std::vector<ColumnSpan>> columns_; // by section

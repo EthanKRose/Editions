@@ -86,12 +86,12 @@ private:
     void beginBand(const ColumnStart& start, Emu top) {
         bandTop_ = top;
         bandStart_ = start;
-        section_ = start.at.leaf < leaves().size() ? text_.sectionOf(start.at.leaf)
-                                                   : state_.leaves->sections.size() - 1;
+        section_ = text_.sectionOf(start.at.leaf);
         fills_.clear();
         fills_.push_back(fill(start, 0, bandRoom(), false));
     }
-    Emu bandRoom() const { return page_.body.rect.height - bandTop_; }
+    // For text and notes, above the notes of the sections before.
+    Emu bandRoom() const { return page_.body.rect.height - bandTop_ - notesHeight_; }
 
     ColumnFill fill(const ColumnStart& start, std::size_t column, Emu height, bool isTrial) {
         const bool isTop = page_.columns.empty();
@@ -102,26 +102,31 @@ private:
 
     void endColumn() {
         using Cause = ColumnEnd::Cause;
-        const ColumnEnd end = fills_.back().end();
         if (goesOnBeside(fills_.back()) && fills_.size() < text_.columnsOf(section_).size()) {
-            fills_.push_back(fill(end.next, fills_.size(), bandRoom(), false));
+            fills_.push_back(fill(fills_.back().end().next, fills_.size(), bandRoom(), false));
             return;
         }
+        makeRoomAbove();
+        const ColumnEnd end = fills_.back().end();
         if (end.cause == Cause::Section && isOnThisPage(text_.sectionOf(end.next.at.leaf))) {
-            balance();
-            const Emu top = placeBand(end.next.at.leaf);
-            beginBand(end.next, top);
-            return;
+            balance(); // which can leave more room to the notes
+            const ColumnStart next = fills_.back().end().next;
+            if (next.notes.isEmpty()) { // those that are left come before the next section
+                beginBand(next, placeBand(next.at.leaf));
+                return;
+            }
         }
-        if (!fills_.front().isEmpty())
+        if (std::ranges::any_of(fills_, [](const ColumnFill& each) { return !each.isEmpty(); }))
             placeBand({});
         endPage(end.next);
     }
     // Whether the text behind this column belongs in the next one of the band. One that stays empty is too
     // low for what comes next, as are the others.
     static bool goesOnBeside(const ColumnFill& column) {
-        return column.end().cause == ColumnEnd::Cause::ColumnBreak ||
-               (column.end().cause == ColumnEnd::Cause::Full && !column.isEmpty());
+        using Cause = ColumnEnd::Cause;
+        const ColumnEnd& end = column.end();
+        return end.cause == Cause::ColumnBreak || (end.cause == Cause::Full && !column.isEmpty()) ||
+               (end.cause == Cause::Document && !end.next.notes.isEmpty());
     }
     // Whether a section begins below the one before it. Its margins above and below count on the next page.
     bool isOnThisPage(std::size_t section) const {
@@ -131,32 +136,52 @@ private:
                page.height == page_.height;
     }
 
+    static Emu highestNotes(const std::vector<ColumnFill>& columns) {
+        Emu result = 0;
+        for (const ColumnFill& each : columns)
+            result = std::max(result, each.notes().height());
+        return result;
+    }
+    static Emu highestText(const std::vector<ColumnFill>& columns) {
+        Emu result = 0;
+        for (const ColumnFill& each : columns)
+            result = std::max(result, each.height());
+        return result;
+    }
+    // The notes of the sections before move up by the height of those of this one, which must not lift them
+    // into the text of another of its columns. Then the columns are filled once more, with a limit for the
+    // text and one for the notes that together leave no such place.
+    void makeRoomAbove() {
+        const Emu room = bandRoom(), notes = highestNotes(fills_);
+        if (notesHeight_ > 0 && highestText(fills_) + notes > room)
+            fills_ = filled(room - notes);
+    }
+    // The columns with no more text than this in each of them, and no more notes than the rest of the room.
+    std::vector<ColumnFill> filled(Emu height) {
+        std::vector<ColumnFill> result;
+        do {
+            result.push_back(
+                fill(result.empty() ? bandStart_ : result.back().end().next, result.size(), height, true));
+            while (result.back().step()) {
+            }
+        } while (goesOnBeside(result.back()) && result.size() < text_.columnsOf(section_).size());
+        return result;
+    }
+
     // Makes the columns of a section that ends on this page as low as they can be: by halving, with the
     // lines that are known, and with no more trials than this. What does not fit in lower columns stays as it
     // is.
     void balance() {
         constexpr int mostTrials = 10;
-        const std::size_t count = text_.columnsOf(section_).size();
-        if (count == 1)
+        if (text_.columnsOf(section_).size() == 1)
             return;
-        const auto heightOf = [](const std::vector<ColumnFill>& columns) {
-            Emu result = 0;
-            for (const ColumnFill& each : columns)
-                result = std::max(result, each.height());
-            return result;
-        };
-        Emu tooLow = 0, enough = heightOf(fills_);
+        Emu tooLow = 0, enough = highestText(fills_);
         for (int trial = 0; trial < mostTrials && enough - tooLow > 1; ++trial) {
             const Emu height = tooLow + (enough - tooLow) / 2;
-            std::vector<ColumnFill> columns;
-            do {
-                columns.push_back(fill(columns.empty() ? bandStart_ : columns.back().end().next,
-                                       columns.size(), height, true));
-                while (columns.back().step()) {
-                }
-            } while (goesOnBeside(columns.back()) && columns.size() < count);
-            if (columns.back().end().cause == ColumnEnd::Cause::Section) {
-                enough = std::min(height, heightOf(columns));
+            std::vector<ColumnFill> columns = filled(height);
+            const ColumnEnd& end = columns.back().end();
+            if (end.cause == ColumnEnd::Cause::Section && end.next.notes.isEmpty()) {
+                enough = std::min(height, highestText(columns));
                 fills_ = std::move(columns);
             } else {
                 tooLow = height;
@@ -170,9 +195,9 @@ private:
         const std::vector<ColumnSpan>& spans = text_.columnsOf(section_);
         const auto band = page_.columns.empty() ? 0 : page_.columns.back().band + 1;
         const Emu top = page_.body.rect.y + bandTop_;
-        Emu height = 0, end = 0;
+        const Emu height = highestText(fills_), notes = highestNotes(fills_);
+        Emu end = 0;
         for (const ColumnFill& each : fills_) {
-            height = std::max(height, each.height());
             if (next)
                 end = std::max(end, each.heightWithSpace(*next));
         }
@@ -183,9 +208,18 @@ private:
                 if (i > 0 && !fills_[i].isEmpty())
                     drawSeparator(spans[i - 1], spans[i], top, height);
             }
-            page_.columns.push_back({{spans[i].x, top, spans[i].width, next ? height : bandRoom()}, band});
+            const Emu own = notesHeight_ > 0 ? notes : i < fills_.size() ? fills_[i].notes().height() : 0;
+            page_.columns.push_back(
+                {{spans[i].x, top, spans[i].width, next ? height : std::max<Emu>(bandRoom() - own, 0)},
+                 band});
         }
         role_.last = section_;
+        std::vector<NoteArea> areas;
+        areas.reserve(fills_.size());
+        for (const ColumnFill& each : fills_)
+            areas.push_back(each.notes());
+        notes_.push_back({page_.columns.size() - spans.size(), std::move(areas)});
+        notesHeight_ += notes;
         return bandTop_ + end;
     }
 
@@ -196,6 +230,25 @@ private:
         page_.lines.push_back({{middle - width / 2, top, width, height}, false, separator, {}});
     }
 
+    // Puts the notes at the end of the body, those of each section above those of the next one.
+    void placeNotes() {
+        Emu above = notesHeight_;
+        for (const BandNotes& band : notes_) {
+            Emu highest = 0;
+            for (const NoteArea& area : band.areas)
+                highest = std::max(highest, area.height());
+            above -= highest;
+            const Emu end = page_.body.rect.y + page_.body.rect.height - above;
+            for (std::size_t i = 0; i < band.areas.size(); ++i) {
+                const std::size_t column = band.firstColumn + i;
+                band.areas[i].putOn(page_, {page_.columns[column].rect.x, end - band.areas[i].height()},
+                                    static_cast<std::uint32_t>(column));
+            }
+        }
+        notes_.clear();
+        notesHeight_ = 0;
+    }
+
     // ---- Pages ----
 
     // Finishes the page, and goes on with the next one.
@@ -203,6 +256,10 @@ private:
         const std::size_t leaf = next.at.leaf, seen = std::max(text_.seen(), leaf);
         page_.end = text_.endPage(next.at, next.isAfterBreak);
         page_.end.isInBox = next.isInBox;
+        page_.end.notes = next.notes;
+        if (leaf == leaves().size() && !next.notes.isEmpty())
+            page_.end.section = state_.leaves->sections[text_.sectionOf(leaf)];
+        placeNotes();
         text_.hasText = hadText_ || hasText_;
         const Checkpoint start = page_.end;
         addPage(leaf, seen, hasText_);
@@ -230,7 +287,7 @@ private:
             while (nextInBase_ < base_.pages.size() && isBehind(nextInBase_))
                 ++nextInBase_;
             if (nextInBase_ < base_.pages.size() && base_.pages[nextInBase_]->start == start &&
-                endsAlike(nextInBase_)) {
+                hasSameNotes(base_, state_, start.notes) && endsAlike(nextInBase_)) {
                 taking_ = Taking{nextInBase_, base_.pages.size(), backInBase_, back_};
                 take();
                 return;
@@ -273,9 +330,11 @@ private:
                     break;
                 next.end = page->end;
                 next.columns = page->columns;
+                next.notes = page->notes;
                 const auto takeBody = [](auto& to, const auto& all) {
-                    std::ranges::copy_if(all, std::back_inserter(to),
-                                         [](const auto& each) { return each.region == RegionKind::Body; });
+                    std::ranges::copy_if(all, std::back_inserter(to), [](const auto& each) {
+                        return each.region == RegionKind::Body || each.region == RegionKind::Note;
+                    });
                 };
                 takeBody(next.items, page->items);
                 takeBody(next.cells, page->cells);
@@ -304,8 +363,7 @@ private:
 
     // What the next page is, if it begins with this leaf. `old`: see RunningStories.
     LayoutState::Role roleAt(std::size_t leaf, const LayoutState::Role* old) {
-        const std::size_t section =
-            leaf < leaves().size() ? text_.sectionOf(leaf) : state_.leaves->sections.size() - 1;
+        const std::size_t section = text_.sectionOf(leaf);
         return running_.roleOf(section, state_.roles.empty() ? nullptr : &state_.roles.back(), old);
     }
 
@@ -334,7 +392,7 @@ private:
         }
         hadText_ = text_.hasText;
         hasText_ = false;
-        beginBand({at, start.isAfterBreak, start.isInBox}, 0);
+        beginBand({at, start.isAfterBreak, start.isInBox, start.notes}, 0);
     }
 
     const LayoutState base_;
@@ -359,6 +417,14 @@ private:
     Emu bandTop_ = 0; // in the body
     ColumnStart bandStart_;
     std::vector<ColumnFill> fills_; // the last one is not full yet
+
+    // The notes of the sections that end on the page. They are put on it when it is known what comes below.
+    struct BandNotes {
+        std::size_t firstColumn = 0; // an index in PageLayout::columns
+        std::vector<NoteArea> areas;
+    };
+    std::vector<BandNotes> notes_;
+    Emu notesHeight_ = 0; // of all of them, one above the other
 };
 
 LayoutJob::LayoutJob(const LayoutState& base, Document document, DerivedData derived, FlowCache& cache)

@@ -22,7 +22,28 @@ struct BreakState {
     std::uint32_t block = 0; // paragraphs, opaque blocks and rows of tables count, as many as are finished
     std::uint32_t line = 0;
     std::vector<BreakState> cells; // not empty: the row has begun
+    // Of a paragraph in a note: its lines count from this offset on, since it went on in another width.
+    std::uint32_t from = 0;
     bool operator==(const BreakState&) const = default;
+};
+
+// A reference to a footnote, as a page shows it.
+struct NoteUse {
+    StoryId story;       // which the document has
+    std::u16string mark; // its number, which also stands in front of its text; empty if it has none
+    bool operator==(const NoteUse&) const = default;
+};
+
+// Notes whose references are placed, but of which nothing, or not all, is on a page yet (docs/SPEC.md 7.5).
+// All are of one line or one part of a row, and share the list of those: there can be very many.
+struct NotesLeft {
+    Ref<std::vector<NoteUse>> all; // null: none are left
+    std::size_t next = 0;          // of these; always one of them
+    BreakState at = {};            // where that one goes on
+    Emu width = 0;                 // of the column that `at` counts lines for; 0: nothing of it is placed
+
+    bool isEmpty() const { return !all; }
+    bool operator==(const NotesLeft&) const; // of what is left, deep
 };
 
 // Everything that what is on a page depends on, besides the blocks from there on (docs/SPEC.md 7.9): where
@@ -32,12 +53,16 @@ struct Checkpoint {
     BlockId block; // a paragraph or an opaque block; the first one of a row; none: the end of the document
     std::uint32_t offset = 0;           // where the first line begins, in the display text; 0 in a row
     std::uint32_t linesBefore = 0;      // lines of the paragraph, or of the row, on earlier pages
-    std::uint32_t notesBefore = 0;      // numbered notes before this place, or before the row
+    std::uint32_t notesBefore = 0;      // the number of the note before this place, or before the row
     std::uint32_t notesBeforeTable = 0; // the same for the table that the page starts in, for its header
     Ref<BreakState> inside;             // the cells of a row that began on an earlier page, or null
     bool isInBox = false;               // the box of the paragraph before goes on in the one that begins here
-    bool isAfterBreak = true;  // the start of the document, or behind a page or section break: space is kept
-    Ref<SectionProps> section; // of the block; null at the end
+    bool isAfterBreak = true; // the start of the document, or behind a page or section break: space is kept
+    // Of the block; that of the last section if only notes are left; null at the end.
+    Ref<SectionProps> section;
+    NotesLeft notes = {}; // which have their references on pages before
+
+    bool isEnd() const { return block == BlockId{} && notes.isEmpty(); }
 };
 bool operator==(const Checkpoint&, const Checkpoint&); // deep
 
@@ -85,7 +110,7 @@ struct TableLine {
 // so painting, clicks and carets need no recursion.
 struct Content {
     // From top to bottom, and in a row cell by cell; no hidden paragraphs. On a page, all lists have the body
-    // first, column by column, then the header and then the footer.
+    // first, column by column, then the notes, the header and the footer.
     std::vector<PlacedFragment> items;
     std::vector<CellBox> cells;   // a cell comes before those of the tables in it
     std::vector<TableLine> lines; // on a page also those between columns
@@ -98,9 +123,22 @@ void append(Content& to, const Content& added, Point at, std::uint32_t around = 
 // A column of the body on a page. Those of one section there are a band: they stand beside one another, and
 // the band of the next section is below them.
 struct BodyColumn {
-    Rect rect; // as high as the text of the band, or up to the end of the body in the last band of a page
+    // As high as the text of the band; in the last band of a page, up to its notes or the end of the body.
+    Rect rect;
     std::uint32_t band = 0;
     bool operator==(const BodyColumn&) const = default;
+};
+
+// A footnote on a page, or what is there of it. Its fragments and cells stand together in the lists of the
+// page, where RegionKind::Note says that they are of one.
+struct PlacedNote {
+    StoryId story;
+    Rect rect;                  // of its text, as wide as the column
+    std::uint32_t inColumn = 0; // an index in PageLayout::columns
+    bool isBegun = false;       // on an earlier page or in an earlier column
+    bool goesOn = false;
+    std::uint32_t firstItem = 0, items = 0, firstCell = 0, cells = 0;
+    bool operator==(const PlacedNote&) const = default;
 };
 
 // One page. Immutable once shared.
@@ -110,9 +148,10 @@ struct PageLayout : Content {
     // The body has the margins of the first section on the page. Its columns are in `columns`.
     Region body, header{RegionKind::Header}, footer{RegionKind::Footer};
     std::vector<BodyColumn> columns; // in reading order; none if the body is one that no job has made
+    std::vector<PlacedNote> notes;   // in reading order: section by section, and column by column
 
     // Left empty, so that the next section begins on an even or odd page.
-    bool isBlank() const { return items.empty() && cells.empty() && end.block != BlockId{}; }
+    bool isBlank() const { return items.empty() && cells.empty() && !end.isEnd(); }
 };
 bool operator==(const PageLayout&, const PageLayout&); // deep
 
@@ -160,7 +199,7 @@ struct LayoutState {
     // begin, and the last one ends, from the left edge of the region and in the direction of the table.
     std::vector<Ref<std::vector<Emu>>> columns;
 
-    bool isComplete() const { return !pages.empty() && pages.back()->end.block == BlockId{}; }
+    bool isComplete() const { return !pages.empty() && pages.back()->end.isEnd(); }
 };
 // Whether the pages are the same, deeply but for pages they share.
 bool operator==(const LayoutState&, const LayoutState&);

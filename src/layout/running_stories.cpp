@@ -3,6 +3,7 @@
 #include "layout/comparison.h"
 #include "layout/empty_page.h"
 #include "layout/page_numbers.h"
+#include "layout/story_state.h"
 #include "layout/table_flow.h"
 
 #include <algorithm>
@@ -10,31 +11,6 @@
 #include <utility>
 
 namespace de {
-
-namespace {
-
-// The story as a document of its own, with the lists and fields of the whole one. Of the page numbers it
-// takes only its own: there can be as many as pages.
-LayoutState stateOf(const LayoutState& whole, const Ref<Leaves>& leaves) {
-    LayoutState result;
-    result.document = whole.document;
-    result.derived.labels = whole.derived.labels;
-    result.derived.fields = whole.derived.fields;
-    const auto takeOf = [](BlockId id, auto& to, const auto& all) {
-        for (auto each = all.lower_bound({id, 0}); each != all.end() && each->first.first == id; ++each)
-            to.insert(*each);
-    };
-    for (const Leaf& leaf : leaves->all)
-        if (leaf.hasFields) {
-            takeOf(leaf.id(), result.derived.pageValues, whole.derived.pageValues);
-            takeOf(leaf.id(), result.derived.extraWidths, whole.derived.extraWidths);
-        }
-    result.leaves = leaves;
-    result.columns.resize(leaves->tables.size());
-    return result;
-}
-
-} // namespace
 
 RunningStories::RunningStories(const LayoutState& before, const LayoutState& after, FlowCache& cache)
     : before_(before), after_(after), cache_(cache) {
@@ -119,9 +95,9 @@ const RunningStories::Known& RunningStories::knownOf(const Ref<Story>& story) {
     result.leaves = std::make_shared<const Leaves>(*story, after_.document.finalSection);
     result.showsNumber = showsPageNumber(*result.leaves);
     if (const Ref<Story> was = before_.document.stories->find(story->id)) {
-        LayoutState now = stateOf(after_, result.leaves);
+        LayoutState now = storyState(after_, result.leaves);
         const LayoutState then =
-            stateOf(before_, std::make_shared<const Leaves>(*was, after_.document.finalSection));
+            storyState(before_, std::make_shared<const Leaves>(*was, after_.document.finalSection));
         TableFlow tables(now, cache_);
         const std::size_t count = now.leaves->all.size();
         result.isUnchanged =
@@ -132,12 +108,13 @@ const RunningStories::Known& RunningStories::knownOf(const Ref<Story>& story) {
 
 Ref<RunningStory> RunningStories::make(const Ref<Story>& story, const Known& known, Emu width,
                                        const Number& number) {
-    LayoutState state = stateOf(after_, known.leaves);
+    LayoutState state = storyState(after_, known.leaves);
     if (number)
         addPageNumbers(state.derived, *known.leaves, number->first, number->second);
-    PlacedRows rows = TableFlow(state, cache_).story(story->blocks, width);
+    // No more than fits on the highest page.
+    PlacedRows rows = TableFlow(state, cache_).story(story->blocks, width, {}, maxLength, true);
     return std::make_shared<const RunningStory>(
-        RunningStory{story, width, number, std::move(rows.content), rows.height});
+        RunningStory{story, width, number, std::move(rows.content), rows.next ? maxLength : rows.height});
 }
 
 void RunningStories::makeRoom(PageLayout& page, const LayoutState::Role& role) {

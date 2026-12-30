@@ -5,6 +5,7 @@
 #include "support/columns.h"
 #include "support/fake_shaper.h"
 #include "support/fields.h"
+#include "support/notes.h"
 #include "support/pages.h"
 #include "support/random_tables.h"
 
@@ -144,6 +145,8 @@ std::vector<Shown> linesOf(const LayoutState& state, const std::vector<ExpectedL
         std::optional<std::size_t> last;
         std::uint32_t column = 0;
         for (const PlacedFragment& item : state.pages[page]->items) {
+            if (item.region == RegionKind::Note) // tests/support/notes.h has their rules
+                continue;
             REQUIRE(item.inColumn >= column);
             REQUIRE(item.inColumn < state.pages[page]->columns.size());
             if (item.inColumn != column)
@@ -271,8 +274,10 @@ void checkColumnEnds(const LayoutState& state, const std::vector<Shown>& lines,
                                  (isSection && startOf(leaves[line.leaf]) != SectionStart::Continuous);
         INFO("line " << i << " on page " << line.page);
         REQUIRE((!mustEndPage || line.page > above.page));
+        // The parts of a row are on one page after the other, but for pages with only notes.
         if (leaves[line.leaf].isInTable && leaves[above.leaf].isInTable) {
-            REQUIRE((above.leaf != line.leaf || line.page == above.page || line.page == above.page + 1));
+            for (std::size_t page = above.page + 1; above.leaf == line.leaf && page < line.page; ++page)
+                REQUIRE_FALSE(state.pages[page]->notes.empty());
             continue; // cells beside each other, on one page or several
         }
         if (leaves[line.leaf].isInTable || leaves[above.leaf].isInTable) {
@@ -286,9 +291,14 @@ void checkColumnEnds(const LayoutState& state, const std::vector<Shown>& lines,
             REQUIRE(line.top >= above.top + above.line->height);
             continue;
         }
-        // There can be an empty page before a section, and pages end with columns that have no text.
-        REQUIRE((line.page <= above.page + 1 ||
-                 (line.page == above.page + 2 && state.pages[above.page + 1]->isBlank())));
+        // There can be an empty page before a section, pages with only notes, and pages end with columns that
+        // have no text.
+        std::size_t blanks = 0;
+        for (std::size_t page = above.page + 1; page < line.page; ++page) {
+            blanks += state.pages[page]->isBlank() ? 1U : 0U;
+            REQUIRE((state.pages[page]->isBlank() || !state.pages[page]->notes.empty()));
+        }
+        REQUIRE(blanks <= 1);
         REQUIRE((line.page == above.page || state.pages[line.page]->start.isAfterBreak == mustBreak));
         if (mustBreak || mayBreak(lines, i, leaves))
             continue;
@@ -318,6 +328,8 @@ Joined checkBoxes(const LayoutState& state) {
         std::map<std::uint32_t, Above> regions; // by cell
         std::uint32_t column = 0;
         for (const PlacedFragment& item : page->items) {
+            if (item.region == RegionKind::Note)
+                continue;
             if (std::exchange(column, item.inColumn) != item.inColumn)
                 regions.clear();
             const Fragment& shown = *item.fragment;
@@ -366,7 +378,7 @@ Joined checkBoxes(const LayoutState& state) {
 TEMPLATE_TEST_CASE_SIG("the pages of random documents have all text in order and keep to the rules", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3) {
     const bool hasColumns = part > 1;
-    std::size_t bands = 0, blanks = 0; // below others, and empty pages
+    std::size_t bands = 0, blanks = 0, noted = 0; // below others, empty pages, and notes on pages
     std::size_t pages = 0, unbroken = 0, hidden = 0, inTables = 0, split = 0, repeated = 0;
     Joined joined;
     for (std::uint32_t seed = part * 150 + 1; seed <= (part + 1) * 150; ++seed) {
@@ -382,6 +394,7 @@ TEMPLATE_TEST_CASE_SIG("the pages of random documents have all text in order and
         const std::vector<Shown> lines = linesOf(state, leaves);
         checkText(lines, leaves, document);
         checkColumnEnds(state, lines, leaves);
+        REQUIRE(NotesCheck(state).problem() == "");
         const Joined here = checkBoxes(state);
         joined.all += here.all;
         joined.overHidden += here.overHidden;
@@ -412,7 +425,16 @@ TEMPLATE_TEST_CASE_SIG("the pages of random documents have all text in order and
                                        right.rect.x >= left.rect.x + left.rect.width));
                 bands += isBelow ? 1U : 0U;
             }
-            const auto first = std::ranges::find(page.items, false, &PlacedFragment::isRepeated);
+            noted += page.notes.size();
+            const auto first = std::ranges::find_if(page.items, [](const PlacedFragment& item) {
+                return !item.isRepeated && item.region == RegionKind::Body;
+            });
+            const bool hasCells = std::ranges::any_of(
+                page.cells, [](const CellBox& cell) { return cell.region == RegionKind::Body; });
+            if (first == page.items.end() && !hasCells && !page.notes.empty()) { // only the rest of notes
+                REQUIRE(page.start.block == page.end.block);
+                continue;
+            }
             REQUIRE((first != page.items.end() || !page.cells.empty()));
             const auto start = std::ranges::find(state.leaves->all, page.start.block, &Leaf::id);
             REQUIRE(start != state.leaves->all.end());
@@ -429,7 +451,8 @@ TEMPLATE_TEST_CASE_SIG("the pages of random documents have all text in order and
         unbroken += leaves.size();
         hidden += Leaves(document).all.size() - leaves.size();
     }
-    CAPTURE(bands, blanks);
+    CAPTURE(bands, blanks, noted);
+    CHECK(noted > 20);
     CHECK((!hasColumns || bands > 20));
     CHECK((!hasColumns || blanks > 5));
     CHECK(pages > 1500);

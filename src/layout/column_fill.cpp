@@ -19,11 +19,35 @@ ColumnFill::ColumnFill(BodyText& text, ColumnStart start, const ColumnRoom& room
         section_ = text.sectionOf(at_.leaf);
         header_ = text.headerFor(at_, room_.most);
     }
+    notes_ = NoteArea(text.notes(), room_.width, start_.notes);
+}
+
+void ColumnFill::begin() {
+    if (start_.notes.isEmpty() || at_.leaf == text_->leaves().size())
+        return; // finish() gives notes without text all of the room
+    notes_.fill(noteRoom(leastHeight()), false);
+}
+
+Emu ColumnFill::leastHeight() {
+    if (const LeafRow* row = text_->rowOf(at_.leaf)) {
+        const LeafTable& table = text_->tree().tables[row->table];
+        const auto index = static_cast<std::uint32_t>(row - text_->tree().rows.data()) -
+                           static_cast<std::uint32_t>(table.firstRow);
+        const std::optional<PlacedRows> least =
+            text_->tables().place(text_->tableAt(row->table), index, at_.leaf, text_->notesBefore(at_.leaf),
+                                  at_.inside.get(), 1, true, false);
+        return least ? least->height : 0; // there is one, as it must be placed
+    }
+    const Flow& flow = text_->flowOf(at_);
+    const Emu line = flow.layout->lines[at_.line]->height;
+    return at_.linesBefore() > 0 ? line : line + roomOf(flow.props->borderTop.value_or(Border()));
 }
 
 bool ColumnFill::step() {
     if (hasEnded_)
         return false;
+    if (!std::exchange(hasBegun_, true))
+        begin();
     if (at_.leaf == text_->leaves().size()) {
         finish(at_, Cause::Document);
         return false;
@@ -53,8 +77,7 @@ bool ColumnFill::step() {
         y_ = isInBox ? 0 : roomOf(flow.props->borderTop.value_or(Border()));
         if (start_.isAfterBreak) {
             const Emu space = spaceBetween(nullptr, *flow.props);
-            y_ +=
-                room_.isOnTop ? std::clamp<Emu>(room_.height - lines.front()->height - y_, 0, space) : space;
+            y_ += room_.isOnTop ? std::clamp<Emu>(textRoom() - lines.front()->height - y_, 0, space) : space;
         }
     }
     below_ = 0;
@@ -65,15 +88,18 @@ bool ColumnFill::step() {
         const Line& line = *lines[here.line];
         const bool hasLine = !isEmpty || piece.lines > 0;
         if (hasLine && mayBreakBefore(here))
-            lastBreak_ = here;
+            lastBreak_ = LastBreak{here, notes_.mark()};
         // Where the box ends, there must be room for its border.
         const Border below = flow.props->borderBottom.value_or(Border());
         const bool isEnd = below.style != BorderStyle::None && here.line + 1 == lines.size() &&
                            !text_->isJoined(at_.leaf, text_->shownFrom(at_.leaf + 1), room_.width);
-        if ((hasLine || !room_.isOnTop) && y_ + line.height + (isEnd ? roomOf(below) : 0) > room_.height) {
+        const bool isForced = !hasLine && room_.isOnTop;
+        const Emu end = y_ + line.height + (isEnd ? roomOf(below) : 0);
+        if ((!isForced && end > textRoom()) ||
+            !notes_.add(text_->notesOn(flow, line), noteRoom(end), isForced)) {
             if (piece.lines > 0)
                 pieces_.push_back(piece);
-            finish(lastBreakOr(here), Cause::Full);
+            finishFull(here);
             return false;
         }
         y_ += line.height;
@@ -120,24 +146,23 @@ void ColumnFill::placeRow(const LeafRow& next) {
         y_ += below_ +
               gapBetween(*text_->propsOf(pieces_.back().first.leaf), *emptyOf<ParagraphProps>(), false);
     if (!isEmpty && mayBreakBefore(at_))
-        lastBreak_ = at_;
-    const auto place = [&](bool mustPlace) {
-        return tables.place(table, row, at_.leaf, notes, at_.inside.get(), room_.height - y_, mustPlace,
-                            isBelowRow);
-    };
-    std::optional<PlacedRows> placed = place(isEmpty && !header_ && room_.isOnTop);
+        lastBreak_ = LastBreak{at_, notes_.mark()};
+    const NoteArea::Mark before = notes_.mark();
+    std::optional<PlacedRows> placed =
+        placeWithNotes(table, row, notes, isEmpty && !header_ && room_.isOnTop, isBelowRow);
     if (isEmpty && header_ && (!placed || placed->next)) { // the row needs the room of the header
+        notes_.goBack(before);
         if (room_.isOnTop) {
             header_.reset();
             table.header.reset();
             y_ = 0;
-            placed = place(true);
+            placed = placeWithNotes(table, row, notes, true, isBelowRow);
         } else {
             placed.reset();
         }
     }
     if (!placed) {
-        finish(lastBreakOr(at_), Cause::Full);
+        finishFull(at_);
         return;
     }
     const Emu y = std::exchange(y_, y_ + placed->height);
@@ -151,6 +176,50 @@ void ColumnFill::placeRow(const LeafRow& next) {
         at_ = {text_->shownFrom(leaves.rows[behind - 1].end)};
 }
 
+// If the notes need more room than a part leaves them, a lower part has fewer notes, and leaves them more.
+// The height of that is found by halving.
+std::optional<PlacedRows> ColumnFill::placeWithNotes(const TableAt& table, std::uint32_t row,
+                                                     std::uint32_t notes, bool mustPlace, bool isBelowRow) {
+    constexpr int mostTrials = 8;
+    const auto place = [&](Emu room, bool isForced) {
+        return text_->tables().place(table, row, at_.leaf, notes, at_.inside.get(), room, isForced,
+                                     isBelowRow);
+    };
+    const auto hold = [&](const PlacedRows& placed, bool isForced) {
+        return notes_.add(text_->notesOn(placed), noteRoom(y_ + placed.height + placed.below), isForced);
+    };
+    const Emu room = textRoom() - y_;
+    std::optional<PlacedRows> whole = place(room, mustPlace);
+    if (!whole || hold(*whole, false))
+        return whole;
+    if (!notes_.left().isEmpty()) // no other note can begin
+        return {};
+    const NoteArea::Mark before = notes_.mark();
+    std::optional<PlacedRows> best;
+    NoteArea bestNotes;
+    Emu least = 0, most = std::min(room, whole->height + whole->below);
+    for (int trial = 0; trial < mostTrials && most - least > 1; ++trial) {
+        const Emu height = least + (most - least) / 2;
+        std::optional<PlacedRows> placed = place(height, false);
+        if (placed && hold(*placed, false)) {
+            best = std::move(placed);
+            bestNotes = notes_;
+            notes_.goBack(before);
+            least = height;
+        } else {
+            most = height;
+        }
+    }
+    if (best) {
+        notes_ = std::move(bestNotes);
+        return best;
+    }
+    if (!mustPlace)
+        return {};
+    hold(*whole, true);
+    return whole;
+}
+
 bool ColumnFill::mayBreakBefore(const Spot& place) {
     if (place.linesBefore() == 0)
         return !text_->propsOf(pieces_.back().first.leaf)->keepWithNext.value_or(false);
@@ -162,8 +231,13 @@ bool ColumnFill::mayBreakBefore(const Spot& place) {
             (place.linesBefore() >= least && flow.layout->lines.size() - place.line >= least));
 }
 
-Spot ColumnFill::lastBreakOr(const Spot& place) const {
-    return lastBreak_ ? *lastBreak_ : room_.isOnTop ? place : start_.at;
+void ColumnFill::finishFull(const Spot& place) {
+    if (lastBreak_) {
+        notes_.goBack(lastBreak_->notes);
+        finish(lastBreak_->at, Cause::Full);
+    } else {
+        finish(room_.isOnTop ? place : start_.at, Cause::Full);
+    }
 }
 
 void ColumnFill::finishBehindBreak(const Spot& next, bool isColumn) {
@@ -187,8 +261,12 @@ void ColumnFill::finish(const Spot& next, Cause cause) {
     if (pieces_.empty()) {
         if (cause == Cause::Full)
             end_.next = start_;
+        notes_ = NoteArea(text_->notes(), room_.width, start_.notes);
+        notes_.fill(noteRoom(0), room_.isOnTop);
+        end_.next.notes = notes_.left();
         return;
     }
+    end_.next.notes = notes_.left();
     Piece& last = pieces_.back();
     if (last.first.leaf == next.leaf)
         last.lines = std::min(last.lines, next.line - last.first.line);
