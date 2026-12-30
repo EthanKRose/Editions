@@ -1,11 +1,13 @@
 // The part of PageCanvas that turns keys and the mouse into commands and selections.
 #include "app/page_canvas.h"
 #include "app/selection_ends.h"
+#include "core/commands/tables.h"
 #include "core/commands/text.h"
 #include "core/style/resolver.h"
 #include "core/text/graphemes.h"
 
 #include <QChar>
+#include <QContextMenuEvent>
 #include <QFocusEvent>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -104,14 +106,42 @@ const Leaf* nextText(const LayoutState& state, BlockId block) {
 
 // ---- Commands ----
 
+namespace {
+
+// What SPEC 6.4 lists as not tracked. Table widths that go with other table formats are not told.
+bool isNeverTracked(UndoLabel label) {
+    switch (label) {
+    case UndoLabel::ColumnWidths:
+    case UndoLabel::ResizeImage:
+    case UndoLabel::ImageText:
+    case UndoLabel::ImageWrap:
+    case UndoLabel::ImageOrder:
+    case UndoLabel::MergeCells:
+    case UndoLabel::SplitCell:
+    case UndoLabel::Columns:
+    case UndoLabel::HeaderFooter:
+    case UndoLabel::CreateStyle:
+    case UndoLabel::ChangeStyle:
+    case UndoLabel::DeleteStyle:
+        return true;
+    default:
+        return false;
+    }
+}
+
+} // namespace
+
 bool PageCanvas::run(const Command& command, Affinity caret, bool isShown) {
     endComposition();
     Editor& editor = session_.editor();
-    QString reason;
+    QString reason, notice;
     try {
         const Result<Transaction> made = command(editor.context());
         if (const Result<void> result = made.ok() ? editor.run(made.value()) : made.error(); !result.ok())
             reason = QString::fromStdString(result.error().message);
+        else if (editor.context().tracking && !made.value().steps.empty() &&
+                 isNeverTracked(made.value().label))
+            notice = tr("This change is not tracked.");
     } catch (const std::bad_alloc&) {
         reason = tr("out of memory");
     }
@@ -122,7 +152,7 @@ bool PageCanvas::run(const Command& command, Affinity caret, bool isShown) {
     }
     affinity_ = caret;
     wantedX_.reset();
-    Q_EMIT message({});
+    Q_EMIT message(notice);
     showCaret(isShown && !hasSelection());
     return true;
 }
@@ -263,7 +293,7 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
     if (event->key() == Qt::Key_Escape) {
         if (edited_)
             leaveHeader();
-        else
+        else if (!leaveNote())
             Q_EMIT escapePressed();
         return;
     }
@@ -317,6 +347,18 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
 }
 
 bool PageCanvas::focusNextPrevChild(bool /*next*/) { return false; }
+
+// With Ctrl and Alt, AltGr on Windows types a character; the text must not be lost to a shortcut.
+bool PageCanvas::event(QEvent* event) {
+    if (event->type() == QEvent::ShortcutOverride) {
+        const auto& key = static_cast<const QKeyEvent&>(*event);
+        if (key.modifiers().testFlags(Qt::ControlModifier | Qt::AltModifier) && isTyped(key)) {
+            event->accept();
+            return true;
+        }
+    }
+    return QAbstractScrollArea::event(event);
+}
 
 void PageCanvas::focusInEvent(QFocusEvent* /*event*/) {
     restartBlinking();
@@ -437,6 +479,47 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
     } else if (!selectPictureAt(event->position()) && !selectBesidePointer(event->position())) {
         press(event->position(), isThird ? Unit::Paragraph : Unit::Character);
     }
+}
+
+// On what is painted as selected, or for a selection of text also beside it: in a short or empty line.
+bool PageCanvas::isOnSelection(QPointF at) {
+    if (!hasSelection() || session_.layout().state().pages.empty())
+        return false;
+    const Selection selection = session_.editor().selection();
+    const std::optional<TableArea> cells = touchedArea(session_.editor().document(), selection);
+    if (const std::optional<Caret> caret = cells && !cells->isOneCell ? std::nullopt : caretAt(at)) {
+        const Ref<Leaves> here = leavesAround(session_.layout().state(), selection.head.block);
+        const auto order = [&here](const Position& of) {
+            const auto leaf = std::ranges::find(here->all, of.block, &Leaf::id);
+            return std::pair{leaf - here->all.begin(), of.offset};
+        };
+        const auto [from, to] = endsOf(*here, selection);
+        if (std::ranges::find(here->all, caret->position.block, &Leaf::id) != here->all.end() &&
+            order(from) <= order(caret->position) && order(caret->position) <= order(to))
+            return true;
+    }
+    const std::size_t page = placeAt(at).page;
+    return std::ranges::any_of(selectedRects(page, page + 1), [this, at](const PageRect& each) {
+        return toViewport(each.page, each.rect).contains(at);
+    });
+}
+
+void PageCanvas::contextMenuEvent(QContextMenuEvent* event) {
+    endDrag();
+    event->accept();
+    QPoint at = event->globalPos();
+    if (event->reason() == QContextMenuEvent::Keyboard) {
+        // At the caret, or as near to it as the view goes.
+        const QRect caret = inputMethodQuery(Qt::ImCursorRectangle).toRect();
+        const QRect view = viewport()->geometry();
+        at = mapToGlobal(QPoint(std::clamp(caret.left(), view.left(), view.right()),
+                                std::clamp(caret.bottom(), view.top(), view.bottom())));
+    } else if (!isOnSelection(event->pos()) && !selectPictureAt(event->pos())) {
+        if (!press(event->pos(), Unit::Character))
+            return; // or the menu would be about the text somewhere else
+        endDrag();
+    }
+    Q_EMIT contextMenuWanted(at);
 }
 
 void PageCanvas::mouseDoubleClickEvent(QMouseEvent* event) {

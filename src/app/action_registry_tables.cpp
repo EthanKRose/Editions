@@ -1,5 +1,6 @@
 // The menu Table of the ActionRegistry, and what inserts a table.
 #include "app/action_registry.h"
+#include "app/dialog_fields.h"
 #include "app/document_session.h"
 #include "app/page_canvas.h"
 #include "app/table_dialog.h"
@@ -7,6 +8,9 @@
 #include "core/commands/tables.h"
 
 #include <QKeySequence>
+#include <QString>
+
+#include <optional>
 
 namespace de {
 
@@ -47,6 +51,30 @@ void ActionRegistry::addTables() {
         "tableProperties", table, tr("Table &Properties…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R)},
         [this] { askForTable(); }, isInTable)
         .startsGroup = true;
+    // What these two cannot do is what the commands themselves say, so that it is said once.
+    const auto whyNot = [this](bool isOneCell, const auto& command) {
+        return [this, isOneCell, command] {
+            const EditContext context = session_.editor().context();
+            const std::optional<TableArea> area = touchedArea(context.document, context.selection);
+            if (area && area->isOneCell == isOneCell)
+                return QString();
+            return sentence(command(context).error().message);
+        };
+    };
+    Entry& merge = add("mergeCells", table, tr("&Merge Cells"), {QKeySequence(Qt::SHIFT | Qt::Key_F7)},
+                       [&canvas] { canvas.run(mergeCells); });
+    merge.startsGroup = true;
+    merge.whyNot = whyNot(false, mergeCells);
+    add("splitCell", table, tr("Split C&ell…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F7)}, [this] {
+        askForSplit();
+    }).whyNot = whyNot(true, [](const EditContext& context) { return splitCell(context, 1, 1); });
+}
+
+void ActionRegistry::askForSplit() {
+    canvas_.endComposition();
+    SplitCellDialog dialog(session_.editor().context(), &canvas_);
+    if (dialog.exec() == QDialog::Accepted)
+        canvas_.run([&dialog](const EditContext& now) { return dialog.change(now); });
 }
 
 void ActionRegistry::askForNewTable() {

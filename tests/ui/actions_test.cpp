@@ -274,7 +274,12 @@ private slots:
             for (qsizetype i = 0; i < choices; ++i, ++count) {
                 MainWindow window(everything(), fakeTools(), testFiles().tools());
                 QVERIFY(isReady(window));
-                goTo(window, "words");
+                const auto found = std::ranges::find(cases(), entry.id, &Case::id);
+                QVERIFY(found != cases().end());
+                const QStringList places = placesIn(found->places);
+                goTo(window, places.contains("words") ? "words" : places.first());
+                if (found->prepare)
+                    found->prepare(window);
                 const QAction* choice = choicesOf(window, id)[i];
                 if (choice->isChecked())
                     takeChoice(window, id, i + 1);

@@ -3,10 +3,12 @@
 #include "app/look_reader.h"
 #include "core/commands/find.h"
 #include "core/commands/format.h"
+#include "core/edit/editor.h"
 
 #include <QKeySequence>
 #include <QList>
 #include <QObject>
+#include <QPoint>
 #include <QString>
 #include <QStringList>
 
@@ -37,6 +39,7 @@ public:
         std::function<bool()> isEnabled = {};                // empty: always
         std::function<bool(const TextLook&)> isChecked = {}; // empty: it is no switch
         bool startsGroup = false;                            // in the menu
+        std::function<QString()> whyNot = {}; // if set: why it cannot be used, or nothing if it can
     };
 
     // Both must outlive the registry's last use of them. Without `canSave` there are no entries for that.
@@ -68,13 +71,17 @@ private:
     Entry& add(const char* id, const QString& menu, const QString& text, const QList<QKeySequence>& keys,
                const std::function<void()>& run, std::function<bool()> isEnabled = {});
     void addFiles(bool canSave);
-    void addFinding();    // to the menu Edit
-    void addDialogs();    // the menu Format: dialogs,
-    void addText();       // characters,
-    void addParagraphs(); // paragraphs and lists,
-    void addPictures();   // and a picture
-    void addTables();     // the menu Table
-    void addPages();      // the menu Page
+    void addFinding();               // to the menu Edit
+    void addDialogs();               // the menu Format: dialogs,
+    void addText();                  // characters,
+    void addParagraphs();            // paragraphs and lists,
+    void addPictures();              // and a picture
+    void addNotes();                 // footnotes, in the menu Insert
+    void addTables();                // the menu Table
+    void addPages();                 // the menu Page
+    void showContextMenu(QPoint at); // on the screen
+    void askForColumns();
+    void askForSplit();
     void askForPages();
     void askForNewTable();
     void askForTable();
@@ -93,7 +100,7 @@ private:
     bool canPaste_ = false, canPastePlain_ = false;
     bool isInTable_ = false; // the selection
     bool isWriting_ = false;
-    QMenu* recent_ = nullptr;
+    QMenu *recent_ = nullptr, *context_ = nullptr;
     QStringList recentShown_;
     std::vector<Entry> entries_;
     std::vector<Choice> choices_;

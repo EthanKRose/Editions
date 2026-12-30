@@ -165,3 +165,8 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-29 | A line with notes waits while notes before it are left | The notes that a page leaves are then of one line at most, so a checkpoint stays small. Costs some empty room when many long notes follow one another |
 | 2026-12-29 | Editions draws its own line above the notes; another separator of the file is kept and told | Nearly all files have the plain line |
 | 2026-12-29 | The number in front of a note is no text of it | It cannot be deleted or edited by mistake, and always fits its reference |
+| 2026-12-29 | The column break is Ctrl+Shift+Return, the section break of the next page Shift+F11 | Word's key for the column break; Ctrl+Alt+Return is AltGr+Return on Windows |
+| 2026-12-29 | Merge Cells is Shift+F7 | Ctrl+F7 shows windows on KDE |
+| 2026-12-29 | Insert Footnote is Ctrl+Alt+F; where AltGr+F types a character, the character wins | Word's key; the key event carries the text |
+| 2026-12-29 | Merge and split are greyed by the selection's shape only | Asking the whole command at every move of the caret costs; the rest is told when tried |
+| 2026-12-29 | Tight and through wrapping are offered only for a picture that has them | Without an outline of the picture they look like square |
