@@ -103,7 +103,7 @@ void ColumnFill::placeRow(const LeafRow& next) {
     const std::uint32_t notes = text_->notesBefore(at_.leaf);
     const std::size_t count = table.table->rows.size();
     if (row == 0 && !at_.inside)
-        text_->notesBeforeTable = notes;
+        text_->beginTable(next.table, notes);
     // The next row has a say in the border between them, so also in whether this one fits; and all of them if
     // they are merged.
     TableFlow& tables = text_->tables();

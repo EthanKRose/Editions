@@ -94,10 +94,10 @@ private:
     Emu bandRoom() const { return page_.body.rect.height - bandTop_; }
 
     ColumnFill fill(const ColumnStart& start, std::size_t column, Emu height, bool isTrial) {
-        const bool isOnTop = page_.columns.empty() && !isTrial;
+        const bool isTop = page_.columns.empty();
         return {text_, start,
-                ColumnRoom{text_.columnsOf(section_)[column].width, height, bandRoom(), isOnTop,
-                           isOnTop && column == 0}};
+                ColumnRoom{text_.columnsOf(section_)[column].width, height, bandRoom(), isTop && !isTrial,
+                           isTop && column == 0}};
     }
 
     void endColumn() {

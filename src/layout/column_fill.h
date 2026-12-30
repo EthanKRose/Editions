@@ -36,7 +36,7 @@ struct ColumnRoom {
     // Nothing is above it on the page: it takes a line or a part of a row, even if that is too high. Else it
     // stays empty if its first lines, as far as they are kept together, do not fit.
     bool isOnTop = false;
-    bool isFirst = false; // on top, and the first one: a page break before a paragraph leaves no page empty
+    bool isFirst = false; // the first one on the page: a page break before a paragraph leaves no page empty
 };
 
 // Fills one column with the text from a place on, a leaf or row at a time, up to the end of the column, of

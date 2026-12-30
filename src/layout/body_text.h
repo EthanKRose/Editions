@@ -76,7 +76,8 @@ public:
     TableFlow& tables() { return tables_; }
     const TableAt& tableAt(std::size_t index); // one of Leaves::tables
     std::uint32_t notesBefore(std::size_t leaf) { return countedOf(leaf).notesBefore; }
-    std::uint32_t notesBeforeTable = 0; // before the last table that was begun
+    // Says how many notes are before a table, for its repeated headers. Balancing can begin it again.
+    void beginTable(std::size_t index, std::uint32_t notes) { notesBeforeTables_[index] = notes; }
     // The header rows of the table for a column that starts in it behind them, if they take no more than half
     // of this height.
     std::optional<PlacedRows> headerFor(const Spot& place, Emu height);
@@ -114,6 +115,7 @@ private:
     std::map<std::size_t, Counted> counted_; // by leaf; hidden ones, which have no notes, are missing
     std::uint32_t notes_ = 0;                // numbered ones in all leaves up to the last in counted_
     std::size_t seen_ = 0;
+    std::map<std::size_t, std::uint32_t> notesBeforeTables_; // by table, of those that were begun
     std::map<std::size_t, std::vector<ColumnSpan>> columns_; // by section
     std::optional<TableAt> table_;                           // the last one that was asked for
     std::size_t tableIndex_ = 0;

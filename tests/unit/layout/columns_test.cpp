@@ -208,6 +208,10 @@ TEST_CASE("balanced columns keep to breaks and to what is kept together") {
     CHECK(columnsOn(balanced(two, named('b', 1), named('a', 3, keepLines()))) == Texts{"a1 a2 a3 | b1 / z1"});
     CHECK(columnsOn(balanced(two, named('c', 1), named('a', 1), named('b', 1, keepNext()))) ==
           Texts{"a1 | b1 c1 / z1"});
+    // A page break before the first paragraph leaves nothing empty, and so does not count.
+    CHECK(columnsOn(
+              balanced(two, named('b', 2), named('a', 2, only(&ParagraphProps::pageBreakBefore, true)))) ==
+          Texts{"a1 a2 | b1 b2 / z1"});
     // Nothing can be parted: the first column has all.
     CHECK(columnsOn(balanced(two, named('a', 4, keepLines()))) == Texts{"a1 a2 a3 a4 | / z1"});
 }
@@ -236,6 +240,21 @@ TEST_CASE("tables go on in the next column, below their header rows") {
                   given({{pt(50), pt(10)}, {pt(40), 0}})));
     const CellBox& last = narrow.pages.at(0)->cells.at(1);
     CHECK(last.rect.x + last.rect.width == pt(10 + 40));
+}
+
+TEST_CASE("a repeated header keeps its note numbers when the columns are filled again") {
+    const Piece note = obj(NoteRef{{2}, false});
+    const Table first = fixedTable({20}, with(headerRow(), row(cell(p({note})))), row(cell(named('a', 9))),
+                                   row(cell(named('b', 3))));
+    const Table second = fixedTable({20}, row(cell(p({note}))), row(cell(p(u"c"))));
+    const LayoutState state = laidOut(balanced(columned(2), p(u"d"), first, p(), second));
+    std::u16string marks;
+    for (const Ref<PageLayout>& page : state.pages)
+        for (const PlacedFragment& item : page->items)
+            for (const LinePart& part : item.fragment->lines.at(0).line->parts)
+                if (!part.shown.empty() && item.fragment->content->items.size() == 1)
+                    marks += part.shown + (item.isRepeated ? u"* " : u" ");
+    CHECK(std::string(marks.begin(), marks.end()) == "1 1* 2 ");
 }
 
 TEST_CASE("notes are numbered through all columns, however often these are filled") {

@@ -121,7 +121,7 @@ std::optional<PlacedRows> BodyText::headerFor(const Spot& place, Emu height) {
     if (count == 0 || count >= row + 1)
         return {};
     PlacedRows result;
-    std::uint32_t notes = notesBeforeTable;
+    std::uint32_t notes = notesBeforeTables_[first->table];
     while (result.rows < count) {
         const LeafRow& header = state_.leaves->rows[firstRow + result.rows];
         const std::optional<PlacedRows> placed =
@@ -158,7 +158,7 @@ Checkpoint BodyText::endPage(const Spot& place, bool isAfterBreak) {
     result.section = state_.leaves->sections[leaf.section];
     const LeafRow* row = state_.leaves->rowOf(place.leaf);
     if (row && (place.inside || place.leaf > state_.leaves->tables[row->table].first))
-        result.notesBeforeTable = notesBeforeTable;
+        result.notesBeforeTable = notesBeforeTables_[row->table];
     const auto counted = counted_.find(place.leaf);
     if (counted == counted_.end()) // not reached yet, so notes_ counts up to it
         return result;
@@ -175,7 +175,9 @@ Spot BodyText::startPage(const Checkpoint& start, std::size_t leaf, bool isNew) 
     if (isNew) {
         counted_.clear();
         notes_ = start.notesBefore;
-        notesBeforeTable = start.notesBeforeTable;
+        notesBeforeTables_.clear();
+        if (const LeafRow* row = leaf < leaves().size() ? rowOf(leaf) : nullptr)
+            notesBeforeTables_[row->table] = start.notesBeforeTable;
         if (start.offset > 0) { // the leaf counts from its own start
             Counted before;
             before.content = cache_.content(state_.document, state_.derived, leaves()[leaf]);
