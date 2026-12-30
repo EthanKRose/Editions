@@ -1,9 +1,32 @@
 # Progress
 
-**Milestone:** M4, files, planned in `docs/plans/M4.md`. M3 is tagged `m3`. M5 is planned in `docs/plans/M5.md`; its layout and commands have begun on branches of their own.
-**Current task:** M4.11, the close of M4: the review of the milestone and an hour of fuzzing for each target. Done: M4.1 to M4.10, and `docs/DOCX_SUPPORT.md`. No real Word has opened a file of ours yet (MANUAL_CHECKS).
-**Last verified commit:** af46a22 (CI run 52393593163, all eight jobs)
-**Next action:** M4.9 on the branch `m4-files`, then `docs/DOCX_SUPPORT.md` and the review of the milestone.
+**Milestone:** M5, advanced layout, planned in `docs/plans/M5.md`. M4 is tagged `m4`.
+**Current task:** M5.2, footnotes, and M5.4, merged cells. M5.1, columns and sections, and M5.5, the commands, are reviewed and wait to be joined.
+**Last verified commit:** 27ea24c (CI run 52651984819, all eight jobs)
+**Next action:** join M5.1 and M5.5, then M5.2, footnotes.
+
+## M4: files, version 0.1
+
+- [x] M4.1 to M4.3 Safe ZIP and XML, the reader and the writer of `.docx`
+- [x] M4.4 to M4.6 Checks before a save, opening and saving in the window, autosave and recovery
+- [x] M4.7 PDF and printing, M4.8 text and Markdown, M4.9 RTF and the clipboard
+- [x] M4.10 Installers, M4.11 Close M4
+
+**What works now:** opening and saving `.docx`, RTF, Markdown and plain text, PDF, printing, copies for recovery, installers without a signature on three systems. What the support of `.docx` covers: `docs/DOCX_SUPPORT.md`.
+
+**How to try it:** `cmake --workflow --preset release`, then `open build/release/Editions.app`.
+
+**Check by hand:** the M4 rows of `docs/MANUAL_CHECKS.md`. No real Word has opened a file of ours yet.
+
+| Exit criterion | How it was checked | Result |
+|---|---|---|
+| All M3 features survive a `.docx` round trip | `actions_test` makes each change, saves, checks, opens and compares; in `ctest --preset debug`, 1995 tests, on 041ef7b | Passed |
+| Killing the app mid-edit loses under a minute | `crash_test` kills the app while it types and saves; with the usual delay of 15 s at most 15.0 s were lost | Passed |
+| One hour of fuzzing per target finds no crash | Run 52642262977 on 041ef7b: no crash of the reader or writer; six targets clean. RTF found, after 59 minutes, one damaged file that comes out different after it is read and written again | Passed; the RTF difference is a known problem |
+| Installers build on three systems | CI installs and starts each of them | Passed |
+| CI | Run 52651984819 on 27ea24c, all eight jobs | Passed |
+
+The milestone review confirmed 16 findings, 5 of them important. All are fixed. Checked by hand only: saving to a network share.
 
 ## M3: everyday formatting
 
@@ -132,6 +155,7 @@ The milestone review confirmed 8 minor findings. All are fixed.
 
 ## Known problems
 
+- One damaged RTF file found by fuzzing is not the same after it is read and written a second time. Being fixed.
 - In a table of 1,600 rows with fitted columns, a key that makes the longest word of a column longer places all rows up to the caret again: 16 to 23 ms (p95, offscreen), about one key in ten. Faster only with rows placed on several threads, or an old page shown for a moment. Decide in M8, with the other work on speed.
 - At 400% zoom on a sharp screen a key takes 12 to 18 ms (p95, offscreen), over 16 in some runs: the page is wider than the window, so most keys scroll sideways and all of the window is painted again. Keeping the picture in tiles would solve it. Decide in M8.
 - WebP pictures show only where Qt has its `qtimageformats` plugin; the Homebrew Qt here has not. To decide with the installers (M8).
