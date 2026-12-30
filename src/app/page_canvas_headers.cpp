@@ -146,7 +146,7 @@ bool PageCanvas::editShown(const Command& command, std::size_t page, RegionKind 
     if (page >= roles.size())
         return false;
     const std::size_t section = roles[page].section;
-    const bool isFirst = page == 0 || roles[page - 1].section != section;
+    const bool isFirst = page == 0 || roles[page - 1].last != section;
     const bool isEven = roles[page].number % 2 == 0;
     const bool wasEditing = edited_.has_value() && command;
     const auto go = [=, this](const EditContext& now) -> Result<Transaction> {
