@@ -296,7 +296,18 @@ void RtfDefinitions::overlayLevel(ParagraphProps& base, NumId list, std::uint32_
         overlay(base, *found->second[level]);
 }
 
-ParagraphProps RtfDefinitions::differenceOf(ParagraphProps wanted, const ParagraphProps& base) const {
+RtfDefinitions::Look RtfDefinitions::lookIn(const Document& document, const std::optional<StyleId>& style) {
+    ParagraphProps props;
+    props.style = style;
+    Look result;
+    result.all = resolver_.paragraph(document, share(props));
+    props.numbering = NumId{};
+    result.withoutLevel = resolver_.paragraph(document, share(props));
+    return result;
+}
+
+ParagraphProps RtfDefinitions::differenceOf(ParagraphProps wanted, const Look& look) const {
+    const ParagraphProps& base = *look.all;
     ParagraphProps below = base;
     const NumId list = wanted.numbering.value_or(base.numbering.value_or(NumId{}));
     const std::uint32_t level = wanted.numberingLevel.value_or(0);
@@ -305,6 +316,7 @@ ParagraphProps RtfDefinitions::differenceOf(ParagraphProps wanted, const Paragra
     wanted.numbering.reset();
     wanted.numberingLevel.reset();
     if (isNew) {
+        below = *look.withoutLevel;
         overlayLevel(below, list, level);
         wanted.numbering = list;
         if (list != NumId{})
@@ -335,7 +347,7 @@ Ref<ParagraphProps> RtfDefinitions::paragraph(const RtfParagraph& said, NumId ol
         return found->second;
     const auto style = said.style == 0 ? known_.end() : known_.find({false, said.style});
     ParagraphProps result = differenceOf(paragraphOf(said, !areStylesInherited, oldList),
-                                         style == known_.end() ? *normal_ : *style->second.effective);
+                                         style == known_.end() ? normal_ : style->second.look);
     if (style != known_.end())
         result.style = style->second.id;
     budget_.spend(sizeof(key) + said.tabs.stops->size() * sizeof(TabStop) + bytesOf(result));

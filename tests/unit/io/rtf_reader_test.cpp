@@ -219,6 +219,20 @@ TEST_CASE("rtf reader: lists") {
     CHECK((bullet.run->fontAscii == u"Symbol" && bullet.run->color == Color{false, 0xFF0000}));
 }
 
+TEST_CASE("rtf reader: an indent that is also that of a list stays without the list") {
+    const std::string tables =
+        R"({\stylesheet{\s0 Normal;}{\s1\ls1\li360 In list;}{\s2\sbasedon1\li360 Out of it;}})"
+        R"({\*\listtable{\list{\listlevel\levelnfc0\li360}\listid7}{\list{\listlevel\levelnfc0}\listid8}})"
+        R"({\*\listoverridetable{\listoverride\listid7\ls1}{\listoverride\listid8\ls2}})";
+    // Out of the list of the style, in another one, and in a style that leaves it.
+    const Document document =
+        readRtf(rtf(R"(\pard\s1\li360 a\par\pard\s1\ls2\li360 b\par\pard\s2\li360 c\par)", tables)).document;
+    for (std::size_t i = 0; i < 3; ++i) {
+        CAPTURE(i);
+        CHECK(lookOf(document, i).indentStart == fromTwips(360));
+    }
+}
+
 TEST_CASE("rtf reader: lists of old programs") {
     const Document document =
         readRtf(

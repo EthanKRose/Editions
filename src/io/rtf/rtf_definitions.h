@@ -105,17 +105,23 @@ public:
     void giveTo(Document& document) const;
 
 private:
+    // Effective properties. A paragraph that is in another list, or in none, has nothing of the level any
+    // more.
+    struct Look {
+        Ref<ParagraphProps> all{}, withoutLevel{};
+    };
     struct Known { // a style of the file
         StyleId id;
-        bool isKept = false;             // of `blank`, and stays
-        Ref<ParagraphProps> effective{}; // null: of characters
+        bool isKept = false; // of `blank`, and stays
+        Look look{};         // null: of characters
     };
     Color color(int number) const;
     std::optional<std::u16string> font(int number) const;
     bool isSign(const RtfLook& said) const;
     RunProps runOf(const RtfLook& said, bool all) const;
     ParagraphProps paragraphOf(const RtfParagraph& said, bool all, NumId oldList) const;
-    ParagraphProps differenceOf(ParagraphProps wanted, const ParagraphProps& base) const;
+    ParagraphProps differenceOf(ParagraphProps wanted, const Look& base) const;
+    Look lookIn(const Document& document, const std::optional<StyleId>& style);
     void overlayLevel(ParagraphProps& base, NumId list, std::uint32_t level) const;
 
     void nameStyles();
@@ -139,7 +145,7 @@ private:
     std::uint64_t lastList_ = 0, lastDefinition_ = 0;
     std::map<int, NumId> lists_;
     std::map<std::pair<bool, int>, Known> known_; // by kind and number
-    Ref<ParagraphProps> rootParagraph_, normal_;  // effective: below all styles, and of the default one
+    Look rootParagraph_, normal_;                 // below all styles, and of the default one
     Ref<RunProps> rootRun_;
     StyleResolver resolver_;
 
