@@ -1,19 +1,26 @@
 #include "app/image_dialog.h"
 
 #include "app/number_text.h"
+#include "app/one_step.h"
+#include "core/commands/images.h"
 #include "layout/region.h"
 
 #include <QCheckBox>
-#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
 #include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QSignalBlocker>
+#include <QStringList>
+#include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <optional>
+#include <vector>
 
 namespace de {
 
@@ -47,13 +54,13 @@ private:
 
 } // namespace
 
-ImageDialog::ImageDialog(Emu width, Emu height, const QString& text, const QLocale& locale, QWidget* parent)
-    : QDialog(parent), width_(width), height_(height) {
+ImageDialog::ImageDialog(Emu width, Emu height, const QString& text, const QLocale& locale, QWidget* parent,
+                         const ImageLayout& layout)
+    : FieldDialog(tr("Image"), parent), width_(width), height_(height) {
     const bool isMetric = locale.measurementSystem() != QLocale::ImperialUSSystem;
     unit_ = isMetric ? 360'000 : 914'400;
     setLocale(locale);
-    setWindowTitle(tr("Image"));
-    auto* form = new QFormLayout(this);
+    auto* form = new QFormLayout;
     const auto addLength = [&](const QString& label, const QString& name, Emu length, bool isWidth) {
         auto* field = new LengthBox;
         field->setDecimals(2);
@@ -79,15 +86,90 @@ ImageDialog::ImageDialog(Emu width, Emu height, const QString& text, const QLoca
     text_->setTabChangesFocus(true);
     text_->setPlaceholderText(tr("What the picture shows, for people who cannot see it"));
     form->addRow(tr("&Alternative text:"), text_);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    form->addRow(buttons);
+    // In the order of WrapMode, behind "in the line". Tight and through only for a picture that has one.
+    const QStringList names{tr("In line with text"), tr("Square"),           tr("Tight"),      tr("Through"),
+                            tr("Top and bottom"),    tr("In front of text"), tr("Behind text")};
+    QStringList offered;
+    std::vector<int> modes; // of what is offered, -1 for "in the line"
+    int current = 0;
+    for (int mode = -1; mode < names.size() - 1; ++mode) {
+        const bool isCurrent = layout ? mode == static_cast<int>(layout->wrap) : mode == -1;
+        const bool isContour =
+            mode == static_cast<int>(WrapMode::Tight) || mode == static_cast<int>(WrapMode::Through);
+        if (isContour && !isCurrent)
+            continue;
+        if (isCurrent)
+            current = static_cast<int>(modes.size());
+        modes.push_back(mode);
+        offered += names[mode + 1];
+    }
+    wrap_ = new ChoiceBox(tr("Wrap text"), offered, current);
+    for (int i = 0; i < wrap_->count(); ++i)
+        wrap_->setItemData(i, modes[static_cast<std::size_t>(i)]);
+    form->addRow(tr("Wrap te&xt:"), wrap_);
+    // A position by the page, the margin or an alignment shows as empty, and stays unless one is typed.
+    const auto offset = [this, &layout](FloatPosition FloatLayout::* which, FloatOrigin from) {
+        const bool isKnown = layout && ((*layout).*which).origin == from && !((*layout).*which).alignment;
+        return isKnown ? std::optional(static_cast<double>(((*layout).*which).offset) / unit_) : std::nullopt;
+    };
+    const double most = static_cast<double>(maxLength) / unit_;
+    const auto addOffset = [&](const QString& label, const QString& name, std::optional<double> now) {
+        auto* field = new NumberField(name, -most, most, 0.25, now);
+        auto* line = new QHBoxLayout;
+        line->addWidget(field);
+        line->addWidget(new QLabel(isMetric ? tr("cm") : tr("in")));
+        line->addStretch(1);
+        auto* heading = new QLabel(label);
+        heading->setBuddy(field);
+        form->addRow(heading, line);
+        return field;
+    };
+    fromLeft_ = addOffset(tr("From the &left of the column:"), tr("From the left of the column"),
+                          offset(&FloatLayout::horizontal, FloatOrigin::Column));
+    fromTop_ = addOffset(tr("From the &top of the paragraph:"), tr("From the top of the paragraph"),
+                         offset(&FloatLayout::vertical, FloatOrigin::Paragraph));
+    const auto enable = [this] {
+        const bool isOnPage = wrap_->currentData().toInt() >= 0;
+        fromLeft_->setEnabled(isOnPage);
+        fromTop_->setEnabled(isOnPage);
+    };
+    connect(wrap_, &QComboBox::currentIndexChanged, this, enable);
+    enable();
+    column().addLayout(form);
+    addButtons();
+    watchFields();
     lock();
     across_->selectAll();
 }
 
 QString ImageDialog::text() const { return text_->toPlainText(); }
+
+Result<Transaction> ImageDialog::change(const EditContext& context) const {
+    const auto size = [this](const EditContext& now) { return resizeImage(now, width_, height_); };
+    const auto alternative = [this](const EditContext& now) -> Result<Transaction> {
+        return setImageText(now, text().toStdU16String());
+    };
+    const auto wrapping = [this](const EditContext& now) -> Result<Transaction> {
+        if (!wrap_->changed())
+            return Transaction{};
+        const int mode = wrap_->currentData().toInt();
+        return mode < 0 ? setImageLayout(now, {}) : wrapImage(now, static_cast<WrapMode>(mode));
+    };
+    const auto position = [this](const EditContext& now) -> Result<Transaction> {
+        const std::optional<SelectedImage> picture = selectedImage(now.document, now.selection);
+        if (!picture || !picture->image->layout)
+            return Transaction{};
+        FloatLayout layout = *picture->image->layout;
+        const auto put = [this](FloatPosition& to, FloatOrigin from, const NumberField& field) {
+            if (const std::optional<double> typed = field.changed())
+                to = {from, std::llround(*typed * unit_), {}};
+        };
+        put(layout.horizontal, FloatOrigin::Column, *fromLeft_);
+        put(layout.vertical, FloatOrigin::Paragraph, *fromTop_);
+        return setImageLayout(now, layout);
+    };
+    return inOneStep(context, {size, alternative, wrapping, position});
+}
 
 void ImageDialog::lock() {
     ratio_ = lock_->isChecked() ? static_cast<double>(height_) / static_cast<double>(width_) : 0;

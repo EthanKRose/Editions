@@ -178,9 +178,9 @@ public:
         document = test::docx_law::changed(std::move(document), changes);
         StyleSheet sheet = *document.styles; // the style of a contents list has a tab at the edge of the text
         for (Ref<Style>& each : sheet.styles) {
-            if (!each->paragraph->tabs)
-                continue;
             ParagraphProps props = *each->paragraph;
+            if (!props.tabs)
+                continue;
             for (TabStop& stop : *props.tabs)
                 stop.position -= stop.position % 635;
             Style style = *each;

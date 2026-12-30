@@ -139,6 +139,8 @@ public:
     // Goes to that of the page with the caret, or of the current one. If it has none, it gets one.
     void editHeader(RegionKind kind);
     void leaveHeader(); // to where the caret was in the body
+    // From a footnote to behind its reference. False if the caret is in none.
+    bool leaveNote();
     // Changes which headers or footers there are, and goes to the one that the page shows then. That is one
     // undo step, also if it has to be made. Only while one is edited.
     void changeHeaders(const Command& command);
@@ -155,7 +157,8 @@ Q_SIGNALS:
     void message(const QString& text);
     // Files that are no pictures were dropped here.
     void documentsDropped(const QStringList& files);
-    void escapePressed(); // with nothing in the canvas to end by it
+    void escapePressed();              // with nothing in the canvas to end by it
+    void contextMenuWanted(QPoint at); // on the screen
     // A double click on a picture, which is selected.
     void pictureActivated();
 
@@ -165,7 +168,9 @@ protected:
     void scrollContentsBy(int dx, int dy) override;
     void wheelEvent(QWheelEvent* event) override;
     bool viewportEvent(QEvent* event) override;
+    bool event(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
@@ -244,6 +249,7 @@ private:
     // On these pages, also those that are of the version before.
     std::vector<PageRect> selectedRects(std::size_t first, std::size_t last) const;
     bool hasSelection() const; // that is not empty
+    bool isOnSelection(QPointF at);
     void restartBlinking();
     Caret shownCaret() const; // that of the document, of the composed text or of a file that is dragged
 

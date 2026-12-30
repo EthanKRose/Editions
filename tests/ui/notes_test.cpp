@@ -1,5 +1,4 @@
 // Work with the text of footnotes on their pages.
-#include "core/commands/notes.h"
 #include "ui/editing.h"
 
 #include <QScrollBar>
@@ -60,7 +59,7 @@ private slots:
         MainWindow window(text({u"word", u"end"}), fakeTools());
         QVERIFY(isReady(window));
         click(window, at(1, 4));
-        window.canvas().run(insertFootnote);
+        press(window, "insertFootnote");
         QVERIFY(showsCaret(window));
         const Position inNote = head(window);
         QCOMPARE(inNote.offset, 1U); // behind the space that keeps it apart from its number
@@ -72,7 +71,10 @@ private slots:
         };
         QCOMPARE(crossed(head(window)), at(1, 5));
         QCOMPARE(crossed(at(1, 5)), inNote);
-        window.canvas().run(deleteFootnote);
+        press(window, Qt::Key_Escape);
+        QCOMPARE(head(window), at(1, 5));
+        QVERIFY(showsCaret(window));
+        press(window, "deleteFootnote");
         QCOMPARE(head(window), at(1, 4));
         QVERIFY(showsCaret(window));
     }
@@ -92,13 +94,16 @@ private slots:
         window.activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(&window));
         QVERIFY(window.session().editor().setSelection({at(2000, 4), at(2000, 4)}).ok());
-        window.canvas().run(insertFootnote);
+        press(window, "insertFootnote");
         QVERIFY(!window.session().layout().state().isComplete());
         QVERIFY(showsCaret(window));
         type(window, "new");
         QVERIFY(showsCaret(window));
         const Caret inNote{head(window), Affinity::Before};
         QCOMPARE(inNote.position.offset, 4U);
+        press(window, Qt::Key_Escape);
+        QCOMPARE(head(window), at(2000, 5));
+        QVERIFY(showsCaret(window));
         // An edit far before it leaves only the first pages.
         QVERIFY(window.session().editor().setSelection({at(1, 4), at(1, 4)}).ok());
         window.canvas().verticalScrollBar()->setValue(0);

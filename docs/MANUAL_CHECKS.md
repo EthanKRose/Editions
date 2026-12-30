@@ -49,3 +49,8 @@ Things to check by hand on a real computer. Each entry says what to do and what 
 | M4 | In Word copy text with a footnote, then a picture alone; paste each into Editions | The text, with "Left out: notes (1)."; the picture, no empty line | |
 | M4 | Copy Chinese or Japanese text in Word, and on Windows in WordPad; paste it | The characters are right | |
 | M4 | Save a document twice onto a USB stick, onto a network share and into a synchronised folder (iCloud, OneDrive), on Windows too | Each save works, the file opens again, and nothing else is left in the folder | |
+| M5 | On macOS, Windows and Linux press Ctrl+Shift+Return, Shift+F11, Alt+Shift+Return, Ctrl+F11, Ctrl+Shift+F11, Ctrl+Shift+F9, Shift+F7, Ctrl+Shift+F7, Ctrl+Alt+F, Ctrl+Shift+F6, Shift+F6 and Ctrl+Shift+F5 (Cmd for Ctrl on macOS) | Each does what its menu says; the system takes none of them |
+| M5 | On Windows with a Hungarian keyboard press AltGr+F, and AltGr+F on your own layout | "[" is typed on the Hungarian one; where the key types nothing, a footnote is made |
+| M5 | Rest the pointer on a grey Merge Cells, in the menu Table and the context menu | The reason shows; the menu bar of macOS may not show it |
+| M5 | With VoiceOver go through the Columns dialog and its table of widths | Each field says its name; arrows move in the table, typing edits, Tab leaves |
+| M5 | Right click, and the Menu key or Shift+F10, on Windows and Linux | The context menu opens at the pointer, and at the caret |

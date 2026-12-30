@@ -60,6 +60,8 @@ MainWindow::MainWindow(Document document, LayoutTools tools, FileTools files)
         else if (entry.startsGroup)
             menu->addSeparator();
         menu->addAction(entry.action);
+        if (entry.whyNot) // shows as a tip why it is grey
+            menu->setToolTipsVisible(true);
     }
 
     statusBar()->addPermanentWidget(page_);

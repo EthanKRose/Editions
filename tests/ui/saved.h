@@ -44,7 +44,10 @@ inline std::optional<Document> savedAndOpened(const Document& document) {
     if (!again)
         return fail("not opened: " + again.error().message);
     for (const std::string& line : linesOf(again.value().report))
-        return fail("the opened file tells of a loss: " + line);
+        // Until the page shows pictures beside the text, the reader says so of a file that has one. It is
+        // no loss, and the comparison below checks that the picture is as it was.
+        if (!line.starts_with("Preserved NotShown wp:anchor"))
+            return fail("the opened file tells of a loss: " + line);
     return std::move(again).value().document;
 }
 
@@ -90,6 +93,23 @@ public:
             each = ref(std::move(style));
         }
         document.styles = ref(std::move(sheet));
+        // A file says how the number at the start of a note looks; a new note leaves that to the writer.
+        std::vector<Ref<Story>> stories;
+        for (Ref<Story> each : *document.stories) {
+            if (each->kind == StoryKind::Footnote && each->hasNumber && !each->numberLook) {
+                Story note = *each;
+                RunProps look; // the style for it, if the file has one, else raised
+                for (const Ref<Style>& style : document.styles->styles)
+                    if (style->kind == StyleKind::Character && toUtf8(style->name) == "footnote reference")
+                        look.style = style->id;
+                if (!look.style)
+                    look.verticalPosition = VerticalPosition::Superscript;
+                note.numberLook = ref(std::move(look));
+                each = ref(std::move(note));
+            }
+            stories.push_back(std::move(each));
+        }
+        document.stories = ref(StoryMap(std::move(stories)));
         return document;
     }
 
@@ -119,10 +139,15 @@ private:
         if (!old)
             return old;
         SectionProps props = *old;
-        for (auto* const each :
-             {&props.pageWidth, &props.pageHeight, &props.marginTop, &props.marginBottom, &props.marginLeft,
-              &props.marginRight, &props.marginHeader, &props.marginFooter, &props.gutter})
+        for (auto* const each : {&props.pageWidth, &props.pageHeight, &props.marginTop, &props.marginBottom,
+                                 &props.marginLeft, &props.marginRight, &props.marginHeader,
+                                 &props.marginFooter, &props.gutter, &props.columnSpacing})
             round(*each);
+        if (props.unequalColumns)
+            for (Column& each : *props.unequalColumns) {
+                round(each.width);
+                round(each.spaceAfter);
+            }
         return ref(std::move(props));
     }
 };
@@ -199,7 +224,8 @@ inline void change(QDialog& dialog, const Setting& setting) {
     setting.change();
     for (const auto& [name, needed] :
          {std::pair{"Tab alignment", "Position"}, std::pair{"Leader", "Position"},
-          std::pair{"Apply to", "Top margin"}, std::pair{"Keep proportions", "Width"}})
+          std::pair{"Apply to", "Top margin"}, std::pair{"Apply to", "Number of columns"},
+          std::pair{"Keep proportions", "Width"}})
         if (setting.field->accessibleName() == QLatin1String(name))
             for (const Setting& each : others)
                 if (each.name == QLatin1String(needed))
