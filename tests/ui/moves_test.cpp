@@ -214,6 +214,39 @@ private slots:
         QVERIFY(documentOf(window) == before);
     }
 
+    // Cut and paste would accept the change that brought it, so it keeps its place in the text.
+    void aPictureThatIsATrackedInsertionStaysOnItsPage() {
+        MainWindow window(withFloat(120, floating(100, 50)), fakeTools());
+        QVERIFY(isReady(window));
+        QTRY_VERIFY(window.session().layout().state().isComplete());
+        window.canvas().setZoom(0.25);
+        const BlockId block = paragraph(window, 3)->id;
+        window.session().editor().setTracking(true);
+        select(window, {block, 0}, {block, 0});
+        QVERIFY(window.canvas().run(
+            [](const EditContext& context) { return insertImage(context, imageOf(quarters(40, 30))); }));
+        select(window, {block, 0}, {block, 1});
+        QVERIFY(window.canvas().run(
+            [](const EditContext& context) { return wrapImage(context, WrapMode::InFront); }));
+        const auto inserted = [&window]() -> std::optional<Drawn> {
+            const std::vector<Ref<PageLayout>>& pages = window.session().layout().state().pages;
+            for (std::size_t page = 0; page < pages.size(); ++page)
+                for (const PlacedImage& each : placedImages(*pages[page]))
+                    if (each.at && each.at->block == paragraph(window, 3)->id)
+                        return Drawn{page, each};
+            return {};
+        };
+        QVERIFY(inserted());
+        const QPointF from = areaOf(window, *inserted()).center();
+        const QPointF to = window.canvas().pageRect(1).topLeft() + QPointF(200, 200) * scaleOf(window);
+        pressOn(window, from);
+        moveTo(window, to);
+        release(window, to);
+        QVERIFY(inserted().has_value());
+        QCOMPARE(inserted()->page, std::size_t{0});
+        QVERIFY(paragraph(window, 3)->runs.front().marks != nullptr);
+    }
+
     void aPictureOfAHeaderStaysInItsHeader() {
         MainWindow window(withFloat(120, floating(100, 50)), fakeTools());
         QVERIFY(isReady(window));
