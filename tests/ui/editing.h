@@ -9,6 +9,7 @@
 #include <QAction>
 #include <QColor>
 #include <QImage>
+#include <QKeyCombination>
 #include <QKeySequence>
 #include <QMouseEvent>
 #include <QTest>
@@ -57,11 +58,19 @@ inline bool press(MainWindow& window, QKeySequence::StandardKey key) {
 inline void press(MainWindow& window, Qt::Key key, Qt::KeyboardModifiers modifiers = {}) {
     QTest::keyClick(&window.canvas(), key, modifiers);
 }
+// Keys of their own, such as Copy, have no character, and QTest::keyClick() would warn about that. With Ctrl
+// and Alt it would give the letter as text, which a keyboard does only where AltGr types one with that key.
+inline void press(QWidget* widget, QKeyCombination keys) {
+    if (keys.key() >= Qt::Key_Back ||
+        keys.keyboardModifiers().testFlags(Qt::ControlModifier | Qt::AltModifier))
+        QTest::sendKeyEvent(QTest::Click, widget, keys.key(), QString(), keys.keyboardModifiers());
+    else
+        QTest::keyClick(widget, keys.key(), keys.keyboardModifiers());
+}
 inline void press(MainWindow& window, const char* action) {
     for (const ActionRegistry::Entry& entry : window.registry().entries())
         if (entry.id == QLatin1String(action)) {
-            const QKeyCombination keys = entry.action->shortcuts().front()[0];
-            QTest::keyClick(&window.canvas(), keys.key(), keys.keyboardModifiers());
+            press(&window.canvas(), entry.action->shortcuts().front()[0]);
             return;
         }
     QFAIL(action);

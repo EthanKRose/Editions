@@ -33,14 +33,7 @@ using namespace de::test;
 
 namespace {
 
-void pressKey(QKeyCombination keys) {
-    // Keys of their own, such as Copy, have no character, and QTest::keyClick() would warn about that.
-    if (keys.key() >= Qt::Key_Back)
-        QTest::sendKeyEvent(QTest::Click, QApplication::focusWidget(), keys.key(), QString(),
-                            keys.keyboardModifiers());
-    else
-        QTest::keyClick(QApplication::focusWidget(), keys.key(), keys.keyboardModifiers());
-}
+void pressKey(QKeyCombination keys) { de::test::press(QApplication::focusWidget(), keys); }
 
 // A desktop gives the focus back to the window behind a dialog or menu; the offscreen platform does not.
 bool goBackTo(MainWindow& window) {
