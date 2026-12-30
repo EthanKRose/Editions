@@ -59,7 +59,8 @@ public:
 
     // The columns of a table whose first leaf is this one, in a region of this width.
     Ref<std::vector<Emu>> columnsOf(const Table& table, std::size_t leaf, Emu width);
-    Ref<std::vector<Emu>> columnsOf(std::size_t table); // one of Leaves::tables, in the body
+    // Of one of Leaves::tables, in the narrowest column of its section: it can go on in any of them.
+    Ref<std::vector<Emu>> columnsOf(std::size_t table);
     TableAt at(const Table& table, Ref<std::vector<Emu>> columns);
 
     // What goes on a page or into a cell of a table from this row on, with this room below: the row, or as
@@ -73,9 +74,11 @@ public:
                                     std::uint32_t notesBefore, const BreakState* from, Emu room,
                                     bool mustPlace, bool isBelowRow);
 
-    // All of a story, whose leaves are those of the state, below one another as in a cell without margins,
-    // but no more than fits on the highest page.
-    PlacedRows story(const BlockList& blocks, Emu width);
+    // What fits of a story from this place on, whose leaves are those of the state, below one another as in a
+    // cell without margins. `mustPlace`: at least a line, even if that is too high.
+    PlacedRows story(const BlockList& blocks, Emu width, const BreakState& from, Emu room, bool mustPlace);
+    // The leaf that the story goes on in, if that is a paragraph.
+    std::optional<std::size_t> paragraphAt(const BlockList& blocks, const BreakState& at);
 
     // How many numbered notes are in the leaves from this one up to `end`.
     std::uint32_t notesIn(std::size_t leaf, std::size_t end);

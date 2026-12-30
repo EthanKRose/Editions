@@ -236,7 +236,8 @@ void PageCanvas::movePage(bool isDown, bool isSelecting) {
     Rect place = before.rect;
     place.x = wanted;
     const int step = isDown ? verticalScrollBar()->pageStep() : -verticalScrollBar()->pageStep();
-    const std::optional<Caret> goal = caretAt(toViewport(before.page, place).center() + QPointF(0, step));
+    const std::optional<Caret> goal =
+        caretAt(toViewport(before.page, place).center() + QPointF(0, step), true);
     verticalScrollBar()->setValue(verticalScrollBar()->value() + step);
     if (!goal || Geometry(session_.layout().state()).caretRect(*goal) == before) {
         // Nothing is there but the rest of the page, or a line that is higher than the view.
@@ -341,9 +342,15 @@ std::optional<Caret> PageCanvas::caretAt(QPointF at, bool isDragging) {
     session_.layout().ensurePage(placeAt(at).page);
     const Place place = placeAt(at); // there may be fewer pages now
     const Geometry geometry(session_.layout().state());
-    if (!edited_)
-        return geometry.hitTest(place.page, place.point);
+    if (isDragging) { // a selection stays in its text
+        const Ref<Story> note =
+            noteAround(session_.editor().document(), session_.editor().selection().anchor.block);
+        return note ? geometry.hitTest(place.page, place.point, RegionKind::Note, note->id)
+                    : geometry.hitTest(place.page, place.point);
+    }
     const std::optional<PageArea> area = geometry.areaAt(place.page, place.point);
+    if (!edited_ && !(area && area->kind == RegionKind::Note))
+        return geometry.hitTest(place.page, place.point);
     return area && isHere(*area) ? geometry.hitTest(place.page, place.point, area->kind) : std::nullopt;
 }
 
@@ -439,7 +446,7 @@ void PageCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
     }
     if (const std::optional<EditedPart> under = areaUnder(event->position());
         under && !isHere(under->area) && !handleUnder(event->position())) {
-        if (under->area.kind == RegionKind::Body)
+        if (under->area.kind == RegionKind::Body || under->area.kind == RegionKind::Note)
             leaveHeader();
         else
             editHeader(under->area.kind, under->page, placeAt(event->position()).point);

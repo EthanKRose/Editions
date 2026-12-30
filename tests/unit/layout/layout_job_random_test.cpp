@@ -2,8 +2,10 @@
 
 #include "property/generator.h"
 #include "property/start_document.h"
+#include "support/columns.h"
 #include "support/fake_shaper.h"
 #include "support/headers.h"
+#include "support/notes.h"
 #include "support/page_numbers.h"
 #include "support/pages.h"
 #include "support/random_tables.h"
@@ -157,9 +159,14 @@ private:
 
 // The document with a change that no command of the generator makes: of a list, a style, the tab stops, a
 // section, the rows of a table, or of what paragraphs show.
-Document varied(Document document, std::mt19937& random) {
+// `hasNotes`: also of notes.
+Document varied(Document document, std::mt19937& random, bool hasNotes) {
     const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
-    const std::size_t kind = pick(14);
+    const std::size_t kind = pick(hasNotes ? 18 : 16);
+    if (kind > 15)
+        return pick(4) == 0 ? withRandomNotes(document, random) : withChangedNotes(document, random);
+    if (kind > 13)
+        return pick(2) == 0 ? withOtherColumns(document, random) : withRandomColumns(document, random);
     if (kind > 11)
         return withChangedHeaders(document, random);
     if (kind > 10)
@@ -236,12 +243,16 @@ Document varied(Document document, std::mt19937& random) {
 }
 
 // Shows `check` a random document after each of its random edits, some with a change of another kind.
-template <class Check> void editAtRandom(std::uint32_t seed, const Check& check) {
+template <class Check> void editAtRandom(std::uint32_t seed, bool hasNotes, const Check& check) {
     std::mt19937 random(seed);
     Document start =
         withTableLooks(withLayout(property::startDocument(seed), random), random, 3, seed % 4 == 0);
     if (seed % 4 != 1)
         start = withRandomNumbers(withRandomHeaders(start, random), random);
+    if (seed % 8 > 3)
+        start = withRandomColumns(start, random);
+    if (hasNotes)
+        start = withRandomNotes(start, random);
     property::RandomEdits edits(seed);
     Editor editor(start, edits.clock(), edits.wallClock());
     TableStyler tables;
@@ -249,7 +260,7 @@ template <class Check> void editAtRandom(std::uint32_t seed, const Check& check)
     const Subscription observer = editor.onChange([&](const Change& change) {
         check(tables.styled(change.after));
         if (random() % 4 == 0) // and with the next change back again
-            check(varied(tables.styled(change.after), random));
+            check(varied(tables.styled(change.after), random, hasNotes));
     });
     if (const auto failure = edits.run(editor, 60)) {
         std::cerr << failure->report;
@@ -259,7 +270,7 @@ template <class Check> void editAtRandom(std::uint32_t seed, const Check& check)
 
 // The same for changes of tables. Commands change the text of cells much more often than the looks of rows,
 // and so miss what depends on these.
-template <class Check> void changeTablesAtRandom(std::uint32_t seed, const Check& check) {
+template <class Check> void changeTablesAtRandom(std::uint32_t seed, bool hasNotes, const Check& check) {
     std::mt19937 random(seed);
     Document document =
         withTableLooks(withLayout(property::startDocument(seed), random), random, seed % 3, true);
@@ -277,10 +288,14 @@ template <class Check> void changeTablesAtRandom(std::uint32_t seed, const Check
     document = withBody(document, list);
     if (seed % 4 == 3)
         document = withRandomNumbers(withRandomHeaders(document, random), random);
+    if (seed % 5 > 2)
+        document = withRandomColumns(document, random);
+    if (hasNotes)
+        document = withRandomNotes(document, random);
     check(document);
     for (std::size_t change = 0; change < 25; ++change) {
         const Document next =
-            random() % 4 == 0 ? varied(document, random) : withChangedTable(document, random);
+            random() % 4 == 0 ? varied(document, random, hasNotes) : withChangedTable(document, random);
         check(next);
         if (random() % 6 != 0) // else back again
             document = next;
@@ -359,7 +374,7 @@ TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random edits
                        39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
                        61, 62, 63) {
     forSeeds(property::chosenSeeds({1, 64}), part, 64,
-             [](std::uint32_t seed, const auto& check) { editAtRandom(seed, check); });
+             [](std::uint32_t seed, const auto& check) { editAtRandom(seed, seed % 3 != 0, check); });
 }
 
 TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random changes of tables", "",
@@ -368,20 +383,29 @@ TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random chang
                        39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
                        61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79) {
     forSeeds(property::chosenSeeds({1, 160}), part, 80,
-             [](std::uint32_t seed, const auto& check) { changeTablesAtRandom(seed, check); });
+             [](std::uint32_t seed, const auto& check) { changeTablesAtRandom(seed, seed % 7 > 3, check); });
 }
 
 // By document: in one with very narrow columns, a single row can be 200 pages long, and is laid out whole.
-// The documents are small, and many edits reach far.
+// The documents are small, and many edits reach far; one in a note reaches all pages of the paragraph with
+// its reference.
 TEMPLATE_TEST_CASE_SIG("most pages of random documents are taken from the version before an edit", "",
-                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
-    CHECK(Reuse::mean(part, 6, [](std::uint32_t seed, const auto& check) { editAtRandom(seed, check); }) >
-          0.5);
+                       ((std::uint32_t part), part), 0, 1, 2, 3) {
+    CHECK(Reuse::mean(part, 12,
+                      [](std::uint32_t seed, const auto& check) { editAtRandom(seed, false, check); }) > 0.5);
+}
+
+// Each note that comes or goes changes the numbers behind it.
+TEMPLATE_TEST_CASE_SIG("many pages of random documents with notes are taken from the version before an edit",
+                       "", ((std::uint32_t part), part), 0, 1, 2, 3) {
+    const double mean =
+        Reuse::mean(part, 6, [](std::uint32_t seed, const auto& check) { editAtRandom(seed, true, check); });
+    CHECK(mean > 0.4);
 }
 
 TEMPLATE_TEST_CASE_SIG("many pages of random documents are taken from the version before a change of a table",
                        "", ((std::uint32_t part), part), 0, 1, 2) {
     CHECK(Reuse::mean(part, 16, [](std::uint32_t seed, const auto& check) {
-              changeTablesAtRandom(seed, check);
+              changeTablesAtRandom(seed, false, check);
           }) > 0.45);
 }

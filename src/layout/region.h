@@ -19,8 +19,8 @@ struct Rect {
     bool operator==(const Rect&) const = default;
 };
 
-// Notes get theirs with M5. That of a cell is only a width.
-enum class RegionKind : std::uint8_t { Body, Header, Footer };
+// That of the notes is at the foot of the columns, inside the body. That of a cell is only a width.
+enum class RegionKind : std::uint8_t { Body, Header, Footer, Note };
 
 // A rectangle that content flows into (docs/SPEC.md 7.3).
 struct Region {

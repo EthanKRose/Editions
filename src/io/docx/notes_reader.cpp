@@ -14,6 +14,22 @@ bool isSeparator(const XmlElement& note) {
     return type == "separator" || type == "continuationSeparator" || type == "continuationNotice";
 }
 
+namespace {
+
+// Whether a separator is only a line, or nothing.
+bool isPlain(const XmlElement& separator) {
+    for (const XmlElement& child : childrenOf(separator)) {
+        const bool isHolder = child.is(wordUri, "p") || child.is(wordUri, "r");
+        const bool isOther = !child.is(wordUri, "pPr") && !child.is(wordUri, "rPr") &&
+                             !child.is(wordUri, "separator") && !child.is(wordUri, "continuationSeparator");
+        if (isHolder ? !isPlain(child) : isOther && !isPassing(child))
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
 NotesReader::NotesReader(std::unique_ptr<OpenPart> part, DocxReading& document)
     : document_(document), part_(std::move(part)) {
     if (!part_)
@@ -25,8 +41,11 @@ NotesReader::NotesReader(std::unique_ptr<OpenPart> part, DocxReading& document)
                 document.add(LossSeverity::Lost, LossCode::UnknownElement, child.name());
             continue;
         }
-        if (isSeparator(child))
+        if (isSeparator(child)) {
+            if (!isPlain(child))
+                document.add(LossSeverity::Preserved, LossCode::NotShown, "w:separator");
             continue;
+        }
         reportAttributes(child, document, {"id", "type"});
         std::string id(child.attribute(wordUri, "id").value_or(""));
         if (byId_.emplace(id, notes_.size()).second)

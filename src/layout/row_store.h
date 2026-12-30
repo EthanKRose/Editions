@@ -63,6 +63,7 @@ struct RowEntry {
     bool isBelowHeader = false; // `above` is one that repeats
     Ref<std::vector<Emu>> columns;
     std::uint32_t notesBefore = 0;
+    NumberFormat noteFormat = NumberFormat::Decimal;
     bool hasNotes = false;
     Ref<RowLayout> layout;
 };

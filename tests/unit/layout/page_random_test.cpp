@@ -2,8 +2,10 @@
 
 #include "core/commands/table_grid.h"
 #include "property/start_document.h"
+#include "support/columns.h"
 #include "support/fake_shaper.h"
 #include "support/fields.h"
+#include "support/notes.h"
 #include "support/pages.h"
 #include "support/random_tables.h"
 
@@ -36,7 +38,8 @@ struct ExpectedLeaf {
     BlockId block;
     Ref<Paragraph> paragraph; // null: an opaque block
     Ref<ParagraphProps> props;
-    bool startsPage = false; // the first of a section, or with a break before
+    bool startsSection = false;
+    bool startsPage = false; // with a break before
     bool isInTable = false;
 };
 class ExpectedLeaves {
@@ -67,8 +70,9 @@ private:
     void addNode(const Ref<Paragraph>& node, bool isInTable) {
         // The styles of tables hold nothing for paragraphs that counts here.
         const Ref<ParagraphProps> props = resolver_.paragraph(document_, node->props);
-        const bool isBroken = isNewSection_ || props->pageBreakBefore.value_or(false);
-        const ExpectedLeaf leaf{node->id, node, props, !isInTable && isBroken, isInTable};
+        const bool isBroken = props->pageBreakBefore.value_or(false);
+        const ExpectedLeaf leaf{node->id, node, props, !isInTable && isNewSection_, !isInTable && isBroken,
+                                isInTable};
         if (resolver_.run(document_, node->props, node->mark.props)->hidden.value_or(false) &&
             inlineContent(document_, *node, derived_, RevisionView::AllMarkup, resolver_).text.empty()) {
             lastHidden_.back() = leaf;
@@ -80,12 +84,12 @@ private:
         isNewSection_ = node->mark.sectionBreak != nullptr;
     }
     void addNode(const Ref<OpaqueBlock>& node, bool isInTable) {
-        all.push_back({node->id, nullptr, nullptr, !isInTable && isNewSection_, isInTable});
+        all.push_back({node->id, nullptr, nullptr, !isInTable && isNewSection_, false, isInTable});
         isNewSection_ = isNewSection_ && isInTable;
     }
     void addNode(const Ref<Wrapper>& node, bool isInTable) { addAll(node->children, isInTable); }
     void addNode(const Ref<FieldBlock>& node, bool isInTable) { addAll(node->children, isInTable); }
-    void addNode(const Ref<Table>& node, bool /*isInTable*/) {
+    void addNode(const Ref<Table>& node, bool isInTable) {
         const std::size_t first = all.size();
         for (std::size_t row = 0; row < node->rows.size(); ++row)
             for (const Ref<Cell>& cell : node->rows[row]->cells)
@@ -93,8 +97,8 @@ private:
                     add(cell->children, true);
         if (all.size() == first)
             return;
-        all[first].startsPage = isNewSection_;
-        isNewSection_ = false;
+        all[first].startsSection = !isInTable && isNewSection_;
+        isNewSection_ = isNewSection_ && isInTable;
         hasText_.back() = true;
     }
 
@@ -107,13 +111,14 @@ private:
 };
 std::vector<ExpectedLeaf> leavesOf(const Document& document) { return ExpectedLeaves(document).all; }
 
-// A line with what it belongs to.
+// A line with what it belongs to. A place is a column of a page: they are counted through the document.
 struct Shown {
-    std::size_t page = 0, leaf = 0, index = 0, count = 0; // of the lines of the leaf
+    std::size_t page = 0, place = 0, leaf = 0, index = 0, count = 0; // of the lines of the leaf
     const Line* line = nullptr;
     Emu top = 0;
     bool isClipped = false; // by a row of an exact height
     Emu least = 0;          // the height it needs with only the borders above it and those of its cells
+    Rect column = {};
 };
 
 // At most this much of what is above a line on a page is borders: its own, and one for each cell around it.
@@ -128,16 +133,30 @@ Emu bordersAbove(const PageLayout& page, const PlacedFragment& item) {
     return result;
 }
 
-// In the order of the text. On a page they are in that order too, but a row goes on on the next one cell by
+// In the order of the text. In a column they are in that order too, but a row goes on in the next one cell by
 // cell.
 std::vector<Shown> linesOf(const LayoutState& state, const std::vector<ExpectedLeaf>& leaves) {
     std::map<BlockId, std::size_t> indexes;
     for (std::size_t i = 0; i < leaves.size(); ++i)
         indexes[leaves[i].block] = i;
     std::vector<std::vector<Shown>> found(leaves.size());
+    std::size_t place = 0;
     for (std::size_t page = 0; page < state.pages.size(); ++page) {
         std::optional<std::size_t> last;
+        std::uint32_t column = 0;
         for (const PlacedFragment& item : state.pages[page]->items) {
+            if (item.region == RegionKind::Note) // tests/support/notes.h has their rules
+                continue;
+            REQUIRE(item.inColumn >= column);
+            REQUIRE(item.inColumn < state.pages[page]->columns.size());
+            if (item.inColumn != column)
+                last.reset();
+            column = item.inColumn;
+            const Rect& rect = state.pages[page]->columns[column].rect;
+            if (item.cell == noCell)
+                REQUIRE((item.origin.x == rect.x && item.width == rect.width));
+            else
+                REQUIRE(state.pages[page]->cells[item.cell].inColumn == column);
             REQUIRE_FALSE(item.fragment->lines.empty());
             if (item.isRepeated)
                 continue;
@@ -147,11 +166,12 @@ std::vector<Shown> linesOf(const LayoutState& state, const std::vector<ExpectedL
             REQUIRE((item.cell != noCell) == leaves[leaf].isInTable);
             last = leaf;
             for (const PlacedLine& line : item.fragment->lines)
-                found[leaf].push_back({page, leaf, found[leaf].size(), 0, line.line.get(),
+                found[leaf].push_back({page, place + column, leaf, found[leaf].size(), 0, line.line.get(),
                                        item.origin.y + line.y,
                                        item.cell != noCell && state.pages[page]->cells[item.cell].isClipped,
-                                       line.line->height + bordersAbove(*state.pages[page], item)});
+                                       line.line->height + bordersAbove(*state.pages[page], item), rect});
         }
+        place += state.pages[page]->columns.size();
     }
     std::vector<Shown> result;
     for (std::vector<Shown>& lines : found) {
@@ -173,7 +193,8 @@ void checkCells(const PageLayout& page) {
         REQUIRE((a.rect.width >= 0 && a.rect.height >= 0));
         for (std::size_t j = 0; j < i; ++j) {
             const CellBox& b = page.cells[j];
-            if (a.around == b.around && a.table == b.table)
+            // A table that is wider than its column reaches over the next one, where it can go on.
+            if (a.around == b.around && a.table == b.table && a.inColumn == b.inColumn)
                 REQUIRE((end(b.rect) <= a.rect.y || b.rect.x + b.rect.width <= a.rect.x ||
                          a.rect.x + a.rect.width <= b.rect.x));
         }
@@ -222,7 +243,7 @@ void checkText(const std::vector<Shown>& lines, const std::vector<ExpectedLeaf>&
     }
 }
 
-// Whether the rules let a page end before this line. It is not the first one of all.
+// Whether the rules let a column end before this line. It is not the first one of all.
 bool mayBreak(const std::vector<Shown>& lines, std::size_t at, const std::vector<ExpectedLeaf>& leaves) {
     const Shown& line = lines[at];
     if (leaves[line.leaf].isInTable) // a row can be split or moved
@@ -237,34 +258,52 @@ bool mayBreak(const std::vector<Shown>& lines, std::size_t at, const std::vector
            (!props.widowControl.value_or(false) || (line.index != 1 && line.index + 1 != line.count));
 }
 
-void checkPageEnds(const LayoutState& state, const std::vector<Shown>& lines,
-                   const std::vector<ExpectedLeaf>& leaves) {
+void checkColumnEnds(const LayoutState& state, const std::vector<Shown>& lines,
+                     const std::vector<ExpectedLeaf>& leaves) {
+    const auto startOf = [&](const ExpectedLeaf& leaf) {
+        const auto found = std::ranges::find(state.leaves->all, leaf.block, &Leaf::id);
+        return state.leaves->sections.at(found->section)->start.value_or(SectionStart::NextPage);
+    };
     for (std::size_t i = 1; i < lines.size(); ++i) {
         const Shown &above = lines[i - 1], &line = lines[i];
-        const bool mustBreak = (above.line->endsPage && !leaves[above.leaf].isInTable) ||
-                               (line.index == 0 && leaves[line.leaf].startsPage);
+        const bool isSection = line.index == 0 && leaves[line.leaf].startsSection;
+        const bool isBroken = above.line->endsPage && !leaves[above.leaf].isInTable;
+        const bool mustBreak = isBroken || isSection || (line.index == 0 && leaves[line.leaf].startsPage);
+        const bool mustEndPage = (isBroken && !above.line->endsColumn) ||
+                                 (line.index == 0 && leaves[line.leaf].startsPage) ||
+                                 (isSection && startOf(leaves[line.leaf]) != SectionStart::Continuous);
         INFO("line " << i << " on page " << line.page);
+        REQUIRE((!mustEndPage || line.page > above.page));
+        // The parts of a row are on one page after the other, but for pages with only notes.
         if (leaves[line.leaf].isInTable && leaves[above.leaf].isInTable) {
-            REQUIRE((above.leaf != line.leaf || line.page == above.page || line.page == above.page + 1));
+            for (std::size_t page = above.page + 1; above.leaf == line.leaf && page < line.page; ++page)
+                REQUIRE_FALSE(state.pages[page]->notes.empty());
             continue; // cells beside each other, on one page or several
         }
         if (leaves[line.leaf].isInTable || leaves[above.leaf].isInTable) {
             // The last cell of a table need not be the longest.
-            REQUIRE(line.page >= above.page);
-            REQUIRE((!mustBreak || line.page > above.page));
+            REQUIRE(line.place >= above.place);
+            REQUIRE((!mustBreak || line.place > above.place));
             continue;
         }
-        if (line.page == above.page) {
+        if (line.place == above.place) {
             REQUIRE_FALSE(mustBreak);
             REQUIRE(line.top >= above.top + above.line->height);
             continue;
         }
-        REQUIRE(line.page == above.page + 1);
-        REQUIRE(state.pages[line.page]->start.isAfterBreak == mustBreak);
+        // There can be an empty page before a section, pages with only notes, and pages end with columns that
+        // have no text.
+        std::size_t blanks = 0;
+        for (std::size_t page = above.page + 1; page < line.page; ++page) {
+            blanks += state.pages[page]->isBlank() ? 1U : 0U;
+            REQUIRE((state.pages[page]->isBlank() || !state.pages[page]->notes.empty()));
+        }
+        REQUIRE(blanks <= 1);
+        REQUIRE((line.page == above.page || state.pages[line.page]->start.isAfterBreak == mustBreak));
         if (mustBreak || mayBreak(lines, i, leaves))
             continue;
-        // Broken where it is not allowed: then it was allowed nowhere on that page.
-        for (std::size_t j = i - 1; j > 0 && lines[j - 1].page == above.page; --j)
+        // Broken where it is not allowed: then it was allowed nowhere in that column.
+        for (std::size_t j = i - 1; j > 0 && lines[j - 1].place == above.place; --j)
             REQUIRE_FALSE(mayBreak(lines, j, leaves));
     }
 }
@@ -279,7 +318,7 @@ Joined checkBoxes(const LayoutState& state) {
     const auto leafOf = [&state](const PlacedFragment& item) {
         return std::ranges::find(state.leaves->all, item.fragment->block, &Leaf::id);
     };
-    struct Above { // the fragment before in the same cell, or outside of tables
+    struct Above { // the fragment before in the same cell, or in the column outside of tables
         std::optional<ParagraphBox> box;
         Emu end = 0;
         Border bottom;
@@ -287,7 +326,12 @@ Joined checkBoxes(const LayoutState& state) {
     };
     for (const Ref<PageLayout>& page : state.pages) {
         std::map<std::uint32_t, Above> regions; // by cell
+        std::uint32_t column = 0;
         for (const PlacedFragment& item : page->items) {
+            if (item.region == RegionKind::Note)
+                continue;
+            if (std::exchange(column, item.inColumn) != item.inColumn)
+                regions.clear();
             const Fragment& shown = *item.fragment;
             for (std::uint32_t cell = item.cell; cell != noCell;) { // the table comes between those around it
                 cell = page->cells[cell].around;
@@ -304,7 +348,9 @@ Joined checkBoxes(const LayoutState& state) {
             REQUIRE(top <= item.origin.y);
             REQUIRE(end >= item.origin.y + last.y + last.line->height);
             if (isFirst && item.cell != noCell) {
-                REQUIRE((!box.goesOn || page->start.inside));
+                REQUIRE((!box.goesOn || page->start.inside || item.inColumn > 0));
+            } else if (isFirst && item.inColumn > 0) {
+                REQUIRE((!box.goesOn || top == page->columns[item.inColumn].rect.y));
             } else if (isFirst) {
                 REQUIRE(box.goesOn == (page->start.isInBox || page->start.offset > 0));
                 REQUIRE((!box.goesOn || top == page->body.rect.y));
@@ -330,36 +376,65 @@ Joined checkBoxes(const LayoutState& state) {
 } // namespace
 
 TEMPLATE_TEST_CASE_SIG("the pages of random documents have all text in order and keep to the rules", "",
-                       ((std::uint32_t part), part), 0, 1) {
+                       ((std::uint32_t part), part), 0, 1, 2, 3) {
+    const bool hasColumns = part > 1;
+    std::size_t bands = 0, blanks = 0, noted = 0; // below others, empty pages, and notes on pages
     std::size_t pages = 0, unbroken = 0, hidden = 0, inTables = 0, split = 0, repeated = 0;
     Joined joined;
     for (std::uint32_t seed = part * 150 + 1; seed <= (part + 1) * 150; ++seed) {
         INFO("seed " << seed);
         std::mt19937 random(seed);
-        const Document document = withTableLooks(withLayout(property::startDocument(seed), random), random,
-                                                 seed % 8, seed % 2 == 0);
+        Document document = withTableLooks(withLayout(property::startDocument(seed), random), random,
+                                           seed % 8, seed % 2 == 0);
+        if (hasColumns)
+            document = withRandomColumns(document, random);
         FakeShaper shaper;
         const LayoutState state = layoutAll(document, computeDerivedData(document), shaper);
         const std::vector<ExpectedLeaf> leaves = leavesOf(document);
         const std::vector<Shown> lines = linesOf(state, leaves);
         checkText(lines, leaves, document);
-        checkPageEnds(state, lines, leaves);
+        checkColumnEnds(state, lines, leaves);
+        REQUIRE(NotesCheck(state).problem() == "");
         const Joined here = checkBoxes(state);
         joined.all += here.all;
         joined.overHidden += here.overHidden;
         for (std::size_t i = 0; i < lines.size(); ++i) {
-            const Rect& page = state.pages[lines[i].page]->body.rect;
-            const bool isAlone = (i == 0 || lines[i - 1].page != lines[i].page) &&
-                                 (i + 1 == lines.size() || lines[i + 1].page != lines[i].page);
+            const Rect &page = state.pages[lines[i].page]->body.rect, &place = lines[i].column;
+            const bool isAlone = (i == 0 || lines[i - 1].place != lines[i].place) &&
+                                 (i + 1 == lines.size() || lines[i + 1].place != lines[i].place);
             const bool isExcused = leaves[lines[i].leaf].isInTable
                                        ? lines[i].isClipped || lines[i].least > page.height
                                        : isAlone;
-            REQUIRE((isExcused || lines[i].top + lines[i].line->height <= page.y + page.height));
+            REQUIRE((isExcused || lines[i].top + lines[i].line->height <= place.y + place.height));
         }
         for (std::size_t i = 0; i < state.pages.size(); ++i) {
             const PageLayout& page = *state.pages[i];
+            if (i > 0)
+                REQUIRE(state.pages[i - 1]->end == page.start);
+            if (page.isBlank()) {
+                REQUIRE(page.start == page.end);
+                ++blanks;
+                continue;
+            }
             checkCells(page);
-            const auto first = std::ranges::find(page.items, false, &PlacedFragment::isRepeated);
+            for (std::size_t j = 1; j < page.columns.size(); ++j) {
+                const BodyColumn &left = page.columns[j - 1], &right = page.columns[j];
+                const bool isBelow = right.band == left.band + 1;
+                REQUIRE((isBelow ? right.rect.y >= left.rect.y + left.rect.height
+                                 : right.band == left.band && right.rect.y == left.rect.y &&
+                                       right.rect.x >= left.rect.x + left.rect.width));
+                bands += isBelow ? 1U : 0U;
+            }
+            noted += page.notes.size();
+            const auto first = std::ranges::find_if(page.items, [](const PlacedFragment& item) {
+                return !item.isRepeated && item.region == RegionKind::Body;
+            });
+            const bool hasCells = std::ranges::any_of(
+                page.cells, [](const CellBox& cell) { return cell.region == RegionKind::Body; });
+            if (first == page.items.end() && !hasCells && !page.notes.empty()) { // only the rest of notes
+                REQUIRE(page.start.block == page.end.block);
+                continue;
+            }
             REQUIRE((first != page.items.end() || !page.cells.empty()));
             const auto start = std::ranges::find(state.leaves->all, page.start.block, &Leaf::id);
             REQUIRE(start != state.leaves->all.end());
@@ -371,19 +446,21 @@ TEMPLATE_TEST_CASE_SIG("the pages of random documents have all text in order and
             inTables += page.cells.size();
             split += page.start.inside ? 1U : 0U;
             repeated += static_cast<std::size_t>(std::ranges::count(page.cells, true, &CellBox::isRepeated));
-            if (i > 0)
-                REQUIRE(state.pages[i - 1]->end == page.start);
         }
         pages += state.pages.size();
         unbroken += leaves.size();
         hidden += Leaves(document).all.size() - leaves.size();
     }
+    CAPTURE(bands, blanks, noted);
+    CHECK(noted > 20);
+    CHECK((!hasColumns || bands > 20));
+    CHECK((!hasColumns || blanks > 5));
     CHECK(pages > 1500);
     CHECK(unbroken > 500);
     CHECK(hidden > 100);
     CHECK(inTables > 500);
     CHECK(split > 50);
-    CHECK(repeated > 50);
-    CHECK(joined.all > 100);
-    CHECK(joined.overHidden > 30);
+    CHECK(repeated > (hasColumns ? 25U : 50U));
+    CHECK(joined.all > (hasColumns ? 50U : 100U)); // sections part them
+    CHECK(joined.overHidden > (hasColumns ? 10U : 30U));
 }

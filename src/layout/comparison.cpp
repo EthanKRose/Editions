@@ -6,16 +6,108 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <variant>
 #include <vector>
 
 namespace de {
 
 namespace {
 
+// Whether leaves of two versions look the same.
+class Looks {
+public:
+    Looks(const LayoutState& before, const LayoutState& after) : before_(before), after_(after) {}
+
+    // But for the numbers of their notes and for their sections.
+    bool isSame(const Leaf& a, const Leaf& b) {
+        if (!a.paragraph != !b.paragraph || !(a.place == b.place))
+            return false;
+        if (!a.paragraph)
+            return a.opaque == b.opaque;
+        return *a.paragraph == *b.paragraph && hasSameList(a) &&
+               (!a.hasFields || hasSameValues(**a.paragraph)) && (!a.hasNotes || hasSameNotes(**a.paragraph));
+    }
+
+    bool isSameNote(StoryId id) {
+        const auto [found, isNew] = notes_.try_emplace(id, false);
+        if (isNew)
+            found->second = looksSame(before_.document.stories->find(id), after_.document.stories->find(id));
+        return found->second;
+    }
+
+private:
+    bool hasSameNotes(const Paragraph& paragraph) {
+        bool result = true;
+        eachNote(paragraph.objects, [&](const NoteRef& note) { result = result && isSameNote(note.story); });
+        return result;
+    }
+
+    bool looksSame(const Ref<Story>& a, const Ref<Story>& b) {
+        if (!a || !b)
+            return a == b;
+        if (a->hasNumber != b->hasNumber || !isEqual(a->numberLook, b->numberLook))
+            return false;
+        const Leaves before(*a, before_.document.finalSection), after(*b, after_.document.finalSection);
+        return std::ranges::equal(before.all, after.all,
+                                  [this](const Leaf& x, const Leaf& y) { return isSame(x, y); }) &&
+               (a == b || !hasTables(*a, *b));
+    }
+    // Leaves do not say what rows look like.
+    static bool hasTables(const Story& a, const Story& b) {
+        const auto isIn = [](const Story& story) {
+            return std::ranges::any_of(story.blocks, [](const Block& each) {
+                return !std::holds_alternative<Ref<Paragraph>>(each);
+            });
+        };
+        return isIn(a) || isIn(b);
+    }
+
+    // Whether the lists do the same to a paragraph that is the same.
+    bool hasSameList(const Leaf& leaf) {
+        const Paragraph& paragraph = **leaf.paragraph;
+        if (before_.derived.labels != after_.derived.labels) {
+            const ListLabel* a = before_.derived.label(paragraph.id);
+            const ListLabel* b = after_.derived.label(paragraph.id);
+            if (!a != !b || (a && !(*a == *b)))
+                return false;
+        }
+        if (before_.document.numbering == after_.document.numbering)
+            return true;
+        const auto isSameIn = [&](const auto& resolve) {
+            return isEqual(resolve(resolverBefore_, before_.document),
+                           resolve(resolverAfter_, after_.document));
+        };
+        return isSameIn([&](StyleResolver& resolver, const Document& document) {
+                   return resolver.paragraph(document, paragraph.props, leaf.place);
+               }) &&
+               isSameIn([&](StyleResolver& resolver, const Document& document) {
+                   return resolver.label(document, paragraph.props, paragraph.mark.props, leaf.place);
+               });
+    }
+
+    bool hasSameValues(const Paragraph& paragraph) const {
+        for (std::uint32_t i = 0; i < paragraph.text.size(); ++i) {
+            if (paragraph.text[i] != u'\uFFFC')
+                continue;
+            const FieldValue* a = before_.derived.value(paragraph.id, i);
+            const FieldValue* b = after_.derived.value(paragraph.id, i);
+            if (!a != !b || (a && *a != *b) ||
+                before_.derived.extraWidth(paragraph.id, i) != after_.derived.extraWidth(paragraph.id, i))
+                return false;
+        }
+        return true;
+    }
+
+    const LayoutState &before_, &after_;
+    StyleResolver resolverBefore_, resolverAfter_;
+    std::map<StoryId, bool> notes_; // those that were looked at
+};
+
 class Comparison {
 public:
     Comparison(const LayoutState& before, LayoutState& after, TableFlow& tables)
-        : before_(before), after_(after), tables_(tables) {}
+        : before_(before), after_(after), tables_(tables), looks_(before, after) {}
 
     Unchanged run() {
         const std::vector<Leaf>&a = before_.leaves->all, &b = after_.leaves->all;
@@ -23,7 +115,8 @@ public:
         Unchanged result;
         after_.columns.resize(after_.leaves->tables.size());
         if (before_.document.styles != after_.document.styles ||
-            before_.document.settings->defaultTabStop != after_.document.settings->defaultTabStop)
+            before_.document.settings->defaultTabStop != after_.document.settings->defaultTabStop ||
+            before_.document.settings->footnotes != after_.document.settings->footnotes)
             return result;
         while (result.front < count && isSame(a[result.front], b[result.front]))
             ++result.front;
@@ -179,61 +272,28 @@ private:
     }
 
     bool isSame(const Leaf& a, const Leaf& b) {
-        if (!a.paragraph != !b.paragraph || !(a.place == b.place) ||
-            !isEqual(before_.leaves->sections[a.section], after_.leaves->sections[b.section]))
-            return false;
-        if (!a.paragraph)
-            return a.opaque == b.opaque;
-        return *a.paragraph == *b.paragraph && hasSameList(a) &&
-               (!a.hasFields || hasSameValues(**a.paragraph));
-    }
-
-    // Whether the lists do the same to a paragraph that is the same.
-    bool hasSameList(const Leaf& leaf) {
-        const Paragraph& paragraph = **leaf.paragraph;
-        if (before_.derived.labels != after_.derived.labels) {
-            const ListLabel* a = before_.derived.label(paragraph.id);
-            const ListLabel* b = after_.derived.label(paragraph.id);
-            if (!a != !b || (a && !(*a == *b)))
-                return false;
-        }
-        if (before_.document.numbering == after_.document.numbering)
-            return true;
-        const auto isSameIn = [&](const auto& resolve) {
-            return isEqual(resolve(resolverBefore_, before_.document),
-                           resolve(resolverAfter_, after_.document));
-        };
-        return isSameIn([&](StyleResolver& resolver, const Document& document) {
-                   return resolver.paragraph(document, paragraph.props, leaf.place);
-               }) &&
-               isSameIn([&](StyleResolver& resolver, const Document& document) {
-                   return resolver.label(document, paragraph.props, paragraph.mark.props, leaf.place);
-               });
-    }
-
-    bool hasSameValues(const Paragraph& paragraph) const {
-        for (std::uint32_t i = 0; i < paragraph.text.size(); ++i) {
-            if (paragraph.text[i] != u'\uFFFC')
-                continue;
-            const FieldValue* a = before_.derived.value(paragraph.id, i);
-            const FieldValue* b = after_.derived.value(paragraph.id, i);
-            if (!a != !b || (a && *a != *b) ||
-                before_.derived.extraWidth(paragraph.id, i) != after_.derived.extraWidth(paragraph.id, i))
-                return false;
-        }
-        return true;
+        return isEqual(before_.leaves->sections[a.section], after_.leaves->sections[b.section]) &&
+               looks_.isSame(a, b);
     }
 
     const LayoutState& before_;
     LayoutState& after_;
     TableFlow& tables_;
-    StyleResolver resolverBefore_, resolverAfter_;
+    Looks looks_;
 };
 
 } // namespace
 
 Unchanged unchangedLeaves(const LayoutState& before, LayoutState& after, TableFlow& tables) {
     return Comparison(before, after, tables).run();
+}
+
+bool hasSameNotes(const LayoutState& before, const LayoutState& after, const NotesLeft& notes) {
+    if (notes.isEmpty())
+        return true;
+    Looks looks(before, after);
+    return std::all_of(notes.all->begin() + static_cast<std::ptrdiff_t>(notes.next), notes.all->end(),
+                       [&looks](const NoteUse& each) { return looks.isSameNote(each.story); });
 }
 
 } // namespace de

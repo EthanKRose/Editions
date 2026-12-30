@@ -106,7 +106,10 @@ std::string toJson(const Line& line, Emu y, const InlineContent* content, const 
     std::ostringstream out;
     out << indent << "{\"range\": \"" << line.begin << '-' << line.end << "\", \"y\": " << points(y)
         << ", \"height\": " << points(line.height) << ", \"baseline\": " << points(line.baseline)
-        << (line.endsPage ? ", \"endsPage\": true" : "") << ", \"parts\": [";
+        << (line.endsColumn ? ", \"endsColumn\": true"
+            : line.endsPage ? ", \"endsPage\": true"
+                            : "")
+        << ", \"parts\": [";
     for (std::size_t i = 0; i < line.parts.size(); ++i) {
         const LinePart& part = line.parts[i];
         out << (i > 0 ? ",\n" : "\n") << indent << "  {\"x\": " << points(part.x)
@@ -158,12 +161,24 @@ std::string toJson(const LayoutState& state) {
         // Only what differs from most, as also below.
         const auto addKind = [&out](RegionKind region, bool isRepeated) {
             if (region != RegionKind::Body)
-                out << ", \"region\": \"" << (region == RegionKind::Header ? "header" : "footer") << '"';
+                out << ", \"region\": \""
+                    << (region == RegionKind::Header ? "header"
+                        : region == RegionKind::Note ? "note"
+                                                     : "footer")
+                    << '"';
             out << (isRepeated ? ", \"repeated\": true" : "");
         };
         out << (i > 0 ? ",\n" : "[\n") << "{\"page\": " << i + 1 << ", \"width\": " << points(page.width)
             << ", \"height\": " << points(page.height) << ", \"body\": [" << points(body.x) << ", "
             << points(body.y) << ", " << points(body.width) << ", " << points(body.height) << ']';
+        if (page.columns.size() > 1) {
+            out << ", \"columns\": [";
+            for (std::size_t j = 0; j < page.columns.size(); ++j) {
+                out << (j == 0 ? "" : page.columns[j].band == page.columns[j - 1].band ? ", " : ",  ");
+                rect(page.columns[j].rect);
+            }
+            out << ']';
+        }
         for (const Region* region : {&page.header, &page.footer})
             if (region->story != StoryId{}) {
                 out << (region == &page.header ? ", \"header\": " : ", \"footer\": ");

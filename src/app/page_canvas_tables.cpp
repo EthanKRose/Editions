@@ -34,12 +34,13 @@ Ref<Table> findTable(const Document& document, BlockId id) {
     return table ? *table : nullptr;
 }
 
-// How wide the columns are as the page shows them. Where no cell of the page ends at a column's edge, the
-// grid says how the place between the known edges is shared.
-std::vector<Emu> shownWidths(const PageLayout& page, const Table& table, bool isRightToLeft) {
+// How wide the columns are in this column of the page, where the table can also be beside itself. Where no
+// cell of the page ends at a column's edge, the grid says how the place between the known edges is shared.
+std::vector<Emu> shownWidths(const PageLayout& page, std::uint32_t inColumn, const Table& table,
+                             bool isRightToLeft) {
     std::vector<std::optional<Emu>> edges(table.grid.size() + 1);
     for (const CellBox& box : page.cells) {
-        if (box.table != table.id || box.column + box.columns >= edges.size())
+        if (box.table != table.id || box.inColumn != inColumn || box.column + box.columns >= edges.size())
             continue;
         const Emu left = box.rect.x, right = box.rect.x + box.rect.width;
         edges[box.column] = isRightToLeft ? -right : left;
@@ -63,6 +64,26 @@ std::vector<Emu> shownWidths(const PageLayout& page, const Table& table, bool is
     for (Emu& width : widths)
         width = std::max<Emu>(width, 1);
     return widths;
+}
+
+// Of the columns of a page that show these cells, that which is closest to x. The strip beside a row belongs
+// to the column that the row is in.
+template <class IsOne, class AreaOf>
+std::uint32_t closestColumn(const PageLayout& page, double x, double strip, const IsOne& isOne,
+                            const AreaOf& areaOf) {
+    std::uint32_t result = 0;
+    std::optional<double> best;
+    for (const CellBox& box : page.cells) {
+        if (!isOne(box))
+            continue;
+        const QRectF area = areaOf(box.rect);
+        const double away = std::max({area.left() - strip - x, x - area.right(), 0.0});
+        if (!best || away < *best || (away == *best && box.inColumn > result)) {
+            result = box.inColumn;
+            best = away;
+        }
+    }
+    return result;
 }
 
 // The rows or columns that a cell is in, up to but not including the second.
@@ -183,11 +204,15 @@ bool PageCanvas::dragBeside(QPointF to) {
     if (!found)
         return false;
     const std::size_t page = *found;
+    const std::uint32_t inColumn = closestColumn(
+        *state.pages[page], to.x(), areRows ? besideTable : 0,
+        [&](const CellBox& box) { return isOne(page, box); },
+        [&](const Rect& rect) { return toViewport(page, rect); });
     // The closest cell; the narrowest, if merged ones are beside it.
     const CellBox* closest = nullptr;
     std::pair<double, std::uint32_t> best;
     for (const CellBox& box : state.pages[page]->cells) {
-        if (!isOne(page, box))
+        if (!isOne(page, box) || box.inColumn != inColumn)
             continue;
         const QRectF area = toViewport(page, box.rect);
         const double away = areRows ? std::max({area.top() - to.y(), to.y() - area.bottom(), 0.0})
@@ -254,8 +279,8 @@ std::optional<PageCanvas::ColumnBorder> PageCanvas::columnBorderAt(QPointF at) c
     const std::size_t index = isLeft != isRightToLeft ? cell->column : cell->column + cell->columns;
     if (index == 0 || index > table->grid.size())
         return {};
-    return ColumnBorder{place.page, table, index, isRightToLeft,
-                        isLeft ? cell->rect.x : cell->rect.x + cell->rect.width};
+    return ColumnBorder{place.page, table,         cell->inColumn,
+                        index,      isRightToLeft, isLeft ? cell->rect.x : cell->rect.x + cell->rect.width};
 }
 
 std::vector<Emu> PageCanvas::columnWidths(const Table& table) {
@@ -270,7 +295,15 @@ std::vector<Emu> PageCanvas::columnWidths(const Table& table) {
         page = pages.begin() + static_cast<std::ptrdiff_t>(caretRect_->page);
     if (page == pages.end())
         return ColumnWidths(table.grid).all();
-    return shownWidths(**page, table,
+    // In the column with the caret, or else in the first one.
+    const std::vector<CellBox>& cells = (*page)->cells;
+    auto cell = std::ranges::find(cells, table.id, &CellBox::table);
+    for (auto each = cell; caretRect_ && each != cells.end(); ++each)
+        if (const Rect &box = each->rect, &caret = caretRect_->rect;
+            each->table == table.id && caret.x >= box.x && caret.x <= box.x + box.width && caret.y >= box.y &&
+            caret.y < box.y + box.height)
+            cell = each;
+    return shownWidths(**page, cell->inColumn, table,
                        StyleResolver().table(document, table.props).rightToLeft.value_or(false));
 }
 
@@ -283,7 +316,8 @@ bool PageCanvas::startPulling(QPointF at) {
     pull.border = *border;
     pull.from = at;
     pull.start = onPage(border->page, at).x();
-    pull.widths = shownWidths(*session_.layout().state().pages[border->page], table, border->isRightToLeft);
+    pull.widths = shownWidths(*session_.layout().state().pages[border->page], border->inColumn, table,
+                              border->isRightToLeft);
     const std::vector<Emu> least = leastColumnWidths(session_.editor().document(), table);
     // The column before the border grows as the next one shrinks; behind the last one the table does.
     const std::size_t before = border->index - 1;

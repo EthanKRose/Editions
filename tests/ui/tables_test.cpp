@@ -79,6 +79,37 @@ Document longTable(bool isMerged = false) {
     return withBody(pages(p()), Numberer(1).list(BlockList(all)));
 }
 
+// Rows of 10 points in two columns of 100 points, 12 points apart and five rows high. The first two cells of
+// the last row can be merged.
+Document tableInColumns(std::size_t rows, bool isMerged = false) {
+    Table made;
+    for (std::size_t i = 0; i < rows; ++i) {
+        Row each = row(cell(p(u"a")), cell(p(u"b")), cell(p(u"c")));
+        if (isMerged && i + 1 == rows) {
+            each = row(cell(p(u"a")), cell(p(u"c")));
+            Cell wide = *each.cells[0];
+            wide.props = ref(only(&CellProps::gridSpan, 2U));
+            each.cells[0] = ref(std::move(wide));
+        }
+        RowProps props;
+        props.height = pt(10);
+        props.heightRule = HeightRule::Exactly;
+        each.props = ref(std::move(props));
+        made.rows.push_back(ref(std::move(each)));
+    }
+    made.props = ref(ruled());
+    made.grid.assign(3, pt(30));
+    Document document = withBody(pages(p()), Numberer(1).list(blocks(std::move(made), p(u"after"))));
+    SectionProps section = *document.finalSection;
+    section.pageWidth = pt(232);
+    section.pageHeight = pt(75);
+    section.marginLeft = section.marginRight = section.marginTop = section.marginBottom = pt(10);
+    section.columnCount = 2;
+    section.columnSpacing = pt(12);
+    document.finalSection = ref(std::move(section));
+    return document;
+}
+
 const Table& tableIn(MainWindow& window) {
     const auto& all = body(window.session().editor().document());
     const auto found =
@@ -365,6 +396,56 @@ private slots:
             clickAt(window, cell.center()); // in it as ever
             QCOMPARE(selection(window).anchor, selection(window).head);
         }
+    }
+
+    void aClickBesideARowInTheSecondColumnSelectsThatRow() {
+        MainWindow window(tableInColumns(10), fakeTools());
+        QVERIFY(isReady(window));
+        QCOMPARE(boxOf(window, 4, 0).inColumn, std::uint32_t{0});
+        QCOMPARE(boxOf(window, 5, 0).inColumn, std::uint32_t{1});
+        using Rows = std::pair<std::size_t, std::size_t>;
+        const auto beside = [&window](std::uint32_t row) {
+            const QRectF cell = areaOf(window, row, 0);
+            return QPointF(cell.left() - 9, cell.center().y());
+        };
+        for (const std::uint32_t row : {5U, 7U, 1U}) {
+            clickAt(window, beside(row));
+            QCOMPARE(rowsSelected(window), (Rows{row, row + 1}));
+        }
+        clickAt(window, beside(6), Qt::ShiftModifier); // from the second row
+        QCOMPARE(rowsSelected(window), (Rows{1, 7}));
+        pull(window, beside(3), beside(8) - beside(3));
+        QCOMPARE(rowsSelected(window), (Rows{3, 9}));
+        letGo(window, beside(8));
+        // Above a column of the table in either part.
+        const QRectF top = areaOf(window, 5, 1);
+        clickAt(window, {top.center().x(), top.top() - 3});
+        QCOMPARE(cellsSelected(window), std::size_t{10});
+    }
+
+    void aBorderOfATableInTwoColumnsKeepsTheOtherWidths() {
+        MainWindow window(tableInColumns(6, true), fakeTools());
+        QVERIFY(isReady(window));
+        QCOMPARE(boxOf(window, 5, 0).inColumn, std::uint32_t{1});
+        const auto widths = [&window] {
+            std::vector<double> result;
+            for (const Emu width : window.canvas().columnWidths(tableIn(window)))
+                result.push_back(std::round(toPoints(width) * 2) / 2);
+            return result;
+        };
+        put(window, 0);
+        QCOMPARE(widths(), (std::vector<double>{30, 30, 30}));
+        put(window, 15); // in the last row
+        QCOMPARE(widths(), (std::vector<double>{30, 30, 30}));
+        dragBorder(window, 0, 6);
+        QCOMPARE(widthsIn(window), (std::vector<double>{36, 24, 30}));
+        press(window, "undo");
+        // That of the last row, in the other column.
+        const QRectF cell = areaOf(window, 5, 2);
+        const QPointF from(cell.left(), cell.center().y()), by(6 * window.canvas().zoom() * 96 / 72, 3);
+        pull(window, from, by);
+        letGo(window, from + by);
+        QCOMPARE(widthsIn(window), (std::vector<double>{30, 36, 24}));
     }
 
     void aDragBesideTheTableSelectsMoreRowsOrColumns() {
