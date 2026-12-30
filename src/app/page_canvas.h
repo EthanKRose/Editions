@@ -311,7 +311,8 @@ private:
         QPointF moved; // the same
         PageRect picture;
     };
-    std::optional<Position> pictureAt(QPointF at) const; // on the pages that are laid out
+    // On the pages that are laid out. `isThroughText`: also one behind the text where letters are over it.
+    std::optional<Position> pictureAt(QPointF at, bool isThroughText = false) const;
 
     // Moving a picture beside, before or behind the text, in page_canvas_moves.cpp.
     struct OnPage {
@@ -344,7 +345,7 @@ private:
     bool moveToPage(std::size_t target);
     bool nudge(int key, bool isFar);
     bool leaveFloat();
-    bool selectPictureAt(QPointF at); // false if there is none
+    bool selectPictureAt(QPointF at, bool isThroughText = false); // false if there is none
     std::optional<PageRect> findSelectedPicture() const;
     std::optional<FrameHandle> handleUnder(QPointF at) const;
     void showPointer(QPointF at);

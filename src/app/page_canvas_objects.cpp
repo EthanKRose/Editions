@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <vector>
 
 namespace de {
 
@@ -20,22 +21,31 @@ constexpr double leastPoints = 5, mostPoints = toPoints(maxLength);
 } // namespace
 
 // Those that a click can mean.
-std::optional<Position> PageCanvas::pictureAt(QPointF at) const {
+std::optional<Position> PageCanvas::pictureAt(QPointF at, bool isThroughText) const {
     const LayoutState& state = session_.layout().state();
     const Place place = placeAt(at);
     if (place.page >= state.pages.size())
         return {};
-    const std::optional<PlacedImage> found =
-        imageAt(*state.pages[place.page], place.point, [&](const PlacedImage& each) {
-            return each.at && !each.isRepeated && isHere(place.page, each.region);
-        });
-    return found ? found->at : std::nullopt;
+    const auto isMeant = [&](const PlacedImage& each) {
+        return each.at && !each.isRepeated && isHere(place.page, each.region);
+    };
+    if (!isThroughText) {
+        const std::optional<PlacedImage> found = imageAt(*state.pages[place.page], place.point, isMeant);
+        return found ? found->at : std::nullopt;
+    }
+    const std::vector<PlacedImage> all = placedImages(*state.pages[place.page]); // the front one last
+    const auto found = std::find_if(all.rbegin(), all.rend(), [&](const PlacedImage& each) {
+        const Rect& shown = each.shown;
+        return place.point.x >= shown.x && place.point.x < shown.x + shown.width &&
+               place.point.y >= shown.y && place.point.y < shown.y + shown.height && isMeant(each);
+    });
+    return found == all.rend() ? std::nullopt : found->at;
 }
 
-bool PageCanvas::selectPictureAt(QPointF at) {
+bool PageCanvas::selectPictureAt(QPointF at, bool isThroughText) {
     endComposition();
     session_.layout().ensurePage(placeAt(at).page);
-    const std::optional<Position> found = pictureAt(at);
+    const std::optional<Position> found = pictureAt(at, isThroughText);
     if (!found)
         return false;
     if (edited_)

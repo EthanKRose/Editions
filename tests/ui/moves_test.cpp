@@ -385,6 +385,32 @@ private slots:
         }
     }
 
+    // Ctrl, Command on macOS, means the picture also where letters are over it, to select and to drag it.
+    void aPictureBehindTheTextIsReachedWithAModifier() {
+        MainWindow window(withFloat(10, floating(0, 0, WrapMode::Behind)), fakeTools());
+        QVERIFY(isReady(window));
+        const Rect old = drawn(window).picture.rect;
+        const QPoint onLetters = pointAt(window, at(2, 3));
+        QVERIFY(areaOf(window, drawn(window)).contains(onLetters));
+        QTest::mouseClick(window.canvas().viewport(), Qt::LeftButton, Qt::NoModifier, onLetters);
+        QVERIFY(!isPictureSelected(window));
+        const QPointF to = onLetters + QPointF(50, 30) * scaleOf(window);
+        const auto held = [&window](QEvent::Type type, QPointF place) {
+            const bool isMove = type == QEvent::MouseMove, isRelease = type == QEvent::MouseButtonRelease;
+            QMouseEvent event(type, place, window.canvas().viewport()->mapToGlobal(place),
+                              isMove ? Qt::NoButton : Qt::LeftButton,
+                              isRelease ? Qt::NoButton : Qt::LeftButton, Qt::ControlModifier);
+            event.setTimestamp(90000);
+            QCoreApplication::sendEvent(window.canvas().viewport(), &event);
+        };
+        held(QEvent::MouseButtonPress, onLetters);
+        QVERIFY(isPictureSelected(window));
+        held(QEvent::MouseMove, to);
+        held(QEvent::MouseButtonRelease, to);
+        QVERIFY(isNear(drawn(window).picture.rect.x, old.x + pt(50)));
+        QVERIFY(isNear(drawn(window).picture.rect.y, old.y + pt(30)));
+    }
+
     // Where a letter is over it, a click means the text: the keys reach it, and leave it again.
     void aPictureBehindTheTextIsReachedByTheKeys() {
         MainWindow window(withFloat(10, floating(0, 0, WrapMode::Behind)), fakeTools());
