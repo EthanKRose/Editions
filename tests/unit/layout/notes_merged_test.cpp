@@ -57,6 +57,16 @@ TEST_CASE("a note of a merged cell is on the page with the part that refers to i
     CHECK(shownWith(text(5), {1}) == Texts{"a1 a2 a3 a4 b1 b2 b3 c1", "a5 a6 a7 c2 c3 ~ 1:A1", "a8 z"});
 }
 
+TEST_CASE("only the first line of merged rows waits for no notes if they have no room beside it") {
+    // The second note does not even begin on the first page, wherever the rows are split.
+    const Document document =
+        pages(fixedTable({40, 40}, row(start(p({r(u"a1"), noteRef(1), noteRef(2)})), cell(p(u"b1"))),
+                         row(rest(), cell(p({r(u"c1"), noteRef(3)}))), row(rest(), cell(named('d', 2)))),
+              p(u"z"));
+    CHECK(shownWith(document, {9, 1, 1}) ==
+          Texts{"a1 b1 ~ 1:A1 A2 A3..", " ~ ..A4 A5 A6 A7..", "c1 ~ ..A8 A9, 2:B1", "d1 d2 z ~ 3:C1"});
+}
+
 TEST_CASE("notes of a merged cell and of the rows beside it are in the order of the text on each page") {
     const Document document =
         pages(fixedTable({40, 40}, row(start(referring(u'a', 6, 6, 1)), cell(referring(u'b', 2, 1, 2))),

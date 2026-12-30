@@ -227,6 +227,9 @@ std::optional<PlacedRows> ColumnFill::placeWithNotes(const TableAt& table, std::
     }
     if (!mustPlace)
         return {};
+    // Of merged rows no more than must be: the notes of the others can still wait with them.
+    if (whole->rows + (whole->next ? 1U : 0U) > 1)
+        whole = place(0, true);
     hold(*whole, true);
     return whole;
 }
