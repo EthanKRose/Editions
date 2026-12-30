@@ -82,6 +82,9 @@ enum class UndoLabel : std::uint8_t {
 // whether it continues the typing before it.
 enum class CoalesceKey : std::uint8_t { None, Typing };
 
+// Names one version of the document in an editor. Never reused.
+using StateId = Id<struct StateTag>;
+
 // One user action, as a command builds it (SPEC 5.2). Owns its steps. A command with nothing to do returns
 // no steps: any step makes the document modified and drops what could be redone.
 struct Transaction {
@@ -90,10 +93,10 @@ struct Transaction {
     UndoLabel label = UndoLabel::Edit;
     CoalesceKey coalesce = CoalesceKey::None;
     Ref<RunProps> typingProps = {}; // set: how the next typed text will look (EditContext::typingProps)
+    // Set: it becomes part of the step that made this state, if the document is still as that step left it
+    // and that was not saved; else it is a step of its own. For what a held key does.
+    std::optional<StateId> joins = {};
 };
-
-// Names one version of the document in an editor. Never reused.
-using StateId = Id<struct StateTag>;
 
 // What to save, and the name to report to markSaved() when that has worked. Any thread may read it.
 struct SaveSnapshot {
@@ -197,10 +200,13 @@ public:
     // False if there is nothing to undo or redo, on failure, and while observers are being told.
     bool undo();
     bool redo();
+    // Of the document as it is: another one after each change, the old one again after its undo and redo.
+    StateId state() const { return state_; }
     std::optional<UndoLabel> undoLabel() const; // empty: nothing to undo
     std::optional<UndoLabel> redoLabel() const;
 
-    // Ends the current typing step, so that the saved version stays reachable by undo.
+    // Ends the current typing step, and what a transaction can join, so that the saved version stays
+    // reachable by undo.
     SaveSnapshot takeSaveSnapshot();
     void markSaved(StateId state) { saved_ = state; }
     bool isModified() const { return state_ != saved_; }
@@ -250,6 +256,7 @@ private:
     std::vector<Entry> done_, undone_; // the last one is next
     std::optional<Keystroke> lastKeystroke_;
     StateId state_{1}, lastState_{1}, saved_{1};
+    StateId snapshot_{}; // the last one that was taken to be saved
     IdSource ids_;
     bool tracking_ = false;
     std::u16string author_;

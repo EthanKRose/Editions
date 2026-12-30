@@ -144,6 +144,7 @@ void PageCanvas::travel(bool isUndo) {
         Q_EMIT message(tr("Nothing was changed: that is not possible now."));
         return;
     }
+    nudged_.reset(); // presses on both sides of it do not follow one another
     affinity_ = Affinity::After;
     wantedX_.reset();
     Q_EMIT message({});
@@ -161,6 +162,7 @@ void PageCanvas::select(Position anchor, Caret head, bool isScrolling) {
     affinity_ = head.affinity;
     wantedX_.reset();
     nudged_.reset();
+    keysSelect_ = false;
     showCaret(isScrolling);
 }
 
@@ -289,11 +291,14 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
         insertTab();
         return;
     }
-    if (held == Qt::NoModifier && nudge(event->key(), event->modifiers().testFlag(Qt::ShiftModifier)))
+    // While Shift and arrows are selecting, over the anchor of a picture too, they go on selecting.
+    const bool isShift = event->modifiers().testFlag(Qt::ShiftModifier);
+    if (held == Qt::NoModifier && !(isShift && keysSelect_) && nudge(event->key(), isShift))
         return;
     for (const auto& [move, select, to] : moveKeys)
         if (event->matches(move) || event->matches(select)) {
             this->move(to, event->matches(select));
+            keysSelect_ = event->matches(select);
             return;
         }
     for (const bool isDown : {false, true}) {
@@ -302,6 +307,7 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
         if (isSelecting ||
             event->matches(isDown ? QKeySequence::MoveToNextPage : QKeySequence::MoveToPreviousPage)) {
             movePage(isDown, isSelecting);
+            keysSelect_ = isSelecting;
             return;
         }
     }

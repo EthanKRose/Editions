@@ -329,7 +329,16 @@ Result<void> Editor::run(const Transaction& transaction) {
         // Everything that can fail comes before the first change to the editor.
         Change change{document_, std::move(outcome.document), std::move(outcome.mapping)};
         const StateId state{lastState_.value + 1};
-        if (merges) {
+        const bool isJoined = transaction.joins == state_ && state_ != saved_ && state_ != snapshot_ &&
+                              !done_.empty() && done_.back().stateAfter == state_;
+        if (isJoined) {
+            Entry& entry = done_.back();
+            reserveMore(entry.applied, outcome.applied.size());
+            for (Applied& each : outcome.applied)
+                entry.applied.push_back(std::move(each));
+            entry.after = after;
+            entry.stateAfter = state;
+        } else if (merges) {
             Entry& entry = done_.back();
             Applied& next = outcome.applied.front(); // typing that merges is one step
             Applied& last = entry.applied.back();
@@ -407,6 +416,7 @@ std::optional<UndoLabel> Editor::redoLabel() const {
 
 SaveSnapshot Editor::takeSaveSnapshot() {
     lastKeystroke_.reset();
+    snapshot_ = state_;
     return {document_, state_};
 }
 

@@ -326,7 +326,7 @@ private:
         bool isDragged = false; // or else it is a click so far
     };
     struct Nudged { // by the arrow keys: what that left, so that the next press can tell
-        Ref<StoryMap> stories;
+        StateId state;
         Position at;
     };
     std::optional<OnPage> selectedFloat(); // lays out the page with it if that is missing
@@ -335,13 +335,14 @@ private:
     Point draggedCorner(std::size_t page) const;
     void finishMoving(QPointF at);
     void place(const OnPage& source, Point corner);
-    // Where the picture at this place is drawn, near that page, after what the command does. Lays out a copy,
-    // as the preview of an input method does, and then the document again.
-    std::optional<Point> cornerAfter(const Command& command, Position at, std::size_t page);
-    // The layout with the offsets corrected until the picture is drawn at the corner. `make` gives the
-    // command for a layout.
-    FloatLayout aimed(const std::function<Command(const FloatLayout&)>& make, FloatLayout layout, Position at,
-                      std::size_t page, Point corner);
+    // Where the picture at this place is drawn, on that page or one beside it, after what the command does.
+    // Lays out a copy, as the preview of an input method does, and then the document again.
+    std::optional<std::pair<std::size_t, Point>> cornerAfter(const Command& command, Position at,
+                                                             std::size_t page);
+    // The layout with the offsets corrected until the picture is drawn at the corner of that page. `make`
+    // gives the command for a layout. Empty if it does not come to that page.
+    std::optional<FloatLayout> aimed(const std::function<Command(const FloatLayout&)>& make,
+                                     FloatLayout layout, Position at, std::size_t page, Point corner);
     bool moveToPage(std::size_t target);
     bool nudge(int key, bool isFar);
     bool leaveFloat();
@@ -420,6 +421,7 @@ private:
     std::optional<Resizing> resizing_;
     std::optional<Moving> moving_;
     std::optional<Nudged> nudged_;
+    bool keysSelect_ = false; // the selection is what Shift and a key to move have made
     std::optional<Pulling> pulling_;
     std::optional<BesideDrag> beside_;
     bool isCaretOn_ = true;
