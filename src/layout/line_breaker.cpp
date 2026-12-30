@@ -67,7 +67,7 @@ public:
     Ruler(Emu start, Emu limit) : from_(start), stop_(start), limit_(limit) {}
 
     void addText(Emu advance, bool isSpace, bool isPeriod) {
-        if (isPeriod && !beforePeriod_)
+        if (isPeriod && !std::exchange(hasPeriod_, true))
             beforePeriod_ = width_;
         width_ += advance;
         if (!isSpace)
@@ -79,7 +79,7 @@ public:
         stop_ = position;
         kind_ = kind;
         width_ = visible_ = 0;
-        beforePeriod_.reset();
+        hasPeriod_ = false;
     }
 
     Emu sectionStart() const {
@@ -89,7 +89,7 @@ public:
         case TabKind::End:
             return std::max(from_, stop_ - visible_);
         case TabKind::Decimal:
-            return std::max(from_, stop_ - beforePeriod_.value_or(visible_));
+            return std::max(from_, stop_ - (hasPeriod_ ? beforePeriod_ : visible_));
         default:
             return stop_;
         }
@@ -103,7 +103,8 @@ private:
     Emu from_, stop_, limit_; // the end of the last section, and where this one is to be
     TabKind kind_ = TabKind::Start;
     Emu width_ = 0, visible_ = 0; // with and without spaces at the end
-    std::optional<Emu> beforePeriod_;
+    Emu beforePeriod_ = 0;        // the width up to the first period, if there is one
+    bool hasPeriod_ = false;
 };
 
 // What indents leave for text: half an inch, or a quarter of a narrow region.
