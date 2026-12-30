@@ -242,9 +242,12 @@ TEST_CASE("docx: what pages do not show yet is told once for each kind") {
 
     // Pages show these.
     const std::string continuous = "<w:type w:val=\"continuous\"/><w:cols w:num=\"2\"/>";
-    CHECK(reportOf("<w:p><w:pPr><w:sectPr>" + continuous + "</w:sectPr></w:pPr></w:p><w:p/><w:sectPr>" +
-                   continuous + "</w:sectPr>")
-              .empty());
+    std::string sections = "<w:p><w:pPr><w:sectPr>";
+    sections += continuous;
+    sections += "</w:sectPr></w:pPr></w:p><w:p/><w:sectPr>";
+    sections += continuous;
+    sections += "</w:sectPr>";
+    CHECK(reportOf(sections).empty());
 
     const auto note = [](const std::string& id) {
         return "<w:footnote w:id=\"" + id + "\"><w:p/></w:footnote>";
