@@ -138,3 +138,26 @@ TEST_CASE("a selection over merged cells shows in all columns that they go throu
     CHECK(Geometry(state).selectionRects({{leaves.front().id(), 0}, {leaves.back().id(), 1}}).size() ==
           lines);
 }
+
+TEST_CASE("a note that begins with merged cells goes on inside them") {
+    // The first page has room for one row of the note, and the merged cell goes on in the others.
+    const auto withRows = [](std::size_t count) {
+        Table table = fixedTable({20, 20}, row(start(p(u"m")), cell(p(u"r1"))));
+        for (std::size_t i = 2; i <= count; ++i)
+            table.rows.push_back(
+                ref(row(rest(), cell(p(u"r" + std::u16string(1, static_cast<char16_t>(u'0' + i)))))));
+        const BlockList text = Numberer(1000).list(blocks(std::move(table), p(u"n")));
+        return laidOut(withStory(pages(p({r(u"a1\na2\na3"), noteRef(1)}), p(u"z")),
+                                 Story{{100}, StoryKind::Footnote, text, {}, ref(RunProps()), true}));
+    };
+    for (const std::size_t count : {2U, 3U, 6U}) {
+        INFO(count << " rows");
+        const LayoutState state = withRows(count);
+        std::size_t found = 0;
+        for (const Ref<PageLayout>& page : state.pages)
+            for (const PlacedFragment& item : page->items)
+                found += item.region == RegionKind::Note ? 1 : 0;
+        CHECK(state.isComplete());
+        CHECK(found == count + 2);
+    }
+}

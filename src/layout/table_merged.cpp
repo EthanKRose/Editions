@@ -76,7 +76,7 @@ private:
     // Makes the text of a merged cell end at this height of the page, if it needs more.
     void endAt(Merge& merge, Emu end, bool mustPlace) const {
         merge.cell.alignment = VerticalAlignment::Top;
-        if (merge.needed() > end - merge.top)
+        if (!merge.cell.isDone || merge.height() > end - merge.top) // also in endless room
             flow_.flowInto(merge.cell, *merge.blocks, merge.leaf, merge.notesBefore, merge.from,
                            end - merge.top - merge.roomAbove, mustPlace);
     }
