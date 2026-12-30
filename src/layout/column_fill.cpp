@@ -13,9 +13,10 @@ using Cause = ColumnEnd::Cause;
 
 ColumnFill::ColumnFill(BodyText& text, ColumnStart start, const ColumnRoom& room)
     : text_(&text), start_(std::move(start)), room_(room), section_(0) {
-    start_.at = text.forColumn(start_.at, room_.width);
+    if (!start_.ended)
+        start_.at = text.forColumn(start_.at, room_.width);
     at_ = start_.at;
-    if (at_.leaf < text.leaves().size()) {
+    if (!start_.ended && at_.leaf < text.leaves().size()) {
         section_ = text.sectionOf(at_.leaf);
         header_ = text.headerFor(at_, room_.most);
     }
@@ -26,6 +27,8 @@ void ColumnFill::begin() {
     if (start_.notes.isEmpty() || at_.leaf == text_->leaves().size())
         return; // finish() gives notes without text all of the room
     notes_.fill(noteRoom(leastHeight()), false);
+    if (notes_.isEmpty()) // the text waits, or it would pass them by on every page
+        finish(at_, Cause::Full);
 }
 
 Emu ColumnFill::leastHeight() {
@@ -36,7 +39,8 @@ Emu ColumnFill::leastHeight() {
         const std::optional<PlacedRows> least =
             text_->tables().place(text_->tableAt(row->table), index, at_.leaf, text_->notesBefore(at_.leaf),
                                   at_.inside.get(), 1, true, false);
-        return least ? least->height : 0; // there is one, as it must be placed
+        return (header_ ? header_->height : 0) +
+               (least ? least->height : 0); // there is one, as it must be placed
     }
     const Flow& flow = text_->flowOf(at_);
     const Emu line = flow.layout->lines[at_.line]->height;
@@ -46,8 +50,14 @@ Emu ColumnFill::leastHeight() {
 bool ColumnFill::step() {
     if (hasEnded_)
         return false;
+    if (start_.ended) {
+        finish(at_, *start_.ended);
+        return false;
+    }
     if (!std::exchange(hasBegun_, true))
         begin();
+    if (hasEnded_)
+        return false;
     if (at_.leaf == text_->leaves().size()) {
         finish(at_, Cause::Document);
         return false;
@@ -259,18 +269,24 @@ void ColumnFill::finish(const Spot& next, Cause cause) {
     end_.cause = cause;
     end_.next = {next, cause != Cause::Full, false};
     if (pieces_.empty()) {
-        if (cause == Cause::Full)
+        if (cause == Cause::Full || start_.ended)
             end_.next = start_;
         notes_ = NoteArea(text_->notes(), room_.width, start_.notes);
         notes_.fill(noteRoom(0), room_.isOnTop);
-        end_.next.notes = notes_.left();
+        leaveNotes();
         return;
     }
-    end_.next.notes = notes_.left();
+    leaveNotes();
     Piece& last = pieces_.back();
     if (last.first.leaf == next.leaf)
         last.lines = std::min(last.lines, next.line - last.first.line);
     end_.next.isInBox = next.linesBefore() == 0 && text_->isJoined(last.first.leaf, next.leaf, room_.width);
+}
+
+void ColumnFill::leaveNotes() {
+    end_.next.notes = notes_.left();
+    const bool isEnd = end_.cause != Cause::Full && end_.cause != Cause::ColumnBreak;
+    end_.next.ended = isEnd && !notes_.left().isEmpty() ? std::optional(end_.cause) : std::nullopt;
 }
 
 // ---- What is in it ----

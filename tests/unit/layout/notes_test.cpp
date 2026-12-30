@@ -308,3 +308,48 @@ TEST_CASE("a page number in a note is that of the page with the note") {
     const std::u16string shown = values.begin()->second.text;
     CHECK(std::string(shown.begin(), shown.end()) == "2");
 }
+
+TEST_CASE("a note that does not fit beside a line has the next column for itself") {
+    const auto high = [](Document document, double height, int lines) {
+        return withNote(document, 1,
+                        blocks(named('A', lines,
+                                     only(&ParagraphProps::lineSpacing,
+                                          LineSpacing{LineSpacingRule::Exactly, pt(height)}))));
+    };
+    const Document text = pages(referring(u"a", 1), named('b', 7), referring(u"c", 2));
+    for (const auto& [height, lines] : {std::pair{35., 1}, {18., 2}}) {
+        INFO(lines << " lines");
+        const LayoutState state = laidOut(high(withNote(text, 2, blocks(p(u"B"))), height, lines));
+        const std::string note = lines == 1 ? "1:A1" : "1:A1 A2";
+        CHECK(notesIn(state) == Texts{"a b1 b2 b3 b4", " ~ " + note, "b5 b6 b7", "c ~ 2:B"});
+        CHECK(NotesCheck(state).problem() == "");
+    }
+    const LayoutState two =
+        laidOut(high(inSection(doc(referring(u"a", 1), named('b', 7)), columned(2)), 35, 1));
+    CHECK(notesIn(two) == Texts{"a b1 b2 b3 b4 | ~ 1:A1", "b5 b6 b7 |"});
+}
+
+TEST_CASE("a header row is repeated above notes that go on") {
+    const Table table = fixedTable({40}, with(headerRow(), row(cell(p(u"h")))), row(cell(referring(u"a", 1))),
+                                   row(cell(p(u"b"))), row(cell(p(u"c"))));
+    CHECK(notesIn(withNotes(pages(table), {6})) ==
+          Texts{"h a ~ 1:A1 A2..", "h* b ~ ..A3 A4..", "h* c ~ ..A5 A6"});
+}
+
+TEST_CASE("the rest of a note goes on in the next column also where the section or the page ends") {
+    const Document document =
+        inSection(doc(ending(columned(2), referring(u"a", 1)), named('z', 2)), continuous());
+    const LayoutState state = laidOut(withNotes(document, {6}));
+    CHECK(notesIn(state) == Texts{"a | ~ 1:A1 A2 A3.., ..A4 A5 A6", "z1 z2"});
+    CHECK(NotesCheck(state).problem() == "");
+    // The section below begins on the page if there is room.
+    const LayoutState higher = laidOut(withSections(withNotes(document, {6}), [](SectionProps& each) {
+        each.pageHeight = pt(90);
+        each.footnotes = {};
+    }));
+    CHECK(NotesCheck(higher).problem() == "");
+    const auto broken =
+        inSection(doc(referring(u"a", 1), with(only(&ParagraphProps::pageBreakBefore, true), named('z', 2))),
+                  columned(2));
+    CHECK(notesIn(withNotes(broken, {6})) == Texts{"a | ~ 1:A1 A2 A3.., ..A4 A5 A6", "z1 z2 |"});
+}

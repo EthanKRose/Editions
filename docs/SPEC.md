@@ -590,7 +590,7 @@ FlowResult flowBlock(const Block&, const BreakState& from, Region&, Emu y, FlowC
 1. A line is charged with its own height **plus** the minimum of each new note it refers to: the separator if it is the first, and the note's first line (the whole note if it has fewer than 3 lines).
 2. If that total does not fit, or the note minimum does not fit in the note area, the line and all following content go to the next region. The space stays empty. The builder never returns to try the line again without its note.
 3. Notes that fit take the space. If the rest of a note does not fit, it is split and the remainder is **carried** to the next region.
-4. Carried notes are placed first in the next region, using at most its height minus one body line. More is carried on.
+4. Carried notes are placed first in the next region, using at most its height minus one body line, or minus the least part of a row with its repeated header. More is carried on. If nothing of them fits beside that, the region has only notes, and the text waits.
 5. If the first line of an empty page does not fit with its note, the line is placed anyway and its whole note is carried.
 
 Available body height only shrinks while a region is filled, and refused lines are not retried, so one pass is enough. Each region takes at least one body line or one carried note line, so it terminates.
@@ -600,6 +600,7 @@ What else holds:
 - While notes are left, a line that has notes of its own waits for the next region if these cannot all begin beside them. A region can so have only notes, and does if the text has ended. So the notes that are left are always those of one line or one row part, and the checkpoint keeps them (7.9).
 - A note of fewer than 3 lines is not split, unless it does not fit on a page of its own.
 - A part of a row is as high as fits together with its notes: found by halving, at most 8 trials. The notes stand below the row in the order of its cells. A repeated header row has its notes once.
+- Where the text ends, at a page break or at the end of a section, the notes that are left still go on in the next columns of the page.
 - A section begins below another one only if no note is left. A balanced section fits only if none of its notes is left.
 - Above the notes is a line, 2 inches long, or as wide as the column over notes that go on from another place, in the middle of 9 points. A separator of the file that is more than a line is kept and told, and not shown.
 - A note is broken into lines as a story of its own. If it goes on in a column of another width, its lines from there on are broken again.

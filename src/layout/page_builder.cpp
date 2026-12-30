@@ -126,7 +126,7 @@ private:
         using Cause = ColumnEnd::Cause;
         const ColumnEnd& end = column.end();
         return end.cause == Cause::ColumnBreak || (end.cause == Cause::Full && !column.isEmpty()) ||
-               (end.cause == Cause::Document && !end.next.notes.isEmpty());
+               (end.next.ended && !column.isEmpty());
     }
     // Whether a section begins below the one before it. Its margins above and below count on the next page.
     bool isOnThisPage(std::size_t section) const {

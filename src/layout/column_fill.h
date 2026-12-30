@@ -11,23 +11,28 @@
 
 namespace de {
 
+// Why a column ends.
+enum class ColumnCause : std::uint8_t {
+    Full,
+    ColumnBreak,
+    PageBreak,
+    Section, // the next one begins, with what the break before it says
+    Document
+};
+
 // Where a column begins, and what the one before it leaves behind.
 struct ColumnStart {
     Spot at;
     bool isAfterBreak = false; // the space before the first paragraph is kept
     bool isInBox = false;      // the box of the paragraph before goes on in the one that begins here
     NotesLeft notes = {};      // that have their references before
+    // The text has ended so in a column before, and only the notes go on beside it.
+    std::optional<ColumnCause> ended = {};
 };
 
 // How a column ends, and where the text goes on.
 struct ColumnEnd {
-    enum class Cause : std::uint8_t {
-        Full,
-        ColumnBreak,
-        PageBreak,
-        Section, // the next one begins, with what the break before it says
-        Document
-    };
+    using Cause = ColumnCause;
     Cause cause = Cause::Full;
     ColumnStart next;
 };
@@ -49,9 +54,10 @@ struct ColumnRoom {
 //
 // Its notes stand at its foot (docs/SPEC.md 7.5). A line, or a part of a row, is only placed if all notes
 // that it refers to begin there too; the first one on a page always is, but then its notes may all be left.
-// Those that are left from before come first, with as much room as the first line does not need. If that line
-// has notes too, and there is no room for these, the column has only notes. So each column on top takes a
-// line of text or of a note, and notes are only left of one line, or of one part of a row.
+// Those that are left from before come first, with as much room as the first line does not need. If none of
+// them fits beside it, or if it has notes too and there is no room for these, the column has only notes. So
+// each column on top takes a line of text or of a note, and notes are only left of one line, or of one part
+// of a row.
 class ColumnFill {
 public:
     ColumnFill(BodyText& text, ColumnStart start, const ColumnRoom& room);
@@ -95,7 +101,7 @@ private:
         return std::min(room_.height < room_.most ? room_.most - room_.height : room_.most,
                         room_.most - textHeight);
     }
-    // Of what comes next: a line, or the least part of a row.
+    // Of what comes next: a line, or the least part of a row with the header that is repeated above it.
     Emu leastHeight();
     void placeRow(const LeafRow& next);
     // A row, or a part of it, below y_, with its notes. `mustPlace`: some of it, even if its notes are left.
@@ -111,6 +117,7 @@ private:
     // Leaves what is before `next`.
     void finish(const Spot& next, ColumnEnd::Cause cause);
     void finishBehindBreak(const Spot& next, bool isColumn);
+    void leaveNotes(); // to the next column
 
     BodyText* text_;
     ColumnStart start_;
