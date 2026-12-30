@@ -153,8 +153,8 @@ Result<Transaction> ColumnsDialog::change(const EditContext& context) const {
     SectionColumns made{.count = countIn(*count_).value_or(now_.count),
                         .spacing = now_.spacing,
                         .hasLine = line_->isChecked()};
-    if (spacing_->isChanged() && spacing_->number())
-        made.spacing = fromUnits(*spacing_->number());
+    if (const std::optional<double> typed = spacing_->changed())
+        made.spacing = fromUnits(*typed);
     bool isTouched = count_->isChanged() || spacing_->isChanged() || equal_->changed() || line_->changed() ||
                      scope_->changed();
     if (!equal_->isChecked() && made.count > 1) {

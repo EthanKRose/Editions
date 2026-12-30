@@ -20,6 +20,7 @@
 #include <initializer_list>
 #include <string>
 #include <utility>
+#include <vector>
 
 // The controls for columns, breaks and merged cells: menus, dialogs and the context menu.
 
@@ -155,9 +156,9 @@ private slots:
             dialog.accept();
         }));
         const SectionProps section = sectionOf(window, 0);
-        QVERIFY(section.unequalColumns);
-        QCOMPARE(section.unequalColumns->size(), std::size_t{2});
-        QVERIFY(std::abs(section.unequalColumns->front().width - fromPoints(100)) < fromPoints(1));
+        const std::vector<Column> own = section.unequalColumns.value_or(std::vector<Column>());
+        QCOMPARE(own.size(), std::size_t{2});
+        QVERIFY(std::abs(own.front().width - fromPoints(100)) < fromPoints(1));
     }
 
     // And opened again it shows them, and OK alone changes nothing.
