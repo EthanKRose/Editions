@@ -371,7 +371,7 @@ const TableFlow::MergeStarts& TableFlow::startsOf(const Table& table, std::uint3
         std::vector<std::pair<std::uint32_t, std::uint32_t>> cells;
         for (std::size_t i = 0; i < table.rows[next]->cells.size(); ++i) {
             if (next == starts.first || !de::isMergedUp(rows, i)) {
-                cells.emplace_back(next, i);
+                cells.emplace_back(static_cast<std::uint32_t>(next), static_cast<std::uint32_t>(i));
                 continue;
             }
             const std::vector<Place>& above = rows.aboveLook->places;
