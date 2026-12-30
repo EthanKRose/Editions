@@ -57,3 +57,7 @@ Things to check by hand on a real computer. Each entry says what to do and what 
 | M5 | Open a Word document with pictures beside, above, in front of and behind the text, next to the same one in Word; print it and export it as PDF | The pictures stand at about the same places and the text goes around them; paper and PDF show what the window shows |
 | M5 | Click pictures that lie over one another, and one behind the text on a line, beside its letters, where no line is, and on a line with Ctrl (Command) | The one in front is selected; on a line the caret comes, but with Ctrl the picture is selected |
 | M5 | Select a picture in a line, then Format, Wrap Text, each choice | It stays where it was, and the frame around it |
+| M5 | In a long document drag a picture that the text goes around: on its page, past the edges, and held below the window to another page; once press Esc instead of letting go | A frame follows without stutter and the view scrolls; the picture is where the frame was, the text goes around it; one Cmd+Z takes it back |
+| M5 | Select such a picture, hold an arrow key, then Shift and an arrow key; press Cmd+Z once | It moves smoothly by small and larger steps; one undo takes all of it back |
+| M5 | Put a picture behind the text; click on a word over it, then Cmd+click there (Ctrl on Windows and Linux) | The first puts the caret in the word, the second selects the picture |
+| M5 | With VoiceOver select a picture with Shift+Right and move it | Nothing is announced yet for the move; note what is missing |

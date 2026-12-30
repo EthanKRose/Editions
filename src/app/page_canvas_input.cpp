@@ -144,6 +144,7 @@ void PageCanvas::travel(bool isUndo) {
         Q_EMIT message(tr("Nothing was changed: that is not possible now."));
         return;
     }
+    nudged_.reset(); // presses on both sides of it do not follow one another
     affinity_ = Affinity::After;
     wantedX_.reset();
     Q_EMIT message({});
@@ -160,6 +161,8 @@ void PageCanvas::select(Position anchor, Caret head, bool isScrolling) {
         return; // a place that an edit has taken away meanwhile
     affinity_ = head.affinity;
     wantedX_.reset();
+    nudged_.reset();
+    keysSelect_ = false;
     showCaret(isScrolling);
 }
 
@@ -257,7 +260,7 @@ void PageCanvas::movePage(bool isDown, bool isSelecting) {
 // ---- Keys ----
 
 void PageCanvas::keyPressEvent(QKeyEvent* event) {
-    if ((resizing_ || pulling_) && event->key() == Qt::Key_Escape) {
+    if ((resizing_ || pulling_ || moving_) && event->key() == Qt::Key_Escape) {
         endDrag();
         return;
     }
@@ -266,6 +269,8 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
         return;
     }
     if (event->key() == Qt::Key_Escape) {
+        if (leaveFloat())
+            return;
         if (edited_)
             leaveHeader();
         else if (!leaveNote())
@@ -286,9 +291,14 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
         insertTab();
         return;
     }
+    // While Shift and arrows are selecting, over the anchor of a picture too, they go on selecting.
+    const bool isShift = event->modifiers().testFlag(Qt::ShiftModifier);
+    if (held == Qt::NoModifier && !(isShift && keysSelect_) && nudge(event->key(), isShift))
+        return;
     for (const auto& [move, select, to] : moveKeys)
         if (event->matches(move) || event->matches(select)) {
             this->move(to, event->matches(select));
+            keysSelect_ = event->matches(select);
             return;
         }
     for (const bool isDown : {false, true}) {
@@ -297,6 +307,7 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
         if (isSelecting ||
             event->matches(isDown ? QKeySequence::MoveToNextPage : QKeySequence::MoveToPreviousPage)) {
             movePage(isDown, isSelecting);
+            keysSelect_ = isSelecting;
             return;
         }
     }
@@ -439,8 +450,9 @@ void PageCanvas::mousePressEvent(QMouseEvent* event) {
         dragged_ = {anchor, anchor};
         pointer_ = event->position();
         drag(pointer_);
-    } else if (!selectPictureAt(event->position(), event->modifiers().testFlag(Qt::ControlModifier)) &&
-               !selectBesidePointer(event->position())) {
+    } else if (selectPictureAt(event->position(), event->modifiers().testFlag(Qt::ControlModifier))) {
+        startMoving(event->position());
+    } else if (!selectBesidePointer(event->position())) {
         press(event->position(), isThird ? Unit::Paragraph : Unit::Character);
     }
 }
@@ -473,8 +485,11 @@ void PageCanvas::contextMenuEvent(QContextMenuEvent* event) {
     event->accept();
     QPoint at = event->globalPos();
     if (event->reason() == QContextMenuEvent::Keyboard) {
-        // At the caret, or as near to it as the view goes.
-        const QRect caret = inputMethodQuery(Qt::ImCursorRectangle).toRect();
+        // At the caret or the picture beside the text, or as near to it as the view goes.
+        const std::optional<OnPage> picture = selectedFloat();
+        const QRect caret =
+            picture ? toViewport(picture->page, picture->picture.rect).toRect().translated(viewport()->pos())
+                    : inputMethodQuery(Qt::ImCursorRectangle).toRect();
         const QRect view = viewport()->geometry();
         at = mapToGlobal(QPoint(std::clamp(caret.left(), view.left(), view.right()),
                                 std::clamp(caret.bottom(), view.top(), view.bottom())));
@@ -517,13 +532,17 @@ void PageCanvas::mouseMoveEvent(QMouseEvent* event) {
         resizeTo(event->position());
     else if (pulling_)
         pullTo(event->position());
+    else if (moving_)
+        moveTo(event->position());
     else if (event->buttons() == Qt::NoButton)
         showPointer(event->position());
-    if (!dragged_ && !beside_)
+    const bool isMoving = moving_ && moving_->isDragged;
+    if (!dragged_ && !beside_ && !isMoving)
         return;
     pointer_ = event->position();
-    drag(pointer_);
-    if ((!dragged_ && !beside_) || viewport()->rect().toRectF().contains(pointer_))
+    if (!isMoving)
+        drag(pointer_);
+    if ((!dragged_ && !beside_ && !isMoving) || viewport()->rect().toRectF().contains(pointer_))
         dragScroll_.stop();
     else if (!dragScroll_.isActive())
         dragScroll_.start();
@@ -534,6 +553,7 @@ void PageCanvas::mouseReleaseEvent(QMouseEvent* event) {
         return;
     finishResizing();
     finishPulling();
+    finishMoving(event->position());
     const bool hasSelected = (dragged_ || beside_) && hasSelection();
     endDrag();
     if (isPainting() && hasSelected)
@@ -545,7 +565,8 @@ void PageCanvas::endDrag() {
     beside_.reset();
     dragScroll_.stop();
     const bool wasPulling = std::exchange(pulling_, {}).has_value();
-    if (std::exchange(resizing_, {}) || wasPulling)
+    const bool wasMoving = std::exchange(moving_, {}).has_value();
+    if (std::exchange(resizing_, {}) || wasPulling || wasMoving)
         viewport()->update();
 }
 
@@ -557,7 +578,12 @@ void PageCanvas::scrollWhileDragging() {
     };
     scroll(*horizontalScrollBar(), pointer_.x(), viewport()->width());
     scroll(*verticalScrollBar(), pointer_.y(), viewport()->height());
-    drag(pointer_);
+    if (moving_) {
+        session_.layout().ensurePage(placeAt(pointer_).page);
+        viewport()->update();
+    } else {
+        drag(pointer_);
+    }
 }
 
 } // namespace de

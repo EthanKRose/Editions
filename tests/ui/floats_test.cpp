@@ -50,6 +50,7 @@ PlacedImage pictureAt(MainWindow& window, Position position) {
         if (each.at == position)
             return each;
     qFatal("no picture there");
+    return {}; // MSVC does not see that qFatal() ends the program
 }
 QRectF areaOf(MainWindow& window, const Rect& rect) {
     const double scale = window.canvas().zoom() * 96 / 72;

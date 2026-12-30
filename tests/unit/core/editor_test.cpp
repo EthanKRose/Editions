@@ -775,3 +775,58 @@ TEST_CASE("applyToCopy gives what running the transaction would, and leaves the 
     REQUIRE(same.ok());
     CHECK(sameRoot(same.value(), original));
 }
+
+// What a held key makes, such as the arrow keys with a picture (SPEC 10).
+TEST_CASE("A transaction that names the state of the last step becomes part of that step") {
+    Session session;
+    const auto joining = [&session](const std::u16string& text, StateId mine) {
+        const Position at = session.editor.selection().head;
+        Transaction made;
+        made.steps.emplace_back(ReplaceText{at.block, at.offset, at.offset, slice({r(text)})});
+        made.joins = mine;
+        return session.editor.run(made);
+    };
+    session.edit(1); // somebody's own step, which stays one
+    session.edit(1);
+    const StateId mine = session.editor.state();
+    const std::u16string before = session.text();
+
+    SECTION("as the last step is") {
+        REQUIRE(joining(u"x", mine).ok());
+        REQUIRE(session.editor.state() != mine);
+        REQUIRE(joining(u"y", session.editor.state()).ok());
+        CHECK(session.steps() == 2);
+        REQUIRE(session.editor.undo());
+        CHECK(session.text().size() == before.size() - 1); // the two first are apart
+        REQUIRE(session.editor.redo());
+        CHECK(session.text().size() == before.size() + 2);
+    }
+    SECTION("but not once something else has changed the document") {
+        session.edit(1);
+        REQUIRE(joining(u"x", mine).ok());
+        CHECK(session.steps() == 4);
+    }
+    SECTION("nor after an undo") {
+        REQUIRE(session.editor.undo());
+        REQUIRE(joining(u"x", mine).ok());
+        CHECK(session.steps() == 2);
+    }
+    SECTION("nor over a save, so that what was saved can be reached") {
+        session.save();
+        REQUIRE(joining(u"x", mine).ok());
+        CHECK(session.steps() == 3);
+    }
+    SECTION("nor while what is saved is being written") {
+        const SaveSnapshot snapshot = session.editor.takeSaveSnapshot();
+        REQUIRE(snapshot.state == mine);
+        REQUIRE(joining(u"x", mine).ok());
+        CHECK(session.steps() == 3);
+    }
+    SECTION("and nothing is a step of its own nor ends one") {
+        Transaction none;
+        none.joins = mine;
+        REQUIRE(session.editor.run(none).ok());
+        CHECK(session.editor.state() == mine);
+        CHECK(session.steps() == 2);
+    }
+}

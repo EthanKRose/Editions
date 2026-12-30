@@ -203,7 +203,7 @@ private:
     }
     // Whether only the float itself can be why its line is not on the page. So can others of its paragraph
     // be, also on pages before, and notes of its section that lift those of a section above it: these
-    // can be gone from a page that has only floats.
+    // can be gone to the next page for the float.
     bool isJudged(const PageLayout& page, const PlacedFloat& placed) const {
         const auto leafOf = [this](BlockId block) {
             return std::ranges::find(state_.leaves->all, block, &Leaf::id);
@@ -215,7 +215,7 @@ private:
         };
         return placed.cell == noCell && placed.region == RegionKind::Body &&
                std::ranges::count_if((*leaf->paragraph)->objects, isFloating) == 1 &&
-               ((page.notes.empty() && !page.items.empty()) ||
+               ((page.notes.empty() && page.end.notes.isEmpty() && !page.items.empty()) ||
                 leaf->section == leafOf(page.start.block)->section);
     }
     // The page of this place in a paragraph if no float outside of tables takes room of that paragraph and of

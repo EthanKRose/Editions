@@ -178,7 +178,9 @@ TEST_CASE("a very long paragraph in columns of different widths takes time by it
         CHECK(hasAllText(state));
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     };
-    CHECK(timeOf(100'000) < 15); // more than a minute if each column broke all of the rest again
+    // Four times the text: about 4 times the time, and 16 times if each column broke all of the rest again.
+    const double quarter = timeOf(25'000);
+    CHECK(timeOf(100'000) < 10 * quarter);
 }
 
 TEST_CASE("random sections of a damaged file keep all text") {

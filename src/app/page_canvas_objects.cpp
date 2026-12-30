@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <vector>
 
 namespace de {
 
@@ -132,10 +133,17 @@ void PageCanvas::finishResizing() {
 }
 
 void PageCanvas::drawPictureFrame(QPainter& painter) {
+    const QColor color = palette().color(QPalette::Active, QPalette::Highlight).darker(130);
+    if (moving_ && moving_->isDragged) { // also while its page is out of sight
+        Rect moved = moving_->on.picture.rect;
+        const Point corner = draggedCorner(moving_->on.page);
+        moved.x = corner.x;
+        moved.y = corner.y;
+        drawOutline(painter, toViewport(moving_->on.page, moved), color);
+    }
     if (!picture_)
         return;
     const QRectF frame = toViewport(picture_->page, picture_->rect);
-    const QColor color = palette().color(QPalette::Active, QPalette::Highlight).darker(130);
     drawImageFrame(painter, frame, color);
     if (resizing_ && !resizing_->moved.isNull())
         drawOutline(painter, resized(frame, resizing_->handle, newSize(*picture_, *resizing_) * scale()),
