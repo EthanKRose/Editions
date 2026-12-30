@@ -1,7 +1,8 @@
 # Warnings are errors for our own targets only, so this is per target, never global.
 function(de_set_warnings target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8 /WX)
+        # /bigobj: some test files with many templates have more sections than an object file holds without it.
+        target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8 /WX /bigobj)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror)
     endif()
