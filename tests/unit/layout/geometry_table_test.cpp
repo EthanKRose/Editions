@@ -394,7 +394,7 @@ TEST_CASE("the cells that show as selected are those of the commands") {
             for (std::size_t page = 0; page < state.pages.size(); ++page)
                 for (const PlacedFragment& item : state.pages[page]->items) {
                     const auto leaf = std::ranges::find(leaves, item.fragment->block, &Leaf::id);
-                    if (item.isRepeated || !leaf->paragraph)
+                    if (item.isRepeated || item.region != RegionKind::Body || !leaf->paragraph)
                         continue;
                     const std::vector<PlacedLine>& lines = item.fragment->lines;
                     if (!cells) { // the text from one end to the other; an end of a line may have no room

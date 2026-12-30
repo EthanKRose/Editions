@@ -20,13 +20,12 @@ public:
 
 private:
     void addNode(const Ref<Paragraph>& node, const TablePlace& place) {
-        const auto has = [&node]<class Object>() {
-            return std::ranges::any_of(node->objects, [](const InlineObject& object) {
-                return std::holds_alternative<Ref<Object>>(object);
-            });
-        };
-        leaves_.all.push_back({&node, nullptr, place, leaves_.sections.size(),
-                               has.template operator()<Field>(), has.template operator()<NoteRef>()});
+        const bool hasFields = std::ranges::any_of(node->objects, [](const InlineObject& object) {
+            return std::holds_alternative<Ref<Field>>(object);
+        });
+        bool hasNotes = false;
+        eachNote(node->objects, [&hasNotes](const NoteRef&) { hasNotes = true; });
+        leaves_.all.push_back({&node, nullptr, place, leaves_.sections.size(), hasFields, hasNotes});
         if (node->mark.sectionBreak)
             leaves_.sections.push_back(node->mark.sectionBreak);
     }
@@ -64,6 +63,12 @@ private:
 Leaves::Leaves(const Document& document) {
     Collector(*this).add(document.stories->body()->blocks, {});
     sections.push_back(document.finalSection);
+    std::vector<NumberFormat> formats;
+    formats.reserve(sections.size());
+    for (const Ref<SectionProps>& section : sections)
+        formats.push_back(noteNumbering(*document.settings, *section).format.value_or(NumberFormat::Decimal));
+    for (Leaf& leaf : all)
+        leaf.noteFormat = formats[leaf.section];
 }
 
 Leaves::Leaves(const Story& story, const Ref<SectionProps>& section) {
@@ -79,6 +84,24 @@ const LeafRow* Leaves::rowOf(std::size_t leaf) const {
 std::size_t Leaves::unitOf(std::size_t leaf) const {
     const LeafRow* row = rowOf(leaf);
     return row ? row->first : leaf;
+}
+
+NoteNumbering noteNumbering(const DocSettings& settings, const SectionProps& section) {
+    const NoteNumbering &own = section.footnotes, &all = settings.footnotes;
+    NoteNumbering result;
+    result.format = own.format ? own.format : all.format.value_or(NumberFormat::Decimal);
+    result.start = own.start ? own.start : all.start.value_or(1);
+    result.restart = own.restart ? own.restart : all.restart.value_or(NoteRestart::Never);
+    return result;
+}
+
+// Recurses with the nesting of fields, which is capped (DocumentLimits::fieldNesting).
+void eachNote(const std::vector<InlineObject>& objects, const std::function<void(const NoteRef&)>& visit) {
+    for (const InlineObject& object : objects)
+        if (const auto* note = std::get_if<Ref<NoteRef>>(&object))
+            visit(**note);
+        else if (const auto* field = std::get_if<Ref<Field>>(&object))
+            eachNote((*field)->cached.objects, visit);
 }
 
 std::size_t leavesIn(const Row& row) {

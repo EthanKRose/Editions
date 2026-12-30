@@ -70,12 +70,13 @@ bool hasRoom(const LayoutState& state, std::size_t page, RegionKind kind) {
 
 bool PageCanvas::isHere(const PageArea& area) const {
     return edited_ ? area.kind == edited_->area.kind && area.story == edited_->area.story
-                   : area.kind == RegionKind::Body;
+                   : area.kind == RegionKind::Body || area.kind == RegionKind::Note;
 }
 
 bool PageCanvas::isHere(std::size_t page, RegionKind kind) const {
-    if (!edited_ || kind == RegionKind::Body)
-        return !edited_ && kind == RegionKind::Body;
+    const bool isText = kind == RegionKind::Body || kind == RegionKind::Note;
+    if (!edited_ || isText)
+        return !edited_ && isText;
     const std::vector<Ref<PageLayout>>& pages = session_.layout().state().pages;
     return page < pages.size() && regionOf(*pages[page], kind).story == edited_->area.story;
 }
@@ -146,7 +147,7 @@ bool PageCanvas::editShown(const Command& command, std::size_t page, RegionKind 
     if (page >= roles.size())
         return false;
     const std::size_t section = roles[page].section;
-    const bool isFirst = page == 0 || roles[page - 1].section != section;
+    const bool isFirst = page == 0 || roles[page - 1].last != section;
     const bool isEven = roles[page].number % 2 == 0;
     const bool wasEditing = edited_.has_value() && command;
     const auto go = [=, this](const EditContext& now) -> Result<Transaction> {

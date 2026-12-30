@@ -1,7 +1,9 @@
 #include "layout/page_builder.h"
 
+#include "support/columns.h"
 #include "support/fake_shaper.h"
 #include "support/headers.h"
+#include "support/notes.h"
 #include "support/pages.h"
 #include "support/tables.h"
 
@@ -668,4 +670,102 @@ TEST_CASE("a header that gets higher lays out only the pages that show it") {
     CHECK(editing.state.pages.size() == 45);
     CHECK(editing.to(document) == 20);
     CHECK(editing.to(header(document, 3, 2)) == 25);
+}
+
+TEST_CASE("an edit in balanced columns reaches as far as their end moves") {
+    // Pages of 10 lines in two columns; the first section ends on page 3, and the second one fills up to 6.
+    const Document document =
+        inSection(doc(named('a', 10), named('b', 10), ending(columned(2), named('c', 4)), named('d', 16),
+                      named('e', 20), p()),
+                  continuous(columned(2)));
+    Editing editing(document);
+    REQUIRE(editing.state.pages.size() == 7);
+    REQUIRE(shown::columns(*editing.state.pages[2]) == "c1 c2 | c3 c4 / d1 d2 d3 | d4 d5 d6");
+    // Another text of as many lines, in the columns that are balanced and before them. The page before ends
+    // where the first line does not fit, so it is laid out too, as with one column.
+    CHECK(editing.to(withText(document, 3, u"x\ny\nz\nz")) == 2);
+    editing.to(document);
+    CHECK(editing.to(withText(document, 1, u"1\n2\n3\n4\n5\n6\n7\n8\n9\n0")) == 1);
+    editing.to(document);
+    // One line less leaves their height as it is, and two less do not: all behind them move.
+    CHECK(editing.to(withText(document, 3, u"x\ny\nz")) == 2);
+    editing.to(document);
+    CHECK(editing.to(withText(document, 3, u"x\ny")) == 5);
+    // The next section begins on a page of its own now, and then not.
+    CHECK(editing.to(inSection(document, columned(2))) > 1);
+    CHECK(editing.to(document) > 1);
+
+    const Document one = pages(named('a', 5), named('b', 5), named('c', 5));
+    Editing plain(one);
+    CHECK(plain.to(withText(one, 3, u"1\n2\n3\n4\n5")) == 2);
+}
+
+TEST_CASE("an edit in a note lays out only the pages with that note") {
+    Document document = longText(30);
+    std::uint64_t note = 1;
+    for (const std::uint64_t block : {3U, 30U, 60U})
+        document = changed(document, block, [&](Paragraph& each) {
+            const BlockId id = each.id;
+            each = p({r(u"x"), noteRef(note++), r(u"\nx")});
+            each.id = id;
+        });
+    document = withNotes(document, {2, 2, 2});
+    Editing editing(document);
+    const auto edited = [&](const std::u16string& text) {
+        return withStory(document, Story{{200},
+                                         StoryKind::Footnote,
+                                         blocks([&] {
+                                             Paragraph each = p(text);
+                                             each.id = {200};
+                                             return each;
+                                         }()),
+                                         {},
+                                         {},
+                                         true});
+    };
+    CHECK(editing.to(edited(u"B1\nB3")) <= 2);
+    CHECK(editing.to(document) <= 2);
+    // One more line moves the text behind it, up to the end; the pages before stay.
+    CHECK(editing.to(edited(u"B1\nB2\nB3")) < 25);
+    CHECK(editing.to(document) < 25);
+    // A letter beside a reference.
+    CHECK(editing.to(changed(document, 29, [](Paragraph& each) {
+        const BlockId id = each.id;
+        each = p(u"y\nx");
+        each.id = id;
+    })) <= 2);
+    // A note that no reference shows.
+    editing.to(document);
+    CHECK(editing.to(withNote(document, 9, blocks(p(u"z")))) == 0);
+}
+
+TEST_CASE("a note that is taken away or gets longer changes the numbers and pages behind it") {
+    Document document = longText(12);
+    for (const std::uint64_t block : {2U, 7U, 14U, 25U})
+        document = changed(document, block, [&](Paragraph& each) {
+            const BlockId id = each.id;
+            each = p({r(u"x"), noteRef(block), r(u"\nx")});
+            each.id = id;
+        });
+    for (const std::uint64_t block : {2U, 7U, 14U, 25U})
+        document = withNote(document, block, blocks(named('n', 5)));
+    Editing editing(document);
+    for (const std::uint64_t block : {2U, 7U, 14U, 25U}) {
+        INFO("block " << block);
+        editing.to(changed(document, block, [](Paragraph& each) { // without its reference
+            const BlockId id = each.id;
+            each = p(u"x\nx");
+            each.id = id;
+        }));
+        editing.to(document);
+        editing.to(withNote(document, block, blocks(named('n', 20))));
+        editing.to(withNote(document, block, blocks(p())));
+        editing.to(document);
+    }
+    DocSettings settings = *document.settings;
+    settings.footnotes.format = NumberFormat::UpperRoman;
+    Document roman = document;
+    roman.settings = ref(settings);
+    editing.to(roman);
+    editing.to(document);
 }

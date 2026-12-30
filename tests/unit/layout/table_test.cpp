@@ -464,8 +464,9 @@ TEST_CASE("numbered notes in a table, and in a header that repeats") {
     std::u16string marks;
     for (const Ref<PageLayout>& page : state.pages)
         for (const PlacedFragment& item : page->items)
-            for (const LinePart& part : item.fragment->lines.at(0).line->parts)
-                marks += part.shown;
+            if (item.region == RegionKind::Body)
+                for (const LinePart& part : item.fragment->lines.at(0).line->parts)
+                    marks += part.shown;
     CHECK(marks == u"12234");
 }
 

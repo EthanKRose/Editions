@@ -462,6 +462,22 @@ private slots:
         QCOMPARE(pageOf(window), std::size_t{1});
     }
 
+    void aSectionThatBeginsInTheMiddleOfAPageHasItsFirstPageThere() {
+        Document document = withHeader(lines(2, headed(), 5), p(u"ab"));
+        SectionProps second = *document.finalSection;
+        second.start = SectionStart::Continuous;
+        document.finalSection = ref(second);
+        MainWindow window(document, fakeTools());
+        QVERIFY(isReady(window));
+        click(window, at(15, 0));
+        press(window, "editHeader");
+        QCOMPARE(pageOf(window), std::size_t{1});
+        QCOMPARE(partOf(window), QString("Header, section 2"));
+        press(window, "differentFirstPage"); // so the page behind it is not the first one
+        QCOMPARE(partOf(window), QString("Header, section 2"));
+        QCOMPARE(shownOn(window, 1), QString("ab"));
+    }
+
     void linkedToNothingGoesBackToTheText() {
         SectionProps own = paper();
         Document document = lines(2, own, 11);

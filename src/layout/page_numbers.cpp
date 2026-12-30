@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -95,8 +96,8 @@ template <class Visit> void eachPageField(const Leaves& leaves, const Visit& vis
     }
 }
 
-// The same for all that have a place in DerivedData::pageValues: those of the body, and those of headers and
-// footers but for Page.
+// The same for all that have a place in DerivedData::pageValues: those of the body and of notes, and those of
+// headers and footers but for Page.
 template <class Visit> void eachPageField(const Document& document, const Leaves& body, const Visit& visit) {
     eachPageField(body, visit);
     for (const Ref<Story>& story : document.stories->all())
@@ -106,6 +107,8 @@ template <class Visit> void eachPageField(const Document& document, const Leaves
                               if (field.spec.kind != FieldKind::Page)
                                   visit(leaf, offset, field);
                           });
+        else if (story->kind == StoryKind::Footnote)
+            eachPageField(Leaves(*story, document.finalSection), visit);
 }
 
 // The page that a place in the body is on.
@@ -151,6 +154,33 @@ std::size_t pageOf(const LayoutState& state, std::size_t leaf, std::uint32_t off
     return result;
 }
 
+// Where the text of notes is on the pages.
+class NotePages {
+public:
+    explicit NotePages(const LayoutState& state) {
+        for (std::size_t page = 0; page < state.pages.size(); ++page)
+            for (const PlacedNote& note : state.pages[page]->notes)
+                for (std::uint32_t i = 0; i < note.items; ++i) {
+                    const Ref<Fragment>& part = state.pages[page]->items[note.firstItem + i].fragment;
+                    if (part->content)
+                        parts_[part->block].emplace_back(page, part);
+                }
+    }
+    // The first one, for a note that is on two. None for a note that nothing refers to.
+    std::optional<std::size_t> pageOf(BlockId block, std::uint32_t offset) const {
+        const auto found = parts_.find(block);
+        if (found == parts_.end())
+            return {};
+        for (const auto& [page, part] : found->second)
+            if (part->content->map.toDisplay(offset) < part->lines.back().line->end)
+                return page;
+        return found->second.back().first;
+    }
+
+private:
+    std::unordered_map<BlockId, std::vector<std::pair<std::size_t, Ref<Fragment>>>> parts_;
+};
+
 // Where bookmarks begin, by the exact name or else without regard to case. The first one wins, as in core.
 class Bookmarks {
 public:
@@ -181,9 +211,21 @@ DerivedData::PageValues pageValuesOf(const LayoutState& state, FlowCache& cache)
     const Leaves& leaves = *state.leaves;
     std::optional<Bookmarks> bookmarks;
     std::unordered_map<BlockId, std::size_t> body; // the leaves, once a reference asks for one
-    const auto numberAt = [&](const PageField& use, std::size_t leaf, std::uint32_t offset) {
-        const LayoutState::Role& role = state.roles[pageOf(state, leaf, offset, cache)];
+    std::optional<NotePages> notes;                // once a field in one asks
+    // Which leaf of the body it is, if it is one.
+    const auto bodyLeafOf = [&leaves](const Leaf& leaf) -> std::optional<std::size_t> {
+        constexpr std::less<const Leaf*> isBefore;
+        const Leaf* first = leaves.all.data();
+        if (isBefore(&leaf, first) || !isBefore(&leaf, first + leaves.all.size()))
+            return {};
+        return static_cast<std::size_t>(&leaf - first);
+    };
+    const auto numberOf = [&](const PageField& use, std::size_t page) {
+        const LayoutState::Role& role = state.roles[page];
         return use.valueOf(role.number, leaves.sections[role.section]->pageNumberFormat);
+    };
+    const auto numberAt = [&](const PageField& use, std::size_t leaf, std::uint32_t offset) {
+        return numberOf(use, pageOf(state, leaf, offset, cache));
     };
     eachPageField(state.document, leaves, [&](const Leaf& leaf, std::uint32_t offset, const Field& field) {
         const PageField use = read(field);
@@ -195,7 +237,16 @@ DerivedData::PageValues pageValuesOf(const LayoutState& state, FlowCache& cache)
             return;
         }
         if (field.spec.kind == FieldKind::Page) {
-            value = numberAt(use, static_cast<std::size_t>(&leaf - leaves.all.data()), offset);
+            if (const std::optional<std::size_t> own = bodyLeafOf(leaf)) {
+                value = numberAt(use, *own, offset);
+                return;
+            }
+            if (!notes)
+                notes.emplace(state);
+            if (const std::optional<std::size_t> page = notes->pageOf(leaf.id(), offset))
+                value = numberOf(use, *page);
+            else
+                result.erase({leaf.id(), offset});
             return;
         }
         if (!bookmarks) {

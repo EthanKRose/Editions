@@ -41,7 +41,23 @@ TEST_CASE("docx: footnotes are stories, and separators stay in their part") {
     CHECK(textOf(storyOf(result, noteAt(result, 1))) == u"two");
     CHECK(noteAt(result, 1).customMark);
     CHECK(result.document.stories->all().size() == 3);
-    CHECK(linesOf(result.report) == Lines{"Preserved NotShown w:footnote (2)"});
+    CHECK(result.report.items.empty());
+}
+
+TEST_CASE("docx: a separator that is no line is kept, and told") {
+    const auto told = [](const std::string& type, const std::string& inside) {
+        const std::string part = "<w:footnote w:type=\"" + type + "\" w:id=\"-1\"><w:p>" + inside +
+                                 "</w:p></w:footnote>" + note("1", "one");
+        return linesOf(read(docx(reference("1"), {notes(part)})).report);
+    };
+    const std::string layout = "<w:pPr><w:spacing w:after=\"0\"/></w:pPr>";
+    CHECK(told("separator", layout + "<w:r><w:rPr><w:b/></w:rPr><w:separator/></w:r>").empty());
+    CHECK(told("continuationSeparator", "<w:r><w:continuationSeparator/></w:r>").empty());
+    CHECK(told("separator", "").empty());
+    CHECK(told("continuationNotice", "").empty());
+    CHECK(told("separator", "<w:r><w:t>* * *</w:t></w:r>") == Lines{"Preserved NotShown w:separator"});
+    CHECK(told("continuationNotice", "<w:r><w:t>goes on</w:t></w:r>") ==
+          Lines{"Preserved NotShown w:separator"});
 }
 
 TEST_CASE("docx: references and notes that do not belong together") {
@@ -53,8 +69,7 @@ TEST_CASE("docx: references and notes that do not belong together") {
     CHECK(noteAt(result, 1).story == noteAt(result, 2).story);
     CHECK(linesOf(result.report) == Lines{"Approximated Repeated w:footnote 1", "Lost UnknownElement x:other",
                                           "Approximated MissingTarget w:footnoteReference 7",
-                                          "Lost UnknownElement w:footnote 3",
-                                          "Preserved NotShown w:footnote (2)"});
+                                          "Lost UnknownElement w:footnote 3"});
     // Without any notes the same, and with damaged ones the reference is kept.
     CHECK(textOf(storyOf(read(docx(reference("1"))), noteAt(read(docx(reference("1"))), 0))).empty());
     DocxPart damaged = notes("");
@@ -69,7 +84,6 @@ TEST_CASE("docx: a mark of a note that is not at its start, and notes in notes, 
                                "<w:footnoteReference w:id=\"1\"/></w:r></w:p></w:footnote>";
     const ImportResult result = read(docx(reference("1"), {notes(inside)}));
     CHECK(textOf(storyOf(result, noteAt(result, 0))) == u"a\uFFFC\uFFFC");
-    CHECK(linesOf(result.report) == Lines{"Preserved UnknownElement w:footnoteRef",
-                                          "Preserved UnknownElement w:footnoteReference",
-                                          "Preserved NotShown w:footnote"});
+    CHECK(linesOf(result.report) ==
+          Lines{"Preserved UnknownElement w:footnoteRef", "Preserved UnknownElement w:footnoteReference"});
 }

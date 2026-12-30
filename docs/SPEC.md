@@ -550,6 +550,8 @@ FlowResult flowBlock(const Block&, const BreakState& from, Region&, Emu y, FlowC
 
 **Since M3** a page has flat lists of fragments, cells and border lines, each at its place on the page; a cell names the cell around it. Painting and clicks so need no recursion; layout recurses, bounded by `DocumentLimits::blockNesting`. A table row is the unit of paging, of remembering and of comparing, and `BreakState` says for each cell where it goes on. Fragments, cells and border lines carry the `RegionKind` they are in: body, header or footer.
 
+**Since M5** `PageLayout::columns` lists the columns of the body in reading order, each with its rectangle and band; a band is the row of columns of one section on that page. Fragments and cells name their column.
+
 **Page builder.** For each page: choose the section's page template; lay out header and footer into their regions (a tall header pushes the body down, a tall footer up; the body keeps at least a third of the page, and what then does not fit of a header or footer is cut off, `Region::isCut`); create one body region per column; flow blocks region by region. A page is finished when its last region is full or a page or section break is reached.
 
 **Progress rule.** Each new empty page places at least one line, row part, or object, even if it overflows. Repeated header rows and carried notes do not count as progress for a table row (7.7). Hence every document ends in finitely many pages.
@@ -563,14 +565,25 @@ FlowResult flowBlock(const Block&, const BreakState& from, Region&, Emu y, FlowC
 ### 7.4 Columns and sections (M5)
 
 - A section gives page size, margins, columns, header and footer stories, page number start and break type (next page, continuous, even, odd).
-- A continuous section starts a new row of column regions below the previous section on the same page. These regions end at the top of the notes already placed on that page.
+- A continuous section starts a new row of column regions below the previous section on the same page. Its notes stand below those of the sections above it, so these regions end where the room for all notes begins (7.5).
 - The section cursor descends into `Wrapper` and `FieldBlock`, because a section can end inside one.
 - Columns of a section that ends with a continuous break are balanced: a binary search for the smallest common height at which the content fits, at most 10 trials, each using cached lines. If content with footnotes does not converge, the last height that fitted is used. The balanced height limits body text only, not where notes go.
 - Changing page size or orientation in a continuous section forces a new page.
+- At most 45 columns. Columns of given widths count instead of the number. If they would reach over the edge of the page, they shrink alike to the body. Columns without room become one.
+- A paragraph that goes on in a column of another width is broken again from there. Over 5,000 letters it has the lines of the narrowest column everywhere. A table is as wide as the narrowest column allows.
+- A continuous section goes on on the page if its page width and height are the same. Its side margins count at once, those above and below on its next page.
+- If nothing of a section fits below the one before, it begins on the next page. Only the columns at the top of a page must take a line.
+- Keep-with-next does not reach over the end of a section. The space after the last paragraph and before the first one of the next section are kept.
+- A page break, or "page break before", leaves the other columns of the page empty. A column break in the last column goes to the next page.
+- Only a section that is followed on the same page by a continuous one is balanced. Not the last one of the document, and not one before another kind of break.
+- The line between columns is 0.5 points wide, in the middle of the gap, as high as the longest column, and only stands beside a column with text on its right.
+- An even or odd section makes the number of its page fit, by adding one if need be. If the page before has a number of the same kind, an empty page comes between. It counts, belongs to the section before, has the size of the new one, and shows no header or footer. None comes before the first page.
+- A page with several sections has number, header and footer of the first one. A section that begins in the middle of a page has its first page there, so the next page is not a "first page". A number that it begins anew with shows from its next page on.
+- Up and Down follow the text: from the foot of a column to the head of the next one, then to the section below or the next page, as far from the left edge as before. A click in a column without text goes to the text before it.
 
 ### 7.5 Footnotes (M5)
 
-**Where notes go.** Notes sit at the bottom of the page, under the column that refers to them, at the full column width. They never wrap around floats. The bottom of a note area is the page bottom (the body's lower margin), or the top of notes an earlier section already placed on this page. Its top may not go above the lowest float in that column. So on a page with a continuous section change, the later section's notes stand above the earlier one's; moving placed notes up would shrink columns that are already filled.
+**Where notes go.** Notes sit at the bottom of the page, under the column that refers to them, at the full column width. They never wrap around floats. They stand on the lower margin of the body. Their top may not go above the lowest float in that column. On a page with a continuous section change they are in reading order: the notes of the earlier section move up by the height of those of the later one. The columns of the earlier section end above the later section, so they do not shrink, and the later section has the same room in either order. If the notes that move up would reach into text of another column of the later section, its columns are filled once more with a limit: the text may be as high as what is left beside the notes, and the notes no higher than they were.
 
 **How they are charged.** The page-break problem is that a note takes space, which may push its own reference to the next page, which would free the space again. The rule that ends this:
 
@@ -580,7 +593,19 @@ FlowResult flowBlock(const Block&, const BreakState& from, Region&, Emu y, FlowC
 4. Carried notes are placed first in the next region, using at most its height minus one body line. More is carried on.
 5. If the first line of an empty page does not fit with its note, the line is placed anyway and its whole note is carried.
 
-Available body height only shrinks while a region is filled, and refused lines are not retried, so one pass is enough. Each region takes at least one body line or one carried note line, so it terminates. Footnotes in table cells are charged to the row part that contains the reference. Note numbers are derived in document order (restart per section supported; restart per page is shown as continuous in 1.0, and preserved).
+Available body height only shrinks while a region is filled, and refused lines are not retried, so one pass is enough. Each region takes at least one body line or one carried note line, so it terminates.
+
+What else holds:
+
+- While notes are left, a line that has notes of its own waits for the next region if these cannot all begin beside them. A region can so have only notes, and does if the text has ended. So the notes that are left are always those of one line or one row part, and the checkpoint keeps them (7.9).
+- A note of fewer than 3 lines is not split, unless it does not fit on a page of its own.
+- A part of a row is as high as fits together with its notes: found by halving, at most 8 trials. The notes stand below the row in the order of its cells. A repeated header row has its notes once.
+- A section begins below another one only if no note is left. A balanced section fits only if none of its notes is left.
+- Above the notes is a line, 2 inches long, or as wide as the column over notes that go on from another place, in the middle of 9 points. A separator of the file that is more than a line is kept and told, and not shown.
+- A note is broken into lines as a story of its own. If it goes on in a column of another width, its lines from there on are broken again.
+- Numbers follow the order of the text. Format, start and restart are those of the section, and those of the document for what it does not say. The start counts for the first section, and for each section that begins anew. A restart per page is shown as continuous in 1.0, and preserved. A format without numbers shows digits. A reference with a mark of its own shows nothing itself, since its mark is text beside it.
+- The number in front of a note is a label of its first paragraph, not text of the note. A note that begins with a table shows none.
+- Two references to one note show it twice. References in headers, footers and notes show only their number.
 
 ### 7.6 Floating images (M5)
 
@@ -618,7 +643,7 @@ A document can have two stable results: a reference that says 9 keeps its target
 
 Header and footer fields are handled per page: headers are laid out per (story, page number, page count). A changed page count only touches pages that show it.
 
-**Geometry.** A story shows on many pages, so `caretRect`, `selectionRects` and `moveCaret` take the page the person is at and answer for the nearest page that shows the story. `hitTest(page, point, region)` looks in one region; `areaAt(page, point)` says which region, section, `PagePart` and story a point is in. Text that is cut off has no caret, and no key or click leads there; a line whose top still shows is not cut off.
+**Geometry.** A story shows on many pages, so `caretRect`, `selectionRects` and `moveCaret` take the page the person is at and answer for the nearest page that shows the story. `hitTest(page, point, region)` looks in one region; `areaAt(page, point)` says which region, section, `PagePart` and story a point is in. Text that is cut off has no caret, and no key or click leads there; a line whose top still shows is not cut off. A note is asked in the same way, over all of its pages: the keys stay in it, `hitTest` can be told to stay in one note, and `acrossNote` leads from a reference to its note and back. A page number in a note is that of the page where the text stands.
 
 ### 7.9 Incremental layout
 
@@ -637,6 +662,8 @@ struct LayoutState { DocumentRef doc; std::vector<Ref<PageLayout>> pages; TableW
 
 **In M2** a checkpoint is smaller (7.3) and also holds the lines before it, whether it is behind a break, and the section. `LayoutState` holds the document, its derived data, the list of leaves, the pages and how far it reaches. `LayoutJob` compares the leaves at the front and the back of both documents, so two distant edits in one step fill all pages in between; their lines come from the cache. A numbered note changes the count on all later pages, so they are filled again too.
 
+**In M5** it has neither `column` nor `parity`: a page starts in the first column, and whether an empty page is needed is worked out from the numbers when pages are reused. `NotesLeft` are the notes of the last line or row part of the page before that are still to come, and where the first of them goes on. A state with these can only be reused if their texts are the same.
+
 **Base.** The controller keeps the last **complete** state and, while the worker runs, a partial one. Dirty blocks are always computed against the document of the complete state, and only its pages may be reused after the stop point. A partial state is for display. In addition, its clean prefix (`cleanPages`) may be kept, up to the start page found by comparing its own document with the new one. Without this rule, a second edit made before the worker finishes would mix pages of two documents.
 
 **What is dirty.** The lists of leaves (paragraphs and opaque blocks) of the old and the new version are compared by pointer from the front and from the back, so no command has to report what it touched. This takes time by the size of the document: 0.04 ms for 3,000 paragraphs, 1.5 ms for 100,000. Also dirty:
@@ -653,7 +680,7 @@ struct LayoutState { DocumentRef doc; std::vector<Ref<PageLayout>> pages; TableW
 
 - the page where the block begins, or one page earlier if it belongs to the first unbreakable group of that page (including a keep-with-next chain), because the group might now fit there;
 - any page that holds a float anchored in the block;
-- for a block in a note story, the page found as if the paragraph with the reference were dirty.
+- for a block in a note story, the page found as if the paragraph with the reference were dirty. A page that only shows the rest of a note is found by the notes in its checkpoint.
 
 **When to stop.** At the start of a new page, if no dirty block remains ahead and the checkpoint equals the start of some old page, all old pages from there on are reused. A changed odd or even parity counts as a difference when headers or margins differ.
 
@@ -792,7 +819,7 @@ struct OpaqueXml { std::string xml; std::vector<NamespaceBinding> namespaces;
 
 Relationship IDs belong to one part, so an ID alone means nothing after content moves from the body to a header. For each `r:*` attribute the writer looks for the same relationship (type, target, mode) in the part it is writing, adds it if missing, and rewrites the attribute. This also applies to the original drawing of an `Image`. A reference that was already broken in the opened file is kept as it was. A relationship whose ID the original XML of the part named and the new XML does not is dropped, and then every part that could be reached before and cannot any more. The drawing of SmartArt is named only in its data part, which is read for that. Content in a deletion that is only tracked still names its parts. The writer keeps the root's original namespace declarations and `mc:Ignorable`.
 
-A property that is kept but makes the document look different (`w:framePr`, page borders, a turned picture) is reported as `NotShown`. So are, each kind once with its count, what later milestones will show or do: comments, tracked changes other than inserted and deleted text, footnotes, several columns, sections that do not start on the next page, wrapped pictures, the setting to track changes, enforced protection and locked controls. M5 and M6 remove these reports as they add the features. `mc:AlternateContent` around a property is read from its Fallback by the same rules and kept inside the known child.
+A property that is kept but makes the document look different (`w:framePr`, page borders, a turned picture) is reported as `NotShown`. So are, each kind once with its count, what later milestones will show or do: comments, tracked changes other than inserted and deleted text, a separator above the notes that is more than a line, wrapped pictures, the setting to track changes, enforced protection and locked controls. M5 and M6 remove these reports as they add the features. `mc:AlternateContent` around a property is read from its Fallback by the same rules and kept inside the known child.
 
 | Path in `UnknownProps` | Meaning |
 |---|---|
@@ -818,7 +845,7 @@ A content control bound to custom XML (`w:dataBinding` or `w15:dataBinding`) is 
 | Markdown | CommonMark plus GitHub tables and strikethrough, via md4c (MIT) **(P)**. Headings, lists, quotes, code, emphasis, links, local images map to styles and lists. Raw HTML becomes literal text, and so does markup of other programs (footnotes, alerts, `:::`, formulas); it is told if a save changes it | Own writer; one normal form. Front matter (`---` in the first line, no blank line behind it, to the next `---` or `...`) and link definitions that nothing uses are kept | Fonts, sizes, colours, page setup, page breaks, headers, comments, notes, merged cells, blocks in cells, titles of pictures. Changes are written as accepted |
 | RTF | Own reader: text, fonts, colours, character and paragraph formatting, styles, lists, simple tables, PNG and JPEG images, links. Unknown destinations (`\*`) skipped and reported. East Asian code pages without `\u` are not read: U+FFFD, told as lost | Own writer for the same subset, Unicode as `\u` with fallback | Tracked changes (written as accepted), comments, notes, headers and footers, bookmarks, fields and content controls (their text stays), floats (written inline), tables in tables (lines), columns, page setup of later sections, unknown content |
 | Text | UTF-8 with or without BOM, of which at most 1 byte in 1,000 may be broken if it has other characters than ASCII; UTF-16 with BOM; else Windows-1252 | Encoding, BOM and line ends of the file, else UTF-8 without BOM and LF. The first save asks if the encoding was guessed, line ends were mixed or characters were lost | All formatting; images |
-| PDF | no | From `LayoutState` through `QPdfWriter` and the shared page painter; fonts embedded | Footnote text until M5; content that shows as a grey box; pictures that cannot be read |
+| PDF | no | From `LayoutState` through `QPdfWriter` and the shared page painter; fonts embedded | Content that shows as a grey box; pictures that cannot be read |
 
 - Local images named in a Markdown file are loaded only from the file's folder or below, after resolving symbolic links. Remote images are never fetched; the link is kept as text.
 - PDF has no clickable links or outline in 1.0 **(P)**: the public `QPdfWriter` interface in Qt 6.12 does not offer them, and a second PDF library is a large dependency.

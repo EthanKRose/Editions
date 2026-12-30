@@ -338,8 +338,29 @@ private slots:
         QVERIFY(!window.session().editor().isModified());
     }
 
-    void aMatchInANoteIsNotShown() {
+    void aMatchInANoteIsShown() {
         MainWindow window(withFieldAndNote(), fakeTools());
+        QVERIFY(isReady(window));
+        open(window);
+        look(window, "cat", "3 matches");
+        for (int i = 0; i < 3; ++i)
+            click(window.findBar(), "Next");
+        QCOMPARE(status(window), QString("3 of 3"));
+        QCOMPARE(note(window), QString());
+        QCOMPARE(selection(window).anchor, (Position{{90}, 0}));
+        QCOMPARE(selection(window).head, (Position{{90}, 3}));
+    }
+
+    void aMatchInANoteThatNoPageShowsIsTold() {
+        Piece reference = obj(NoteRef{{20}, false});
+        reference.run.props = ref(only(&RunProps::hidden, true));
+        Document document = withFieldAndNote();
+        document = withBody(document, blocks([&reference] {
+                                Paragraph each = p({r(u"a cat and a cat "), reference});
+                                each.id = {1};
+                                return each;
+                            }()));
+        MainWindow window(document, fakeTools());
         QVERIFY(isReady(window));
         open(window);
         look(window, "cat", "3 matches");
@@ -348,7 +369,7 @@ private slots:
         const Selection before = selection(window);
         click(window.findBar(), "Next");
         QCOMPARE(status(window), QString("3 of 3"));
-        QCOMPARE(note(window), QString("This match is in a note, which cannot be shown yet."));
+        QCOMPARE(note(window), QString("This match is in a note that no page shows."));
         QCOMPARE(selection(window), before); // or typing would go where nobody sees it
         click(window.findBar(), "Next");     // goes on from there
         QCOMPARE(status(window), QString("1 of 3"));

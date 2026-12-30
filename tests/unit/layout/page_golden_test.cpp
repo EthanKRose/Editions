@@ -57,6 +57,22 @@ TEST_CASE("golden pages: sizes and margins of sections, and breaks") {
                                 rows(u'c', 1, only(&ParagraphProps::pageBreakBefore, true))));
 }
 
+TEST_CASE("golden pages: columns, balanced and of given widths, and sections on one page") {
+    SectionProps three = section(), given = section();
+    three.columnCount = 3;
+    three.columnSpacing = pt(8);
+    three.columnSeparator = true;
+    given.start = SectionStart::Continuous;
+    given.unequalColumns = {{pt(30), pt(10)}, {pt(60), 0}};
+    Paragraph first = rows(u'a', 7), second = p(u"one two three four five six seven eight nine ten");
+    first.mark.sectionBreak = ref(three);
+    second.mark.sectionBreak = ref(given);
+    SectionProps odd = section();
+    odd.start = SectionStart::OddPage;
+    check("pages-columns", doc(first, second, p({r(u"left"), obj(Break{BreakKind::Column}), r(u"next")})),
+          odd);
+}
+
 TEST_CASE("golden pages: a chain of headings, longer than a page and shorter") {
     const ParagraphProps next = only(&ParagraphProps::keepWithNext, true);
     check("pages-keep-next",

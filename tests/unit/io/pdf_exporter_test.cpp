@@ -211,10 +211,9 @@ TEST_CASE("pdf: what pages do not show is reported") {
     const LossReport report =
         written(laidOut(doc(p({obj(NoteRef{{2}, false})}), chart, story(StoryKind::Footnote, p(u"a note")))))
             .report;
-    REQUIRE(report.items.size() == 2);
-    CHECK(report.items[0].code == LossCode::Footnote);
-    CHECK(report.items[1].code == LossCode::UnknownElement);
-    CHECK(report.items[1].detail == u"Chart");
+    REQUIRE(report.items.size() == 1); // and not the note
+    CHECK(report.items[0].code == LossCode::UnknownElement);
+    CHECK(report.items[0].detail == u"Chart");
     CHECK(report.hasLoss());
 }
 

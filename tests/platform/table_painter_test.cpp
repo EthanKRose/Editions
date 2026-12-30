@@ -64,6 +64,25 @@ CellProps shaded(std::uint32_t rgb) { return only(&CellProps::shading, filled(rg
 
 } // namespace
 
+TEST_CASE("paint: a line stands between columns if the section says so") {
+    SectionProps props = section(100, 50);
+    props.columnCount = 2;
+    props.columnSpacing = pt(20);
+    // An empty line behind a break: nothing else shows.
+    const Document document = doc(p({obj(Break{BreakKind::Column})}), p());
+    const auto shaper = makeQtTextShaper();
+    for (const bool isShown : {true, false}) {
+        INFO("shown: " << isShown);
+        props.columnSeparator = isShown;
+        const Document next = inSection(document, props);
+        const QImage image = painted(*layoutAll(next, computeDerivedData(next), *shaper).pages.at(0), 8);
+        CHECK(at(image, 60, 9, 8) == white); // above the body
+        CHECK((at(image, 60, 12, 8) == black) == isShown);
+        CHECK(at(image, 58, 12, 8) == white);
+        CHECK(at(image, 62, 12, 8) == white);
+    }
+}
+
 TEST_CASE("paint: cells have their shading and borders") {
     const RowProps high = rowHeight(20);
     const PageLayout page =

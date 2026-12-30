@@ -85,8 +85,6 @@ private:
                 report_.add(LossSeverity::Lost, LossCode::UnreadablePicture, {}, at);
         } else if (const auto* opaque = std::get_if<Ref<OpaqueInline>>(&item->object)) {
             report_.add(LossSeverity::Lost, LossCode::UnknownElement, (*opaque)->xml->label, at);
-        } else if (item->kind == InlineItem::Kind::Note) {
-            report_.add(LossSeverity::Lost, LossCode::Footnote, {}, at);
         }
     }
 

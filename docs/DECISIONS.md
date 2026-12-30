@@ -157,3 +157,11 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-29 | Merging refuses cells whose first one is tracked when others are not | Otherwise accepting or rejecting that cell later would take their text along |
 | 2026-12-29 | Columns, merged cells and the layout of pictures are not tracked | `.docx` has no reliable record for them |
 | 2026-12-29 | Deleting the first row of a merged cell moves its content to the next row of the cell | Text that the user has not selected must not go. The same when a tracked deletion is accepted |
+| 2026-12-28 | A page of the earlier layout is reused with all its columns or not at all | One kind of checkpoint; balancing a page again costs little |
+| 2026-12-28 | The empty page before an even or odd section has no header or footer | So does Word, as far as we know; not compared |
+| 2026-12-28 | Side margins of a continuous section count at once, those above and below on its next page | As in Word, as far as we know; not compared |
+| 2026-12-28 | The line between columns is a border line of the page | Painter, PDF and print need nothing new |
+| 2026-12-29 | Footnotes of several sections on a page stand in reading order | As a reader expects. The earlier ones move up, which takes no room from columns that are filled |
+| 2026-12-29 | A line with notes waits while notes before it are left | The notes that a page leaves are then of one line at most, so a checkpoint stays small. Costs some empty room when many long notes follow one another |
+| 2026-12-29 | Editions draws its own line above the notes; another separator of the file is kept and told | Nearly all files have the plain line |
+| 2026-12-29 | The number in front of a note is no text of it | It cannot be deleted or edited by mistake, and always fits its reference |

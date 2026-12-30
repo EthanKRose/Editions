@@ -322,7 +322,8 @@ private:
     struct ColumnBorder { // on a page
         std::size_t page = 0;
         Ref<Table> table;
-        std::size_t index = 0; // from 1: that at the end of so many columns
+        std::uint32_t inColumn = 0; // of the page, as for a CellBox
+        std::size_t index = 0;      // from 1: that at the end of so many columns
         bool isRightToLeft = false;
         Emu x = 0;
     };

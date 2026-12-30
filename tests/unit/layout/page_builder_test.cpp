@@ -398,9 +398,9 @@ TEST_CASE("a page has all that is needed to paint labels and what stands for an 
     numbering.instances.push_back({{1}, {0}, {}});
     OpaqueBlock chart = opaque();
     chart.xml = ref(OpaqueXml{"<x/>", {}, {}, std::u16string(30, u'c'), {}});
-    Document document =
-        pages(with(only(&ParagraphProps::numbering, NumId{1}), p(u"a\nb")), p({obj(NoteRef{{2}, false})}),
-              chart, p(), story(StoryKind::Footnote, p(u"note")));
+    Document document = pages(with(only(&ParagraphProps::numbering, NumId{1}), p(u"a\nb")),
+                              p({obj(NoteRef{{2}, false})}), // to no note, which would need room here
+                              chart, p());
     document.numbering = ref(numbering);
 
     const LayoutState state = laidOut(document);

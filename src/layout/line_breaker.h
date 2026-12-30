@@ -45,6 +45,7 @@ struct Line {
     Emu height = 0, baseline = 0; // the baseline from the top of the line
     std::vector<LinePart> parts;  // from left to right; they have all of the text but breaks
     bool endsPage = false;        // a page or column break is its last character
+    bool endsColumn = false;      // and that is a column break
     // From the left edge of the region: the end of the text where the paragraph starts, which is on the right
     // in right-to-left text. If there is no text, where it would be, for the caret.
     Emu start = 0;
@@ -66,7 +67,8 @@ struct ParagraphInput {
     const ListLabel* label = nullptr;    // null: no list item
     const RunProps* labelLook = nullptr; // resolved; set with `label`
     Emu defaultTabStop = fromTwips(720);
-    std::uint32_t notesBefore = 0; // how many numbered notes the document has before this paragraph
+    std::uint32_t notesBefore = 0; // the number of the note before this paragraph, or one less than the first
+    NumberFormat noteFormat = NumberFormat::Decimal; // one that writes nothing counts as this one
 };
 
 // The lines of a paragraph in a region of this width, from the one that begins at `fromOffset` on, which is 0

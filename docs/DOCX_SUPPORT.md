@@ -11,7 +11,7 @@ This page says what Editions does with `.docx` files at the end of milestone M4:
 - **Changes are not tracked.** If "Track Changes" is on in the file, it stays on there, but what you type in Editions is not marked as a change.
 - **Protection has no effect.** Files that are read-only or only for filling in forms, and locked content controls, can be edited like any other.
 - **Comments, and tracked changes of formatting, rows, cells and paragraph ends, are not shown.**
-- **Footnote text, columns, text around pictures, and continuous, odd-page or even-page sections are not shown as such.**
+- **Text around pictures is not shown as such**, and neither is a line above the footnotes that is more than a line.
 
 **Be careful with these. Editions does not warn about them:**
 
@@ -67,7 +67,7 @@ This page says what Editions does with `.docx` files at the end of milestone M4:
 | Symbols that are ordinary text in Symbol or Wingdings | Yes | Partly | No | Yes | Without Wingdings, only 29 of its signs are replaced |
 | Special hyphens and spaces, emoji | Yes | Yes | No | Yes | |
 | Tabs, line breaks | Yes | Yes | Yes | Yes | |
-| Page break, column break | Yes | Partly | Partly | Yes | A column break shows as a page break and has no control. No page breaks in table cells |
+| Page break, column break | Yes | Yes | Partly | Yes | A column break has no control. Breaks in table cells do nothing |
 | Tabs aligned to the margin (`w:ptab`) | Kept | Empty box | No | Yes | Some headers use them; their parts do not line up |
 | Phonetic guides (`w:ruby`) | Kept | Box | No | Yes | |
 | Right-to-left text | Yes | Yes | No | Yes | |
@@ -117,13 +117,13 @@ This page says what Editions does with `.docx` files at the end of milestone M4:
 | Feature | Opened | Shown | Can be edited | Saved | Limits |
 |---|---|---|---|---|---|
 | Paper size, direction, margins | Yes | Yes | Yes | Yes | Mirrored margins are kept, not shown. No control for the gutter |
-| Sections | Yes | Partly | Partly | Yes | Each one starts on the next page (M5). Told |
-| Columns | Yes | No | No | Yes | Text shows in one column (M5). Told |
+| Sections: next page, continuous, even and odd page | Yes | Yes | Partly | Yes | No control for the kind. The empty page before an even or odd section has no header or footer |
+| Columns | Yes | Yes | No | Yes | Equal or given widths, the line between them, balanced before a continuous section. At most 45. No control. A table is as wide as the narrowest column allows. Columns from right to left run from left to right |
 | Page borders, line numbers, vertical alignment of the page | Kept | No | No | Yes | |
 | Page color | Kept | No | No | Yes | The page is white; no notice |
 | Headers and footers, also for first and even pages | Yes | Yes | Yes | Yes | |
 | Page number, number of pages | Yes | Yes | Partly | Yes | Can be inserted; the format cannot be chosen. In the text, the number on the page is saved once all pages are laid out. Chapter numbers are not shown; no notice |
-| Footnotes | Yes | Partly | No | Yes | Only the number shows, always as 1, 2, 3. The text of the note is on no page (M5). Told |
+| Footnotes | Yes | Partly | Text only | Yes | At the foot of the column, split over pages if need be. Numbers that begin anew on each page are shown as going on. What stands above the notes is always a line; if the file has something else there, that is kept and told. The text can be edited; notes cannot be added yet |
 | Endnotes | Kept | Box | No | Yes | The text of the note is not shown |
 
 ## Pictures and objects

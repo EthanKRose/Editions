@@ -1,7 +1,7 @@
 // The part of TableFlow that says what rows look like and how wide their columns are, before any text is
 // placed.
 
-#include "layout/empty_page.h"
+#include "layout/section_columns.h"
 #include "layout/table_flow.h"
 
 #include <algorithm>
@@ -203,8 +203,7 @@ Ref<std::vector<Emu>> TableFlow::columnsOf(std::size_t table) {
     const Leaves& leaves = *state_.leaves;
     const std::size_t leaf = leaves.tables[table].first;
     const std::size_t section = leaf < leaves.all.size() ? leaves.all[leaf].section : 0;
-    return columnsOf(**leaves.tables[table].table, leaf,
-                     emptyPage(*leaves.sections[section]).body.rect.width);
+    return columnsOf(**leaves.tables[table].table, leaf, narrowest(de::columnsOf(*leaves.sections[section])));
 }
 
 std::uint32_t TableFlow::headersOf(const Table& table, std::uint32_t last) {

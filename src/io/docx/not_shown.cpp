@@ -12,7 +12,7 @@ namespace {
 
 class Counts {
 public:
-    std::size_t changes = 0, columns = 0, starts = 0, pictures = 0;
+    std::size_t changes = 0, pictures = 0;
 
     void add(const BlockList& blocks) {
         for (const Block& block : blocks) {
@@ -27,15 +27,7 @@ public:
         }
     }
 
-    // In the order of the document.
-    void add(const SectionProps& section) {
-        count(changes, section.propsChange != nullptr);
-        count(columns, section.unequalColumns ? section.unequalColumns->size() > 1
-                                              : section.columnCount.value_or(1) > 1);
-        // How the first one starts makes no difference.
-        count(starts,
-              sections_++ != 0 && section.start.value_or(SectionStart::NextPage) != SectionStart::NextPage);
-    }
+    void add(const SectionProps& section) { count(changes, section.propsChange != nullptr); }
 
 private:
     static void count(std::size_t& counted, bool isOne) { counted += isOne ? 1 : 0; }
@@ -62,8 +54,6 @@ private:
             }
         }
     }
-
-    std::size_t sections_ = 0;
 };
 
 } // namespace
@@ -72,18 +62,12 @@ void reportNotShown(const Document& document, DocxReading& reading) {
     Counts counts;
     counts.add(document.stories->body()->blocks);
     counts.add(*document.finalSection);
-    std::size_t notes = 0;
-    for (const Ref<Story>& story : *document.stories) {
-        notes += story->kind == StoryKind::Footnote ? 1 : 0;
+    for (const Ref<Story>& story : *document.stories)
         if (story->kind != StoryKind::Body)
             counts.add(story->blocks);
-    }
     const std::initializer_list<std::pair<std::string_view, std::size_t>> kinds{
         {"w:comment", document.comments->all().size()},
         {"w:rPrChange", counts.changes},
-        {"w:footnote", notes},
-        {"w:cols", counts.columns},
-        {"w:type", counts.starts},
         {"wp:anchor", counts.pictures}};
     for (const auto& [name, count] : kinds)
         for (std::size_t i = 0; i < count; ++i)
