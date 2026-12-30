@@ -198,7 +198,8 @@ private slots:
         release(window, to);
         const Drawn now = drawn(window);
         QCOMPARE(now.page, std::size_t{1});
-        QVERIFY(now.picture.at && now.picture.at->block != old.picture.at->block);
+        const std::optional<Position> left = old.picture.at, into = now.picture.at;
+        QVERIFY(left && into && into->block != left->block);
         QVERIFY2(
             std::abs(now.picture.rect.x + now.picture.rect.width / 2 - pt(200)) <= pt(2) &&
                 std::abs(now.picture.rect.y + now.picture.rect.height / 2 - pt(200)) <= pt(20),
@@ -236,14 +237,16 @@ private slots:
                         return Drawn{page, each};
             return {};
         };
-        QVERIFY(inserted());
-        const QPointF from = areaOf(window, *inserted()).center();
+        const std::optional<Drawn> before = inserted();
+        QVERIFY(before);
+        const QPointF from = areaOf(window, before.value_or(Drawn{})).center();
         const QPointF to = window.canvas().pageRect(1).topLeft() + QPointF(200, 200) * scaleOf(window);
         pressOn(window, from);
         moveTo(window, to);
         release(window, to);
-        QVERIFY(inserted().has_value());
-        QCOMPARE(inserted()->page, std::size_t{0});
+        const std::optional<Drawn> after = inserted();
+        QVERIFY(after.has_value());
+        QCOMPARE(after.value_or(Drawn{1, {}}).page, std::size_t{0});
         QVERIFY(paragraph(window, 3)->runs.front().marks != nullptr);
     }
 
@@ -263,13 +266,13 @@ private slots:
                     return Drawn{0, each};
             qFatal("no picture in the header");
         };
-        const BlockId anchor = ofHeader().picture.at->block;
+        const BlockId anchor = ofHeader().picture.at.value_or(Position{}).block;
         const QPointF from = areaOf(window, ofHeader()).center();
         pressOn(window, from);
         moveTo(window, from + QPointF(60, 3000));
         release(window, from + QPointF(60, 3000));
-        QCOMPARE(ofHeader().picture.at->block, anchor);
-        QVERIFY(ofHeader().picture.image->layout->vertical.offset <
+        QCOMPARE(ofHeader().picture.at.value_or(Position{}).block, anchor);
+        QVERIFY(ofHeader().picture.image->layout.value_or(FloatLayout{}).vertical.offset <
                 window.session().layout().state().pages.front()->height);
     }
 

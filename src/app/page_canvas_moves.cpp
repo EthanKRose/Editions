@@ -99,7 +99,7 @@ void PageCanvas::moveTo(QPointF at) {
 
 // The corner that the dragged picture has on this page.
 Point PageCanvas::draggedCorner(std::size_t page) const {
-    const QPointF corner = onPage(page, pointer_) - moving_->grabbed;
+    const QPointF corner = onPage(page, pointer_) - (moving_ ? moving_->grabbed : QPointF());
     return {fromPoints(corner.x()), fromPoints(corner.y())};
 }
 
@@ -182,6 +182,8 @@ void PageCanvas::place(const OnPage& source, Point corner) {
 // Puts the picture into a paragraph of another page, where it was dropped, as one undo step. It is taken out
 // and put in as cut and paste do, untracked, as its other changes are. False if that cannot be done.
 bool PageCanvas::moveToPage(std::size_t target) {
+    if (!moving_)
+        return false;
     Editor& editor = session_.editor();
     const PlacedImage& picture = moving_->on.picture;
     const Position at = picture.at.value_or(Position{});
@@ -207,7 +209,7 @@ bool PageCanvas::moveToPage(std::size_t target) {
             return result;
         };
     };
-    FloatLayout layout = *picture.image->layout;
+    FloatLayout layout = picture.image->layout.value_or(FloatLayout{});
     layout.horizontal = {FloatOrigin::Column, 0, {}};
     layout.vertical = {FloatOrigin::Paragraph, 0, {}};
     const auto make = [&](const FloatLayout& placed) -> Command {
