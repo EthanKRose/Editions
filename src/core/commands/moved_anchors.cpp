@@ -78,10 +78,10 @@ std::vector<AnchorRecord> anchorsOverMoved(const Document& before, const Documen
         const std::size_t first = old.order.at(was.anchor.start.block);
         const std::size_t last = old.order.at(was.anchor.end.block);
         // Where the ends are in the new order, or what is left before them.
-        const auto numberOf = [&](Position end, std::size_t index) {
+        const auto numberOf = [&](Position end, std::size_t number) {
             if (isDropped(end))
                 return std::optional(left.order.at(dropped.at(end.block).block));
-            return lastLeft[index] ? std::optional(nowAt(*lastLeft[index])) : std::nullopt;
+            return lastLeft[number] ? std::optional(nowAt(*lastLeft[number])) : std::nullopt;
         };
         const auto start = numberOf(was.anchor.start, first), end = numberOf(was.anchor.end, last);
         if ((start && end && *start > *end) ||

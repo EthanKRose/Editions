@@ -150,8 +150,7 @@ TEST_CASE("a range whose ends change places when cells are merged covers all tha
     start.document = withBookmark(start.document, 1, {{8}, 1}, {{11}, 0}, u"over");
     const tables::Case result = run(start, mergeCells);
     CHECK(tables::print(result.document, result.selection) == "@_a b / ^* d");
-    REQUIRE(result.document.anchors->find({1}));
-    const Anchor over = result.document.anchors->find({1})->anchor;
+    const Anchor over = result.document.anchors->find({1}).value_or(AnchorRecord()).anchor;
     CHECK(over.start == Position{{11}, 0});
     CHECK(over.end == Position{{8}, 1});
 }

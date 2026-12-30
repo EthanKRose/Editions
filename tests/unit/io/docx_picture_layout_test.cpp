@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -16,33 +17,43 @@ namespace de::test::picture_layout {
 
 namespace {
 
-const std::string about = " name=\"Logo\" descr=\"d\" title=\"T\"><a:hlinkClick r:id=\"go\" tooltip=\"tip\"/>"
-                          "<a:extLst><a:ext uri=\"u\"/></a:extLst></wp:docPr>";
-const std::string locks = "<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/>"
-                          "</wp:cNvGraphicFramePr>";
-const std::string effect = "<wp:effectExtent l=\"1\" t=\"2\" r=\"3\" b=\"4\"/>";
-const std::string extent = "<wp:extent cx=\"914400\" cy=\"457200\"/>";
-const std::string across =
+constexpr std::string_view about =
+    " name=\"Logo\" descr=\"d\" title=\"T\"><a:hlinkClick r:id=\"go\" tooltip=\"tip\"/>"
+    "<a:extLst><a:ext uri=\"u\"/></a:extLst></wp:docPr>";
+constexpr std::string_view locks = "<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/>"
+                                   "</wp:cNvGraphicFramePr>";
+constexpr std::string_view effect = "<wp:effectExtent l=\"1\" t=\"2\" r=\"3\" b=\"4\"/>";
+constexpr std::string_view extent = "<wp:extent cx=\"914400\" cy=\"457200\"/>";
+constexpr std::string_view across =
     "<wp:positionH relativeFrom=\"page\"><wp:posOffset>5</wp:posOffset></wp:positionH>";
-const std::string down = "<wp:positionV relativeFrom=\"line\"><wp:align>bottom</wp:align></wp:positionV>";
-const std::string contour = "<wp:wrapTight wrapText=\"left\"><wp:wrapPolygon edited=\"1\"><wp:start x=\"9\" "
-                            "y=\"0\"/><wp:lineTo x=\"0\" y=\"7\"/><wp:lineTo x=\"9\" y=\"0\"/>"
-                            "</wp:wrapPolygon></wp:wrapTight>";
-const std::string share = "<x:sizeRelH relativeFrom=\"page\"/>";
+constexpr std::string_view down =
+    "<wp:positionV relativeFrom=\"line\"><wp:align>bottom</wp:align></wp:positionV>";
+constexpr std::string_view contour =
+    "<wp:wrapTight wrapText=\"left\"><wp:wrapPolygon edited=\"1\"><wp:start x=\"9\" "
+    "y=\"0\"/><wp:lineTo x=\"0\" y=\"7\"/><wp:lineTo x=\"9\" y=\"0\"/>"
+    "</wp:wrapPolygon></wp:wrapTight>";
+constexpr std::string_view graphic =
+    "<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">"
+    "<pic:pic><pic:blipFill><a:blip r:embed=\"i1\"/></pic:blipFill></pic:pic></a:graphicData>"
+    "</a:graphic>";
+constexpr std::string_view share = "<x:sizeRelH relativeFrom=\"page\"/>";
 
-std::string rest(const std::string& id) {
-    return "<wp:docPr id=\"" + id + "\"" + about + locks +
-           "<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">"
-           "<pic:pic><pic:blipFill><a:blip r:embed=\"i1\"/></pic:blipFill></pic:pic></a:graphicData>"
-           "</a:graphic>";
+std::string joined(std::initializer_list<std::string_view> parts) {
+    std::string result;
+    for (const std::string_view part : parts)
+        result += part;
+    return result;
 }
+
+std::string rest(std::string_view id) { return joined({"<wp:docPr id=\"", id, "\"", about, locks, graphic}); }
 std::string inLine() {
-    return "<w:r><w:drawing><wp:inline>" + extent + effect + rest("1") + "</wp:inline></w:drawing></w:r>";
+    return joined(
+        {"<w:r><w:drawing><wp:inline>", extent, effect, rest("1"), "</wp:inline></w:drawing></w:r>"});
 }
-std::string onPage(int order, const std::string& id = "1", const std::string& wrap = contour) {
-    return "<w:r><w:drawing><wp:anchor simplePos=\"0\" relativeHeight=\"" + std::to_string(order) +
-           "\" behindDoc=\"0\" locked=\"0\" x:own=\"1\"><wp:simplePos x=\"0\" y=\"0\"/>" + across + down +
-           extent + effect + wrap + rest(id) + share + "</wp:anchor></w:drawing></w:r>";
+std::string onPage(int order, const std::string& id = "1", std::string_view wrap = contour) {
+    return joined({"<w:r><w:drawing><wp:anchor simplePos=\"0\" relativeHeight=\"", std::to_string(order),
+                   "\" behindDoc=\"0\" locked=\"0\" x:own=\"1\"><wp:simplePos x=\"0\" y=\"0\"/>", across,
+                   down, extent, effect, wrap, rest(id), share, "</wp:anchor></w:drawing></w:r>"});
 }
 
 // Paragraphs with one picture each, of which the first one is selected.
@@ -102,8 +113,8 @@ TEST_CASE("docx writer: a picture that comes out of the line keeps its link, tit
     Session session({inLine()});
     const std::string xml = session.run(wrapImage(session.context(), WrapMode::Square));
     CHECK(countOf(xml, "<wp:anchor ") == 1);
-    for (const std::string& kept : {"<wp:docPr id=\"1\"" + about, locks, extent + effect + "<wp:wrapSquare "})
-        CHECK(countOf(xml, kept) == 1);
+    CHECK(countOf(xml, joined({"<wp:docPr id=\"1\"", about, locks})) == 1);
+    CHECK(countOf(xml, joined({extent, effect, "<wp:wrapSquare "})) == 1);
 }
 
 TEST_CASE("docx writer: a picture that goes into the line keeps its link, title and name") {
@@ -111,7 +122,7 @@ TEST_CASE("docx writer: a picture that goes into the line keeps its link, title 
     const std::string xml = session.run(setImageLayout(session.context(), {}));
     CHECK(countOf(xml, "<wp:inline ") == 1);
     CHECK(countOf(xml, "sizeRelH") == 0); // which only a picture on the page can have
-    CHECK(countOf(xml, extent + effect + "<wp:docPr id=\"1\"" + about + locks + "<a:graphic>") == 1);
+    CHECK(countOf(xml, joined({extent, effect, "<wp:docPr id=\"1\"", about, locks, "<a:graphic>"})) == 1);
 }
 
 TEST_CASE("docx writer: a picture that moves on the page keeps all but the place") {
@@ -123,24 +134,25 @@ TEST_CASE("docx writer: a picture that moves on the page keeps all but the place
         layout.horizontal = {FloatOrigin::Margin, 0, FloatAlignment::Center};
         layout.distanceLeft = 8;
         const std::string xml = session.run(setImageLayout(session.context(), layout));
-        CHECK(
-            countOf(xml, "<wp:positionH relativeFrom=\"margin\"><wp:align>center</wp:align></wp:positionH>" +
-                             down + extent + effect + contour + "<wp:docPr id=\"1\"" + about + locks) == 1);
-        CHECK(countOf(xml, share + "</wp:anchor>") == 1);
+        CHECK(countOf(
+                  xml,
+                  joined({"<wp:positionH relativeFrom=\"margin\"><wp:align>center</wp:align></wp:positionH>",
+                          down, extent, effect, contour, "<wp:docPr id=\"1\"", about, locks})) == 1);
+        CHECK(countOf(xml, joined({share, "</wp:anchor>"})) == 1);
         CHECK(countOf(xml, "x:own=\"1\" distL=\"8\"") == 1);
     }
     SECTION("the side of the text alone") {
         layout.side = WrapSide::Right;
         const std::string xml = session.run(setImageLayout(session.context(), layout));
-        std::string other = contour;
+        std::string other(contour);
         other.replace(other.find("left"), 4, "right");
-        CHECK(countOf(xml, across + down + extent + effect + other) == 1);
+        CHECK(countOf(xml, joined({across, down, extent, effect, other})) == 1);
     }
     SECTION("behind the text") {
         const std::string xml = session.run(wrapImage(session.context(), WrapMode::Behind));
         CHECK(countOf(xml, "behindDoc=\"1\"") == 1);
-        CHECK(countOf(xml, across + down + extent + effect + "<wp:wrapNone/><wp:docPr id=\"1\"" + about) ==
-              1);
+        CHECK(countOf(xml, joined({across, down, extent, effect, "<wp:wrapNone/><wp:docPr id=\"1\"",
+                                   about})) == 1);
         CHECK(countOf(xml, "wrapTight") == 0);
     }
 }
@@ -149,26 +161,29 @@ TEST_CASE("docx writer: only the number of a picture changes when another one mo
     // Two with the same number, so that each one gets another.
     Session session({onPage(3), onPage(3, "2"), onPage(3, "3")});
     const std::string xml = session.run(orderImage(session.context(), StackMove::ToFront));
-    for (const std::string& order : {"3", "4", "5"})
-        CHECK(countOf(xml, "relativeHeight=\"" + order + "\" behindDoc=\"0\" locked=\"0\" x:own=\"1\">") ==
-              1);
-    CHECK(countOf(xml, "<wp:simplePos x=\"0\" y=\"0\"/>" + across + down + extent + effect + contour) == 3);
-    for (const std::string& id : {"1", "2", "3"})
-        CHECK(countOf(xml, "<wp:docPr id=\"" + id + "\"" + about + locks) == 1);
-    CHECK(countOf(xml, share + "</wp:anchor>") == 3);
+    for (const std::string& order : std::vector<std::string>{"3", "4", "5"})
+        CHECK(countOf(xml, joined({"relativeHeight=\"", order,
+                                   "\" behindDoc=\"0\" locked=\"0\" x:own=\"1\">"})) == 1);
+    CHECK(countOf(xml, joined({"<wp:simplePos x=\"0\" y=\"0\"/>", across, down, extent, effect, contour})) ==
+          3);
+    for (const std::string& id : std::vector<std::string>{"1", "2", "3"})
+        CHECK(countOf(xml, joined({"<wp:docPr id=\"", id, "\"", about, locks})) == 1);
+    CHECK(countOf(xml, joined({share, "</wp:anchor>"})) == 3);
 }
 
 TEST_CASE("docx writer: a place that was given by simplePos or for newer programs is replaced as one") {
-    const std::string newer = "<mc:AlternateContent><mc:Choice Requires=\"x\"><wp:positionH "
-                              "relativeFrom=\"page\"><x:percent/></wp:positionH></mc:Choice><mc:Fallback>" +
-                              across + "</mc:Fallback></mc:AlternateContent>";
-    const auto with = [](std::string xml, const std::string& old, const std::string& now) {
+    const std::string newer =
+        joined({"<mc:AlternateContent><mc:Choice Requires=\"x\"><wp:positionH "
+                "relativeFrom=\"page\"><x:percent/></wp:positionH></mc:Choice><mc:Fallback>",
+                across, "</mc:Fallback></mc:AlternateContent>"});
+    const auto with = [](std::string xml, std::string_view old, std::string_view now) {
         xml.replace(xml.find(old), old.size(), now);
         return xml;
     };
     SECTION("an order leaves both as they are") {
         Session session({with(onPage(3), across, newer), onPage(4, "2")});
-        CHECK(countOf(session.run(orderImage(session.context(), StackMove::ToFront)), newer + down) == 1);
+        CHECK(countOf(session.run(orderImage(session.context(), StackMove::ToFront)),
+                      joined({newer, down})) == 1);
     }
     SECTION("a move") {
         std::string xml = with(onPage(3), across, newer);

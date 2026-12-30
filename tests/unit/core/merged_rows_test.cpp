@@ -87,10 +87,9 @@ TEST_CASE("a range that is in the other order once the text of a merged cell mov
         if (isTracking)
             REQUIRE(editor.run(resolveRevisions(editor.context(), {}, Resolution::Accept)).ok());
         CHECK(tables::print(editor.document(), {}) == "c _a / e f");
-        const std::optional<AnchorRecord> over = editor.document().anchors->find({1});
-        REQUIRE(over);
-        CHECK(over->anchor.start == Position{{11}, 0});
-        CHECK(over->anchor.end == Position{{8}, 1});
+        const Anchor over = editor.document().anchors->find({1}).value_or(AnchorRecord()).anchor;
+        CHECK(over.start == Position{{11}, 0});
+        CHECK(over.end == Position{{8}, 1});
     }
 }
 
@@ -135,10 +134,9 @@ TEST_CASE("an anchor in a hidden empty paragraph stays in its cell, before the t
         REQUIRE(editor.run(deleteRows(editor.context())).ok());
         if (isTracking)
             REQUIRE(editor.run(resolveRevisions(editor.context(), {}, Resolution::Accept)).ok());
-        const std::optional<AnchorRecord> mark = editor.document().anchors->find({1});
-        REQUIRE(mark);
-        CHECK(mark->anchor.start == Position{{6}, 0});
-        CHECK(mark->anchor.end == Position{{13}, 1});
+        const Anchor mark = editor.document().anchors->find({1}).value_or(AnchorRecord()).anchor;
+        CHECK(mark.start == Position{{6}, 0});
+        CHECK(mark.end == Position{{13}, 1});
     }
 }
 
