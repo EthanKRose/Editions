@@ -531,6 +531,45 @@ private slots:
         QVERIFY(documentOf(window) == before); // one step for both
     }
 
+    // A file may have a column narrower than the dialog would make one.
+    void theLineBetweenNeedsNoColumnToBeWideEnough() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        caretIn(window, 0);
+        press(window, "sectionBreak");
+        const std::vector<Column> narrow{{fromPoints(20), 0}, {fromPoints(200), 0}};
+        QVERIFY(window.canvas().run([&narrow](const EditContext& context) {
+            return applySectionProps(
+                context,
+                [&narrow](const SectionProps& section) {
+                    SectionProps result = section;
+                    result.columnCount = 2;
+                    result.unequalColumns = narrow;
+                    return result;
+                },
+                SectionScope::Selected, std::size_t{0});
+        }));
+        QVERIFY(window.canvas().run([](const EditContext& context) {
+            return setColumns(context, {.count = 3}, SectionScope::Selected, std::size_t{1});
+        }));
+        window.session().editor().setTracking(true);
+        caretIn(window, 2);
+        const Document before = documentOf(window);
+        QVERIFY(inDialog<ColumnsDialog>(window, "columns", [](ColumnsDialog& dialog) {
+            click(dialog, "Line between");
+            choose(dialog, "Apply to", "Whole document");
+            dialog.accept();
+        }));
+        for (const std::size_t section : {std::size_t{0}, std::size_t{1}}) {
+            QVERIFY(sectionOf(window, section).columnSeparator.value_or(false));
+            QVERIFY(!sectionOf(window, section).propsChange); // columns are not tracked
+        }
+        QVERIFY(sectionOf(window, 0).unequalColumns == narrow);
+        QVERIFY(window.statusBar()->currentMessage().contains("not tracked"));
+        press(window, "undo");
+        QVERIFY(documentOf(window) == before);
+    }
+
     void aRightClickBesideASelectedLineKeepsTheSelection() {
         MainWindow window(
             withBody(defaultDocument(PageSize::A4), Numberer(1).list(blocks(p(u"a first line that is long"),
