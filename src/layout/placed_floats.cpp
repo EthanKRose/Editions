@@ -33,11 +33,11 @@ FloatStack stackOf(const PageLayout& page) {
     for (const PlacedFloat& each : page.floats)
         result.all.push_back(&each);
     const auto isBehind = [](const PlacedFloat* each) {
-        return each->image->layout->wrap == WrapMode::Behind;
+        return layoutOf(*each->image).wrap == WrapMode::Behind;
     };
     std::ranges::stable_sort(result.all, {}, [&isBehind](const PlacedFloat* each) {
         const bool isRunning = each->region == RegionKind::Header || each->region == RegionKind::Footer;
-        return std::tuple(!isBehind(each), !isRunning, each->image->layout->stackOrder);
+        return std::tuple(!isBehind(each), !isRunning, layoutOf(*each->image).stackOrder);
     });
     result.firstInFront = static_cast<std::size_t>(std::ranges::count_if(result.all, isBehind));
     return result;

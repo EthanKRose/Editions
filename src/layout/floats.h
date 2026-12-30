@@ -16,6 +16,8 @@ inline constexpr Emu leastSlot = fromPoints(72);
 
 // Whether the picture is no part of its line. Of the null picture not.
 inline bool isFloat(const Ref<Image>& image) { return image && image->layout; }
+// Its place and wrapping; those of a new one if it is in its line.
+const FloatLayout& layoutOf(const Image& image);
 // Whether text keeps out of its way. It must be a float.
 bool takesRoom(const Image& image);
 

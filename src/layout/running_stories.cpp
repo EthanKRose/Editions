@@ -184,7 +184,7 @@ void RunningStories::place(PageLayout& page, const LayoutState::Role& role) {
         for (std::size_t i = floats; i < page.floats.size(); ++i) {
             // It counts from the page, also where the text has moved: that of a footer goes up as it grows.
             PlacedFloat& each = page.floats[i];
-            const FloatOrigin origin = each.image->layout->vertical.origin;
+            const FloatOrigin origin = layoutOf(*each.image).vertical.origin;
             if (each.cell == noCell && (origin == FloatOrigin::Page || origin == FloatOrigin::Margin))
                 each.rect.y = floatRect(*each.image, {{0, 0, page.width, page.height},
                                                       {region->rect.x, on.margins.y - on.page.y,

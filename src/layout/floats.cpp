@@ -5,8 +5,14 @@
 
 namespace de {
 
+const FloatLayout& layoutOf(const Image& image) {
+    static const FloatLayout none;
+    return image.layout ? *image.layout : none;
+}
+
 bool takesRoom(const Image& image) {
-    return image.layout->wrap != WrapMode::InFront && image.layout->wrap != WrapMode::Behind;
+    const WrapMode wrap = layoutOf(image).wrap;
+    return wrap != WrapMode::InFront && wrap != WrapMode::Behind;
 }
 
 namespace {
@@ -27,7 +33,7 @@ Emu placeOf(const FloatPosition& position, Emu from, Emu room, Emu length) {
 } // namespace
 
 Rect floatRect(const Image& image, const FloatFrame& frame) {
-    const FloatLayout& layout = *image.layout;
+    const FloatLayout& layout = layoutOf(image);
     Rect result{0, 0, limited(image.width, 1), limited(image.height, 1)};
     const Rect& across = layout.horizontal.origin == FloatOrigin::Page     ? frame.page
                          : layout.horizontal.origin == FloatOrigin::Margin ? frame.margins
@@ -52,7 +58,7 @@ Rect floatRect(const Image& image, const FloatFrame& frame) {
 }
 
 Exclusion exclusionOf(const Image& image, const Rect& rect) {
-    const FloatLayout& layout = *image.layout;
+    const FloatLayout& layout = layoutOf(image);
     const Emu left = limited(layout.distanceLeft), top = limited(layout.distanceTop);
     return {{rect.x - left, rect.y - top, left + rect.width + limited(layout.distanceRight),
              top + rect.height + limited(layout.distanceBottom)},

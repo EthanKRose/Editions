@@ -70,11 +70,11 @@ std::vector<Image> extremes() {
                 Image each = floated(1, 1, wrap);
                 each.width = width;
                 each.height = height;
-                each.layout->horizontal.offset = length;
-                each.layout->vertical.offset = length;
-                each.layout->distanceLeft = each.layout->distanceRight = length;
-                each.layout->distanceTop = each.layout->distanceBottom = length;
-                result.push_back(each);
+                result.push_back(relaid(std::move(each), [length](FloatLayout& layout) {
+                    layout.horizontal.offset = layout.vertical.offset = length;
+                    layout.distanceLeft = layout.distanceRight = length;
+                    layout.distanceTop = layout.distanceBottom = length;
+                }));
             }
     }
     return result;

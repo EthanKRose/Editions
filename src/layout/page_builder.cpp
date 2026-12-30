@@ -234,6 +234,8 @@ private:
     // notes.
     void balance() {
         constexpr int mostTrials = 10;
+        if (!balancing_)
+            return;
         Balancing& now = *balancing_;
         if (now.trials == mostTrials || now.enough - now.tooLow <= 1) {
             balancing_.reset();

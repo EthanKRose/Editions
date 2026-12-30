@@ -37,6 +37,13 @@ inline Image floated(double width, double height, WrapMode wrap = WrapMode::Squa
     result.layout = layout;
     return result;
 }
+// The same picture after `change` of its layout.
+template <class Change> Image relaid(Image image, const Change& change) {
+    FloatLayout layout = image.layout.value_or(FloatLayout());
+    change(layout);
+    image.layout = layout;
+    return image;
+}
 inline Piece floating(double width, double height, WrapMode wrap = WrapMode::Square, double x = 0,
                       double y = 0) {
     return obj(floated(width, height, wrap, x, y));
@@ -55,7 +62,7 @@ inline Image randomFloat(std::mt19937& random) {
     const bool isLarge = pick(12) == 0;
     Image result = floated(points(isLarge ? 500 : 90, 1), points(isLarge ? 300 : 50, 1), modes[pick(8)],
                            points(260, -30), points(60, -30));
-    FloatLayout& layout = *result.layout;
+    FloatLayout layout = result.layout.value_or(FloatLayout());
     layout.side = static_cast<WrapSide>(pick(4));
     if (pick(3) == 0) {
         layout.horizontal.origin = static_cast<FloatOrigin>(pick(6));
@@ -71,6 +78,7 @@ inline Image randomFloat(std::mt19937& random) {
         layout.distanceBottom = pt(points(5, 0));
     }
     layout.stackOrder = static_cast<std::uint32_t>(pick(5));
+    result.layout = layout;
     return result;
 }
 

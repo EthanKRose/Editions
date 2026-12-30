@@ -50,14 +50,16 @@ Paragraph text(char16_t name, int count, Image image) {
 }
 
 Image from(FloatOrigin across, FloatOrigin down, Image image) {
-    image.layout->horizontal.origin = across;
-    image.layout->vertical.origin = down;
-    return image;
+    return relaid(std::move(image), [&](FloatLayout& layout) {
+        layout.horizontal.origin = across;
+        layout.vertical.origin = down;
+    });
 }
 Image aligned(FloatAlignment across, FloatAlignment down, Image image) {
-    image.layout->horizontal.alignment = across;
-    image.layout->vertical.alignment = down;
-    return image;
+    return relaid(std::move(image), [&](FloatLayout& layout) {
+        layout.horizontal.alignment = across;
+        layout.vertical.alignment = down;
+    });
 }
 Image onPage(Image image) { return from(FloatOrigin::Page, FloatOrigin::Page, std::move(image)); }
 
@@ -150,9 +152,10 @@ TEST_CASE("lines go beside a square float, below one over the full width, and th
     CHECK(lines(WrapMode::InFront, 100) == straight);
     CHECK(lines(WrapMode::Behind, 100) == straight);
     // With a distance, which does not move the float.
-    Image apart = floated(100, 15, WrapMode::Square, 100, 0);
-    apart.layout->distanceLeft = pt(20);
-    apart.layout->distanceBottom = pt(10);
+    const Image apart = relaid(floated(100, 15, WrapMode::Square, 100, 0), [](FloatLayout& layout) {
+        layout.distanceLeft = pt(20);
+        layout.distanceBottom = pt(10);
+    });
     const Document document = sheets(text(u'a', 30, apart));
     CHECK(floatsOn(document) == Texts{"120 30 100 15"});
     CHECK(linesOn(*laidOut(document).pages.at(0)) == Texts{"30: a001-a003 a004-a007",
@@ -203,9 +206,8 @@ TEST_CASE("a float that leaves no room on its page has it alone") {
 
 TEST_CASE("the order of floats is that of their layout, those behind the text first") {
     const auto ordered = [](std::uint32_t order, WrapMode wrap, double x) {
-        Image result = floated(40, 30, wrap, x, 0);
-        result.layout->stackOrder = order;
-        return result;
+        return relaid(floated(40, 30, wrap, x, 0),
+                      [order](FloatLayout& layout) { layout.stackOrder = order; });
     };
     Paragraph all = p({obj(ordered(3, WrapMode::InFront, 0)), obj(ordered(9, WrapMode::Behind, 1)),
                        obj(ordered(1, WrapMode::Square, 2)), obj(ordered(2, WrapMode::Behind, 3)),
@@ -213,6 +215,7 @@ TEST_CASE("the order of floats is that of their layout, those behind the text fi
     const LayoutState state = laidOut(sheets(std::move(all)));
     const FloatStack stack = stackOf(*state.pages.at(0));
     std::vector<double> found;
+    found.reserve(stack.all.size());
     for (const PlacedFloat* each : stack.all)
         found.push_back(toPoints(each->rect.x) - 20);
     CHECK(found == std::vector<double>{3, 1, 2, 0, 4});
@@ -261,7 +264,7 @@ TEST_CASE("rows of tables go below a float that they would touch") {
 
 namespace {
 
-Document inCell(Paragraph paragraph, SectionProps section = wide()) {
+Document inCell(Paragraph paragraph, const SectionProps& section = wide()) {
     return inSection(doc(fixedTable({200, 100}, row(cell(std::move(paragraph)), cell(p(u"z"))))), section);
 }
 
@@ -303,7 +306,7 @@ TEST_CASE("floats of headers and footers stand where they say on the page, and o
     SectionProps section = wide();
     section.headerDefault = StoryId{2};
     section.footerDefault = StoryId{3};
-    const auto with = [&](Image header, Image footer) {
+    const auto with = [&](const Image& header, const Image& footer) {
         return inSection(doc(text(u'a', 20), story(StoryKind::Header, text(u'h', 3), text(u'i', 3, header)),
                              story(StoryKind::Footer, text(u'f', 3, footer))),
                          section);
@@ -396,6 +399,7 @@ TEST_CASE("however many floats a page has, all of them are placed once and the t
     const auto [third, text3] = many(20, [&](std::size_t) { return onPage(floated(5000, 5000)); });
     CHECK(check(third, 20) == text3);
     std::vector<Piece> pieces;
+    pieces.reserve(501);
     for (std::size_t i = 0; i < 500; ++i)
         pieces.push_back(obj(floated(30, 3, WrapMode::Square, at(i % 9) * 30, at(i))));
     pieces.push_back(r(words(u'b', 40)));

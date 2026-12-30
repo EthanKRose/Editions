@@ -119,6 +119,7 @@ TEST_CASE("several floats beside one line leave several parts, and lines go belo
           Texts{"0: 0-75 100-200 220-320", "10: 0-200 220-320", "20: 0-25"});
     // Floats that leave no part, one below the other.
     std::vector<Exclusion> tower;
+    tower.reserve(40);
     for (int i = 0; i < 40; ++i)
         tower.push_back(keep(0, 10 * i, 290, 15));
     CHECK(placesOf(around(p(words(3)), 300, tower)) == Texts{"405: 0-75"});
@@ -198,7 +199,7 @@ TEST_CASE("lines beside floats end where the region does") {
 }
 
 TEST_CASE("beside no float, all lines are as they are without") {
-    std::mt19937 random(20);
+    std::mt19937 random(20); // NOLINT(bugprone-random-generator-seed): tests are deterministic
     const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
     static constexpr Alignment kinds[] = {Alignment::Start, Alignment::Center, Alignment::End,
                                           Alignment::Justify, Alignment::Distribute};

@@ -43,8 +43,9 @@ Image square(Qt::GlobalColor color, WrapMode wrap, double x, double y, std::uint
     QImage pixels(4, 4, QImage::Format_RGB32);
     pixels.fill(color);
     Image result = imageOf(pixels);
-    result.layout = floated(40, 40, wrap, x, y).layout;
-    result.layout->stackOrder = order;
+    FloatLayout layout = floated(40, 40, wrap, x, y).layout.value_or(FloatLayout());
+    layout.stackOrder = order;
+    result.layout = layout;
     result.width = result.height = pt(40);
     return result;
 }
@@ -128,9 +129,11 @@ TEST_CASE("paint: the place that a picture has on the page can be given to it") 
         for (const Point corner : {Point{old.rect.x, old.rect.y}, Point{pt(120), pt(60)}}) {
             const Point offset = old.offsetOf(corner);
             Image floating = line;
-            floating.layout = floated(1, 1, WrapMode::InFront).layout;
-            floating.layout->horizontal.offset = offset.x;
-            floating.layout->vertical.offset = offset.y;
+            FloatLayout layout;
+            layout.wrap = WrapMode::InFront;
+            layout.horizontal.offset = offset.x;
+            layout.vertical.offset = offset.y;
+            floating.layout = layout;
             const LayoutState after = pagesOf(documentWith(floating, isInCell));
             const PlacedImage now = placedImages(*after.pages.at(0)).at(0);
             CHECK(now.rect == Rect{corner.x, corner.y, pt(40), pt(40)});
@@ -143,11 +146,10 @@ TEST_CASE("paint: pages with other pictures beside the text differ where these a
     const auto pageWith = [](double y) {
         return pagesOf(doc(p({obj(square(Qt::red, WrapMode::InFront, 0, y)), r(u"x")}))).pages.at(0);
     };
-    const std::optional<Rect> area = changedArea(*pageWith(50), *pageWith(60));
-    REQUIRE(area);
-    CHECK(area->y <= pt(60));
-    CHECK(area->y + area->height >= pt(110));
-    CHECK(area->y + area->height < pt(130));
+    const Rect area = changedArea(*pageWith(50), *pageWith(60)).value_or(Rect());
+    CHECK(area.y <= pt(60));
+    CHECK(area.y + area.height >= pt(110));
+    CHECK(area.y + area.height < pt(130));
     CHECK_FALSE(changedArea(*pageWith(50), *pageWith(50)));
 }
 
