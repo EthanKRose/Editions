@@ -40,7 +40,7 @@ void RtfDefinitions::build(const RtfLook& plain) {
     buildStyles();
     document_.numbering = share(numbering_);
     document_.styles = share(sheet_);
-    normal_ = resolver_.paragraph(document_, emptyOf<ParagraphProps>());
+    normal_ = lookIn(document_, std::nullopt);
 }
 
 // ---- Lists -----------------------------------------------------------------------------------------------
@@ -195,9 +195,8 @@ void RtfDefinitions::buildDefaults(const RtfLook& plain) {
         RunProps run = runOf(defaultLook.value_or(plain), true);
         keepDifferent(run, *resolver_.run(nothing, emptyOf<ParagraphProps>(), emptyOf<RunProps>()));
         sheet_.defaultRun = share(std::move(run));
-        sheet_.defaultParagraph =
-            share(differenceOf(paragraphOf(defaultParagraph.value_or(RtfParagraph{}), true, {}),
-                               *resolver_.paragraph(nothing, emptyOf<ParagraphProps>())));
+        sheet_.defaultParagraph = share(differenceOf(
+            paragraphOf(defaultParagraph.value_or(RtfParagraph{}), true, {}), lookIn(nothing, std::nullopt)));
         for (Ref<Style>& each : sheet_.styles)
             if (each->kind == StyleKind::Paragraph && each->isDefault) {
                 Style normal = *each;
@@ -211,7 +210,7 @@ void RtfDefinitions::buildDefaults(const RtfLook& plain) {
     sheet.defaultRun = sheet_.defaultRun;
     sheet.defaultParagraph = sheet_.defaultParagraph;
     defaults.styles = share(std::move(sheet));
-    rootParagraph_ = resolver_.paragraph(defaults, emptyOf<ParagraphProps>());
+    rootParagraph_ = lookIn(defaults, std::nullopt);
     rootRun_ = resolver_.run(defaults, emptyOf<ParagraphProps>(), emptyOf<RunProps>());
 }
 
@@ -305,13 +304,13 @@ void RtfDefinitions::buildParagraphStyle(const RtfStyle& said, std::map<int, Run
         ParagraphProps named;
         named.style = known.id;
         const auto around = share(std::move(named));
-        known.effective = resolver_.paragraph(document_, around);
-        budget_.spend(bytesOf(*known.effective) + 2 * bytesOf(*rootRun_));
+        known.look = lookIn(document_, known.id);
+        budget_.spend(2 * bytesOf(*known.look.all) + 2 * bytesOf(*rootRun_));
         done.emplace(said.number, *resolver_.run(document_, around, emptyOf<RunProps>()));
         return;
     }
     const auto base = said.basedOn ? known_.find({false, *said.basedOn}) : known_.end();
-    const bool hasBase = base != known_.end() && base->second.effective;
+    const bool hasBase = base != known_.end() && base->second.look.all;
     RunProps run = runOf(said.look, !areStylesInherited);
     RunProps allRun = hasBase ? done.at(base->first.second) : *rootRun_;
     keepDifferent(run, allRun);
@@ -319,13 +318,16 @@ void RtfDefinitions::buildParagraphStyle(const RtfStyle& said, std::map<int, Run
     budget_.spend(bytesOf(allRun));
     done.emplace(said.number, std::move(allRun));
 
-    ParagraphProps all = hasBase ? *base->second.effective : *rootParagraph_;
-    ParagraphProps own = differenceOf(paragraphOf(said.paragraph, !areStylesInherited, {}), all);
+    const Look& below = hasBase ? base->second.look : rootParagraph_;
+    ParagraphProps own = differenceOf(paragraphOf(said.paragraph, !areStylesInherited, {}), below);
+    ParagraphProps withoutLevel = *below.withoutLevel;
+    ParagraphProps all = own.numbering ? withoutLevel : *below.all;
     if (own.numbering)
         overlayLevel(all, *own.numbering, own.numberingLevel.value_or(0));
     overlay(all, own);
-    budget_.spend(bytesOf(all));
-    known.effective = share(std::move(all));
+    overlay(withoutLevel, own);
+    budget_.spend(bytesOf(all) + bytesOf(withoutLevel));
+    known.look = {share(std::move(all)), share(std::move(withoutLevel))};
 
     Style style = styleFor(said);
     style.paragraph = share(std::move(own));
