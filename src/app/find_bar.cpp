@@ -236,7 +236,7 @@ void FindBar::go(FindDirection direction) {
         if (const std::optional<TextMatch> match =
                 findText(editor.document(), found_->all, from, direction)) {
             unseen_.reset();
-            if (found_->isInNote(*match) || !canvas_.selectMatch(*match))
+            if (!canvas_.selectMatch(*match))
                 unseen_ = Unseen{found_->indexOf({match->from, match->to}).value_or(0), editor.selection()};
         }
     }
@@ -306,7 +306,7 @@ void FindBar::showState() {
     QString note = report_;
     if (note.isEmpty() && current && unseen_)
         note = found_->isInNote(found_->all[*current])
-                   ? tr("This match is in a note, which cannot be shown yet.")
+                   ? tr("This match is in a note that no page shows.")
                    : tr("This match is in a part of a header or footer that no page shows.");
     else if (note.isEmpty() && isFixed)
         note = tr("This match is in a field or contents list, so it cannot be replaced.");

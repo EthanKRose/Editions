@@ -70,12 +70,13 @@ bool hasRoom(const LayoutState& state, std::size_t page, RegionKind kind) {
 
 bool PageCanvas::isHere(const PageArea& area) const {
     return edited_ ? area.kind == edited_->area.kind && area.story == edited_->area.story
-                   : area.kind == RegionKind::Body;
+                   : area.kind == RegionKind::Body || area.kind == RegionKind::Note;
 }
 
 bool PageCanvas::isHere(std::size_t page, RegionKind kind) const {
-    if (!edited_ || kind == RegionKind::Body)
-        return !edited_ && kind == RegionKind::Body;
+    const bool isText = kind == RegionKind::Body || kind == RegionKind::Note;
+    if (!edited_ || isText)
+        return !edited_ && isText;
     const std::vector<Ref<PageLayout>>& pages = session_.layout().state().pages;
     return page < pages.size() && regionOf(*pages[page], kind).story == edited_->area.story;
 }

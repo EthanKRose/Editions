@@ -21,22 +21,28 @@ std::pair<Position, Position> endsOf(const Leaves& leaves, const Selection& sele
 namespace {
 
 // Null for one in the body or in none.
-Ref<Story> headerAround(const Document& document, BlockId block) {
+Ref<Story> partAround(const Document& document, BlockId block) {
     const std::optional<BlockPath> path = findNode(document, block);
     const bool isOne =
-        path && (path->story->kind == StoryKind::Header || path->story->kind == StoryKind::Footer);
+        path && (path->story->kind == StoryKind::Header || path->story->kind == StoryKind::Footer ||
+                 path->story->kind == StoryKind::Footnote);
     return isOne ? path->story : nullptr;
 }
 
 } // namespace
 
+Ref<Story> noteAround(const Document& document, BlockId block) {
+    const std::optional<BlockPath> path = findNode(document, block);
+    return path && path->story->kind == StoryKind::Footnote ? path->story : nullptr;
+}
+
 Leaves leavesAround(const Document& document, BlockId block) {
-    const Ref<Story> story = headerAround(document, block);
+    const Ref<Story> story = partAround(document, block);
     return story ? Leaves(*story, document.finalSection) : Leaves(document);
 }
 
 Ref<Leaves> leavesAround(const LayoutState& state, BlockId block) {
-    const Ref<Story> story = headerAround(state.document, block);
+    const Ref<Story> story = partAround(state.document, block);
     return story ? std::make_shared<const Leaves>(*story, state.document.finalSection) : state.leaves;
 }
 

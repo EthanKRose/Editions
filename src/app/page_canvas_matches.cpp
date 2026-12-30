@@ -1,6 +1,7 @@
 // The part of PageCanvas that marks what the find bar has found.
 #include "app/found_text.h"
 #include "app/page_canvas.h"
+#include "app/selection_ends.h"
 #include "layout/leaves.h"
 
 #include <algorithm>
@@ -68,7 +69,7 @@ bool PageCanvas::selectMatch(const TextMatch& match) {
     const auto isShown = [&] { return caretRect_ && session_.editor().selection().head == match.to; };
     if (isShown())
         return true;
-    // In a header, perhaps of a page that is not laid out yet.
+    // In a header or note, perhaps of a page that is not laid out yet.
     session_.layout().ensurePage(std::numeric_limits<std::size_t>::max());
     showCaret(true);
     if (isShown())
@@ -109,8 +110,15 @@ const std::vector<PageRect>& PageCanvas::marksOn(std::size_t index) {
         if (item.isRepeated || !fragment.content || place == matches_->places.end())
             continue;
         const bool isBody = item.region == RegionKind::Body, isHeader = item.region == RegionKind::Header;
-        const std::span<const Leaf> leaves =
-            isBody ? leavesOn(state, index) : std::span<const Leaf>(isHeader ? header.all : footer.all);
+        const bool isNote = item.region == RegionKind::Note;
+        Leaves note;
+        if (isNote)
+            if (const Ref<Story> story = noteAround(state.document, fragment.block))
+                note = Leaves(*story, state.document.finalSection);
+        const std::span<const Leaf> leaves = isBody     ? leavesOn(state, index)
+                                             : isHeader ? header.all
+                                             : isNote   ? note.all
+                                                        : footer.all;
         const auto leaf = std::ranges::find(leaves, fragment.block, &Leaf::id);
         if (leaf == leaves.end() || !leaf->paragraph || *leaf->paragraph != place->second.paragraph)
             continue;
@@ -127,7 +135,7 @@ const std::vector<PageRect>& PageCanvas::marksOn(std::size_t index) {
                 if (marks.rects.size() >= mostMarks)
                     return marks.rects;
                 rect.page = index;
-                if (isBody || rect.rect.y < region.y + region.height) // or else it is cut off
+                if (isBody || isNote || rect.rect.y < region.y + region.height) // or else it is cut off
                     marks.rects.push_back(rect);
             }
     }

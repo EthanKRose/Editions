@@ -354,7 +354,7 @@ if(BUILD_TESTING)
     catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
 
     foreach(name IN ITEMS main_window page_canvas editing input_method clipboard images toolbar
-                          format_dialogs lists find_bar tables headers files text_files recovery crash actions)
+                          format_dialogs lists find_bar tables headers notes files text_files recovery crash actions)
         add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h tests/ui/editing.h tests/ui/controls.h)
         target_include_directories(${name}_test PRIVATE tests)
         # PrintSupport: they set a printer that writes files.
@@ -413,7 +413,7 @@ if(BUILD_TESTING)
             PROPERTIES ENVIRONMENT "${ui_test_environment};DE_PARTS=6;DE_PART=${part}")
     endforeach()
     # Windows often scales by 150%, and then widgets can begin between two pixels.
-    foreach(name IN ITEMS page_canvas editing images toolbar find_bar tables headers)
+    foreach(name IN ITEMS page_canvas editing images toolbar find_bar tables headers notes)
         add_test(NAME ui_${name}_at_150 COMMAND ${name}_test)
         set_tests_properties(ui_${name}_at_150
             PROPERTIES ENVIRONMENT "${ui_test_environment};QT_SCALE_FACTOR=1.5" RUN_SERIAL ON)
