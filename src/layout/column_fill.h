@@ -63,9 +63,10 @@ struct ColumnRoom {
 // of a row.
 //
 // Floats (SPEC 7.6). One that takes room gets its place on the page when a line with its place in the text
-// would come into the column, before that line is there. Lines go beside it, rows of tables below it, and the
-// notes too. If nothing fits because of floats, the column stays empty, also on top of a page: the floats
-// are not on the next one.
+// would come into the column, before that line is there. If the line would leave the column anyway, as rules
+// keep it with text that has no room, the float goes with it: this is tried first without the float. Lines go
+// beside it, rows of tables below it, and the notes too. If nothing fits because of floats, the column stays
+// empty, also on top of a page: the floats are not on the next one.
 class ColumnFill {
 public:
     ColumnFill(BodyText& text, PageFloats& floats, ColumnStart start, const ColumnRoom& room);
@@ -121,6 +122,8 @@ private:
     // Gives floats places that belong to the lines of the next leaf, which begin at `top`, as far as these
     // fit. If there are any, others may follow. `at`: the leaf beside the floats that there are.
     bool findFloats(const Spot& at, Emu top);
+    // Whether this line of the next leaf would stay in the column if no more floats got places in it.
+    bool wouldKeep(const Spot& line) const;
     LineRoom roomFrom(Emu top) const { return {exclusions_, top, room_.most}; }
     // Of what comes next: a line, or the least part of a row with the header that is repeated above it.
     Emu leastHeight();
@@ -152,6 +155,7 @@ private:
     std::vector<Exclusion> exclusions_; // from the corner of the column, also those that are not in it
     Emu endOfFloats_ = 0;               // of those in it
     bool isBesideFloats_ = false;
+    bool takesFloats_ = true;            // else those that have no place yet are left to the next one
     Spot at_;                            // what comes next
     Emu y_ = 0;                          // the end of the last line
     Emu below_ = 0;                      // how far the lines at the end of a table reach over that

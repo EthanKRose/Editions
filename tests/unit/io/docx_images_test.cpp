@@ -132,6 +132,23 @@ TEST_CASE("docx: a picture beside the text is told of only if it is shown in a s
     CHECK(linesFor(across("character", "left"), "<wp:wrapNone/>") == simpler);
     CHECK(linesFor(across("margin", "left"), "<wp:wrapTight wrapText=\"bothSides\"/>") == simpler);
     CHECK(linesFor(across("margin", "left"), "<wp:wrapThrough wrapText=\"bothSides\"/>") == simpler);
+    // One that keeps others away, and in a cell one that counts from the page.
+    const auto linesWith = [](const std::string& attribute, bool isInCell) {
+        const std::string paragraph = "<w:p><w:r><w:t>a</w:t><w:drawing><wp:anchor " + attribute +
+                                      "><wp:extent cx=\"9\" cy=\"9\"/><wp:wrapNone/>" +
+                                      graphic("r:embed=\"i1\"") + "</wp:anchor></w:drawing></w:r></w:p>";
+        return linesOf(
+            read(docx(isInCell ? "<w:tbl><w:tblGrid><w:gridCol w:w=\"900\"/></w:tblGrid><w:tr><w:tc>" +
+                                     paragraph + "</w:tc></w:tr></w:tbl><w:p/>"
+                               : paragraph,
+                      {media("i1", "PNG")}))
+                .report);
+    };
+    for (const bool isInCell : {false, true}) {
+        CHECK(linesWith("allowOverlap=\"1\" layoutInCell=\"1\"", isInCell) == none);
+        CHECK(linesWith("allowOverlap=\"0\"", isInCell) == simpler);
+        CHECK(linesWith("layoutInCell=\"0\"", isInCell) == (isInCell ? simpler : none));
+    }
 }
 
 TEST_CASE("docx: a linked picture is never fetched and stays a link") {

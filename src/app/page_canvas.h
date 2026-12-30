@@ -311,7 +311,7 @@ private:
         QPointF moved; // the same
         PageRect picture;
     };
-    // On the pages that are laid out. `isThroughText`: also one behind the text where letters are over it.
+    // On the pages that are laid out. `isThroughText`: also one behind the text where a line is over it.
     std::optional<Position> pictureAt(QPointF at, bool isThroughText = false) const;
 
     // Moving a picture beside, before or behind the text, in page_canvas_moves.cpp.

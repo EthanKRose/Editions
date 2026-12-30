@@ -192,7 +192,7 @@ public:
         for (Ref<Story> each : *document.stories) {
             if (each->kind == StoryKind::Footnote) {
                 Story note = *each;
-                note.numberLook = ref(bold());
+                note.numberLook = note.hasNumber ? ref(bold()) : nullptr;
                 each = ref(std::move(note));
             }
             stories.push_back(std::move(each));
@@ -370,6 +370,22 @@ private:
             result.propsChange = whole(result.propsChange);
         return ref(std::move(result));
     }
+    // A place is given by an alignment or a distance, from what there is in that direction. Only text beside
+    // a picture has a side.
+    static FloatLayout whole(FloatLayout layout) {
+        FloatPosition &across = layout.horizontal, &down = layout.vertical;
+        if (across.origin == FloatOrigin::Paragraph || across.origin == FloatOrigin::Line)
+            across.origin = FloatOrigin::Column;
+        if (down.origin == FloatOrigin::Column || down.origin == FloatOrigin::Character)
+            down.origin = FloatOrigin::Paragraph;
+        for (FloatPosition* const each : {&across, &down})
+            if (each->alignment)
+                each->offset = 0;
+        if (layout.wrap != WrapMode::Square && layout.wrap != WrapMode::Tight &&
+            layout.wrap != WrapMode::Through)
+            layout.side = WrapSide::Both;
+        return layout;
+    }
     // The same for what was there before a tracked change.
     template <class P> static Ref<PropsChange<P>> whole(const Ref<PropsChange<P>>& change) {
         PropsChange<P> result = *change;
@@ -405,6 +421,10 @@ private:
                 const auto bytes = bytesOf(file);
                 picture.blob = Blob({bytes.begin(), bytes.end()});
                 picture.pixelWidth = picture.pixelHeight = 0; // the importer does not decode it
+                picture.width = std::max<Emu>(picture.width, 1);
+                picture.height = std::max<Emu>(picture.height, 1);
+                if (picture.layout)
+                    picture.layout = whole(*picture.layout);
                 held = ref(std::move(picture));
             } else if (const auto* marker = std::get_if<Ref<OpaqueInline>>(&held);
                        marker && !isResult && wholePairs_.contains((*marker)->pair)) {

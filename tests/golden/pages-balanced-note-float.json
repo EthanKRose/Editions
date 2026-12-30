@@ -1,0 +1,37 @@
+[
+{"page": 1, "width": 300, "height": 160, "body": [10, 10, 280, 140], "columns": [[10, 10, 130, 40], [160, 10, 130, 40],  [10, 50, 280, 60.66693]], "blocks": [
+  {"block": "1", "x": 10, "lines": [
+    {"range": "0-17", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 40, "width": 0, "anchor": "0-1"},
+      {"x": 40, "width": 80, "text": "aaa bbb ccc ddd "}]},
+    {"range": "17-33", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 40, "width": 80, "text": "eee fff ggg hhh "}]},
+    {"range": "33-44", "y": 30, "height": 10, "baseline": 8, "parts": [
+      {"x": 40, "width": 55, "text": "iii jjj kkk"}]}]},
+  {"block": "2", "x": 10, "lines": [
+    {"range": "0-3", "y": 40, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b1"}]}]},
+  {"block": "2", "x": 160, "lines": [
+    {"range": "3-7", "y": 10, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b2"},
+      {"x": 10, "width": 5, "object": "5-6", "height": 0}]},
+    {"range": "7-10", "y": 20, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b3"}]},
+    {"range": "10-12", "y": 30, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 10, "text": "b4"}]}]},
+  {"block": "3", "x": 10, "lines": [
+    {"range": "0-6", "y": 50, "height": 10, "baseline": 8, "parts": [
+      {"x": 0, "width": 25, "text": "below"},
+      {"x": 25, "width": 5, "object": "5-6", "height": 0}]}]},
+  {"block": "4", "x": 160, "region": "note", "lines": [
+    {"range": "0-14", "y": 119.66693, "height": 10.66654, "baseline": 8.66654, "parts": [
+      {"x": 0, "width": 3.33331, "label": true},
+      {"x": 3.33331, "width": 70, "text": "of the columns"}]}]},
+  {"block": "5", "x": 10, "region": "note", "lines": [
+    {"range": "0-20", "y": 139.33346, "height": 10.66654, "baseline": 8.66654, "parts": [
+      {"x": 0, "width": 3.33331, "label": true},
+      {"x": 3.33331, "width": 100, "text": "of the section below"}]}]}],
+  "floats": [
+    {"block": "1", "anchor": 0, "rect": [10, 10, 40, 25]}],
+  "lines": [[149.75, 10, 0.5, 40], [160, 114.91693, 130, 0.5], [10, 134.58346, 144, 0.5]]}
+]

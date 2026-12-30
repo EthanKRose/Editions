@@ -26,20 +26,11 @@ std::optional<Position> PageCanvas::pictureAt(QPointF at, bool isThroughText) co
     const Place place = placeAt(at);
     if (place.page >= state.pages.size())
         return {};
-    const auto isMeant = [&](const PlacedImage& each) {
-        return each.at && !each.isRepeated && isHere(place.page, each.region);
-    };
-    if (!isThroughText) {
-        const std::optional<PlacedImage> found = imageAt(*state.pages[place.page], place.point, isMeant);
-        return found ? found->at : std::nullopt;
-    }
-    const std::vector<PlacedImage> all = placedImages(*state.pages[place.page]); // the front one last
-    const auto found = std::find_if(all.rbegin(), all.rend(), [&](const PlacedImage& each) {
-        const Rect& shown = each.shown;
-        return place.point.x >= shown.x && place.point.x < shown.x + shown.width &&
-               place.point.y >= shown.y && place.point.y < shown.y + shown.height && isMeant(each);
-    });
-    return found == all.rend() ? std::nullopt : found->at;
+    const std::optional<PlacedImage> found =
+        imageAt(*state.pages[place.page], place.point, isThroughText, [&](const PlacedImage& each) {
+            return each.at && !each.isRepeated && isHere(place.page, each.region);
+        });
+    return found ? found->at : std::nullopt;
 }
 
 bool PageCanvas::selectPictureAt(QPointF at, bool isThroughText) {

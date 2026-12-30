@@ -58,7 +58,8 @@ inline std::string note(const PageLayout& page, const PlacedNote& note) {
                 }
             result += textOf(page.items[note.firstItem + i], line) + " ";
         }
-    result.pop_back();
+    if (result.ends_with(' ')) // a part can be without lines
+        result.pop_back();
     return result + (note.goesOn ? ".." : "");
 }
 
@@ -155,7 +156,13 @@ private:
                 const bool hasText = std::ranges::any_of(layout.items, [&](const PlacedFragment& item) {
                     return item.region == RegionKind::Body && isIn(item);
                 });
-                if ((hasText || layout.columns[column].band == 0) && std::ranges::none_of(layout.notes, isIn))
+                // One without text can be too low for a line, under a float.
+                const Rect& room = layout.columns[column].rect;
+                const bool hasFloat = std::ranges::any_of(layout.floats, [&room](const PlacedFloat& each) {
+                    return each.rect.x < room.x + room.width && room.x < each.rect.x + each.rect.width;
+                });
+                if ((hasText || (layout.columns[column].band == 0 && !hasFloat)) &&
+                    std::ranges::none_of(layout.notes, isIn))
                     return true;
             }
         }
@@ -213,12 +220,17 @@ private:
                std::ranges::none_of(leaves.all, [](const Leaf& leaf) { return leaf.paragraph; });
     }
 
-    // One line that is too high may lie over what is below it. So may the rest of a row that began in a
+    // One line that is too high may lie over what is below it. So may the rest of a table that began in a
     // wider column, over what is beside its own.
     static bool isOverText(const PageLayout& page) {
         const auto end = [](const Rect& rect) { return rect.y + rect.height; };
         for (const PlacedNote& note : page.notes) {
-            const Emu width = std::min(note.rect.width, page.columns[note.inColumn].rect.width);
+            const auto first = page.items.begin() + note.firstItem;
+            const bool isTableRest =
+                note.isBegun &&
+                std::any_of(first, first + note.items, [](const auto& item) { return item.cell != noCell; });
+            const Emu width = isTableRest ? std::min(note.rect.width, page.columns[note.inColumn].rect.width)
+                                          : note.rect.width;
             if (end(note.rect) > end(page.body.rect) && note.items > 0 &&
                 page.items[note.firstItem].fragment->lines.size() > 1)
                 return true;

@@ -143,8 +143,9 @@ inline Document onWidePages(const Document& document, std::mt19937& random) {
 // ---- The rules ----
 
 // What is wrong with the floats of these pages, or nothing: each is there once, on the page unless it is
-// larger, and not behind its place in the text; and no letter outside of tables is where one keeps text away,
-// if the page has no more floats than it can begin again for.
+// larger, and not behind its place in the text; it is on a page before that only if it is why its
+// line has no room there; and no letter outside of tables is where one keeps text away, if the page has no
+// more floats than it can begin again for.
 class FloatsCheck {
 public:
     explicit FloatsCheck(const LayoutState& state) : state_(state) {}
@@ -179,7 +180,11 @@ public:
                     return "a float is there twice, or from nowhere" + where;
                 if (place->second < i)
                     return "a float is behind its place" + where;
-                count += place->second > i ? 1U : 0U;
+                if (place->second > i) {
+                    ++count;
+                    if (isJudged(page, each) && pageWithout(each.id.block, each.id.offset) > i)
+                        return "a float is not with its place, for which there is no room anyway" + where;
+                }
                 places.erase(place);
             }
             if (room.size() <= PageFloats::mostRestarts && isOverText(page, room))
@@ -195,6 +200,47 @@ private:
     // Not in a header, footer or repeated row, which are on many pages.
     template <class Item> static bool isOnce(const Item& item) {
         return (item.region == RegionKind::Body || item.region == RegionKind::Note) && !item.isRepeated;
+    }
+    // Whether only the float itself can be why its line is not on the page. So can others of its paragraph
+    // be, also on pages before, and notes of its section that lift those of a section above it: these
+    // can be gone to the next page for the float.
+    bool isJudged(const PageLayout& page, const PlacedFloat& placed) const {
+        const auto leafOf = [this](BlockId block) {
+            return std::ranges::find(state_.leaves->all, block, &Leaf::id);
+        };
+        const auto leaf = leafOf(placed.id.block);
+        const auto isFloating = [](const InlineObject& object) {
+            const auto* image = std::get_if<Ref<Image>>(&object);
+            return image && (*image)->layout;
+        };
+        return placed.cell == noCell && placed.region == RegionKind::Body &&
+               std::ranges::count_if((*leaf->paragraph)->objects, isFloating) == 1 &&
+               ((page.notes.empty() && page.end.notes.isEmpty() && !page.items.empty()) ||
+                leaf->section == leafOf(page.start.block)->section);
+    }
+    // The page of this place in a paragraph if no float outside of tables takes room of that paragraph and of
+    // those behind it.
+    std::size_t pageWithout(BlockId block, std::uint32_t offset) const {
+        BlockList list = body(state_.document);
+        bool isBehind = false;
+        for (const Leaf& leaf : state_.leaves->all) {
+            isBehind = isBehind || leaf.id() == block;
+            if (!isBehind || !leaf.paragraph || leaf.place.table)
+                continue;
+            list = withParagraph(list, leaf.id(), [](Paragraph& each) {
+                for (InlineObject& object : each.objects)
+                    if (const auto* image = std::get_if<Ref<Image>>(&object); image && (*image)->layout)
+                        object = ref(relaid(**image, [](FloatLayout& to) { to.wrap = WrapMode::InFront; }));
+            });
+        }
+        FakeShaper shaper; // and with the same page numbers
+        const LayoutState other = layoutAll(withBody(state_.document, list), state_.derived, shaper);
+        for (std::size_t i = 0; i < other.pages.size(); ++i)
+            for (const PlacedFragment& item : other.pages[i]->items)
+                for (const PlacedLine& line : item.fragment->lines)
+                    if (item.fragment->block == block && isOnce(item) && line.line->end > offset)
+                        return i;
+        return other.pages.size();
     }
     // Of the paragraphs outside of tables.
     bool isWhole() const {

@@ -1,6 +1,7 @@
 #include "layout/page_builder.h"
 
 #include "core/commands/table_grid.h"
+#include "layout/placed_floats.h"
 #include "property/start_document.h"
 #include "support/columns.h"
 #include "support/fake_shaper.h"
@@ -30,6 +31,13 @@ using namespace de;
 using namespace de::test;
 
 namespace {
+
+// Whether it has a float that can leave the text no room.
+bool hasFloatForText(const PageLayout& page) {
+    return std::ranges::any_of(page.floats, [](const PlacedFloat& each) {
+        return each.region == RegionKind::Body && takesRoom(*each.image);
+    });
+}
 
 // What must be on the pages: every paragraph and opaque block of the body, in order, but no paragraph that is
 // all hidden, unless a cell, or the body, has no other: then the last one. Nor what is in a cell that goes on
@@ -327,7 +335,7 @@ void checkColumnEnds(const LayoutState& state, const std::vector<Shown>& lines,
         for (std::size_t page = above.page + 1; page < line.page; ++page) {
             blanks += state.pages[page]->isBlank() ? 1U : 0U;
             REQUIRE((state.pages[page]->isBlank() || !state.pages[page]->notes.empty() ||
-                     !state.pages[page]->floats.empty()));
+                     hasFloatForText(*state.pages[page])));
         }
         REQUIRE(blanks <= 1);
         REQUIRE((line.page == above.page || state.pages[line.page]->start.isAfterBreak == mustBreak));
@@ -456,9 +464,9 @@ void check(const Document& document, Counts& counts) {
         const bool hasCells = std::ranges::any_of(
             page.cells, [](const CellBox& cell) { return cell.region == RegionKind::Body; });
         // Only the rest of notes, or floats that leave no room.
-        if (first == page.items.end() && !hasCells && (!page.notes.empty() || !page.floats.empty())) {
+        if (first == page.items.end() && !hasCells && (!page.notes.empty() || hasFloatForText(page))) {
             REQUIRE(page.start.block == page.end.block);
-            counts.onlyFloats += page.floats.empty() ? 0U : 1U;
+            counts.onlyFloats += hasFloatForText(page) ? 1U : 0U;
             continue;
         }
         REQUIRE((first != page.items.end() || !page.cells.empty()));

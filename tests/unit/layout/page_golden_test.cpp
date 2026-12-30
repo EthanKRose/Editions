@@ -3,6 +3,7 @@
 #include "support/boxes.h"
 #include "support/fake_shaper.h"
 #include "support/fields.h"
+#include "support/floats.h"
 #include "support/golden.h"
 #include "support/layout.h"
 #include "support/tables.h"
@@ -173,6 +174,54 @@ TEST_CASE("golden pages: merged cells over pages, below a repeated header row an
                           cell(rows(u'j', 1))),
                       row(rest(), cell(rows(u'k', 2)), cell(rows(u'l', 1)))),
               p(u"z1")));
+}
+
+// ---- Kinds of layout that meet on a page ----
+
+TEST_CASE("golden pages: a footnote in a column next to a picture with text beside it") {
+    SectionProps two = section(300, 130); // columns of 130 points: 26 letters, or 16 beside the picture
+    two.columnCount = 2;
+    two.columnSpacing = pt(20);
+    // One reference is in a line beside the picture. The notes of the columns are not equally high.
+    check("pages-column-note-float",
+          doc(p({obj(floated(40, 25)), r(u"aaa bbb ccc ddd eee"), obj(NoteRef{{2}, false}),
+                 r(u" fff ggg hhh iii jjj kkk")}),
+              rows(u'b', 9), p({r(u"last"), obj(NoteRef{{3}, false})}),
+              story(StoryKind::Footnote, p(u"a note that goes over two lines")),
+              story(StoryKind::Footnote, p(u"short"))),
+          two);
+}
+
+TEST_CASE("golden pages: a merged cell with a footnote and a picture that goes over the end of a page") {
+    const auto merged = [](VerticalMerge merge, Cell inside) {
+        return with(only(&CellProps::verticalMerge, merge), std::move(inside));
+    };
+    // The picture is in the part on the second page, and so is the note of its line. The first has its own.
+    Paragraph beside =
+        p({obj(floated(30, 25)), r(u"aaa bbb ccc ddd eee"), obj(NoteRef{{3}, false}), r(u" fff ggg hhh")});
+    check("pages-merged-note-float",
+          doc(tableOf(ruled(1), {130, 50},
+                      row(merged(VerticalMerge::Start,
+                                 cell(p({r(u"b1"), obj(NoteRef{{2}, false})}), rows(u'c', 5), beside)),
+                          cell(rows(u'x', 5))),
+                      row(merged(VerticalMerge::Continue, cell(p())), cell(rows(u'y', 6)))),
+              p(u"z1"), story(StoryKind::Footnote, p(u"first")), story(StoryKind::Footnote, p(u"second"))),
+          section(200, 110));
+}
+
+TEST_CASE("golden pages: balanced columns with a picture and footnotes before a section on the same page") {
+    SectionProps two = section(300, 160), one = section(300, 160);
+    two.columnCount = 2;
+    two.columnSpacing = pt(20);
+    two.columnSeparator = true;
+    one.start = SectionStart::Continuous;
+    Paragraph last = p({r(u"b1\nb2"), obj(NoteRef{{2}, false}), r(u"\nb3\nb4")});
+    last.mark.sectionBreak = ref(two);
+    check("pages-balanced-note-float",
+          doc(p({obj(floated(40, 25)), r(u"aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk")}), last,
+              p({r(u"below"), obj(NoteRef{{3}, false})}), story(StoryKind::Footnote, p(u"of the columns")),
+              story(StoryKind::Footnote, p(u"of the section below"))),
+          one);
 }
 
 } // namespace de::test::page_golden

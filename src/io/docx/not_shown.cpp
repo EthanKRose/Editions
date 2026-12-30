@@ -27,8 +27,9 @@ public:
         }
     }
 
-    // Text around the outline of a picture, and places that depend on a letter or on the side of the sheet.
-    static bool isShownSimpler(const ImageLayout& layout) {
+    // Text around the outline of a picture, places that depend on a letter or on the side of the sheet, and
+    // pictures that keep others away or leave their cell.
+    bool isShownSimpler(const ImageLayout& layout) const {
         if (!layout)
             return false;
         const auto isSimpler = [](const FloatPosition& position) {
@@ -37,12 +38,15 @@ public:
                    position.alignment == FloatAlignment::Outside;
         };
         return layout->wrap == WrapMode::Tight || layout->wrap == WrapMode::Through ||
+               !layout->allowOverlap || (isInCell_ && !layout->layoutInCell) ||
                isSimpler(layout->horizontal) || isSimpler(layout->vertical);
     }
 
     void add(const SectionProps& section) { count(changes, section.propsChange != nullptr); }
 
 private:
+    bool isInCell_ = false;
+
     static void count(std::size_t& counted, bool isOne) { counted += isOne ? 1 : 0; }
 
     void add(const Paragraph& paragraph) {
@@ -63,7 +67,9 @@ private:
             count(changes, row->marks || row->propsChange);
             for (const Ref<Cell>& cell : row->cells) {
                 count(changes, cell->marks || cell->propsChange);
+                const bool wasInCell = std::exchange(isInCell_, true);
                 add(cell->children);
+                isInCell_ = wasInCell;
             }
         }
     }

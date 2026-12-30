@@ -8,6 +8,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -192,6 +194,72 @@ TEST_CASE("a float near the end of a page can push its own place in the text to 
           Texts{"30: a133-a144", "40: b001-b012", "50: b013-b024", "60: c001-c001"});
     CHECK(state.pages[1]->start.floats == std::vector{FloatId{get<Paragraph>(body(document), 1).id, 0}});
     CHECK(state.pages[1]->end.floats.empty());
+}
+
+TEST_CASE("a float goes to the next page with its paragraph if that moves there anyway") {
+    const auto kept = [](std::optional<bool> ParagraphProps::* rule, Paragraph paragraph) {
+        paragraph.props = ref(only(rule, true));
+        return paragraph;
+    };
+    // How many lines each page has, and its floats.
+    const auto shownOn = [](const Document& document) {
+        const LayoutState state = laidOut(document);
+        CHECK(FloatsCheck(state).problem() == "");
+        std::string result;
+        for (const Ref<PageLayout>& page : state.pages) {
+            result += std::to_string(linesOn(*page).size());
+            for (const std::string& each : floatsOn(*page))
+                result += " (" + each + ")";
+            result += "; ";
+        }
+        return result;
+    };
+    const auto lines = [](char16_t name, int count) { return text(name, 12 * count); };
+    const Image image = floated(100, 40);
+    const Paragraph five = text(u'b', 60, image); // 7 lines beside the picture
+    SECTION("for its last lines") {
+        CHECK(shownOn(sheets(lines(u'a', 13), kept(&ParagraphProps::widowControl, five))) ==
+              "13; 7 (20 30 100 40); ");
+    }
+    SECTION("as its lines stay together") {
+        CHECK(shownOn(sheets(lines(u'a', 11), kept(&ParagraphProps::keepLinesTogether, five))) ==
+              "11; 7 (20 30 100 40); ");
+    }
+    SECTION("to stay with the next one, or two") {
+        const Paragraph below = kept(&ParagraphProps::keepLinesTogether, lines(u'c', 5));
+        const Paragraph with = kept(&ParagraphProps::keepWithNext, text(u'b', 5, image));
+        CHECK(shownOn(sheets(lines(u'a', 11), with, below)) == "11; 7 (20 30 100 40); ");
+        CHECK(shownOn(sheets(lines(u'a', 9), with, with, below)) == "9; 8 (20 30 100 40) (20 40 100 40); ");
+        // Nothing but a chain that is longer than a page.
+        std::vector<Block> chain;
+        for (std::uint64_t i = 0; i < 40; ++i) {
+            Paragraph next = with;
+            next.id = {100 + i};
+            chain.push_back(block(std::move(next)));
+        }
+        const LayoutState state = laidOut(inSection(withBody(doc(p()), BlockList(chain)), wide()));
+        FloatsCheck check(state);
+        CHECK(check.problem() == "");
+        CHECK(check.all == 40);
+        CHECK(state.pages.size() < 40);
+    }
+    SECTION("for the room of a note") {
+        const Paragraph noted = p({obj(image), noteRef(1), r(words(u'b', 5))});
+        CHECK(shownOn(withNotes(sheets(lines(u'a', 12), noted), {5})) == "12; 6 (20 30 100 40); ");
+    }
+    SECTION("to the next column, also if the columns are as low as they can be") {
+        SectionProps two = wide();
+        two.columnCount = 2;
+        two.columnSpacing = pt(20); // 14 lines of 5 words
+        Paragraph low = kept(&ParagraphProps::keepLinesTogether, text(u'b', 20, floated(60, 20)));
+        CHECK(shownOn(inSection(doc(text(u'a', 60), low), two)) == "17 (180 30 60 20); ");
+        low.mark.sectionBreak = ref(two);
+        CHECK(shownOn(inSection(doc(text(u'a', 60), low, lines(u'c', 2)), continuous(wide()))) ==
+              "19 (180 30 60 20); ");
+        CHECK(shownOn(withNotes(inSection(doc(p({noteRef(1), r(words(u'a', 55))}), low, lines(u'c', 2)),
+                                          continuous(wide())),
+                                {3})) == "21 (180 40 60 20); ");
+    }
 }
 
 TEST_CASE("a float that leaves no room on its page has it alone") {

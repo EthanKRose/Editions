@@ -366,6 +366,8 @@ TableFlow::CellFlow TableFlow::flowCell(const BlockList& blocks, std::size_t lea
 // Float by float: each can move the lines that the next ones belong to. One that does not fit in the room
 // goes to the next page with its line, and so does one that leaves the line no room. If that is no help, as
 // nothing is above them, text goes through the float.
+// shortcut: each float breaks its paragraph again from the first line that is here on, all in the one step of
+// the row: 0.9 s for 60,000 letters with 150 floats in a cell. Rows would need steps of their own.
 void TableFlow::findFloats(CellLines& lines, CellFloats& floats, Emu room) {
     const Flow& plain = lines.plain;
     if (!plain.content || (plain.content->items.empty() && !floats.isBeside(lines.y)))

@@ -5,6 +5,7 @@
 #include "support/columns.h"
 #include "support/floats.h"
 #include "support/layout_oracle.h"
+#include "support/mixed.h"
 #include "support/notes.h"
 #include "support/pages.h"
 #include "support/random_tables.h"
@@ -15,7 +16,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <random>
 #include <string>
 
@@ -40,35 +40,6 @@ Document startOf(std::uint32_t seed, std::mt19937& random) {
     return withRandomFloats(result, 2, random);
 }
 
-Document changed(const Document& document, std::mt19937& random) {
-    const auto pick = [&random](std::size_t count) { return static_cast<std::size_t>(random() % count); };
-    switch (pick(8)) {
-    case 0:
-        return withChangedTable(document, random);
-    case 1:
-        return withChangedNotes(document, random);
-    case 2:
-        return withOtherColumns(document, random);
-    case 3:
-        return onWidePages(document, random);
-    case 4: { // text
-        const Paragraphs all = paragraphsOf(document);
-        auto one = all.begin();
-        std::advance(one, pick(all.size()));
-        const std::u16string added(1 + pick(60), pick(5) == 0 ? u'\n' : u'd');
-        return withBody(document, withParagraph(body(document), one->first, [&](Paragraph& each) {
-                            each.text += added;
-                            if (each.runs.empty())
-                                each.runs = p(added).runs;
-                            else
-                                each.runs.back().end += static_cast<std::uint32_t>(added.size());
-                        }));
-    }
-    default:
-        return withRandomFloats(document, 8, random);
-    }
-}
-
 } // namespace
 
 TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random changes of floats", "",
@@ -90,7 +61,7 @@ TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random chang
             REQUIRE(NotesCheck(oracle.state()).problem() == "");
             all += floats.all;
             moved += floats.count;
-            document = changed(document, random);
+            document = withMixedChange(document, random);
         }
     }
     CAPTURE(all, moved);
