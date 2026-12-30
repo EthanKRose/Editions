@@ -12,6 +12,11 @@ namespace {
 // The largest length or percentage that is computed with: a thousand of them add up exactly in a double.
 constexpr double maxValue = 1e12;
 
+// The width of this kind, or the widest there can be.
+TableWidth widthOf(WidthKind kind, std::int64_t value) {
+    return {kind, std::min(value, kind == WidthKind::Percent ? widestPercent : widestLength)};
+}
+
 bool saysWidth(const TableWidth& width) {
     return width.value > 0 && (width.kind == WidthKind::Length || width.kind == WidthKind::Percent);
 }
@@ -113,10 +118,10 @@ std::optional<TableWidth> inProportion(const std::optional<TableWidth>& width, E
     if (!width || !saysWidth(*width) || old <= 0 || now <= 0)
         return width;
     if (width->value == old)
-        return TableWidth{width->kind, now};
+        return widthOf(width->kind, now);
     const double exact =
         static_cast<double>(width->value) * (static_cast<double>(now) / static_cast<double>(old));
-    return TableWidth{width->kind, std::llround(std::min(exact, maxValue))};
+    return widthOf(width->kind, std::llround(std::min(exact, maxValue)));
 }
 
 std::vector<std::optional<TableWidth>> scaledRow(const std::vector<WidthOver>& row, Emu oldTable,
@@ -156,7 +161,7 @@ std::vector<std::optional<TableWidth>> scaledRow(const std::vector<WidthOver>& r
         }
         edge += exactShare(each) * factor;
         const std::int64_t next = std::llround(std::min(edge, maxValue));
-        result.push_back(TableWidth{WidthKind::Percent, next - newEdge});
+        result.push_back(widthOf(WidthKind::Percent, next - newEdge));
         newEdge = next;
     }
     return result;

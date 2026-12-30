@@ -40,6 +40,11 @@ std::pair<std::size_t, std::size_t> mergedRows(const std::vector<Ref<Row>>& rows
 // More than any page, and the sum of all columns of a table is still exact in a double.
 inline constexpr Emu maxSaneWidth = 274'877'906'944; // 2 to the power of 38
 
+// The widest that a file can say of a table, a column or a cell: 22 inches, as wide as a page can be, or 600
+// percent. No command writes more.
+inline constexpr Emu widestLength = fromPoints(1584);
+inline constexpr std::int64_t widestPercent = 30'000;
+
 // The widths of the columns of a grid, for computing in proportion.
 class ColumnWidths {
 public:
@@ -72,7 +77,7 @@ std::vector<Emu> scaledTo(const std::vector<Emu>& widths, Emu total);
 std::vector<Emu> equalParts(Emu total, std::size_t count);
 
 // The width in proportion, when what it is about was `old` wide and is now `now`. One that is no length or
-// percentage stays as it is, as does one over nothing.
+// percentage stays as it is, as does one over nothing. None is wider than a file can say.
 std::optional<TableWidth> inProportion(const std::optional<TableWidth>& width, Emu old, Emu now);
 
 // What one row says about the width of a cell, or of its empty columns.

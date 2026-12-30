@@ -105,7 +105,7 @@ Result<Transaction> setColumnWidths(const EditContext& context, const std::vecto
                      std::to_string(table.grid.size())};
     Emu left = maxSaneWidth;
     for (const Emu width : widths) {
-        if (width <= 0 || width > left)
+        if (width <= 0 || width > std::min(left, widestLength))
             return Error{ErrorCode::InvalidArgument, "a column cannot be that wide", std::to_string(width)};
         left -= width;
     }
