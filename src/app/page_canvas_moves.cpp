@@ -165,8 +165,10 @@ void PageCanvas::finishMoving(QPointF at) {
     const bool isSame =
         selected && selected->at == source.picture.at && selected->image == source.picture.image;
     const bool isElsewhere = target != source.page && !edited_ && source.picture.region == RegionKind::Body;
-    if (isSame && !(isElsewhere && moveToPage(target)))
+    if (isSame && !isElsewhere)
         place(source, draggedCorner(source.page));
+    else if (isSame && !moveToPage(target))
+        sayCannotMove();
     moving_.reset();
 }
 
@@ -231,6 +233,12 @@ void PageCanvas::place(const OnPage& source, Point corner) {
         aimed(make, movedTo(source.picture, to), source.picture.at.value_or(Position{}), source.page, to);
     if (layout)
         run(make(*layout), caret().affinity);
+    else
+        sayCannotMove();
+}
+
+void PageCanvas::sayCannotMove() {
+    Q_EMIT message(tr("Nothing was changed: the picture cannot be moved there."));
 }
 
 // Puts the picture into a paragraph of another page, where it was dropped, as one undo step. It is taken out
@@ -241,25 +249,36 @@ bool PageCanvas::moveToPage(std::size_t target) {
     Editor& editor = session_.editor();
     const PlacedImage& picture = moving_->on.picture;
     const Position at = picture.at.value_or(Position{});
-    session_.layout().ensurePage(target);
-    const std::vector<Ref<PageLayout>>& pages = session_.layout().state().pages;
-    if (target >= pages.size() || isMarked(editor.document(), at))
+    LayoutController& layout = session_.layout();
+    layout.ensurePage(target);
+    if (target >= layout.state().pages.size() || isMarked(editor.document(), at))
         return false;
-    const QPointF under = onPage(target, pointer_);
-    const std::optional<Caret> hit =
-        Geometry(session_.layout().state()).hitTest(target, {fromPoints(under.x()), fromPoints(under.y())});
-    const std::optional<Position> place =
-        hit ? outsideFields(session_.layout().state(), target, hit->position, fromPoints(under.y()))
-            : std::nullopt;
+    const Point corner = onThePage(*layout.state().pages[target], picture.rect, draggedCorner(target));
+    const Command takeOut = [](const EditContext& context) {
+        EditContext untracked = context;
+        untracked.tracking = false;
+        return deleteSelection(untracked, DeleteUnit::GraphemeAfter);
+    };
+    // The paragraph is looked for in the document without the picture: cutting it out can pull the text up.
+    const Result<Transaction> cut = takeOut(editor.context());
+    const Result<Document> without = cut.ok() ? applyToCopy(editor.document(), cut.value()) : cut.error();
+    if (!without.ok())
+        return false;
+    layout.showVersion(without.value());
+    layout.ensurePage(target);
+    std::optional<Position> place;
+    // At the corner of the picture: it then fits below its paragraph, and one wider than a column starts in
+    // the column of that paragraph. A page that was only there because of the picture is gone.
+    if (const std::optional<Caret> hit = Geometry(layout.state()).hitTest(target, corner))
+        place = outsideFields(layout.state(), target, hit->position, corner.y);
+    layout.showVersion(editor.document());
+    layout.ensurePage(target);
     if (!place)
         return false;
-    const Point corner = onThePage(*pages[target], picture.rect, draggedCorner(target));
     Slice slice = copySlice(editor.document(), {at, {at.block, at.offset + 1}});
     slice.isAllText = false; // the paragraph that it goes into keeps its look
     leaveOutPoints(slice);
-    Position to = *place;
-    if (to.block == at.block && to.offset > at.offset)
-        --to.offset; // the picture is taken out before it
+    const Position to = *place;
     const Position behind{to.block, to.offset + 1};
     const auto selecting = [](Selection selection) {
         return [selection](const EditContext&) -> Result<Transaction> {
@@ -268,26 +287,27 @@ bool PageCanvas::moveToPage(std::size_t target) {
             return result;
         };
     };
-    FloatLayout layout = picture.image->layout.value_or(FloatLayout{});
-    layout.horizontal = {FloatOrigin::Column, 0, {}};
-    layout.vertical = {FloatOrigin::Paragraph, 0, {}};
+    FloatLayout inParagraph = picture.image->layout.value_or(FloatLayout{});
+    inParagraph.horizontal = {FloatOrigin::Column, 0, {}};
+    inParagraph.vertical = {FloatOrigin::Paragraph, 0, {}};
     const auto make = [&](const FloatLayout& placed) -> Command {
-        return [&slice, selecting, to, behind, placed](const EditContext& context) {
+        return [&slice, &takeOut, selecting, to, behind, placed](const EditContext& context) {
             EditContext untracked = context;
             untracked.tracking = false;
             Result<Transaction> made = inOneStep(
                 untracked,
-                {[](const EditContext& now) { return deleteSelection(now, DeleteUnit::GraphemeAfter); },
-                 selecting({to, to}), [&slice](const EditContext& now) { return pasteSlice(now, slice); },
-                 selecting({to, behind}),
+                {takeOut, selecting({to, to}),
+                 [&slice](const EditContext& now) { return pasteSlice(now, slice); }, selecting({to, behind}),
                  [&placed](const EditContext& now) { return setImageLayout(now, placed); }});
             if (made.ok())
                 made.value().label = UndoLabel::ImageWrap;
             return made;
         };
     };
-    const std::optional<FloatLayout> placed = aimed(make, layout, to, target, corner);
-    return placed && run(make(*placed), Affinity::Before);
+    const std::optional<FloatLayout> placed = aimed(make, inParagraph, to, target, corner);
+    if (placed)
+        run(make(*placed), Affinity::Before); // says itself why, if it fails
+    return placed.has_value();
 }
 
 // One point, or ten with Shift. Presses that follow one another are one undo step: each names the state that
@@ -305,8 +325,10 @@ bool PageCanvas::nudge(int key, bool isFar) {
     const Emu step = fromPoints(isFar ? 10 : 1);
     const PageLayout& page = *session_.layout().state().pages.at(found->page);
     const Point corner = onThePage(page, rect, {rect.x + across * step, rect.y + down * step});
-    if (corner.x == rect.x && corner.y == rect.y)
+    if (corner.x == rect.x && corner.y == rect.y) {
+        sayCannotMove();
         return true;
+    }
     const Position at = found->picture.at.value_or(Position{});
     const std::optional<StateId> joins =
         nudged_ && nudged_->at == at ? std::optional(nudged_->state) : std::nullopt;
@@ -321,11 +343,17 @@ bool PageCanvas::nudge(int key, bool isFar) {
     const std::optional<FloatLayout> layout =
         aimed(make, movedTo(found->picture, corner), at, found->page, corner);
     const StateId before = editor.state();
-    if (!layout || !run(make(*layout), caret().affinity))
+    if (!layout) {
+        sayCannotMove();
+        return true;
+    }
+    if (!run(make(*layout), caret().affinity))
         return true;
     keysSelect_ = false;
     // A press that changes nothing made no step, and there is none to join.
-    if (editor.state() != before)
+    if (editor.state() == before)
+        sayCannotMove();
+    else
         nudged_ = Nudged{editor.state(), at};
     // The view goes with the picture, as with the caret.
     if (const std::optional<OnPage> now = selectedFloat())

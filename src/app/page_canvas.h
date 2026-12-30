@@ -343,6 +343,7 @@ private:
     // gives the command for a layout. Empty if it does not come to that page.
     std::optional<FloatLayout> aimed(const std::function<Command(const FloatLayout&)>& make,
                                      FloatLayout layout, Position at, std::size_t page, Point corner);
+    void sayCannotMove();
     bool moveToPage(std::size_t target);
     bool nudge(int key, bool isFar);
     bool leaveFloat();
