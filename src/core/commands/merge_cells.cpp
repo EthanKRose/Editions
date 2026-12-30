@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -31,12 +32,6 @@ std::optional<std::uint32_t> spanOf(std::uint64_t columns) {
 }
 std::optional<std::uint32_t> gapOf(std::uint64_t columns) {
     return columns > 0 ? std::optional(static_cast<std::uint32_t>(columns)) : std::nullopt;
-}
-
-Transaction replaced(const EditContext& context, const TableArea& area, Table changed, UndoLabel label) {
-    Draft draft(context.document, context.selection.head);
-    replaceTable(draft, area, std::move(changed), area.firstRow, area.firstColumn);
-    return draft.finish(label);
 }
 
 // --- Merging
@@ -75,11 +70,19 @@ void widen(TableArea& area) {
     }
 }
 
-bool isEmpty(const Cell& cell) {
-    return std::ranges::all_of(cell.children, [](const Block& block) {
-        const auto* paragraph = std::get_if<Ref<Paragraph>>(&block);
-        return paragraph && (*paragraph)->text.empty();
+struct Ends {
+    Position start, end;
+};
+// Of the text of a cell, which has a paragraph.
+Ends endsOf(const BlockList& blocks) {
+    std::optional<Ends> result;
+    walk(blocks, [&result](BlockId id, const Paragraph* paragraph) {
+        if (!paragraph)
+            return;
+        const Position last{id, static_cast<std::uint32_t>(paragraph->text.size())};
+        result = Ends{result ? result->start : Position{id, 0}, last};
     });
+    return result.value_or(Ends{});
 }
 
 // Whether the cell will go when all insertions are rejected, or all deletions accepted.
@@ -180,6 +183,11 @@ Result<Transaction> mergeCells(const EditContext& context) {
     std::vector<Block> content;
     Ref<Cell> top; // the one that shows afterwards
     Fate fate;
+    // Paragraphs of cells without text, for which no place is known yet; and those that go, each with the
+    // place next to it in what is left, which is at the end of that if nothing comes after it.
+    std::vector<BlockId> waiting;
+    std::unordered_map<BlockId, Position> dropped;
+    Position last;
     for (std::size_t i = area->firstRow; i < area->endRow; ++i) {
         const Row& row = *changed.rows[i];
         const auto [first, end] = cellsIn(*area, placesOf(row));
@@ -188,19 +196,31 @@ Result<Transaction> mergeCells(const EditContext& context) {
         if (!top) {
             top = row.cells[first];
             fate = fateOf(row, *top);
+            last = endsOf(top->children).end;
         }
         for (std::size_t cell = first; cell < end; ++cell) {
             const Cell& each = *row.cells[cell];
-            if (isEmpty(each))
+            if (hasNoText(each)) {
+                walk(each.children,
+                     [&waiting](BlockId id, const Paragraph* /*paragraph*/) { waiting.push_back(id); });
                 continue;
+            }
             const auto [isInserted, isDeleted] = fateOf(row, each);
             if ((fate.isInserted && !isInserted) || (fate.isDeleted && !isDeleted))
                 return refusal(
                     "the first of these cells is inserted or deleted, and others are not: accept or "
                     "reject that first");
             content.insert(content.end(), each.children.begin(), each.children.end());
+            const Ends ends = endsOf(each.children);
+            for (const BlockId id : std::exchange(waiting, {}))
+                dropped.emplace(id, ends.start);
+            last = ends.end;
         }
     }
+    if (content.empty()) // the paragraphs of the first cell stay
+        waiting.erase(waiting.begin(), waiting.begin() + static_cast<std::ptrdiff_t>(top->children.size()));
+    for (const BlockId id : waiting)
+        dropped.emplace(id, last);
     const BlockList children = content.empty() ? top->children : BlockList(std::move(content));
     if (cutsField(context.document, changed.id, children))
         return refusal("a field goes on from one of these cells to another place, and would be cut");
@@ -222,7 +242,10 @@ Result<Transaction> mergeCells(const EditContext& context) {
         });
         changed.rows[i] = shared(std::move(row));
     }
-    return replaced(context, *area, std::move(changed), UndoLabel::MergeCells);
+    Draft draft(context.document, context.selection.head);
+    replaceTable(draft, *area, std::move(changed), area->firstRow, area->firstColumn);
+    moveAnchors(draft, context.document, dropped);
+    return draft.finish(UndoLabel::MergeCells);
 }
 
 // --- Splitting
@@ -482,7 +505,9 @@ Result<Transaction> splitCell(const EditContext& context, std::size_t rows, std:
         changed.grid = widths.isUsable() ? grid.widths : std::vector<Emu>(grid.widths.size(), 0);
     if (changed == table)
         return Transaction{};
-    return replaced(context, *area, std::move(changed), UndoLabel::SplitCell);
+    Draft draft(context.document, context.selection.head);
+    replaceTable(draft, *area, std::move(changed), area->firstRow, area->firstColumn);
+    return draft.finish(UndoLabel::SplitCell);
 }
 
 } // namespace de

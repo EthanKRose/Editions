@@ -6,6 +6,7 @@
 #include "core/model/walk.h"
 #include "support/commands.h"
 #include "support/fields.h"
+#include "support/slices.h"
 #include "support/table_notation.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -141,6 +142,33 @@ TEST_CASE("columns that a row leaves empty become part of a merged cell") {
     CHECK(reason(resultOf(tables::parse(u"[a . . / b c d / e ]f g"), mergeCells)).empty());
     CHECK(reason(resultOf(tables::parse(u"a b [c / d . . / e f ]g"), mergeCells)) ==
           "a row has no cell there, so that these cells cannot be one");
+}
+
+TEST_CASE("a range whose ends change places when cells are merged covers all that it touched") {
+    // From b to c, which comes before it then.
+    tables::Case start = tables::parse(u"[a b / ]c d");
+    start.document = withBookmark(start.document, 1, {{8}, 1}, {{11}, 0}, u"over");
+    const tables::Case result = run(start, mergeCells);
+    CHECK(tables::print(result.document, result.selection) == "@_a b / ^* d");
+    REQUIRE(result.document.anchors->find({1}));
+    const Anchor over = result.document.anchors->find({1})->anchor;
+    CHECK(over.start == Position{{11}, 0});
+    CHECK(over.end == Position{{8}, 1});
+}
+
+TEST_CASE("what was in an empty cell goes to the next text of the merged one, or else to its end") {
+    const auto merged = [](std::u16string_view text, Position from, Position to) {
+        tables::Case start = tables::parse(text);
+        start.document = withBookmark(start.document, 1, from, to, u"mark");
+        const std::optional<AnchorRecord> kept = run(start, mergeCells).document.anchors->find({1});
+        REQUIRE(kept);
+        return std::pair(kept->anchor.start, kept->anchor.end);
+    };
+    using Ends = std::pair<Position, Position>;
+    CHECK(merged(u"[* a / c ]d", {{6}, 0}, {{8}, 1}) == Ends({{8}, 0}, {{8}, 1}));
+    CHECK(merged(u"[a * / c ]d", {{6}, 1}, {{8}, 0}) == Ends({{6}, 1}, {{11}, 0}));
+    CHECK(merged(u"[a b / c ]*", {{6}, 1}, {{13}, 0}) == Ends({{6}, 1}, {{11}, 1}));
+    CHECK(merged(u"[* ]* / c d", {{6}, 0}, {{8}, 0}) == Ends({{6}, 0}, {{6}, 0}));
 }
 
 TEST_CASE("a merged cell looks like the first one, as wide as all, with the edge of the last one") {

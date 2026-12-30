@@ -6,6 +6,7 @@
 #include "core/commands/styles.h"
 #include "core/commands/table_format.h"
 #include "core/commands/tables.h"
+#include "core/edit/block_path.h"
 #include "property/command_tools.h"
 #include "support/build.h"
 
@@ -17,6 +18,8 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace de::test::property {
 
@@ -99,6 +102,58 @@ std::map<char16_t, std::size_t> lettersIn(const Document& document) {
     return result;
 }
 
+// The number of each paragraph, in reading order.
+std::map<BlockId, std::size_t> numbersIn(const Document& document) {
+    std::map<BlockId, std::size_t> result;
+    for (const StoryText& text : storyTexts(document))
+        for (const Paragraph* paragraph : text.paragraphs)
+            result.emplace(paragraph->id, result.size());
+    return result;
+}
+
+// No anchor goes. Two cells can change places. An anchor whose ends have done so has all paragraphs that it
+// touched, and any other one stays where it was, but an end in a cell that went is in the merged one now, in
+// which the caret is.
+void checkAnchorsOfMerge(Session& session, const Document& old) {
+    const Document& now = session.editor.document();
+    const std::map<BlockId, std::size_t> before = numbersIn(old);
+    const std::map<BlockId, std::size_t> after = numbersIn(now);
+    // The cells around a paragraph, from the inside.
+    const auto cellsAround = [&now](BlockId paragraph) {
+        std::vector<BlockId> result;
+        if (const std::optional<BlockPath> path = findNode(now, paragraph))
+            for (const BlockPath::Level& level : path->levels)
+                if (const auto* cell = std::get_if<Ref<Cell>>(&level.node))
+                    result.push_back((*cell)->id);
+        return result;
+    };
+    const BlockId merged = cellsAround(session.editor.selection().head.block).front();
+    for (const Anchor& anchor : old.anchors->anchors()) {
+        const std::optional<AnchorRecord> record = now.anchors->find(anchor.id);
+        if (!record) {
+            session.fail("merging cells removed an anchor: " + std::to_string(anchor.id.value));
+            continue;
+        }
+        const Anchor& kept = record->anchor;
+        const auto isRight = [&](Position was, Position is) {
+            return after.contains(was.block) ? is == was
+                                             : std::ranges::count(cellsAround(is.block), merged) == 1;
+        };
+        const auto first = after.find(anchor.start.block), last = after.find(anchor.end.block);
+        const bool isReversed = first != after.end() && last != after.end() && first->second > last->second;
+        if (!isReversed && isRight(anchor.start, kept.start) && isRight(anchor.end, kept.end))
+            continue;
+        if (kept.start.offset != 0 || kept.end.offset != findParagraph(now, kept.end.block)->text.size())
+            session.fail("merging cells moved an anchor off its text: " + std::to_string(anchor.id.value));
+        for (const auto& [id, number] : before)
+            if (number >= before.at(anchor.start.block) && number <= before.at(anchor.end.block) &&
+                after.contains(id) &&
+                (after.at(id) < after.at(kept.start.block) || after.at(id) > after.at(kept.end.block)))
+                session.fail("an anchor lost a paragraph when cells were merged: " +
+                             std::to_string(anchor.id.value));
+    }
+}
+
 void joinCells(Session& session, const Choices& choices) {
     selectInTable(session, choices);
     const Document old = session.editor.document();
@@ -113,16 +168,8 @@ void joinCells(Session& session, const Choices& choices) {
          false});
     if (lettersIn(session.editor.document()) != before)
         session.fail("merging cells changed the text");
-    // The order of two cells can change, and with it that of the ends.
-    const Document& now = session.editor.document();
-    for (const Anchor& anchor : old.anchors->anchors()) {
-        const std::optional<AnchorRecord> kept = now.anchors->find(anchor.id);
-        const std::pair ends(anchor.start, anchor.end);
-        const bool isMoved = !kept || (std::pair(kept->anchor.start, kept->anchor.end) != ends &&
-                                       std::pair(kept->anchor.end, kept->anchor.start) != ends);
-        if (isMoved && findParagraph(now, anchor.start.block) && findParagraph(now, anchor.end.block))
-            session.fail("merging cells moved an anchor off its text");
-    }
+    if (session.editor.document() != old)
+        checkAnchorsOfMerge(session, old);
 }
 
 void divideCell(Session& session, const Choices& choices) {
