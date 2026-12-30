@@ -64,7 +64,7 @@ FileWriter writerOf(const QByteArray& bytes) {
                 return done.error();
         }
         LossReport report;
-        report.add(LossSeverity::Lost, LossCode::Footnote, u"note");
+        report.add(LossSeverity::Lost, LossCode::UnknownElement, u"note");
         return report;
     };
 }

@@ -21,8 +21,6 @@ QString nameOf(LossCode code) {
         return ListDialog::tr("A damaged part of the file");
     case LossCode::UnreadablePicture:
         return ListDialog::tr("A picture that cannot be read");
-    case LossCode::Footnote:
-        return ListDialog::tr("The text of a note");
     case LossCode::OutOfRange:
         return ListDialog::tr("A number that is too small or too large");
     case LossCode::UnsupportedValue:
@@ -74,11 +72,11 @@ QString plainNameOf(const LossItem& item) {
         Name{u"w:lock", QT_TRANSLATE_NOOP("de::ListDialog", "The lock of a form field")},
         Name{u"w:comment", QT_TRANSLATE_NOOP("de::ListDialog", "A comment, which is not shown yet")},
         Name{u"w:rPrChange",
+             QT_TRANSLATE_NOOP("de::ListDialog", "A tracked change of formatting, of a table or of the end "
+                                                 "of a paragraph, which is not marked yet")},
+        Name{u"w:separator",
              QT_TRANSLATE_NOOP("de::ListDialog",
-                               "A tracked change of formatting, of a table or of the end of a paragraph, "
-                               "which is not marked yet")},
-        Name{u"w:footnote",
-             QT_TRANSLATE_NOOP("de::ListDialog", "A footnote, of which only the number is shown yet")},
+                               "Something else than a line above the notes, shown as a line")},
         Name{u"wp:anchor", QT_TRANSLATE_NOOP("de::ListDialog",
                                              "A picture beside or behind the text, shown in a line of it")},
         Name{u"a:xfrm",
@@ -164,9 +162,8 @@ QString openingNotice(const ImportResult& opened) {
         parts +=
             ListDialog::tr("This is a new document from a template. The template itself stays as it is.");
     if (opened.isPartial)
-        parts +=
-            ListDialog::tr("A part of the file is damaged, so something is missing here. The file itself "
-                           "is as it was.");
+        parts += ListDialog::tr(
+            "A part of the file is damaged, so something is missing here. The file itself is as it was.");
     auto kept = itemsOf(opened.report, LossSeverity::Preserved);
     if (std::ranges::find(kept, u"w:trackRevisions", &LossItem::detail) != kept.end())
         parts += ListDialog::tr(

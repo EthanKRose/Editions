@@ -63,8 +63,7 @@ TEST_CASE("docx: a file that LibreOffice wrote") {
     }
     CHECK(notes == 1);
     // Nothing is approximated: what we do not show is kept.
-    CHECK(linesOf(result.report) ==
-          Lines{"Preserved UnknownElement mc:AlternateContent", "Preserved NotShown w:footnote"});
+    CHECK(linesOf(result.report) == Lines{"Preserved UnknownElement mc:AlternateContent"});
 }
 
 TEST_CASE("docx: a file that textutil of macOS wrote") {

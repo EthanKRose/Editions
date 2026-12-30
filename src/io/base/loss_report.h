@@ -19,7 +19,6 @@ enum class LossCode : std::uint8_t {
     UnknownElement,    // no rule consumed it; the detail is its name
     DamagedPart,       // of the package, kept as bytes; the detail is its name
     UnreadablePicture, // a placeholder stands for it
-    Footnote,          // its text, which pages do not show yet
     OutOfRange,        // a number was brought into the range that we allow; the detail says which
     UnsupportedValue,  // shown as the nearest one that we have; the detail says which
     Repeated,          // the first one with this name or ID counts; the detail says which

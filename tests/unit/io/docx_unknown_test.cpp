@@ -248,13 +248,4 @@ TEST_CASE("docx: what pages do not show yet is told once for each kind") {
     sections += continuous;
     sections += "</w:sectPr>";
     CHECK(reportOf(sections).empty());
-
-    const auto note = [](const std::string& id) {
-        return "<w:footnote w:id=\"" + id + "\"><w:p/></w:footnote>";
-    };
-    const auto mention = [](const std::string& id) {
-        return "<w:r><w:footnoteReference w:id=\"" + id + "\"/></w:r>";
-    };
-    CHECK(linesOf(read(docx("<w:p>" + mention("1") + mention("2") + "</w:p>", {notes(note("1") + note("2"))}))
-                      .report) == Lines{shown("footnote") + " (2)"});
 }

@@ -62,16 +62,12 @@ void reportNotShown(const Document& document, DocxReading& reading) {
     Counts counts;
     counts.add(document.stories->body()->blocks);
     counts.add(*document.finalSection);
-    std::size_t notes = 0;
-    for (const Ref<Story>& story : *document.stories) {
-        notes += story->kind == StoryKind::Footnote ? 1 : 0;
+    for (const Ref<Story>& story : *document.stories)
         if (story->kind != StoryKind::Body)
             counts.add(story->blocks);
-    }
     const std::initializer_list<std::pair<std::string_view, std::size_t>> kinds{
         {"w:comment", document.comments->all().size()},
         {"w:rPrChange", counts.changes},
-        {"w:footnote", notes},
         {"wp:anchor", counts.pictures}};
     for (const auto& [name, count] : kinds)
         for (std::size_t i = 0; i < count; ++i)
