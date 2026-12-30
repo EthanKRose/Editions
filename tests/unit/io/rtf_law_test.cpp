@@ -36,6 +36,14 @@ Emu twips(Random& random, int most) {
 }
 template <class T> T oneOf(Random& random, const std::vector<T>& all) { return all[random() % all.size()]; }
 
+// Often one of a few lengths. The reader leaves out what the style, the list or the defaults say already,
+// which goes wrong only if they say the same.
+Emu someLength(Random& random, int least, int most) {
+    if (oneIn(random, 2))
+        return fromTwips(oneOf(random, std::vector{0, 360, 720}));
+    return fromTwips(least + static_cast<int>(random() % static_cast<unsigned>(most - least)));
+}
+
 Color someColor(Random& random) {
     if (oneIn(random, 4))
         return {};
@@ -78,7 +86,7 @@ RunProps someRun(Random& random, bool hasFonts = true) {
                 *each = someFont(random);
     for (auto* each : {&result.size, &result.sizeComplex})
         if (oneIn(random, 6))
-            *each = fromPoints(1) / 2 * static_cast<Emu>(2 + random() % 200);
+            *each = fromPoints(1) / 2 * static_cast<Emu>(oneIn(random, 2) ? 24 : 2 + random() % 200);
     if (oneIn(random, 8))
         result.underline = Underline{static_cast<UnderlineStyle>(random() % 9), someColor(random)};
     if (oneIn(random, 6))
@@ -109,10 +117,10 @@ ParagraphProps someParagraphProps(Random& random) {
         result.alignment = static_cast<Alignment>(random() % 5);
     for (auto* each : {&result.indentStart, &result.indentEnd, &result.indentFirstLine})
         if (oneIn(random, 6))
-            *each = fromTwips(static_cast<int>(random() % 3000) - 1000);
+            *each = someLength(random, -1000, 2000);
     for (auto* each : {&result.spaceBefore, &result.spaceAfter})
         if (oneIn(random, 6))
-            *each = twips(random, 1000);
+            *each = someLength(random, 0, 1000);
     for (auto* each :
          {&result.spaceBeforeAuto, &result.spaceAfterAuto, &result.contextualSpacing, &result.keepWithNext,
           &result.keepLinesTogether, &result.pageBreakBefore, &result.widowControl, &result.rightToLeft})
@@ -223,9 +231,12 @@ Ref<Numbering> someLists(Random& random) {
                 level.restartAfter = 0U;
             level.suffix = static_cast<LabelSuffix>(random() % 3);
             level.alignment = static_cast<Alignment>(random() % 3);
-            level.paragraph =
-                ref(only(&ParagraphProps::indentStart, fromTwips(360 * static_cast<std::int64_t>(i))));
-            level.run = ref(only(&RunProps::color, someColor(random)));
+            ParagraphProps look = someParagraphProps(random);
+            look.indentStart = fromTwips(360 * static_cast<std::int64_t>(i));
+            level.paragraph = ref(std::move(look));
+            level.run = ref(someRun(random));
+            if (oneIn(random, 6))
+                level.paragraphStyle = oneOf(random, styleNames());
             made.levels.push_back(std::move(level));
         }
         result.abstracts.push_back(std::move(made));
@@ -336,7 +347,14 @@ Document someDocument(Random& random) {
     defaults.hidden.reset();
     overlay(defaults, only(&RunProps::color, Color{}));
     sheet.defaultRun = ref(std::move(defaults));
-    sheet.defaultParagraph = ref(someParagraphProps(random));
+    const auto addList = [&random](ParagraphProps& props) {
+        props.numbering = NumId{random() % 4};
+        props.numberingLevel = static_cast<std::uint32_t>(random() % 4);
+    };
+    ParagraphProps below = someParagraphProps(random);
+    if (oneIn(random, 10))
+        addList(below);
+    sheet.defaultParagraph = ref(std::move(below));
     for (const StyleId& id : {StyleId("Mine"), StyleId("Other"), StyleId("Sign")}) {
         Style style;
         style.id = id;
@@ -347,10 +365,8 @@ Document someDocument(Random& random) {
         if (id != "Sign") {
             style.basedOn = id == "Mine" ? "Normal" : "Mine";
             ParagraphProps props = someParagraphProps(random);
-            if (oneIn(random, 3)) {
-                props.numbering = NumId{1 + random() % 3};
-                props.numberingLevel = 1U;
-            }
+            if (oneIn(random, 3))
+                addList(props);
             style.paragraph = ref(std::move(props));
         }
         sheet.styles.push_back(ref(std::move(style)));
