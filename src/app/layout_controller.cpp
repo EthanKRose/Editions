@@ -34,8 +34,9 @@ std::size_t firstEdited(const LayoutState& before, const LayoutState& after) {
 bool hasTextOf(const LayoutState& state, std::size_t leaf) {
     if (state.hasAllOf(leaf))
         return true;
+    // First whether they come so far, as this is asked for each row and the geometry looks for the paragraph.
     const Leaf& found = state.leaves->all[leaf];
-    if (!found.paragraph)
+    if (!found.paragraph || state.reach.empty() || state.reach.back().end < state.leaves->unitOf(leaf))
         return false;
     const auto length = static_cast<std::uint32_t>((*found.paragraph)->text.size());
     return Geometry(state).caretRect({{found.id(), length}, Affinity::After}).has_value();
