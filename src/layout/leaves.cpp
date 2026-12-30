@@ -28,12 +28,12 @@ private:
             });
         };
         leaves_.all.push_back({&node, nullptr, place, leaves_.sections.size(),
-                               has.template operator()<Field>(), has.template operator()<NoteRef>()});
+                               has.template operator()<Field>(), has.template operator()<NoteRef>(), cell_});
         if (node->mark.sectionBreak)
             leaves_.sections.push_back(node->mark.sectionBreak);
     }
     void addNode(const Ref<OpaqueBlock>& node, const TablePlace& place) {
-        leaves_.all.push_back({nullptr, node.get(), place, leaves_.sections.size()});
+        leaves_.all.push_back({nullptr, node.get(), place, leaves_.sections.size(), false, false, cell_});
     }
     void addNode(const Ref<FieldBlock>& node, const TablePlace& place) { add(node->children, place); }
     void addNode(const Ref<Wrapper>& node, const TablePlace& place) { add(node->children, place); }
@@ -47,6 +47,8 @@ private:
             place.column = 0;
             place.columns = static_cast<std::uint32_t>(row->cells.size());
             for (const Ref<Cell>& cell : row->cells) {
+                if (isOutermost)
+                    cell_ = place.column;
                 add(cell->children, place);
                 ++place.column;
             }
@@ -59,6 +61,7 @@ private:
     }
 
     Leaves& leaves_;
+    std::uint32_t cell_ = 0; // of the outermost table
 };
 
 } // namespace
@@ -81,6 +84,21 @@ const LeafRow* Leaves::rowOf(std::size_t leaf) const {
 std::size_t Leaves::unitOf(std::size_t leaf) const {
     const LeafRow* row = rowOf(leaf);
     return row ? row->first : leaf;
+}
+
+std::size_t Leaves::lastUnitOf(std::size_t leaf) const {
+    const LeafRow* row = rowOf(leaf);
+    if (!row)
+        return leaf;
+    const LeafTable& table = tables[row->table];
+    const std::vector<Ref<Row>>& nodes = (*table.table)->rows;
+    const LeafRow* const first = &rows[table.firstRow];
+    const auto index = static_cast<std::size_t>(row - first);
+    const std::uint32_t cell = all[leaf].cell;
+    if (index > 0 && continues(*nodes[index]->cells[cell]) &&
+        std::ranges::binary_search(placesOf(*nodes[index - 1]), placesOf(*nodes[index])[cell]))
+        return row->first;
+    return first[mergedRows(nodes, index, cell).second - 1].first;
 }
 
 std::pair<std::size_t, std::size_t> Leaves::mergedUnitsOf(std::size_t leaf) const {

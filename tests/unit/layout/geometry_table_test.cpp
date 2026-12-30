@@ -3,6 +3,7 @@
 #include "core/commands/tables.h"
 #include "property/start_document.h"
 #include "support/carets.h"
+#include "support/fake_shaper.h"
 #include "support/headers.h"
 #include "support/random_tables.h"
 #include "support/tables.h"
@@ -294,6 +295,37 @@ TEST_CASE("keys, carets and selections in a merged cell whose text goes over pag
     };
     CHECK(pagesOf({state.at(u'a', 6), state.at(u'a', 9)}) == "01");
     CHECK(pagesOf({state.at(u'x'), state.at(u'b', 1)}) == "00000011");
+}
+
+TEST_CASE("carets in and beside a merged cell while its later pages are missing") {
+    const auto start = [](Cell cell) { return with(merged(VerticalMerge::Start), std::move(cell)); };
+    const auto rest = [] { return with(merged(VerticalMerge::Continue), cell(p())); };
+    // Page 1: a a a | b, c, d, e, f; the text e of the merged cell begins on page 2.
+    Table table = fixedTable({40, 40}, row(start(cell(rows(5), p(u"e"))), text(u"bb")));
+    for (int i = 0; i < 11; ++i)
+        table.rows.push_back(ref(row(rest(), text(u"cc"))));
+    table.rows.push_back(ref(row(start(text(u"gg")), text(u"h"))));
+    for (int i = 0; i < 9; ++i)
+        table.rows.push_back(ref(row(rest(), text(u"i"))));
+    const Named state(p(u"z"), table);
+    FakeShaper shaper;
+    FlowCache cache(shaper);
+    LayoutJob job({}, state.state.document, state.state.derived, cache);
+    const auto place = [&](char16_t name, std::uint32_t offset) {
+        return Geometry(job.state()).caretRect({state.at(name, offset), Affinity::Before});
+    };
+    while (job.state().pages.empty())
+        job.step();
+    CHECK(place(u'b', 1));
+    CHECK(place(u'b', 2));       // the cell ends in its row
+    CHECK_FALSE(place(u'e', 0)); // not at the end of the text that is there
+    while (!place(u'e', 0))
+        REQUIRE(job.step());
+    CHECK_FALSE(job.state().isComplete());
+    while (!place(u'g', 0))
+        REQUIRE(job.step());
+    CHECK_FALSE(job.state().isComplete());
+    CHECK(place(u'g', 2)); // the end of the text, although the cell goes on
 }
 
 TEST_CASE("the next and the previous cell") {

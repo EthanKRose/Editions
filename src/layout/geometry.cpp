@@ -45,7 +45,7 @@ std::optional<Geometry::LineAt> Geometry::textNeighbour(LineAt at, bool isNext) 
     if (!leaf)
         return std::nullopt;
     // The rest of the paragraph can be on another page, with cells beside it in between.
-    const std::size_t unit = state_.leaves->unitOf(*leaf), last = state_.leaves->mergedUnitsOf(*leaf).second;
+    const std::size_t unit = state_.leaves->unitOf(*leaf), last = state_.leaves->lastUnitOf(*leaf);
     while (isNext ? state_.reach[at.page].end <= last && at.page + 1 < pages.size()
                   : at.page > 0 && state_.reach[at.page - 1].end >= unit) {
         at.page = isNext ? at.page + 1 : at.page - 1;
@@ -65,8 +65,7 @@ std::optional<Geometry::LineAt> Geometry::lineOf(const Caret& caret) const {
 
 bool Geometry::isHidden(std::size_t leaf) const {
     const Leaf& found = state_.leaves->all[leaf];
-    const bool isReached = state_.isComplete() || (!state_.reach.empty() && leaf < state_.reach.back().end);
-    return found.paragraph && isReached && !lineOf(leaf, {{found.id(), 0}, Affinity::After});
+    return found.paragraph && state_.hasAllOf(leaf) && !lineOf(leaf, {{found.id(), 0}, Affinity::After});
 }
 
 std::optional<std::size_t> Geometry::shownFrom(std::size_t leaf, bool isNext) const {
@@ -119,7 +118,7 @@ std::optional<Geometry::LineAt> Geometry::lineOf(std::size_t leaf, const Caret& 
     std::uint32_t offset = 0;
     const InlineContent* content = nullptr;
     const Line* line = nullptr;
-    const std::size_t last = std::max(leaf, state_.leaves->mergedUnitsOf(leaf).second);
+    const std::size_t last = state_.leaves->lastUnitOf(leaf);
     for (std::size_t page = firstPageOf(leaf); page < state_.pages.size(); ++page) {
         const std::vector<PlacedFragment>& items = state_.pages[page]->items;
         const auto item = partOf(*state_.pages[page], caret.position.block);
@@ -141,7 +140,7 @@ std::optional<Geometry::LineAt> Geometry::lineOf(std::size_t leaf, const Caret& 
             return result;
     }
     // The paragraph may go on where there are no pages yet.
-    if (line && offset >= line->end &&
+    if (line && !LineView::isLast(*line, *content) && offset >= line->end &&
         !(offset == line->end && caret.affinity == Affinity::Before && LineView::isWrapped(*line, *content)))
         return std::nullopt;
     return result;

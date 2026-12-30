@@ -38,7 +38,7 @@ struct ExpectedLeaf {
     Ref<ParagraphProps> props;
     bool startsPage = false; // the first of a section, or with a break before
     bool isInTable = false;
-    bool isInMerged = false; // a table around it has cells merged with those above
+    bool isInMerged = false; // a cell around it goes on in the next row
 };
 class ExpectedLeaves {
 public:
@@ -89,14 +89,14 @@ private:
     void addNode(const Ref<Table>& node, bool /*isInTable*/) {
         const std::size_t first = all.size();
         const bool wasInMerged = isInMerged_;
-        for (const Ref<Row>& row : node->rows)
-            isInMerged_ = isInMerged_ || std::ranges::any_of(row->cells, [](const Ref<Cell>& cell) {
-                              return continues(*cell);
-                          });
         for (std::size_t row = 0; row < node->rows.size(); ++row)
-            for (const Ref<Cell>& cell : node->rows[row]->cells)
-                if (row == 0 || !continues(*cell))
-                    add(cell->children, true);
+            for (std::size_t i = 0; i < node->rows[row]->cells.size(); ++i) {
+                const Cell& cell = *node->rows[row]->cells[i];
+                if (row > 0 && continues(cell))
+                    continue;
+                isInMerged_ = wasInMerged || mergedRows(node->rows, row, i).second > row + 1;
+                add(cell.children, true);
+            }
         isInMerged_ = wasInMerged;
         if (all.size() == first)
             return;
@@ -121,6 +121,7 @@ struct Shown {
     Emu top = 0;
     bool isClipped = false; // by a row of an exact height
     Emu least = 0;          // the height it needs with only the borders above it and those of its cells
+    const CellBox* cell = nullptr;
 };
 
 // At most this much of what is above a line on a page is borders: its own, and one for each cell around it.
@@ -157,7 +158,8 @@ std::vector<Shown> linesOf(const LayoutState& state, const std::vector<ExpectedL
                 found[leaf].push_back({page, leaf, found[leaf].size(), 0, line.line.get(),
                                        item.origin.y + line.y,
                                        item.cell != noCell && state.pages[page]->cells[item.cell].isClipped,
-                                       line.line->height + bordersAbove(*state.pages[page], item)});
+                                       line.line->height + bordersAbove(*state.pages[page], item),
+                                       item.cell == noCell ? nullptr : &state.pages[page]->cells[item.cell]});
         }
     }
     std::vector<Shown> result;
@@ -252,10 +254,18 @@ void checkPageEnds(const LayoutState& state, const std::vector<Shown>& lines,
                                (line.index == 0 && leaves[line.leaf].startsPage);
         INFO("line " << i << " on page " << line.page);
         if (leaves[line.leaf].isInTable && leaves[above.leaf].isInTable) {
+            if (above.leaf != line.leaf || line.page <= above.page + 1)
+                continue; // cells beside each other, on one page or several
             // Each page of a cell has something of it, but a merged one can be too low on a page: a row ends
             // there that need not wait for it.
-            REQUIRE((above.leaf != line.leaf || line.page <= above.page + 1 || leaves[line.leaf].isInMerged));
-            continue; // cells beside each other, on one page or several
+            REQUIRE(leaves[line.leaf].isInMerged);
+            const Emu needed = line.top + line.line->height - line.cell->rect.y;
+            for (std::size_t page = above.page + 1; page < line.page; ++page)
+                for (const CellBox& cell : state.pages[page]->cells)
+                    if (!cell.isRepeated && cell.table == line.cell->table &&
+                        cell.column == line.cell->column)
+                        REQUIRE(std::min(cell.rect.height, state.pages[page]->body.rect.height) < needed);
+            continue;
         }
         if (leaves[line.leaf].isInTable || leaves[above.leaf].isInTable) {
             // The last cell of a table need not be the longest.

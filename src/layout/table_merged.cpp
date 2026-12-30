@@ -49,7 +49,6 @@ private:
         std::size_t row = 0, index = 0; // else where it is in rows_
         Emu top = 0, roomAbove = 0;     // of its box, and of the lines in that
         Extent extent = {0, 0};         // so far
-        bool isOpen = true;             // it goes on in the next row
         bool isLast = false;            // which is its last one
 
         // How high the box is for the text in it, and for all of the text: more than any page if that is
@@ -70,9 +69,8 @@ private:
 
     // The one that has a cell of the next row in it, at this place.
     Merge* openAt(const Place& place) {
-        const auto found = std::ranges::find_if(
-            merges_, [&place](const Merge& each) { return each.isOpen && each.cell.place == place; });
-        return found == merges_.end() ? nullptr : &*found;
+        const auto found = open_.find(place);
+        return found == open_.end() ? nullptr : &merges_[found->second];
     }
 
     // Makes the text of a merged cell end at this height of the page, if it needs more.
@@ -111,6 +109,8 @@ private:
             merges_.push_back(std::move(merge));
         }
         std::ranges::sort(merges_, {}, &Merge::leaf); // the text on a page is in its order
+        for (std::size_t i = 0; i < merges_.size(); ++i)
+            open_.emplace(merges_[i].cell.place, i);
         std::size_t leaf = leaf_;
         std::uint32_t notes = notes_;
         for (Merge& merge : merges_ | std::views::reverse) {
@@ -134,8 +134,8 @@ private:
             if (!layout.isExact)
                 result = std::max(result, needed);
         }
-        for (const Merge& merge : merges_)
-            if (merge.isOpen && merge.isLast)
+        for (const auto& [place, index] : open_)
+            if (const Merge& merge = merges_[index]; merge.isLast)
                 result = std::max(result, merge.needed() - (y_ - merge.top));
         return result;
     }
@@ -213,8 +213,9 @@ private:
         for (RowCell& cell : layout.cells)
             cell.alignment = VerticalAlignment::Top;
         bool isAll = isDone(layout), hasNew = layout.lines > 0;
-        for (Merge& merge : merges_) {
-            if (!merge.isOpen || !merge.isLast)
+        for (const auto& [place, index] : open_) {
+            Merge& merge = merges_[index];
+            if (!merge.isLast)
                 continue;
             Merge without = merge; // if the page ended above this row
             endAt(without, y_, false);
@@ -230,12 +231,12 @@ private:
         Emu height = isAll ? heightOf(layout, least) : layout.height;
         if (!isAll) { // the page ends here, so there is room for all that goes on below
             BreakState next;
-            for (Merge& merge : merges_)
-                if (merge.isOpen) {
-                    if (!merge.isLast)
-                        endAt(merge, end, isForced);
-                    height = std::max(height, merge.height() - (y_ - merge.top));
-                }
+            for (const auto& [place, index] : open_) {
+                Merge& merge = merges_[index];
+                if (!merge.isLast)
+                    endAt(merge, end, isForced);
+                height = std::max(height, merge.height() - (y_ - merge.top));
+            }
             for (const RowCell& cell : layout.cells) {
                 const Merge* merge = cell.isMergedUp ? openAt(cell.place) : nullptr;
                 next.cells.push_back(merge ? merge->cell.next : cell.next);
@@ -268,7 +269,8 @@ private:
             if (Merge* above = cell.isMergedUp ? openAt(cell.place) : nullptr) {
                 above->extent.height += height;
                 ++above->extent.rows;
-                above->isOpen = cell.isMergedDown;
+                if (!cell.isMergedDown)
+                    open_.erase(cell.place);
             } else if (cell.isMergedDown) {
                 Merge merge;
                 merge.cell = cell;
@@ -281,6 +283,7 @@ private:
                 merge.top = y_;
                 merge.roomAbove = layout.roomAbove;
                 merge.extent = {height, 1};
+                open_[cell.place] = merges_.size();
                 merges_.push_back(std::move(merge));
             }
             notes_ += flow_.notesIn(leaf_, behind);
@@ -294,9 +297,10 @@ private:
 
     // The page ends before this row, in the merged cells that go on in it.
     void endBefore(std::uint32_t row) {
-        for (Merge& merge : merges_)
-            if (merge.isOpen)
-                endAt(merge, std::min(y_, room_), isFirstForced_ && !merge.isCarried && merge.row == 0);
+        for (const auto& [place, index] : open_) {
+            Merge& merge = merges_[index];
+            endAt(merge, std::min(y_, room_), isFirstForced_ && !merge.isCarried && merge.row == 0);
+        }
         BreakState next;
         Ref<RowLook> held[2];
         const RowPair rows = flow_.pairOf(node_, row, held);
@@ -345,10 +349,11 @@ private:
 
     std::vector<OnPage> rows_;
     std::vector<Merge> merges_;
-    Emu y_ = 0;                      // where the next row begins
-    std::optional<BreakState> next_; // see PlacedRows
-    bool isCut_ = false;             // the page ends between rows
-    bool isFirstForced_ = false;     // the first row does not fit on any page
+    std::map<Place, std::size_t> open_; // those of merges_ that go on in the next row
+    Emu y_ = 0;                         // where the next row begins
+    std::optional<BreakState> next_;    // see PlacedRows
+    bool isCut_ = false;                // the page ends between rows
+    bool isFirstForced_ = false;        // the first row does not fit on any page
 };
 
 const TableFlow::MergeStarts& TableFlow::startsOf(const Table& table, std::uint32_t row) {

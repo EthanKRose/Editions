@@ -141,6 +141,10 @@ struct LayoutState {
     std::vector<Ref<std::vector<Emu>>> columns;
 
     bool isComplete() const { return !pages.empty() && pages.back()->end.block == BlockId{}; }
+    // Whether the pages that there are have the leaf up to its end, also if its cell goes on in later rows.
+    bool hasAllOf(std::size_t leaf) const {
+        return isComplete() || (!reach.empty() && reach.back().end > leaves->lastUnitOf(leaf));
+    }
 };
 // Whether the pages are the same, deeply but for pages they share.
 bool operator==(const LayoutState&, const LayoutState&);

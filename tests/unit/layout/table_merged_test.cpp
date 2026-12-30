@@ -221,6 +221,23 @@ TEST_CASE("a cell merged over very many rows and pages takes no longer than its 
     CHECK(linesOn(state).back() == "z 0,0");
 }
 
+TEST_CASE("many merged cells beside each other in a table in a cell take no longer than their rows") {
+    // Looking for each among all took the square of their number. All rows are laid out in one go here.
+    constexpr int columns = 1'000;
+    Table table;
+    table.props = ref(only(&TableProps::fixedLayout, true));
+    table.grid.assign(columns, pt(0.1));
+    for (int i = 0; i < 100; ++i) {
+        Row each;
+        for (int j = 0; j < columns; ++j)
+            each.cells.push_back(ref(i == 0 || (i + j) % 2 == 0 ? start(lettered(u'a')) : rest()));
+        table.rows.push_back(ref(std::move(each)));
+    }
+    const LayoutState state = on(fixedTable({100}, row(cell(std::move(table), p(u"q")))), p(u"z"));
+    CHECK(state.pages.size() == 21);
+    CHECK(linesOn(state).back().ends_with("z 0,10"));
+}
+
 TEST_CASE("notes in and behind merged cells have their numbers on all pages") {
     const auto note = [] { return p({r(u"a\n"), obj(NoteRef{{2}, false})}); };
     // The cell over all rows ends in the first note.

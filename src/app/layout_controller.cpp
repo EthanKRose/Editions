@@ -16,11 +16,6 @@ namespace de {
 
 namespace {
 
-// Whether the leaf is on the pages up to its end.
-bool reaches(const LayoutState& state, std::size_t leaf) {
-    return state.isComplete() || (!state.reach.empty() && state.reach.back().end > leaf);
-}
-
 // The first leaf that is another paragraph than before, or 0 if all are the same.
 std::size_t firstEdited(const LayoutState& before, const LayoutState& after) {
     const std::vector<Leaf>&old = before.leaves->all, &now = after.leaves->all;
@@ -91,7 +86,7 @@ void LayoutController::layOut(const Document& document, bool isAnother) try {
         state_.isComplete() || changed < std::max(state_.leaves->all.size(), job->state().leaves->all.size());
     while (job->step()) {
         const LayoutState& now = job->state();
-        if ((!hasGoal || reaches(now, changed)) &&
+        if ((!hasGoal || now.hasAllOf(changed)) &&
             (now.pages.size() >= visibleEnd_ || tools_.clock() - start >= budget))
             break;
     }
@@ -107,9 +102,9 @@ void LayoutController::ensureLaidOut(const Position& position) {
     const std::vector<Leaf>& leaves = state_.leaves->all;
     const auto found = std::ranges::find(leaves, position.block, &Leaf::id);
     const auto leaf = static_cast<std::size_t>(found - leaves.begin());
-    if (!job_ || found == leaves.end() || reaches(state_, leaf))
+    if (!job_ || found == leaves.end() || state_.hasAllOf(leaf))
         return;
-    layOutUntil([leaf](const LayoutState& state) { return reaches(state, leaf); });
+    layOutUntil([leaf](const LayoutState& state) { return state.hasAllOf(leaf); });
 }
 
 void LayoutController::ensurePage(std::size_t page) {
