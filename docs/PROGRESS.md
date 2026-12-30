@@ -1,19 +1,19 @@
 # Progress
 
 **Milestone:** M5, advanced layout, planned in `docs/plans/M5.md`. M4 is tagged `m4`.
-**Current task:** M5.3, wrapped pictures. Then moving them by mouse and keys, the last box of M5.6.
+**Current task:** M5.7, the close: review of the whole milestone, `docs/DOCX_SUPPORT.md`, one hour of fuzzing, CI, merge.
 **Last verified commit:** 27ea24c (CI run 52651984819, all eight jobs)
-**Next action:** finish M5.3, then M5.7, the close of M5.
+**Next action:** fix what the review of the milestone finds, then merge and tag `m5`.
 
 ## M5: advanced layout
 
 - [x] M5.1 Columns and sections, M5.2 footnotes, M5.4 merged cells
 - [x] M5.5 Commands
-- [ ] M5.3 Wrapped pictures
-- [ ] M5.6 Controls: all but moving a picture
+- [x] M5.3 Wrapped pictures
+- [x] M5.6 Controls, with moving pictures by mouse and keys
 - [ ] M5.7 Combinations and close
 
-**Not finished yet:** wrapping, order and place of a picture can be set and are saved, but the page still shows it in the line.
+**What works now:** merged cells, columns, sections, footnotes, pictures beside, behind and in front of the text, each with its controls, undo and in `.docx`.
 
 ## M4: files, version 0.1
 
