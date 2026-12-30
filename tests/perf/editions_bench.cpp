@@ -121,6 +121,25 @@ public:
         return withBody(defaultA4(), Numberer(1).list(blocks(ruledTable(rows, isFixed), p())));
     }
 
+    // The first column is one cell, merged over all rows, with this many paragraphs of 40 words.
+    Document mergedColumn(std::size_t rows, std::size_t paragraphs) {
+        Table table = ruledTable(rows, true);
+        for (std::size_t i = 0; i < rows; ++i) {
+            std::vector<Block> text;
+            for (std::size_t each = 0; each < (i == 0 ? paragraphs : 1); ++each)
+                text.push_back(block(p(i == 0 ? words(40) : std::u16string())));
+            Row row = *table.rows[i];
+            Cell cell = *row.cells[0];
+            CellProps props = *cell.props;
+            props.verticalMerge = i == 0 ? VerticalMerge::Start : VerticalMerge::Continue;
+            cell.props = ref(std::move(props));
+            cell.children = BlockList(text);
+            row.cells[0] = ref(std::move(cell));
+            table.rows[i] = ref(std::move(row));
+        }
+        return withBody(defaultA4(), Numberer(1).list(blocks(std::move(table), p())));
+    }
+
     // One paragraph of 100,000 letters and spaces.
     Document longParagraph() {
         std::u16string text;
@@ -393,6 +412,14 @@ public:
         const auto& rows = std::get<Ref<Table>>(body(document).at(0))->rows;
         const Row& row = *rows[static_cast<std::size_t>(part * static_cast<double>(rows.size() - 1))];
         put({std::get<Ref<Paragraph>>(row.cells[1]->children.at(0))->id, 0});
+    }
+
+    // Into the last paragraph of its first cell.
+    void goToEndOfFirstCell() {
+        const Document document = window_.session().editor().document();
+        const BlockList& text =
+            std::get<Ref<Table>>(body(document).at(0))->rows.front()->cells.front()->children;
+        put({std::get<Ref<Paragraph>>(text.at(text.size() - 1))->id, 0});
     }
 
     // Into the header of the page in view, a new one the first time.
@@ -689,6 +716,11 @@ int main(int argc, char** argv) try {
         }
         bench.add(name + "scroll", cells.scroll());
     }
+
+    View merged(documents.mergedColumn(1000, 500)); // whose text is on some 40 pages
+    merged.waitForLayout();
+    merged.goToEndOfFirstCell();
+    bench.add("1,000 rows, merged, key, end", merged.type(50));
 
     View longest(documents.longParagraph());
     longest.goTo(0);

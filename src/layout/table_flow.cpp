@@ -40,7 +40,10 @@ std::uint32_t TableFlow::notesIn(std::size_t leaf, std::size_t end) {
     return result;
 }
 
-std::vector<TableFlow::Unit> TableFlow::unitsOf(const BlockList& blocks, std::size_t leaf) {
+Ref<std::vector<TableFlow::Unit>> TableFlow::unitsOf(const BlockList& blocks, std::size_t leaf) {
+    if (longCell_.blocks == &blocks && longCell_.leaf == leaf)
+        return longCell_.units;
+    const std::size_t firstLeaf = leaf;
     std::vector<Unit> result;
     const auto addAll = [&](const auto& again, const BlockList& list) -> void {
         for (const Block& block : list) {
@@ -72,14 +75,17 @@ std::vector<TableFlow::Unit> TableFlow::unitsOf(const BlockList& blocks, std::si
     }
     if (!hasText && !result.empty())
         result.back().isHidden = false;
-    return result;
+    constexpr std::size_t many = 50; // the short cells beside a long one do not take its place
+    auto units = std::make_shared<const std::vector<Unit>>(std::move(result));
+    if (units->size() > many)
+        longCell_ = {&blocks, firstLeaf, units};
+    return units;
 }
 
 TableFlow::CellFlow TableFlow::flowCell(const BlockList& blocks, std::size_t leaf, std::uint32_t notesBefore,
                                         Emu width, const BreakState& from, Emu room, bool mustPlace) {
-    // shortcut: each page of a cell looks at all of its blocks; keep the units if cells of thousands of
-    // paragraphs turn up.
-    const std::vector<Unit> units = unitsOf(blocks, leaf);
+    const Ref<std::vector<Unit>> held = unitsOf(blocks, leaf);
+    const std::vector<Unit>& units = *held;
     const auto shownFrom = [&units](std::size_t index) {
         while (index < units.size() && units[index].isHidden)
             ++index;
@@ -237,7 +243,8 @@ PlacedRows TableFlow::story(const BlockList& blocks, Emu width, const BreakState
 }
 
 std::optional<std::size_t> TableFlow::paragraphAt(const BlockList& blocks, const BreakState& at) {
-    const std::vector<Unit> units = unitsOf(blocks, 0);
+    const Ref<std::vector<Unit>> held = unitsOf(blocks, 0);
+    const std::vector<Unit>& units = *held;
     if (!at.cells.empty() || at.block >= units.size() || units[at.block].table ||
         !state_.leaves->all[units[at.block].leaf].paragraph)
         return {};

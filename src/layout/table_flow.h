@@ -130,7 +130,7 @@ private:
                   const BreakState& from, Emu room, bool mustPlace);
     CellFlow flowCell(const BlockList& blocks, std::size_t leaf, std::uint32_t notesBefore, Emu width,
                       const BreakState& from, Emu room, bool mustPlace);
-    std::vector<Unit> unitsOf(const BlockList& blocks, std::size_t leaf);
+    Ref<std::vector<Unit>> unitsOf(const BlockList& blocks, std::size_t leaf);
 
     // The same as place() for a row that is merged with others, and these.
     std::optional<PlacedRows> placeMerged(const TableAt& table, std::uint32_t row, std::size_t leaf,
@@ -155,6 +155,15 @@ private:
     const LayoutState& state_;
     FlowCache& cache_;
     std::map<const Table*, MergeStarts> starts_;
+
+    // Of the last long cell: each of its pages would else look at all of its blocks. It is in the document of
+    // the state, which holds it.
+    struct LongCell {
+        const BlockList* blocks = nullptr;
+        std::size_t leaf = 0;
+        Ref<std::vector<Unit>> units;
+    };
+    LongCell longCell_;
 
     // The lines below the row that was made last, which are those above the next one. The looks are of one
     // version of a row in one table.
