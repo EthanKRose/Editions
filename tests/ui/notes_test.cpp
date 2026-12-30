@@ -2,6 +2,8 @@
 #include "core/commands/notes.h"
 #include "ui/editing.h"
 
+#include <QScrollBar>
+
 #include <chrono>
 
 #include <cstdint>
@@ -95,7 +97,18 @@ private slots:
         QVERIFY(showsCaret(window));
         type(window, "new");
         QVERIFY(showsCaret(window));
-        QCOMPARE(head(window).offset, 4U);
+        const Caret inNote{head(window), Affinity::Before};
+        QCOMPARE(inNote.position.offset, 4U);
+        // An edit far before it leaves only the first pages.
+        QVERIFY(window.session().editor().setSelection({at(1, 4), at(1, 4)}).ok());
+        window.canvas().verticalScrollBar()->setValue(0);
+        type(window, "x");
+        LayoutController& layout = window.session().layout();
+        const auto place = [&] { return Geometry(layout.state()).caretRect(inNote); };
+        QVERIFY(!place());
+        layout.ensureLaidOut(inNote.position);
+        QVERIFY(place());
+        QVERIFY(!layout.state().isComplete());
     }
 };
 
