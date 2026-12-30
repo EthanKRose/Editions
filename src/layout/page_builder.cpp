@@ -211,6 +211,8 @@ private:
     // The notes of the sections before move up by the height of those of this one, which must not lift them
     // into the text of another of its columns. Then the columns are filled once more, with a limit for the
     // text and one for the notes that together leave no such place.
+    // shortcut: floats stay, also if their lines go on to the next page then; the page would have to begin
+    // again without them.
     void makeRoomAbove() {
         const Emu room = bandRoom(), notes = highestNotes(fills_);
         if (notesHeight_ > 0 && highestText(fills_) + notes > room)

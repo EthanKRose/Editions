@@ -81,7 +81,7 @@ Emu ColumnFill::topOf(const Flow& flow, bool isInBox) const {
 
 bool ColumnFill::findFloats(const Spot& at, Emu top) {
     const Flow& flow = text_->flowOf(at);
-    if (room_.isTrial || !flow.content || flow.content->items.empty() || floats_->isFull())
+    if (room_.isTrial || !takesFloats_ || !flow.content || flow.content->items.empty() || floats_->isFull())
         return false;
     const BlockId block = text_->leaves()[at.leaf].id();
     const FloatFrame frame = floats_->frame({room_.corner.x, 0, room_.width, 0}, room_.corner.y + top);
@@ -94,8 +94,12 @@ bool ColumnFill::findFloats(const Spot& at, Emu top) {
         bool isAny = false;
         forFloats(*flow.content, line.begin, line.end, [&](const InlineItem& item) {
             if (!takesRoom(*std::get<Ref<Image>>(item.object)) || floats_->has({block, item.offset}) ||
-                floats_->isFull())
+                floats_->isFull() || !takesFloats_)
                 return;
+            if (!isAny && !wouldKeep({at.leaf, i, {}, at.from, at.before})) {
+                takesFloats_ = false;
+                return;
+            }
             floats_->add(floatAt(*flow.content, item, block, frame), at.leaf);
             isAny = true;
         });
@@ -104,8 +108,23 @@ bool ColumnFill::findFloats(const Spot& at, Emu top) {
             seeFloats();
             return true;
         }
+        if (!takesFloats_)
+            return false;
     }
     return false;
+}
+
+bool ColumnFill::wouldKeep(const Spot& line) const {
+    const bool hadText = text_->hasText;
+    ColumnFill ahead = *this;
+    ahead.takesFloats_ = false;
+    bool isSettled = false; // it can end behind the leaf
+    while (!isSettled && ahead.step())
+        isSettled = ahead.at_.leaf > line.leaf && !ahead.pieces_.empty() && ahead.mayBreakBefore(ahead.at_);
+    text_->hasText = hadText;
+    const Spot& next = ahead.end_.next.at;
+    return isSettled || next.leaf > line.leaf ||
+           (next.leaf == line.leaf && next.linesBefore() > line.linesBefore());
 }
 
 bool ColumnFill::isCoveredBy(const Exclusion& part) const {
