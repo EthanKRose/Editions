@@ -1,7 +1,7 @@
 // The part of PageCanvas that selects pictures as objects, and resizes them with the mouse.
 #include "app/image_frame.h"
 #include "app/page_canvas.h"
-#include "core/commands/images.h"
+#include "layout/geometry.h"
 #include "platform/placed_images.h"
 
 #include <QPainter>
@@ -25,14 +25,11 @@ std::optional<Position> PageCanvas::pictureAt(QPointF at) const {
     const Place place = placeAt(at);
     if (place.page >= state.pages.size())
         return {};
-    for (const PlacedImage& each : placedImages(*state.pages[place.page])) {
-        const Rect& shown = each.shown;
-        if (each.at && !each.isRepeated && isHere(place.page, each.region) && place.point.x >= shown.x &&
-            place.point.x < shown.x + shown.width && place.point.y >= shown.y &&
-            place.point.y < shown.y + shown.height)
-            return each.at;
-    }
-    return {};
+    const std::optional<PlacedImage> found =
+        imageAt(*state.pages[place.page], place.point, [&](const PlacedImage& each) {
+            return each.at && !each.isRepeated && isHere(place.page, each.region);
+        });
+    return found ? found->at : std::nullopt;
 }
 
 bool PageCanvas::selectPictureAt(QPointF at) {
@@ -65,6 +62,24 @@ std::optional<PageRect> PageCanvas::findSelectedPicture() const {
             if (each.at == selected->at && !each.isRepeated)
                 return PageRect{page, each.rect};
     return {};
+}
+
+std::optional<ImagePlace> PageCanvas::pictureOffset() {
+    const Editor& editor = session_.editor();
+    const std::optional<SelectedImage> selected = selectedImage(editor.document(), editor.selection());
+    if (!selected)
+        return {};
+    session_.layout().ensureLaidOut(selected->at);
+    const LayoutState& state = session_.layout().state();
+    const std::optional<PageRect> line =
+        Geometry(state).caretRect({selected->at, Affinity::After}, nearPage());
+    if (line)
+        for (const PlacedImage& each : placedImages(*state.pages[line->page]))
+            if (each.at == selected->at && !each.isRepeated) {
+                const Point offset = each.offsetOf({each.rect.x, each.rect.y});
+                return ImagePlace{offset.x, offset.y};
+            }
+    return {}; // it is on the page before its line
 }
 
 std::optional<FrameHandle> PageCanvas::handleUnder(QPointF at) const {

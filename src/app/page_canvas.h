@@ -5,6 +5,7 @@
 #include "app/new_images.h"
 #include "core/base/result.h"
 #include "core/commands/format_copy.h"
+#include "core/commands/images.h"
 #include "core/commands/text.h"
 #include "core/edit/editor.h"
 #include "io/base/loss_report.h"
@@ -149,6 +150,9 @@ public:
     // undo step, also if it has to be made. Only while one is edited.
     void changeHeaders(const Command& command);
     Caret caret() const { return {session_.editor().selection().head, affinity_}; }
+    // Where the selected picture is now, as wrapImage() takes it, so that it stays there when it leaves its
+    // line. None if no picture is selected. Lays out the page with it if that is missing.
+    std::optional<ImagePlace> pictureOffset();
     // Whether an input method has text that is not in the document yet.
     bool isComposing() const { return composition_.has_value(); }
     void endComposition(); // its text goes into the document

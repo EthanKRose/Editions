@@ -144,16 +144,17 @@ ImageDialog::ImageDialog(Emu width, Emu height, const QString& text, const QLoca
 
 QString ImageDialog::text() const { return text_->toPlainText(); }
 
-Result<Transaction> ImageDialog::change(const EditContext& context) const {
+Result<Transaction> ImageDialog::change(const EditContext& context,
+                                        const std::optional<ImagePlace>& place) const {
     const auto size = [this](const EditContext& now) { return resizeImage(now, width_, height_); };
     const auto alternative = [this](const EditContext& now) -> Result<Transaction> {
         return setImageText(now, text().toStdU16String());
     };
-    const auto wrapping = [this](const EditContext& now) -> Result<Transaction> {
+    const auto wrapping = [this, &place](const EditContext& now) -> Result<Transaction> {
         if (!wrap_->changed())
             return Transaction{};
         const int mode = wrap_->currentData().toInt();
-        return mode < 0 ? setImageLayout(now, {}) : wrapImage(now, static_cast<WrapMode>(mode));
+        return mode < 0 ? setImageLayout(now, {}) : wrapImage(now, static_cast<WrapMode>(mode), place);
     };
     const auto position = [this](const EditContext& now) -> Result<Transaction> {
         const std::optional<SelectedImage> picture = selectedImage(now.document, now.selection);

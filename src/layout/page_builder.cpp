@@ -5,6 +5,7 @@
 #include "layout/comparison.h"
 #include "layout/empty_page.h"
 #include "layout/paragraph_box.h"
+#include "layout/placed_floats.h"
 #include "layout/running_stories.h"
 
 #include <algorithm>
@@ -64,8 +65,10 @@ public:
             begin(state_.reach.back().end, state_.pages.back()->end);
         else if (taking_ && !state_.isComplete())
             take();
-        else if (!state_.isComplete() && !fills_.back().step())
-            endColumn();
+        else if (balancing_)
+            balance();
+        else if (!state_.isComplete())
+            fillOn();
         return !state_.isComplete();
     }
 
@@ -79,6 +82,45 @@ private:
     }
 
     const std::vector<Leaf>& leaves() const { return state_.leaves->all; }
+
+    // Places the next leaf in the last column, or begins the page again for a float that was found in it.
+    void fillOn() {
+        const bool goesOn = fills_.back().step();
+        const std::vector<Exclusion> found = floats_.added();
+        for (std::size_t i = 0; i < found.size() && floats_.canRestart(); ++i)
+            if (isCovered(found[i])) {
+                floats_.restart(i);
+                restartPage();
+                return;
+            }
+        floats_.accept();
+        if (!goesOn)
+            endColumn();
+    }
+    // Whether something is on the page there.
+    bool isCovered(const Exclusion& part) const {
+        const LineRoom room{{part}, 0, 0};
+        const Rect& body = page_.body.rect;
+        if (notesHeight_ > 0 &&
+            room.below(body.y + body.height - notesHeight_, notesHeight_, body.x, body.x + body.width))
+            return true;
+        for (const PlacedFragment& item : page_.items)
+            for (const PlacedLine& line : item.fragment->lines)
+                if (room.below(item.origin.y + line.y, line.line->height, item.origin.x,
+                               item.origin.x + item.width))
+                    return true;
+        return std::ranges::any_of(fills_, [&](const ColumnFill& each) { return each.isCoveredBy(part); });
+    }
+    void restartPage() {
+        PageLayout again = emptyPageFrom(page_.start, role_);
+        page_ = std::move(again);
+        role_.last = role_.section;
+        hasText_ = false;
+        text_.hasText = hadText_;
+        notes_.clear();
+        notesHeight_ = 0;
+        beginBand(pageStart_, 0);
+    }
 
     // ---- Columns ----
 
@@ -95,9 +137,15 @@ private:
 
     ColumnFill fill(const ColumnStart& start, std::size_t column, Emu height, bool isTrial) {
         const bool isTop = page_.columns.empty();
-        return {text_, start,
-                ColumnRoom{text_.columnsOf(section_)[column].width, height, bandRoom(), isTop && !isTrial,
-                           isTop && column == 0}};
+        const ColumnSpan& span = text_.columnsOf(section_)[column];
+        return {text_, floats_, start,
+                ColumnRoom{span.width,
+                           height,
+                           bandRoom(),
+                           isTop && !isTrial,
+                           isTop && column == 0,
+                           {span.x, page_.body.rect.y + bandTop_},
+                           isTrial}};
     }
 
     void endColumn() {
@@ -109,23 +157,35 @@ private:
         makeRoomAbove();
         const ColumnEnd end = fills_.back().end();
         if (end.cause == Cause::Section && isOnThisPage(text_.sectionOf(end.next.at.leaf))) {
-            balance(); // which can leave more room to the notes
-            const ColumnStart next = fills_.back().end().next;
-            if (next.notes.isEmpty()) { // those that are left come before the next section
-                beginBand(next, placeBand(next.at.leaf));
-                return;
-            }
+            if (text_.columnsOf(section_).size() > 1)
+                balancing_ = Balancing{0, highestText(fills_), 0};
+            else
+                endBand();
+            return;
         }
+        endLastBand();
+    }
+    // The section ends on this page, and another one can begin below it.
+    void endBand() {
+        const ColumnStart next = fills_.back().end().next;
+        if (next.notes.isEmpty()) // those that are left come before the next section
+            beginBand(next, placeBand(next.at.leaf));
+        else
+            endLastBand();
+    }
+    void endLastBand() {
+        const ColumnEnd end = fills_.back().end();
         if (std::ranges::any_of(fills_, [](const ColumnFill& each) { return !each.isEmpty(); }))
             placeBand({});
         endPage(end.next);
     }
     // Whether the text behind this column belongs in the next one of the band. One that stays empty is too
-    // low for what comes next, as are the others.
+    // low for what comes next, as are the others, but for one that is empty for a float.
     static bool goesOnBeside(const ColumnFill& column) {
         using Cause = ColumnEnd::Cause;
         const ColumnEnd& end = column.end();
-        return end.cause == Cause::ColumnBreak || (end.cause == Cause::Full && !column.isEmpty()) ||
+        return end.cause == Cause::ColumnBreak ||
+               (end.cause == Cause::Full && (!column.isEmpty() || column.isBlocked())) ||
                (end.next.ended && !column.isEmpty());
     }
     // Whether a section begins below the one before it. Its margins above and below count on the next page.
@@ -168,24 +228,27 @@ private:
         return result;
     }
 
-    // Makes the columns of a section that ends on this page as low as they can be: by halving, with the
-    // lines that are known, and with no more trials than this. What does not fit in lower columns stays as it
-    // is.
+    // Makes the columns of a section that ends on this page as low as they can be, by halving: one trial for
+    // each call, with the lines that are known, and with no more trials than this. What does not fit in lower
+    // columns stays as it is. Floats stay too. Then goes on below them, where there can be more room for
+    // notes.
     void balance() {
         constexpr int mostTrials = 10;
-        if (text_.columnsOf(section_).size() == 1)
+        Balancing& now = *balancing_;
+        if (now.trials == mostTrials || now.enough - now.tooLow <= 1) {
+            balancing_.reset();
+            endBand();
             return;
-        Emu tooLow = 0, enough = highestText(fills_);
-        for (int trial = 0; trial < mostTrials && enough - tooLow > 1; ++trial) {
-            const Emu height = tooLow + (enough - tooLow) / 2;
-            std::vector<ColumnFill> columns = filled(height);
-            const ColumnEnd& end = columns.back().end();
-            if (end.cause == ColumnEnd::Cause::Section && end.next.notes.isEmpty()) {
-                enough = std::min(height, highestText(columns));
-                fills_ = std::move(columns);
-            } else {
-                tooLow = height;
-            }
+        }
+        ++now.trials;
+        const Emu height = now.tooLow + (now.enough - now.tooLow) / 2;
+        std::vector<ColumnFill> columns = filled(height);
+        const ColumnEnd& end = columns.back().end();
+        if (end.cause == ColumnEnd::Cause::Section && end.next.notes.isEmpty()) {
+            now.enough = std::min(height, highestText(columns));
+            fills_ = std::move(columns);
+        } else {
+            now.tooLow = height;
         }
     }
 
@@ -260,6 +323,10 @@ private:
         if (leaf == leaves().size() && !next.notes.isEmpty())
             page_.end.section = state_.leaves->sections[text_.sectionOf(leaf)];
         placeNotes();
+        floats_.putOn(page_);
+        page_.end.floats = floats_.from(leaf, page_.end.offset);
+        for (PlacedFloat& each : page_.floats)
+            keepOnPage(each, page_);
         text_.hasText = hadText_ || hasText_;
         const Checkpoint start = page_.end;
         addPage(leaf, seen, hasText_);
@@ -288,9 +355,13 @@ private:
             };
             while (nextInBase_ < base_.pages.size() && isBehind(nextInBase_))
                 ++nextInBase_;
-            if (nextInBase_ < base_.pages.size() && base_.pages[nextInBase_]->start == start &&
-                hasSameNotes(base_, state_, start.notes) && endsAlike(nextInBase_)) {
-                taking_ = Taking{nextInBase_, base_.pages.size(), backInBase_, back_};
+            std::size_t same = nextInBase_; // pages that have only floats begin where the next one does
+            while (same < base_.pages.size() && startOf(same) == leaf &&
+                   base_.pages[same]->start.floats != start.floats)
+                ++same;
+            if (same < base_.pages.size() && base_.pages[same]->start == start &&
+                hasSameNotes(base_, state_, start.notes) && endsAlike(same)) {
+                taking_ = Taking{same, base_.pages.size(), backInBase_, back_};
                 take();
                 return;
             }
@@ -341,6 +412,7 @@ private:
                 takeBody(next.items, page->items);
                 takeBody(next.cells, page->cells);
                 takeBody(next.lines, page->lines);
+                takeBody(next.floats, page->floats);
                 RunningStories::place(next, role);
                 if (next != *page)
                     page = std::make_shared<const PageLayout>(std::move(next));
@@ -394,7 +466,15 @@ private:
         }
         hadText_ = text_.hasText;
         hasText_ = false;
-        beginBand({at, start.isAfterBreak, start.isInBox, start.notes}, 0);
+        std::vector<std::pair<std::size_t, FloatId>> before;
+        for (std::size_t next = leaf; const FloatId& id : start.floats) {
+            while (next < leaves().size() && leaves()[next].id() != id.block)
+                ++next;
+            before.emplace_back(next, id);
+        }
+        floats_.begin(page_, std::move(before));
+        pageStart_ = {at, start.isAfterBreak, start.isInBox, start.notes};
+        beginBand(pageStart_, 0);
     }
 
     const LayoutState base_;
@@ -413,12 +493,20 @@ private:
     LayoutState::Role role_;
     bool hasText_ = false; // a paragraph is not hidden on it, in the columns that are done
     bool hadText_ = false; // on one before it
+    PageFloats floats_;
+    ColumnStart pageStart_;
 
     // The columns being filled, of one section.
     std::size_t section_ = 0;
     Emu bandTop_ = 0; // in the body
     ColumnStart bandStart_;
     std::vector<ColumnFill> fills_; // the last one is not full yet
+    // Heights of the band of which its text needs more, and which is enough.
+    struct Balancing {
+        Emu tooLow = 0, enough = 0;
+        int trials = 0;
+    };
+    std::optional<Balancing> balancing_;
 
     // The notes of the sections that end on the page. They are put on it when it is known what comes below.
     struct BandNotes {

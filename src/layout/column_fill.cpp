@@ -11,8 +11,8 @@ namespace de {
 
 using Cause = ColumnEnd::Cause;
 
-ColumnFill::ColumnFill(BodyText& text, ColumnStart start, const ColumnRoom& room)
-    : text_(&text), start_(std::move(start)), room_(room), section_(0) {
+ColumnFill::ColumnFill(BodyText& text, PageFloats& floats, ColumnStart start, const ColumnRoom& room)
+    : text_(&text), floats_(&floats), start_(std::move(start)), room_(room), section_(0) {
     if (!start_.ended)
         start_.at = text.forColumn(start_.at, room_.width);
     at_ = start_.at;
@@ -21,6 +21,20 @@ ColumnFill::ColumnFill(BodyText& text, ColumnStart start, const ColumnRoom& room
         header_ = text.headerFor(at_, room_.most);
     }
     notes_ = NoteArea(text.notes(), room_.width, start_.notes);
+    seeFloats();
+}
+
+void ColumnFill::seeFloats() {
+    exclusions_ = floats_->seenFrom(room_.corner);
+    endOfFloats_ = 0;
+    isBesideFloats_ = false;
+    for (const Exclusion& each : exclusions_) {
+        const Rect& rect = each.rect;
+        if (rect.x >= room_.width || rect.x + rect.width <= 0 || rect.y >= room_.most)
+            continue;
+        endOfFloats_ = std::max(endOfFloats_, rect.y + rect.height);
+        isBesideFloats_ = true;
+    }
 }
 
 void ColumnFill::begin() {
@@ -42,9 +56,83 @@ Emu ColumnFill::leastHeight() {
         return (header_ ? header_->height : 0) +
                (least ? least->height : 0); // there is one, as it must be placed
     }
-    const Flow& flow = text_->flowOf(at_);
-    const Emu line = flow.layout->lines[at_.line]->height;
-    return at_.linesBefore() > 0 ? line : line + roomOf(flow.props->borderTop.value_or(Border()));
+    const Emu border =
+        at_.linesBefore() > 0 ? 0 : roomOf(text_->propsOf(at_.leaf)->borderTop.value_or(Border()));
+    const Spot first = text_->around(at_, roomFrom(border));
+    const Line& line = *text_->flowOf(first).layout->lines[first.line];
+    return border + line.above + line.height;
+}
+
+Emu ColumnFill::topOf(const Flow& flow, bool isInBox) const {
+    if (at_.linesBefore() > 0)
+        return y_;
+    if (!pieces_.empty())
+        return y_ + below_ + gapBetween(*text_->propsOf(pieces_.back().first.leaf), *flow.props, isInBox);
+    const Emu top = isInBox ? 0 : roomOf(flow.props->borderTop.value_or(Border()));
+    if (!start_.isAfterBreak)
+        return top;
+    const Emu space = spaceBetween(nullptr, *flow.props);
+    return top + (room_.isOnTop
+                      ? std::clamp<Emu>(textRoom() - flow.layout->lines.front()->height - top, 0, space)
+                      : space);
+}
+
+// ---- Floats ----
+
+bool ColumnFill::findFloats(const Spot& at, Emu top) {
+    const Flow& flow = text_->flowOf(at);
+    if (room_.isTrial || !flow.content || flow.content->items.empty() || floats_->isFull())
+        return false;
+    const BlockId block = text_->leaves()[at.leaf].id();
+    const FloatFrame frame = floats_->frame({room_.corner.x, 0, room_.width, 0}, room_.corner.y + top);
+    Emu y = top;
+    for (std::size_t i = at.line; i < flow.layout->lines.size(); ++i) {
+        const Line& line = *flow.layout->lines[i];
+        y += line.above + line.height;
+        if (y > textRoom() && !(room_.isOnTop && pieces_.empty() && i == at.line && line.above == 0))
+            return false;
+        bool isAny = false;
+        forFloats(*flow.content, line.begin, line.end, [&](const InlineItem& item) {
+            if (!takesRoom(*std::get<Ref<Image>>(item.object)) || floats_->has({block, item.offset}) ||
+                floats_->isFull())
+                return;
+            floats_->add(floatAt(*flow.content, item, block, frame), at.leaf);
+            isAny = true;
+        });
+        if (isAny) {
+            text_->see(at.leaf);
+            seeFloats();
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ColumnFill::isCoveredBy(const Exclusion& part) const {
+    LineRoom room;
+    room.exclusions = {part};
+    room.exclusions.front().rect.x -= room_.corner.x;
+    room.exclusions.front().rect.y -= room_.corner.y;
+    const auto isTouched = [&](Emu y, Emu height) {
+        return room.below(y, height, 0, room_.width).has_value();
+    };
+    if (!notes_.isEmpty() && isTouched(room_.most - notes_.height(), notes_.height()))
+        return true;
+    if (header_ && !pieces_.empty() && isTouched(headerTop_, header_->height))
+        return true;
+    return std::ranges::any_of(pieces_, [&](const Piece& piece) {
+        if (piece.rows)
+            return isTouched(piece.y, piece.rows->height);
+        Emu y = piece.y;
+        const std::vector<Ref<Line>>& lines = text_->flowOf(piece.first).layout->lines;
+        for (std::size_t i = piece.first.line; i < piece.first.line + piece.lines; ++i) {
+            y += lines[i]->above;
+            if (isTouched(y, lines[i]->height))
+                return true;
+            y += lines[i]->height;
+        }
+        return false;
+    });
 }
 
 bool ColumnFill::step() {
@@ -54,6 +142,17 @@ bool ColumnFill::step() {
         finish(at_, *start_.ended);
         return false;
     }
+    const bool isEmpty = pieces_.empty(), isNew = at_.linesBefore() == 0;
+    const auto isBreakBefore = [&] {
+        return isNew && !(isEmpty && room_.isFirst) &&
+               text_->propsOf(at_.leaf)->pageBreakBefore.value_or(false);
+    };
+    // Before the notes that are left take their room, those of the first line.
+    if (!hasBegun_ && at_.leaf < text_->leaves().size() && !text_->rowOf(at_.leaf) && !isBreakBefore()) {
+        const Emu top = topOf(text_->flowOf(at_), start_.isInBox);
+        if (findFloats(text_->around(at_, roomFrom(top)), top))
+            return true;
+    }
     if (!std::exchange(hasBegun_, true))
         begin();
     if (hasEnded_)
@@ -62,7 +161,6 @@ bool ColumnFill::step() {
         finish(at_, Cause::Document);
         return false;
     }
-    const bool isEmpty = pieces_.empty(), isNew = at_.linesBefore() == 0;
     if (isNew && text_->sectionOf(at_.leaf) != section_) {
         finish(at_, Cause::Section);
         return false;
@@ -72,28 +170,24 @@ bool ColumnFill::step() {
         return !hasEnded_;
     }
     const std::size_t above = isEmpty ? 0 : pieces_.back().first.leaf;
-    if (isNew && !(isEmpty && room_.isFirst) && text_->propsOf(at_.leaf)->pageBreakBefore.value_or(false)) {
+    if (isBreakBefore()) {
         finish(at_, Cause::PageBreak);
         return false;
     }
     at_ = text_->forColumn(at_, room_.width);
-    const Flow& flow = text_->flowOf(at_);
+    const bool isInBox = isEmpty ? start_.isInBox : isNew && text_->isJoined(above, at_.leaf, room_.width);
+    const Emu top = topOf(text_->flowOf(at_), isInBox);
+    const Spot first = text_->around(at_, roomFrom(top));
+    if (findFloats(first, top))
+        return true;
+    const Flow& flow = text_->flowOf(first);
     text_->hasText = text_->hasText || flow.content;
     const std::vector<Ref<Line>>& lines = flow.layout->lines;
-    const bool isInBox = isEmpty ? start_.isInBox : isNew && text_->isJoined(above, at_.leaf, room_.width);
-    if (isNew && !isEmpty) {
-        y_ += below_ + gapBetween(*text_->propsOf(above), *flow.props, isInBox);
-    } else if (isNew) {
-        y_ = isInBox ? 0 : roomOf(flow.props->borderTop.value_or(Border()));
-        if (start_.isAfterBreak) {
-            const Emu space = spaceBetween(nullptr, *flow.props);
-            y_ += room_.isOnTop ? std::clamp<Emu>(textRoom() - lines.front()->height - y_, 0, space) : space;
-        }
-    }
+    y_ = top;
     below_ = 0;
 
-    Piece piece{at_, y_, 0};
-    Spot here = at_;
+    Piece piece{first, y_, 0};
+    Spot here = first;
     for (; here.line < lines.size(); ++here.line) {
         const Line& line = *lines[here.line];
         const bool hasLine = !isEmpty || piece.lines > 0;
@@ -103,8 +197,8 @@ bool ColumnFill::step() {
         const Border below = flow.props->borderBottom.value_or(Border());
         const bool isEnd = below.style != BorderStyle::None && here.line + 1 == lines.size() &&
                            !text_->isJoined(at_.leaf, text_->shownFrom(at_.leaf + 1), room_.width);
-        const bool isForced = !hasLine && room_.isOnTop;
-        const Emu end = y_ + line.height + (isEnd ? roomOf(below) : 0);
+        const bool isForced = !hasLine && room_.isOnTop && line.above == 0;
+        const Emu end = y_ + line.above + line.height + (isEnd ? roomOf(below) : 0);
         if ((!isForced && end > textRoom()) ||
             !notes_.add(text_->notesOn(flow, line), noteRoom(end), isForced)) {
             if (piece.lines > 0)
@@ -112,7 +206,7 @@ bool ColumnFill::step() {
             finishFull(here);
             return false;
         }
-        y_ += line.height;
+        y_ += line.above + line.height;
         ++piece.lines;
         if (line.endsPage) {
             pieces_.push_back(piece);
@@ -140,27 +234,42 @@ void ColumnFill::placeRow(const LeafRow& next) {
     if (row == 0 && !at_.inside)
         text_->beginTable(next.table, notes);
     const bool isBelowRow = !isEmpty && row > 0;
-    if (isEmpty)
-        y_ = header_ ? header_->height : 0;
-    else if (!isBelowRow)
-        y_ += below_ +
-              gapBetween(*text_->propsOf(pieces_.back().first.leaf), *emptyOf<ParagraphProps>(), false);
+    Emu top = isEmpty ? 0 : y_;
+    if (!isEmpty && !isBelowRow)
+        top += below_ +
+               gapBetween(*text_->propsOf(pieces_.back().first.leaf), *emptyOf<ParagraphProps>(), false);
     if (!isEmpty && mayBreakBefore(at_))
         lastBreak_ = LastBreak{at_, notes_.mark()};
     const NoteArea::Mark before = notes_.mark();
-    std::optional<PlacedRows> placed =
-        placeWithNotes(table, row, notes, isEmpty && !header_ && room_.isOnTop, isBelowRow);
-    if (isEmpty && header_ &&
-        (!placed || (placed->next && placed->rows == 0))) { // the row needs the room of the header
-        notes_.goBack(before);
-        if (room_.isOnTop) {
-            header_.reset();
-            table.header.reset();
-            y_ = 0;
-            placed = placeWithNotes(table, row, notes, true, isBelowRow);
-        } else {
-            placed.reset();
+    const auto place = [&](bool isMoved) { // from `top` on
+        const bool canForce = room_.isOnTop && !isMoved, hasHeader = isEmpty && header_;
+        y_ = top + (hasHeader ? header_->height : 0);
+        std::optional<PlacedRows> result =
+            placeWithNotes(table, row, notes, isEmpty && !hasHeader && canForce, isBelowRow && !isMoved);
+        if (hasHeader &&
+            (!result || (result->next && result->rows == 0))) { // the row needs the room of the header
+            notes_.goBack(before);
+            result.reset();
+            if (canForce) {
+                header_.reset();
+                table.header.reset();
+                y_ = top;
+                result = placeWithNotes(table, row, notes, true, isBelowRow);
+            }
         }
+        return result;
+    };
+    std::optional<PlacedRows> placed = place(false);
+    // Below floats that it touches, as rows are never narrower.
+    const auto [left, right] = std::ranges::minmax(*table.columns);
+    while (placed) {
+        const std::optional<Emu> below =
+            roomFrom(top).below(top, y_ + placed->height + placed->below - top, left, right);
+        if (!below)
+            break;
+        notes_.goBack(before);
+        top = headerTop_ = *below;
+        placed = place(true);
     }
     if (!placed) {
         finishFull(at_);
@@ -250,7 +359,7 @@ void ColumnFill::finishFull(const Spot& place) {
         notes_.goBack(lastBreak_->notes);
         finish(lastBreak_->at, Cause::Full);
     } else {
-        finish(room_.isOnTop ? place : start_.at, Cause::Full);
+        finish(room_.isOnTop && !pieces_.empty() ? place : start_.at, Cause::Full);
     }
 }
 
@@ -311,7 +420,8 @@ Emu ColumnFill::height() const {
     const Flow& flow = text_->flowOf(last.first);
     Emu result = last.y;
     for (std::size_t i = 0; i < last.lines; ++i)
-        result += flow.layout->lines[last.first.line + i]->height;
+        result +=
+            flow.layout->lines[last.first.line + i]->above + flow.layout->lines[last.first.line + i]->height;
     const bool isOpen = hasEnded_ && (end_.next.isInBox || end_.next.at.leaf == last.first.leaf);
     return isOpen ? result : result + roomOf(flow.props->borderBottom.value_or(Border()));
 }
@@ -335,24 +445,38 @@ void ColumnFill::putOn(PageLayout& page, Point corner, std::uint32_t column) con
                          below > piece.first.leaf && text_->isJoined(piece.first.leaf, below, room_.width)});
     }
     const std::vector<std::optional<ParagraphBox>> boxes =
-        boxesOf(stack, room_.width, start_.isInBox || start_.at.before > 0,
+        boxesOf(stack, room_.width, start_.isInBox || start_.at.linesBefore() > 0,
                 !pieces_.empty() && pieces_.back().first.leaf == next);
-    const std::size_t firstItem = page.items.size(), firstCell = page.cells.size();
+    const std::size_t firstItem = page.items.size(), firstCell = page.cells.size(),
+                      firstFloat = page.floats.size();
     if (header_ && !pieces_.empty())
-        append(page, header_->content, corner);
+        append(page, header_->content, {corner.x, corner.y + headerTop_});
     for (std::size_t i = 0; i < pieces_.size(); ++i) {
         const Piece& piece = pieces_[i];
         const Point at{corner.x, corner.y + piece.y};
         if (piece.rows)
             append(page, piece.rows->content, at);
-        else
-            page.items.push_back({at, fragmentOf(text_->leaves()[piece.first.leaf].id(), stack[i], boxes[i]),
-                                  piece.first.width});
+        else {
+            const BlockId block = text_->leaves()[piece.first.leaf].id();
+            page.items.push_back({at, fragmentOf(block, stack[i], boxes[i]), piece.first.width});
+            const Fragment& fragment = *page.items.back().fragment;
+            if (!fragment.content || fragment.content->items.empty())
+                continue;
+            forFloats(*fragment.content, fragment.lines.front().line->begin, fragment.lines.back().line->end,
+                      [&](const InlineItem& item) {
+                          if (!floats_->has({block, item.offset}))
+                              page.floats.push_back(
+                                  floatAt(*fragment.content, item, block,
+                                          floats_->frame({corner.x, 0, room_.width, 0}, at.y)));
+                      });
+        }
     }
     for (std::size_t i = firstItem; i < page.items.size(); ++i)
         page.items[i].inColumn = column;
     for (std::size_t i = firstCell; i < page.cells.size(); ++i)
         page.cells[i].inColumn = column;
+    for (std::size_t i = firstFloat; i < page.floats.size(); ++i)
+        page.floats[i].inColumn = column;
 }
 
 } // namespace de

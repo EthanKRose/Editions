@@ -126,6 +126,9 @@ std::string toJson(const Line& line, Emu y, const InlineContent* content, const 
             out << ", \"object\": \"" << part.begin << '-' << part.end
                 << "\", \"height\": " << points(part.height);
             break;
+        case LinePart::Kind::Anchor:
+            out << ", \"anchor\": \"" << part.begin << '-' << part.end << '"';
+            break;
         case LinePart::Kind::Label:
             out << ", \"label\": true";
             if (part.leader != TabLeader::None)
@@ -222,6 +225,18 @@ std::string toJson(const LayoutState& state) {
                 rect(cell.rect);
                 addKind(cell.region, cell.isRepeated);
                 out << (cell.shading == Shading() ? "" : ", \"shaded\": true") << '}';
+            }
+            out << ']';
+        }
+        if (!page.floats.empty()) {
+            out << ",\n  \"floats\": [";
+            for (std::size_t j = 0; j < page.floats.size(); ++j) {
+                const PlacedFloat& each = page.floats[j];
+                out << (j > 0 ? ",\n" : "\n") << "    {\"block\": \"" << each.id.block.value
+                    << "\", \"anchor\": " << each.id.offset << ", \"rect\": ";
+                rect(each.rect);
+                addKind(each.region, each.isRepeated);
+                out << '}';
             }
             out << ']';
         }

@@ -4,6 +4,7 @@
 #include "core/derived/list_labels.h"
 #include "core/model/ids.h"
 #include "core/model/properties.h"
+#include "layout/floats.h"
 #include "layout/inline_content.h"
 #include "layout/region.h"
 #include "layout/text_shaper.h"
@@ -23,7 +24,8 @@ struct LinePart {
         // An image, or a note mark or opaque object, of which `glyphs` are the text to show, without
         // clusters. A note whose mark is in the text shows nothing.
         Object,
-        Label, // of the list; it has no text in the paragraph. If it has a leader, it is the tab behind it
+        Label,  // of the list; it has no text in the paragraph. If it has a leader, it is the tab behind it
+        Anchor, // the place of a float in the text, without width
     };
 
     Kind kind = Kind::Text;
@@ -49,6 +51,7 @@ struct Line {
     // From the left edge of the region: the end of the text where the paragraph starts, which is on the right
     // in right-to-left text. If there is no text, where it would be, for the caret.
     Emu start = 0;
+    Emu above = 0; // left empty between the line before and its top, where floats leave no room for text
     bool operator==(const Line&) const = default;
 };
 
@@ -94,8 +97,20 @@ struct ParagraphInput {
 ParagraphLayout breakLines(const ParagraphInput& input, TextShaper& shaper, Emu width,
                            std::uint32_t fromOffset = 0);
 
+// The same beside floats (docs/SPEC.md 7.6). Lines that touch none are as breakLines() makes them. The last
+// lines are missing if they are far below the end of the room: at least three are behind that, or all.
+//
+// - A line goes on behind a float: its text fills the parts from the side where the paragraph starts. Each is
+//   aligned and justified alone.
+// - Beside a float, no word is broken: a part that is too narrow for the next one stays empty, and a line
+//   with nothing in it goes below the float.
+// - An indent counts from the edge of the region, or of the float if that is farther in. The first line and
+//   the label of a list stand out from there as they do elsewhere. Tab stops count from the region.
+ParagraphLayout breakLinesAround(const ParagraphInput& input, TextShaper& shaper, Emu width,
+                                 std::uint32_t fromOffset, const LineRoom& room);
+
 // How wide a region the text of a paragraph asks for, with its indents: so that no word is broken, and so
-// that a line ends only at a break. Not negative.
+// that a line ends only at a break. A float that text keeps away from is a word of its own. Not negative.
 struct ContentWidths {
     Emu least = 0, most = 0;
     bool operator==(const ContentWidths&) const = default;

@@ -57,14 +57,16 @@ private:
     Ref<RunningStory> storyOf(StoryKind kind, std::size_t section, const LayoutState::Role& role,
                               const Ref<RunningStory>& old);
     const Known& knownOf(const Ref<Story>& story);
-    Ref<RunningStory> make(const Ref<Story>& story, const Known& known, Emu width, const Number& number);
+    // `on`: see RunningStory; for a footer, with the page as if its text had no height.
+    Ref<RunningStory> make(const Ref<Story>& story, const Known& known, Emu width, const Number& number,
+                           const StoryPage& on);
 
     const LayoutState &before_, &after_;
     FlowCache& cache_;
     // By section, for a header and then a footer, and by PagePart.
     std::vector<std::array<std::array<std::optional<StoryId>, 3>, 2>> stories_;
     std::map<StoryId, Known> known_;
-    std::map<std::tuple<StoryId, Emu, Number>, Ref<RunningStory>> all_;
+    std::map<std::tuple<StoryId, Emu, Number, StoryPage>, Ref<RunningStory>> all_;
 };
 
 } // namespace de

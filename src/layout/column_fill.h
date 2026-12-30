@@ -2,6 +2,7 @@
 
 #include "layout/body_text.h"
 #include "layout/notes.h"
+#include "layout/placed_floats.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -47,6 +48,8 @@ struct ColumnRoom {
     // stays empty if its first lines, as far as they are kept together, do not fit.
     bool isOnTop = false;
     bool isFirst = false; // the first one on the page: a page break before a paragraph leaves no page empty
+    Point corner = {};    // on the page
+    bool isTrial = false; // all of its text was in columns of this page before, so its floats have places
 };
 
 // Fills one column with the text from a place on, a leaf or row at a time, up to the end of the column, of
@@ -58,16 +61,26 @@ struct ColumnRoom {
 // them fits beside it, or if it has notes too and there is no room for these, the column has only notes. So
 // each column on top takes a line of text or of a note, and notes are only left of one line, or of one part
 // of a row.
+//
+// Floats (SPEC 7.6). One that takes room gets its place on the page when a line with its place in the text
+// would come into the column, before that line is there. Lines go beside it, rows of tables below it, and the
+// notes too. If nothing fits because of floats, the column stays empty, also on top of a page: the floats
+// are not on the next one.
 class ColumnFill {
 public:
-    ColumnFill(BodyText& text, ColumnStart start, const ColumnRoom& room);
+    ColumnFill(BodyText& text, PageFloats& floats, ColumnStart start, const ColumnRoom& room);
 
-    // Places the next leaf, or what fits of it. False when the column has ended.
+    // Places the next leaf, or what fits of it, or finds floats in it, which PageFloats::added() then says.
+    // False when the column has ended.
     bool step();
     const ColumnEnd& end() const { return end_; } // once step() has returned false
 
     bool isEmpty() const { return pieces_.empty() && notes_.isEmpty(); }
     const NoteArea& notes() const { return notes_; }
+    // Whether it has no text, and there are floats that can be why.
+    bool isBlocked() const { return isEmpty() && isBesideFloats_; }
+    // Whether this part of the page, which has been free of floats, has lines or notes of it.
+    bool isCoveredBy(const Exclusion& part) const;
     // Whether a caret can stand in it.
     bool hasText() const;
     // Up to the end of the last line with the border below it.
@@ -99,8 +112,16 @@ private:
     Emu textRoom() const { return std::min(room_.height, room_.most - notes_.height()); }
     Emu noteRoom(Emu textHeight) const {
         return std::min(room_.height < room_.most ? room_.most - room_.height : room_.most,
-                        room_.most - textHeight);
+                        room_.most - std::max(textHeight, endOfFloats_));
     }
+    // Looks again at the floats of the page.
+    void seeFloats();
+    // How high the first line of the next leaf comes, of which nothing is in the column yet.
+    Emu topOf(const Flow& flow, bool isInBox) const;
+    // Gives floats places that belong to the lines of the next leaf, which begin at `top`, as far as these
+    // fit. If there are any, others may follow. `at`: the leaf beside the floats that there are.
+    bool findFloats(const Spot& at, Emu top);
+    LineRoom roomFrom(Emu top) const { return {exclusions_, top, room_.most}; }
     // Of what comes next: a line, or the least part of a row with the header that is repeated above it.
     Emu leastHeight();
     void placeRow(const LeafRow& next);
@@ -120,12 +141,17 @@ private:
     void leaveNotes(); // to the next column
 
     BodyText* text_;
+    PageFloats* floats_;
     ColumnStart start_;
     ColumnRoom room_;
     std::size_t section_;
     std::vector<Piece> pieces_;
     std::optional<PlacedRows> header_; // repeated at the top, for the rows that come next
+    Emu headerTop_ = 0;                // where that is
     NoteArea notes_;
+    std::vector<Exclusion> exclusions_; // from the corner of the column, also those that are not in it
+    Emu endOfFloats_ = 0;               // of those in it
+    bool isBesideFloats_ = false;
     Spot at_;                            // what comes next
     Emu y_ = 0;                          // the end of the last line
     Emu below_ = 0;                      // how far the lines at the end of a table reach over that

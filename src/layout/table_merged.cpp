@@ -130,6 +130,7 @@ private:
                 needed = cell.content->items.empty()
                              ? 0
                              : needed - cell.contentHeight +
+                                   cell.content->items.front().fragment->lines.front().y +
                                    cell.content->items.front().fragment->lines.front().line->height;
             if (!layout.isExact)
                 result = std::max(result, needed);

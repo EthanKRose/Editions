@@ -4,6 +4,7 @@
 #include "core/model/ids.h"
 
 #include <algorithm>
+#include <compare>
 #include <cstdint>
 
 namespace de {
@@ -16,7 +17,13 @@ constexpr Emu limited(Emu length, Emu least = 0) { return std::clamp(length, lea
 // On a page: x to the right and y down from its top left corner.
 struct Rect {
     Emu x = 0, y = 0, width = 0, height = 0;
-    bool operator==(const Rect&) const = default;
+    auto operator<=>(const Rect&) const = default;
+};
+
+// The page that a header or footer is on, seen from the corner of its text, with the margins of the page.
+struct StoryPage {
+    Rect page, margins;
+    auto operator<=>(const StoryPage&) const = default;
 };
 
 // That of the notes is at the foot of the columns, inside the body. That of a cell is only a width.

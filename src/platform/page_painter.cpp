@@ -1,5 +1,6 @@
 #include "platform/page_painter.h"
 
+#include "layout/placed_floats.h"
 #include "layout/run_font.h"
 #include "platform/box_painter.h"
 #include "platform/changed_area.h"
@@ -121,6 +122,13 @@ public:
 
     // All that is behind text goes first: lines may overlap. Borders lie over the shading of neighbours.
     void run() {
+        const FloatStack stack = stackOf(page_);
+        const auto drawFloats = [&](std::size_t first, std::size_t last) {
+            for (std::size_t i = first; i < last; ++i)
+                drawClipped(*stack.all[i],
+                            [&] { drawPicture(inPoints(stack.all[i]->rect), *stack.all[i]->image); });
+        };
+        drawFloats(0, stack.firstInFront);
         for (const CellBox& cell : page_.cells) // those of tables in a cell come later
             if (isInArea(cell.rect.y, cell.rect.height))
                 drawIn(cell.region, [&] { fillBox(painter_, inPoints(cell.rect), colorOf(cell.shading)); });
@@ -138,6 +146,7 @@ public:
                         if (canShow(*line.line, placed.origin.y + line.y))
                             drawLine(placed, line, isBehind);
                 });
+        drawFloats(stack.firstInFront, stack.all.size());
     }
 
 private:
@@ -164,8 +173,8 @@ private:
         else
             draw();
     }
-    // Draws something of a fragment, also cut to its cell if that has a height of its own.
-    template <class Draw> void drawClipped(const PlacedFragment& placed, const Draw& draw) {
+    // Draws something of a fragment, or a float, also cut to its cell if that has a height of its own.
+    template <class Placed, class Draw> void drawClipped(const Placed& placed, const Draw& draw) {
         drawIn(placed.region, [&] {
             if (placed.cell == noCell || !page_.cells[placed.cell].isClipped)
                 draw();
@@ -672,10 +681,13 @@ private:
             drawGreyBox(painter_, box, pixel_);
             return;
         }
+        drawPicture(box, *image);
+    }
+    void drawPicture(const QRectF& box, const Image& image) {
         // One that does not show need not be decoded. Its pixels can reach a little out of its place.
         const double over = 2 * pixel_;
         if (!options_.area || inPoints(*options_.area).intersects(box.adjusted(-over, -over, over, over)))
-            drawImage(painter_, box, *image, options_.images, pixel_);
+            drawImage(painter_, box, image, options_.images, pixel_);
     }
 
     QPainter& painter_;

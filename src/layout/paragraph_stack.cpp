@@ -29,7 +29,8 @@ std::vector<std::optional<ParagraphBox>> boxesOf(const std::vector<StackedLines>
         }
         Emu end = 0;
         for (std::size_t line = 0; line < lines.count; ++line)
-            end += lines.flow->layout->lines[lines.first + line]->height;
+            end += lines.flow->layout->lines[lines.first + line]->above +
+                   lines.flow->layout->lines[lines.first + line]->height;
         const bool isLast = i + 1 == stack.size();
         const bool isOpen = isLast ? isCut || lines.isJoined : lower && lower->goesOn;
         if (!isOpen) {
@@ -59,6 +60,7 @@ Ref<Fragment> fragmentOf(BlockId block, const StackedLines& lines, const std::op
     Emu y = 0;
     for (std::size_t i = 0; i < lines.count; ++i) {
         const Ref<Line>& line = flow.layout->lines[lines.first + i];
+        y += line->above;
         result.lines.push_back({y, line});
         y += line->height;
     }

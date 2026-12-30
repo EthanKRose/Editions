@@ -207,7 +207,8 @@ void ActionRegistry::addPictures() {
                                old->image->layout);
             if (dialog.exec() != QDialog::Accepted)
                 return;
-            canvas_.run([&dialog](const EditContext& now) { return dialog.change(now); },
+            canvas_.run([&dialog, now = canvas_.pictureOffset()](
+                            const EditContext& context) { return dialog.change(context, now); },
                         canvas_.caret().affinity);
         },
         [selected] { return selected().has_value(); });
@@ -235,8 +236,8 @@ void ActionRegistry::addPictures() {
                 return now->image->layout ? mode == now->image->layout->wrap : !mode;
             },
             [this, mode] {
-                canvas_.run([mode](const EditContext& context) {
-                    return mode ? wrapImage(context, *mode) : setImageLayout(context, {});
+                canvas_.run([mode, now = canvas_.pictureOffset()](const EditContext& context) {
+                    return mode ? wrapImage(context, *mode, now) : setImageLayout(context, {});
                 });
             });
     };

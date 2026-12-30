@@ -18,12 +18,13 @@ namespace de {
 // A line of a leaf, or a row by its first leaf, or the end of the document. The lines of a paragraph are
 // those for the column that the place was reached in: from this offset on, behind so many others.
 struct Spot {
-    std::size_t leaf = 0, line = 0; // of a row, how many lines of it are in earlier columns
-    Ref<BreakState> inside = {};    // where a row goes on, or null
-    std::uint32_t from = 0, before = 0;
-    Emu width = 0; // of the lines
+    std::size_t leaf = 0, line = 0;     // of a row, how many lines of it are in earlier columns
+    Ref<BreakState> inside = {};        // where a row goes on, or null
+    std::uint32_t from = 0, before = 0; // `before` may wrap around, as fewer lines can be on earlier pages
+    Emu width = 0;                      // of the lines
+    Ref<Flow> around = {};              // the lines from there on beside floats, for this place only, or null
 
-    std::size_t linesBefore() const { return before + line; }
+    std::size_t linesBefore() const { return before + static_cast<std::uint32_t>(line); }
 };
 
 // The text of the body of one version of a document, as lines and rows for the columns that it goes through.
@@ -33,6 +34,9 @@ struct Spot {
 // A paragraph that goes on in a column of another width is broken again there, from its next line on. One
 // with more than `mostRebroken` letters is not, to bound the time: it has the lines of the narrowest column
 // everywhere.
+//
+// Beside floats, a paragraph has other lines too. Where it goes on without them, the next line often is one
+// of those that it has where no float is: these are taken then, however long it is.
 //
 // The state and the cache must outlive it, and the document, derived data and leaves of the state must stay.
 class BodyText {
@@ -71,8 +75,11 @@ public:
     Ref<ParagraphProps> propsOf(std::size_t leaf);
     // Those of the paragraph or opaque block at the place.
     const Flow& flowOf(const Spot& place);
-    // The same place for a column of this width.
+    // The same place for a column of this width, where no float is.
     Spot forColumn(Spot place, Emu width);
+    // The same place beside floats, that is, with the lines that begin in this room there. As it was if they
+    // touch no float.
+    Spot around(const Spot& place, const LineRoom& room);
     // Whether two leaves share one box in a column of this width, the second of which is the next one that
     // shows, or the end.
     bool isJoined(std::size_t above, std::size_t below, Emu width);

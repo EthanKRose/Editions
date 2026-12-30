@@ -55,6 +55,9 @@ struct PlacedRows {
 //   the first one has room for a line of it.
 // - An exact height cuts off what is too high, unless the row is higher than a page.
 //
+// - Floats (SPEC 7.6) stay in the cell of their paragraph. One that takes room is not above the paragraph, is
+//   on the same page as the line with its place in the text, and makes the cell higher if need be.
+//
 // Recurses with the nesting of tables, which importers and commands cap (DocumentLimits::blockNesting).
 class TableFlow {
 public:
@@ -83,7 +86,9 @@ public:
 
     // What fits of a story from this place on, whose leaves are those of the state, below one another as in a
     // cell without margins. `mustPlace`: at least a line, even if that is too high.
-    PlacedRows story(const BlockList& blocks, Emu width, const BreakState& from, Emu room, bool mustPlace);
+    // `page`: for a header or footer. Its floats go where they say on the page, and do not make it higher.
+    PlacedRows story(const BlockList& blocks, Emu width, const BreakState& from, Emu room, bool mustPlace,
+                     const StoryPage* page = nullptr);
     // The leaf that the story goes on in, if that is a paragraph.
     std::optional<std::size_t> paragraphAt(const BlockList& blocks, const BreakState& at);
 
@@ -99,6 +104,8 @@ public:
 
 private:
     struct CellFlow;
+    struct CellLines;
+    class CellFloats;
     struct Unit;
     class MergedRows;
 
@@ -129,7 +136,9 @@ private:
     void flowInto(RowCell& cell, const BlockList& blocks, std::size_t leaf, std::uint32_t notesBefore,
                   const BreakState& from, Emu room, bool mustPlace);
     CellFlow flowCell(const BlockList& blocks, std::size_t leaf, std::uint32_t notesBefore, Emu width,
-                      const BreakState& from, Emu room, bool mustPlace);
+                      const BreakState& from, Emu room, bool mustPlace, CellFloats& floats);
+    // Gives the floats of the paragraph their places, and the lines new ones beside these.
+    void findFloats(CellLines& lines, CellFloats& floats, Emu room);
     Ref<std::vector<Unit>> unitsOf(const BlockList& blocks, std::size_t leaf);
 
     // The same as place() for a row that is merged with others, and these.

@@ -90,6 +90,8 @@ Caret Geometry::LineView::hit(Emu x) const {
         --area;
     if (!area->isUnit && x == area->left && area != areas_.begin() && std::prev(area)->isUnit)
         --area; // between the two, and the caret there is one of this unit
+    if (area != areas_.begin() && x < area->left && x - std::prev(area)->right < area->left - x)
+        --area; // in the gap that a float makes, closer to the text left of it
     // Of a space that goes over the edge of the region, the end behind it is shown at the edge.
     const Emu left = isRight_ && area->right > edge_ ? shown(area->left) : area->left;
     const Emu right = !isRight_ && area->left < edge_ ? shown(area->right) : area->right;

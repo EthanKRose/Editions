@@ -52,10 +52,11 @@ std::optional<Rect> changedArea(const PageLayout& before, const PageLayout& afte
             add(placed.origin.y + box->rect.y, box->rect.height);
     });
     addChanged(before.cells, after.cells, [&](const CellBox& cell) { add(cell.rect.y, cell.rect.height); });
-    addChanged(before.lines, after.lines, [&](const TableLine& line) {
-        constexpr Emu over = 8 * emuPerPoint; // it is a pixel thick at least, however small the page is shown
-        add(line.rect.y - over, line.rect.height + 2 * over);
-    });
+    constexpr Emu over = 8 * emuPerPoint; // what is a pixel at least, however small the page is shown
+    addChanged(before.lines, after.lines,
+               [&](const TableLine& line) { add(line.rect.y - over, line.rect.height + 2 * over); });
+    addChanged(before.floats, after.floats,
+               [&](const PlacedFloat& each) { add(each.rect.y - over, each.rect.height + 2 * over); });
     // How much shows of a header that is cut off says nothing about its lines.
     for (const auto region : {&PageLayout::header, &PageLayout::footer})
         if (before.*region != after.*region)

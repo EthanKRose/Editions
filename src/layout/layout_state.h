@@ -46,6 +46,13 @@ struct NotesLeft {
     bool operator==(const NotesLeft&) const; // of what is left, deep
 };
 
+// A float by its place in the text.
+struct FloatId {
+    BlockId block;
+    std::uint32_t offset = 0; // in the display text
+    auto operator<=>(const FloatId&) const = default;
+};
+
 // Everything that what is on a page depends on, besides the blocks from there on (docs/SPEC.md 7.9): where
 // the page starts in the text, and what the pages before it leave behind. It names no index and no page, so
 // that it can be found again in another version of the document.
@@ -61,6 +68,8 @@ struct Checkpoint {
     // Of the block; that of the last section if only notes are left; null at the end.
     Ref<SectionProps> section;
     NotesLeft notes = {}; // which have their references on pages before
+    // With their places in the text from here on, but on a page before: they have pushed them here.
+    std::vector<FloatId> floats = {};
 
     bool isEnd() const { return block == BlockId{} && notes.isEmpty(); }
 };
@@ -105,14 +114,31 @@ struct TableLine {
     bool operator==(const TableLine&) const = default;
 };
 
+// A picture beside, behind or in front of the text (docs/SPEC.md 7.6).
+struct PlacedFloat {
+    Ref<Image> image; // never null; has a layout
+    Rect rect;
+    // What its place counts from, if that is the column and the paragraph: the left edge of the one, and
+    // where the other began when the float was put there. A new place on the page counts from here too.
+    Point from;
+    FloatId id;
+    std::optional<Position> at;  // of the same place in the text; none in what a field shows
+    std::uint32_t cell = noCell; // the rest is as for a fragment
+    bool isRepeated = false;
+    RegionKind region = RegionKind::Body;
+    std::uint32_t inColumn = 0;
+};
+bool operator==(const PlacedFloat&, const PlacedFloat&); // deep
+
 // What is on a page, or in a part of one. Everything has its place here, however deep the tables are nested:
 // so painting, clicks and carets need no recursion.
 struct Content {
     // From top to bottom, and in a row cell by cell; no hidden paragraphs. On a page, all lists have the body
     // first, column by column, then the notes, the header and the footer.
     std::vector<PlacedFragment> items;
-    std::vector<CellBox> cells;   // a cell comes before those of the tables in it
-    std::vector<TableLine> lines; // on a page also those between columns
+    std::vector<CellBox> cells;      // a cell comes before those of the tables in it
+    std::vector<TableLine> lines;    // on a page also those between columns
+    std::vector<PlacedFloat> floats; // in the order of the text; see stackOf()
 };
 bool operator==(const Content&, const Content&); // deep
 
@@ -150,7 +176,7 @@ struct PageLayout : Content {
     std::vector<PlacedNote> notes;   // in reading order: section by section, and column by column
 
     // Left empty, so that the next section begins on an even or odd page.
-    bool isBlank() const { return items.empty() && cells.empty() && !end.isEnd(); }
+    bool isBlank() const { return items.empty() && cells.empty() && floats.empty() && !end.isEnd(); }
 };
 bool operator==(const PageLayout&, const PageLayout&); // deep
 
@@ -161,6 +187,7 @@ struct RunningStory {
     std::optional<std::pair<std::uint32_t, NumberFormat>> number; // of the page, if the story shows it
     Content content; // from the left edge of the body and the top of the first line
     Emu height = 0;
+    StoryPage on = {}; // the page that its floats are placed for
 };
 
 // The pages of one version of a document, from the first one on: all of them, or as far as a LayoutJob has
