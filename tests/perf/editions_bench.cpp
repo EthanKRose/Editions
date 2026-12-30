@@ -126,7 +126,9 @@ public:
         Table table = ruledTable(rows, true);
         for (std::size_t i = 0; i < rows; ++i) {
             std::vector<Block> text;
-            for (std::size_t each = 0; each < (i == 0 ? paragraphs : 1); ++each)
+            const std::size_t count = i == 0 ? paragraphs : 1;
+            text.reserve(count);
+            for (std::size_t each = 0; each < count; ++each)
                 text.push_back(block(p(i == 0 ? words(40) : std::u16string())));
             Row row = *table.rows[i];
             Cell cell = *row.cells[0];
