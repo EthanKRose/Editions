@@ -240,18 +240,11 @@ TEST_CASE("docx: what pages do not show yet is told once for each kind") {
         "><w:sectPr/></w:sectPrChange></w:sectPr>";
     CHECK(reportOf(others) == Lines{shown("rPrChange") + " (7)"});
 
-    // How the first section starts makes no difference.
-    const std::string continuous = "<w:type w:val=\"continuous\"/>";
-    const auto section = [](const std::string& inside) {
-        return "<w:p><w:pPr><w:sectPr>" + inside + "</w:sectPr></w:pPr></w:p>";
-    };
-    const std::string one = "<w:p/><w:sectPr>" + continuous + "<w:cols w:num=\"1\"/></w:sectPr>";
-    CHECK(reportOf(one).empty());
-    const std::string several = section(continuous + "<w:cols w:num=\"2\"/>") +
-                                section("<w:type w:val=\"nextPage\"/>") +
-                                section("<w:type w:val=\"oddPage\"/>") + "<w:p/><w:sectPr>" + continuous +
-                                "<w:cols w:num=\"3\"/></w:sectPr>";
-    CHECK(reportOf(several) == Lines{shown("cols") + " (2)", shown("type") + " (2)"});
+    // Pages show these.
+    const std::string continuous = "<w:type w:val=\"continuous\"/><w:cols w:num=\"2\"/>";
+    CHECK(reportOf("<w:p><w:pPr><w:sectPr>" + continuous + "</w:sectPr></w:pPr></w:p><w:p/><w:sectPr>" +
+                   continuous + "</w:sectPr>")
+              .empty());
 
     const auto note = [](const std::string& id) {
         return "<w:footnote w:id=\"" + id + "\"><w:p/></w:footnote>";

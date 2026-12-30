@@ -548,6 +548,8 @@ FlowResult flowBlock(const Block&, const BreakState& from, Region&, Emu y, FlowC
 
 **Since M3** a page has flat lists of fragments, cells and border lines, each at its place on the page; a cell names the cell around it. Painting and clicks so need no recursion; layout recurses, bounded by `DocumentLimits::blockNesting`. A table row is the unit of paging, of remembering and of comparing, and `BreakState` says for each cell where it goes on. Fragments, cells and border lines carry the `RegionKind` they are in: body, header or footer.
 
+**Since M5** `PageLayout::columns` lists the columns of the body in reading order, each with its rectangle and band; a band is the row of columns of one section on that page. Fragments and cells name their column.
+
 **Page builder.** For each page: choose the section's page template; lay out header and footer into their regions (a tall header pushes the body down, a tall footer up; the body keeps at least a third of the page, and what then does not fit of a header or footer is cut off, `Region::isCut`); create one body region per column; flow blocks region by region. A page is finished when its last region is full or a page or section break is reached.
 
 **Progress rule.** Each new empty page places at least one line, row part, or object, even if it overflows. Repeated header rows and carried notes do not count as progress for a table row (7.7). Hence every document ends in finitely many pages.
@@ -565,6 +567,17 @@ FlowResult flowBlock(const Block&, const BreakState& from, Region&, Emu y, FlowC
 - The section cursor descends into `Wrapper` and `FieldBlock`, because a section can end inside one.
 - Columns of a section that ends with a continuous break are balanced: a binary search for the smallest common height at which the content fits, at most 10 trials, each using cached lines. If content with footnotes does not converge, the last height that fitted is used. The balanced height limits body text only, not where notes go.
 - Changing page size or orientation in a continuous section forces a new page.
+- At most 45 columns. Columns of given widths count instead of the number. If they would reach over the edge of the page, they shrink alike to the body. Columns without room become one.
+- A paragraph that goes on in a column of another width is broken again from there. Over 5,000 letters it has the lines of the narrowest column everywhere. A table is as wide as the narrowest column allows.
+- A continuous section goes on on the page if its page width and height are the same. Its side margins count at once, those above and below on its next page.
+- If nothing of a section fits below the one before, it begins on the next page. Only the columns at the top of a page must take a line.
+- Keep-with-next does not reach over the end of a section. The space after the last paragraph and before the first one of the next section are kept.
+- A page break, or "page break before", leaves the other columns of the page empty. A column break in the last column goes to the next page.
+- Only a section that is followed on the same page by a continuous one is balanced. Not the last one of the document, and not one before another kind of break.
+- The line between columns is 0.5 points wide, in the middle of the gap, as high as the longest column, and only stands beside a column with text on its right.
+- An even or odd section makes the number of its page fit, by adding one if need be. If the page before has a number of the same kind, an empty page comes between. It counts, belongs to the section before, has the size of the new one, and shows no header or footer. None comes before the first page.
+- A page with several sections has number, header and footer of the first one. A section that begins in the middle of a page has its first page there, so the next page is not a "first page". A number that it begins anew with shows from its next page on.
+- Up and Down follow the text: from the foot of a column to the head of the next one, then to the section below or the next page, as far from the left edge as before. A click in a column without text goes to the text before it.
 
 ### 7.5 Footnotes (M5)
 
@@ -634,6 +647,8 @@ struct LayoutState { DocumentRef doc; std::vector<Ref<PageLayout>> pages; TableW
 ```
 
 **In M2** a checkpoint is smaller (7.3) and also holds the lines before it, whether it is behind a break, and the section. `LayoutState` holds the document, its derived data, the list of leaves, the pages and how far it reaches. `LayoutJob` compares the leaves at the front and the back of both documents, so two distant edits in one step fill all pages in between; their lines come from the cache. A numbered note changes the count on all later pages, so they are filled again too.
+
+**In M5** it has neither `column` nor `parity`: a page starts in the first column, and whether an empty page is needed is worked out from the numbers when pages are reused.
 
 **Base.** The controller keeps the last **complete** state and, while the worker runs, a partial one. Dirty blocks are always computed against the document of the complete state, and only its pages may be reused after the stop point. A partial state is for display. In addition, its clean prefix (`cleanPages`) may be kept, up to the start page found by comparing its own document with the new one. Without this rule, a second edit made before the worker finishes would mix pages of two documents.
 

@@ -153,3 +153,7 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-28 | RTF comes before a picture in a paste | Word offers a picture of its text as well |
 | 2026-12-28 | No tables for East Asian code pages in the RTF reader | Large, and nearly all programs write `\u` too. Costs: such characters of old files are lost, which is told |
 | 2026-12-28 | The parts of a deleted chart, SmartArt drawing or embedded object go from the saved `.docx` file | A person's deleted data must not stay in a file they pass on. Custom XML stays, since other content can be bound to it |
+| 2026-12-28 | A page of the earlier layout is reused with all its columns or not at all | One kind of checkpoint; balancing a page again costs little |
+| 2026-12-28 | The empty page before an even or odd section has no header or footer | So does Word, as far as we know; not compared |
+| 2026-12-28 | Side margins of a continuous section count at once, those above and below on its next page | As in Word, as far as we know; not compared |
+| 2026-12-28 | The line between columns is a border line of the page | Painter, PDF and print need nothing new |
