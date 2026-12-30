@@ -14,6 +14,7 @@
 #include "platform/background_job.h"
 #include "platform/image_store.h"
 #include "platform/page_painter.h"
+#include "platform/placed_images.h"
 
 #include <QAbstractScrollArea>
 #include <QClipboard>
@@ -311,7 +312,39 @@ private:
         PageRect picture;
     };
     std::optional<Position> pictureAt(QPointF at) const; // on the pages that are laid out
-    bool selectPictureAt(QPointF at);                    // false if there is none
+
+    // Moving a picture beside, before or behind the text, in page_canvas_moves.cpp.
+    struct OnPage {
+        std::size_t page = 0;
+        PlacedImage picture;
+    };
+    struct Moving { // while it is dragged; the document waits until it is let go
+        OnPage on;
+        QPointF from;           // where the button went down, in the viewport
+        QPointF grabbed;        // from the corner of the picture, in points
+        bool isDragged = false; // or else it is a click so far
+    };
+    struct Nudged { // by the arrow keys: what that left, so that the next press can tell
+        Ref<StoryMap> stories;
+        Position at;
+    };
+    std::optional<OnPage> selectedFloat(); // lays out the page with it if that is missing
+    void startMoving(QPointF at);
+    void moveTo(QPointF at);
+    Point draggedCorner(std::size_t page) const;
+    void finishMoving(QPointF at);
+    void place(const OnPage& source, Point corner);
+    // Where the picture at this place is drawn, near that page, after what the command does. Lays out a copy,
+    // as the preview of an input method does, and then the document again.
+    std::optional<Point> cornerAfter(const Command& command, Position at, std::size_t page);
+    // The layout with the offsets corrected until the picture is drawn at the corner. `make` gives the
+    // command for a layout.
+    FloatLayout aimed(const std::function<Command(const FloatLayout&)>& make, FloatLayout layout, Position at,
+                      std::size_t page, Point corner);
+    bool moveToPage(std::size_t target);
+    bool nudge(int key, bool isFar);
+    bool leaveFloat();
+    bool selectPictureAt(QPointF at); // false if there is none
     std::optional<PageRect> findSelectedPicture() const;
     std::optional<FrameHandle> handleUnder(QPointF at) const;
     void showPointer(QPointF at);
@@ -384,6 +417,8 @@ private:
     std::vector<PageRect> selected_;  // on the visible pages
     std::optional<PageRect> picture_; // the same: one that is selected as an object
     std::optional<Resizing> resizing_;
+    std::optional<Moving> moving_;
+    std::optional<Nudged> nudged_;
     std::optional<Pulling> pulling_;
     std::optional<BesideDrag> beside_;
     bool isCaretOn_ = true;

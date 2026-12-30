@@ -1,0 +1,424 @@
+#include "core/commands/images.h"
+#include "core/commands/notes.h"
+#include "core/edit/block_path.h"
+#include "platform/placed_images.h"
+#include "support/pictures.h"
+#include "ui/controls.h"
+#include "ui/editing.h"
+#include "ui/saved.h"
+
+#include <QApplication>
+#include <QContextMenuEvent>
+#include <QImage>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QPointF>
+#include <QRectF>
+#include <QScrollBar>
+#include <QStatusBar>
+#include <QStyleHints>
+#include <QTest>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+// Moving a picture that is not in the line, by the mouse and by the arrow keys.
+
+using namespace de;
+using namespace de::test;
+
+namespace {
+
+Image floating(double x, double y, WrapMode wrap = WrapMode::Square) {
+    Image result = imageOf(quarters(60, 40));
+    result.width = pt(60);
+    result.height = pt(40);
+    FloatLayout layout;
+    layout.wrap = wrap;
+    layout.horizontal.offset = pt(x);
+    layout.vertical.offset = pt(y);
+    result.layout = layout;
+    return result;
+}
+
+// A4 pages with so many short paragraphs, and the picture in the second one.
+Document withFloat(int paragraphs, const Image& image) {
+    std::vector<Block> list;
+    for (int i = 0; i < paragraphs; ++i) {
+        Paragraph made = i == 1 ? p({obj(image), r(u"the picture is here")}) : p(u"some words of a line");
+        made.id = {static_cast<std::uint64_t>(i) + 1};
+        list.push_back(block(std::move(made)));
+    }
+    return withBody(defaultDocument(PageSize::A4), BlockList(list));
+}
+
+const Document& documentOf(MainWindow& window) { return window.session().editor().document(); }
+
+struct Drawn {
+    std::size_t page = 0;
+    PlacedImage picture;
+};
+// The one picture that is not in the line.
+Drawn drawn(MainWindow& window) {
+    const std::vector<Ref<PageLayout>>& pages = window.session().layout().state().pages;
+    for (std::size_t page = 0; page < pages.size(); ++page)
+        for (const PlacedImage& each : placedImages(*pages[page]))
+            if (each.image->layout && !each.isRepeated)
+                return {page, each};
+    qFatal("no picture");
+}
+
+double scaleOf(MainWindow& window) { return window.canvas().zoom() * 96 / 72; }
+
+QRectF areaOf(MainWindow& window, const Drawn& at) {
+    const Rect& rect = at.picture.rect;
+    return {window.canvas().pageRect(at.page).topLeft() +
+                QPointF(toPoints(rect.x), toPoints(rect.y)) * scaleOf(window),
+            QSizeF(toPoints(rect.width), toPoints(rect.height)) * scaleOf(window)};
+}
+
+void pressOn(MainWindow& window, QPointF place) { send(window, QEvent::MouseButtonPress, place, 5000); }
+void moveTo(MainWindow& window, QPointF place) { send(window, QEvent::MouseMove, place, 5010); }
+void release(MainWindow& window, QPointF place) { send(window, QEvent::MouseButtonRelease, place, 5020); }
+// From the middle of the picture, by so many pixels.
+void dragBy(MainWindow& window, QPointF by) {
+    const QPointF from = areaOf(window, drawn(window)).center();
+    pressOn(window, from);
+    moveTo(window, from + by);
+    release(window, from + by);
+}
+
+bool isNear(Emu a, Emu b) { return std::abs(a - b) <= pt(1); }
+
+bool isPictureSelected(MainWindow& window) {
+    return selectedImage(documentOf(window), selection(window)).has_value();
+}
+void selectByClick(MainWindow& window) {
+    const QPointF middle = areaOf(window, drawn(window)).center();
+    pressOn(window, middle);
+    release(window, middle);
+    QVERIFY(isPictureSelected(window));
+}
+
+} // namespace
+
+class MovesTest : public WindowTest {
+    Q_OBJECT
+
+private slots:
+    void aPictureIsDraggedInOneStep_data() {
+        QTest::addColumn<double>("zoom");
+        QTest::newRow("100%") << 1.0;
+        QTest::newRow("200%") << 2.0;
+    }
+    void aPictureIsDraggedInOneStep() {
+        QFETCH(double, zoom);
+        MainWindow window(withFloat(10, floating(100, 50)), fakeTools());
+        window.canvas().setZoom(zoom);
+        QVERIFY(isReady(window));
+        const Document before = documentOf(window);
+        const Rect old = drawn(window).picture.rect;
+        const QPointF from = areaOf(window, drawn(window)).center();
+        // Less than the system calls a drag is a click.
+        pressOn(window, from);
+        moveTo(window, from + QPointF(QGuiApplication::styleHints()->startDragDistance() - 1, 0));
+        release(window, from + QPointF(QGuiApplication::styleHints()->startDragDistance() - 1, 0));
+        QVERIFY(documentOf(window) == before);
+        QVERIFY(isPictureSelected(window));
+
+        const QPointF by = QPointF(40, 30) * scaleOf(window);
+        const QImage still = shown(window);
+        pressOn(window, from);
+        moveTo(window, from + by);
+        QVERIFY(documentOf(window) == before); // not before it is let go
+        QVERIFY(shown(window) != still);       // a frame follows
+        release(window, from + by);
+        const Rect now = drawn(window).picture.rect;
+        QVERIFY2(isNear(now.x, old.x + pt(40)) && isNear(now.y, old.y + pt(30)),
+                 qPrintable(QString("%1 %2").arg(toPoints(now.x - old.x)).arg(toPoints(now.y - old.y))));
+        QVERIFY(isPictureSelected(window));
+        survivesASave(documentOf(window));
+        press(window, "undo");
+        QVERIFY(documentOf(window) == before);
+    }
+
+    void escapeGivesADragUp() {
+        MainWindow window(withFloat(10, floating(100, 50)), fakeTools());
+        QVERIFY(isReady(window));
+        const Document before = documentOf(window);
+        const QPointF from = areaOf(window, drawn(window)).center();
+        pressOn(window, from);
+        moveTo(window, from + QPointF(50, 50));
+        press(window, Qt::Key_Escape);
+        moveTo(window, from + QPointF(60, 60));
+        release(window, from + QPointF(60, 60));
+        QVERIFY(documentOf(window) == before);
+        QVERIFY(isPictureSelected(window));
+    }
+
+    void aPictureStaysOnThePage() {
+        MainWindow window(withFloat(10, floating(100, 50)), fakeTools());
+        QVERIFY(isReady(window));
+        dragBy(window, {-5000, -5000});
+        Rect now = drawn(window).picture.rect;
+        QVERIFY(now.x >= 0 && now.y >= 0 && now.x < pt(1) && now.y < pt(1));
+        dragBy(window, {5000, 0});
+        now = drawn(window).picture.rect;
+        const Emu width = window.session().layout().state().pages.front()->width;
+        QVERIFY(isNear(now.x + now.width, width));
+    }
+
+    void aPictureDroppedOnAnotherPageGoesThere_data() {
+        QTest::addColumn<bool>("isTracked");
+        QTest::newRow("untracked") << false;
+        QTest::newRow("tracking on") << true;
+    }
+    void aPictureDroppedOnAnotherPageGoesThere() {
+        QFETCH(bool, isTracked);
+        MainWindow window(withFloat(120, floating(100, 50)), fakeTools());
+        QVERIFY(isReady(window));
+        QTRY_VERIFY(window.session().layout().state().isComplete());
+        QVERIFY(window.session().layout().state().pages.size() > 1);
+        window.canvas().setZoom(0.25); // both pages close together
+        window.session().editor().setTracking(isTracked);
+        const Document before = documentOf(window);
+        const Drawn old = drawn(window);
+        const QPointF from = areaOf(window, old).center();
+        const QPointF to = window.canvas().pageRect(1).topLeft() + QPointF(200, 200) * scaleOf(window);
+        pressOn(window, from);
+        moveTo(window, to);
+        if (!window.canvas().viewport()->rect().contains(to.toPoint()))
+            QFAIL("the second page is out of sight");
+        release(window, to);
+        const Drawn now = drawn(window);
+        QCOMPARE(now.page, std::size_t{1});
+        QVERIFY(now.picture.at && now.picture.at->block != old.picture.at->block);
+        QVERIFY2(
+            std::abs(now.picture.rect.x + now.picture.rect.width / 2 - pt(200)) <= pt(2) &&
+                std::abs(now.picture.rect.y + now.picture.rect.height / 2 - pt(200)) <= pt(20),
+            qPrintable(QString("%1 %2").arg(toPoints(now.picture.rect.x)).arg(toPoints(now.picture.rect.y))));
+        QVERIFY(isPictureSelected(window));
+        int pictures = 0;
+        for (const Ref<PageLayout>& page : window.session().layout().state().pages)
+            pictures += static_cast<int>(placedImages(*page).size());
+        QCOMPARE(pictures, 1);
+        QCOMPARE(window.statusBar()->currentMessage().contains("not tracked"), isTracked);
+        survivesASave(documentOf(window));
+        press(window, "undo");
+        QVERIFY(documentOf(window) == before);
+    }
+
+    void aPictureOfAHeaderStaysInItsHeader() {
+        MainWindow window(withFloat(120, floating(100, 50)), fakeTools());
+        QVERIFY(isReady(window));
+        press(window, "editHeader");
+        QVERIFY(window.canvas().run(
+            [](const EditContext& context) { return insertImage(context, imageOf(quarters(40, 20))); }));
+        const Position behind = head(window);
+        select(window, {behind.block, behind.offset - 1}, behind);
+        QVERIFY(window.canvas().run(
+            [](const EditContext& context) { return wrapImage(context, WrapMode::Square); }));
+        const auto ofHeader = [&window] {
+            for (const PlacedImage& each : placedImages(*window.session().layout().state().pages.front()))
+                if (each.region == RegionKind::Header && each.image->layout)
+                    return Drawn{0, each};
+            qFatal("no picture in the header");
+        };
+        const BlockId anchor = ofHeader().picture.at->block;
+        const QPointF from = areaOf(window, ofHeader()).center();
+        pressOn(window, from);
+        moveTo(window, from + QPointF(60, 3000));
+        release(window, from + QPointF(60, 3000));
+        QCOMPARE(ofHeader().picture.at->block, anchor);
+        QVERIFY(ofHeader().picture.image->layout->vertical.offset <
+                window.session().layout().state().pages.front()->height);
+    }
+
+    void aPictureMovesInColumnsAndInACell() {
+        for (const bool isCell : {false, true}) {
+            Document made = withFloat(10, floating(10, 10, WrapMode::InFront));
+            if (isCell)
+                made = withBody(defaultDocument(PageSize::A4),
+                                Numberer(1).list(blocks(
+                                    p(u"before"),
+                                    table(row(cell(p({obj(floating(5, 5, WrapMode::InFront)), r(u"a")}),
+                                                   p(u"b"), p(u"c"), p(u"d"), p(u"e"), p(u"f")),
+                                              cell(p(u"other")))),
+                                    p(u"after"))));
+            else {
+                SectionProps two = *made.finalSection;
+                two.columnCount = 2;
+                made.finalSection = ref(std::move(two));
+            }
+            MainWindow window(made, fakeTools());
+            QVERIFY(isReady(window));
+            const Rect old = drawn(window).picture.rect;
+            dragBy(window, QPointF(20, 10) * scaleOf(window));
+            const Rect now = drawn(window).picture.rect;
+            QVERIFY2(isNear(now.x, old.x + pt(20)) && isNear(now.y, old.y + pt(10)),
+                     isCell ? "cell" : "columns");
+        }
+    }
+
+    void theArrowKeysMoveAPictureInOneStep() {
+        MainWindow window(withFloat(10, floating(100, 50, WrapMode::InFront)), fakeTools());
+        QVERIFY(isReady(window));
+        selectByClick(window);
+        const Document before = documentOf(window);
+        const Rect old = drawn(window).picture.rect;
+        press(window, Qt::Key_Right);
+        QCOMPARE(drawn(window).picture.rect.x, old.x + pt(1));
+        press(window, Qt::Key_Right);
+        press(window, Qt::Key_Down, Qt::ShiftModifier);
+        press(window, Qt::Key_Left, Qt::KeypadModifier);
+        press(window, Qt::Key_Up);
+        const Rect now = drawn(window).picture.rect;
+        QCOMPARE(now.x, old.x + pt(1));
+        QCOMPARE(now.y, old.y + pt(9));
+        QVERIFY(isPictureSelected(window));
+        survivesASave(documentOf(window));
+        press(window, "undo");
+        QVERIFY(documentOf(window) == before);
+        press(window, "redo");
+        QCOMPARE(drawn(window).picture.rect.y, old.y + pt(9));
+    }
+
+    void anotherActionEndsTheStep() {
+        MainWindow window(withFloat(10, floating(100, 50, WrapMode::InFront)), fakeTools());
+        QVERIFY(isReady(window));
+        selectByClick(window);
+        press(window, Qt::Key_Right);
+        const Document once = documentOf(window);
+        selectByClick(window); // chosen again
+        press(window, Qt::Key_Right);
+        press(window, "undo");
+        QVERIFY(documentOf(window) == once);
+        // A save keeps what it saved in reach.
+        press(window, "redo");
+        window.session().editor().markSaved(window.session().editor().takeSaveSnapshot().state);
+        const Document saved = documentOf(window);
+        press(window, Qt::Key_Right);
+        press(window, "undo");
+        QVERIFY(documentOf(window) == saved);
+    }
+
+    void arrowKeysWithAPictureInTheLineGoOnAsBefore() {
+        Image inLine = floating(0, 0);
+        inLine.layout.reset();
+        MainWindow window(withFloat(10, inLine), fakeTools());
+        QVERIFY(isReady(window));
+        const BlockId block = paragraph(window, 1)->id;
+        select(window, {block, 0}, {block, 1});
+        const Document before = documentOf(window);
+        press(window, Qt::Key_Right);
+        QVERIFY(documentOf(window) == before);
+        QCOMPARE(selection(window), (Selection{{block, 1}, {block, 1}}));
+    }
+
+    // The third paragraph's picture reaches up over the second one, whose place moves with its own picture:
+    // offsets from where that paragraph begins now would miss (review finding 3 of the layout).
+    void aPictureGoesWhereItIsPutAlsoWhenItsParagraphMoves() {
+        const auto words = [](char16_t letter, int count) {
+            std::u16string result;
+            for (int i = 0; i < count; ++i)
+                result += std::u16string(4, letter) + u' ';
+            return result;
+        };
+        const auto sized = [](double width, double height, double x, double y) {
+            Image result = floating(x, y);
+            result.width = pt(width);
+            result.height = pt(height);
+            return result;
+        };
+        std::vector<Block> list{block(p(words(u'a', 36))),
+                                block(p({obj(sized(60, 15, 200, 0)), r(words(u'b', 24))})),
+                                block(p({obj(sized(100, 20, 0, -60)), r(words(u'c', 24))}))};
+        for (std::size_t i = 0; i < list.size(); ++i)
+            std::get<Ref<Paragraph>>(list[i]) = ref([&] {
+                Paragraph made = *std::get<Ref<Paragraph>>(list[i]);
+                made.id = {i + 1};
+                return made;
+            }());
+        SectionProps small;
+        small.pageWidth = pt(340);
+        small.pageHeight = pt(200);
+        small.marginLeft = small.marginRight = pt(20);
+        small.marginTop = small.marginBottom = pt(30);
+        small.marginHeader = small.marginFooter = pt(5);
+        Document made = withBody(doc(p()), BlockList(list));
+        made.finalSection = ref(std::move(small));
+        const Point asked{pt(20), pt(30)};
+        for (const bool isByKeys : {false, true}) {
+            MainWindow window(made, fakeTools());
+            QVERIFY(isReady(window));
+            const auto moved = [&window] {
+                for (const PlacedImage& each : placedImages(*window.session().layout().state().pages.front()))
+                    if (each.at && each.at->block == BlockId{2})
+                        return Drawn{0, each};
+                qFatal("no picture");
+            };
+            const Rect old = moved().picture.rect;
+            const QPointF from = areaOf(window, moved()).center();
+            const QPointF by(toPoints(asked.x - old.x), toPoints(asked.y - old.y));
+            if (isByKeys) { // ten points down, or what a press asks for
+                pressOn(window, from);
+                release(window, from);
+                press(window, Qt::Key_Down, Qt::ShiftModifier);
+                QCOMPARE(moved().picture.rect.y, old.y + pt(10));
+                QCOMPARE(moved().picture.rect.x, old.x);
+            } else {
+                pressOn(window, from);
+                moveTo(window, from + by * scaleOf(window));
+                release(window, from + by * scaleOf(window));
+                const Rect now = moved().picture.rect;
+                QVERIFY2(isNear(now.x, asked.x) && isNear(now.y, asked.y),
+                         qPrintable(QString("%1 %2").arg(toPoints(now.x)).arg(toPoints(now.y))));
+            }
+            press(window, "undo");
+            QVERIFY(documentOf(window) == made); // one step, however it was tried out
+        }
+    }
+
+    // Where a letter is over it, a click means the text: the keys reach it, and leave it again.
+    void aPictureBehindTheTextIsReachedByTheKeys() {
+        MainWindow window(withFloat(10, floating(0, 0, WrapMode::Behind)), fakeTools());
+        QVERIFY(isReady(window));
+        const BlockId block = paragraph(window, 1)->id;
+        QVERIFY(window.canvas().run([block](const EditContext&) {
+            Transaction result;
+            result.selectionAfter = Selection{{block, 0}, {block, 0}};
+            return result;
+        }));
+        press(window, Qt::Key_Right, Qt::ShiftModifier);
+        QVERIFY(isPictureSelected(window));
+        const Rect old = drawn(window).picture.rect;
+        press(window, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(drawn(window).picture.rect.x, old.x + pt(10));
+
+        // The menu of the key opens at the picture, not at its place in the text.
+        press(window, Qt::Key_Down, Qt::ShiftModifier);
+        for (int i = 0; i < 12; ++i)
+            press(window, Qt::Key_Down, Qt::ShiftModifier);
+        const QRectF area = areaOf(window, drawn(window));
+        QContextMenuEvent event(QContextMenuEvent::Keyboard, {0, 0}, {0, 0});
+        QCoreApplication::sendEvent(window.canvas().viewport(), &event);
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        const QPoint at = window.canvas().viewport()->mapFromGlobal(menu->pos());
+        menu->close();
+        QVERIFY2(std::abs(at.y() - area.bottom()) <= 3,
+                 qPrintable(QString("%1 %2").arg(at.y()).arg(area.bottom())));
+
+        press(window, Qt::Key_Escape);
+        QCOMPARE(selection(window), (Selection{{block, 1}, {block, 1}}));
+    }
+};
+
+QTEST_MAIN(MovesTest)
+#include "moves_test.moc"
