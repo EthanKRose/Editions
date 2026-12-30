@@ -308,7 +308,7 @@ inline Table mergedTable(std::mt19937& random, std::uint64_t& id, int depth = 0)
 
 // A few of them, with paragraphs around them.
 inline Document withMergedTables(const Document& document, std::mt19937& random) {
-    std::uint64_t id = 3'000'000;
+    std::uint64_t id = 4'000'000; // apart from those of headers
     std::vector<Block> added;
     for (std::size_t count = 1 + random() % 3; count > 0; --count) {
         added.push_back(block(mergedTable(random, id)));

@@ -58,7 +58,8 @@ inline std::string note(const PageLayout& page, const PlacedNote& note) {
                 }
             result += textOf(page.items[note.firstItem + i], line) + " ";
         }
-    result.pop_back();
+    if (result.ends_with(' ')) // a part can be without lines
+        result.pop_back();
     return result + (note.goesOn ? ".." : "");
 }
 

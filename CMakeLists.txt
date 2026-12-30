@@ -151,6 +151,7 @@ if(BUILD_TESTING)
         tests/unit/layout/line_floats_test.cpp
         tests/unit/layout/line_golden_test.cpp
         tests/unit/layout/main.cpp
+        tests/unit/layout/mixed_random_test.cpp
         tests/unit/layout/notes_limits_test.cpp
         tests/unit/layout/notes_merged_test.cpp
         tests/unit/layout/notes_test.cpp
@@ -224,6 +225,7 @@ if(BUILD_TESTING)
         tests/unit/io/docx_images_test.cpp
         tests/unit/io/docx_limits_test.cpp
         tests/unit/io/docx_links_test.cpp
+        tests/unit/io/docx_mixed_test.cpp
         tests/unit/io/docx_notes_test.cpp
         tests/unit/io/docx_numbering_test.cpp
         tests/unit/io/docx_order_test.cpp
@@ -268,7 +270,7 @@ if(BUILD_TESTING)
     target_include_directories(de_io_tests PRIVATE tests)
     target_compile_definitions(de_io_tests PRIVATE DE_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures"
         DE_PROPERTY_SEQUENCES=$<IF:$<CONFIG:Debug>,200,2000>)
-    target_link_libraries(de_io_tests PRIVATE de_io_docx de_io_text de_io_markdown de_io_rtf Catch2::Catch2WithMain)
+    target_link_libraries(de_io_tests PRIVATE de_layout de_io_docx de_io_text de_io_markdown de_io_rtf Catch2::Catch2WithMain)
     de_set_warnings(de_io_tests)
     catch_discover_tests(de_io_tests TEST_PREFIX "io: " EXTRA_ARGS --rng-seed=1 PROPERTIES TIMEOUT 300)
 
