@@ -466,13 +466,14 @@ private slots:
         const auto place =
             Geometry(window.session().layout().state()).caretRect({{{5002}, 3}, Affinity::After});
         QVERIFY(place);
+        const PageRect found = place.value_or(PageRect{});
         const QPointF from = areaOf(window, drawn(window)).center();
-        const QPointF to = window.canvas().pageRect(place->page).topLeft() +
-                           QPointF(120, toPoints(place->rect.y) + 22) * scaleOf(window);
+        const QPointF to = window.canvas().pageRect(found.page).topLeft() +
+                           QPointF(120, toPoints(found.rect.y) + 22) * scaleOf(window);
         pressOn(window, from);
         moveTo(window, to);
         release(window, to);
-        QCOMPARE(drawn(window).page, place->page);
+        QCOMPARE(drawn(window).page, found.page);
         const BlockId into = drawn(window).picture.at.value_or(Position{}).block;
         QVERIFY2(into.value < 5000, qPrintable(QString::number(into.value)));
     }
@@ -599,7 +600,7 @@ private slots:
             return editor.state() == version.state && editor.document() == version.document;
         };
         std::vector<Version> past, future;
-        std::mt19937 random(7); // the same numbers everywhere
+        std::mt19937 random(7); // NOLINT(bugprone-random-generator-seed): tests are deterministic
         const auto pick = [&random](std::uint32_t count) { return static_cast<int>(random() % count); };
         bool wasKey = false; // the last change was a move by a key
         int joins = 0;
@@ -627,7 +628,7 @@ private slots:
                 press(window, keys[static_cast<std::size_t>(pick(4))],
                       pick(3) == 0 ? Qt::ShiftModifier : Qt::NoModifier);
             } else if (what == 4) {
-                const BlockId block = paragraph(window, static_cast<std::size_t>(3 + pick(60)))->id;
+                const BlockId block = paragraph(window, 3 + static_cast<std::size_t>(pick(60)))->id;
                 QVERIFY(window.canvas().run([block](const EditContext&) {
                     Transaction result;
                     result.selectionAfter = Selection{{block, 0}, {block, 0}};
