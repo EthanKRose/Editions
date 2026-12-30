@@ -194,6 +194,7 @@ void ActionRegistry::addNotes() {
         [&canvas] {
             if (!canvas.leaveNote())
                 canvas.run(insertFootnote);
+            canvas.setFocus(); // the note is written on the page, also when the find bar had the focus
         },
         [&canvas] { return !canvas.edited(); });
     add("deleteFootnote", insert, tr("Delete Foot&note"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F6)},

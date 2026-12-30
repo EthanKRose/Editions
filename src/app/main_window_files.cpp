@@ -17,6 +17,7 @@
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QKeyEvent>
 #include <QMessageBox>
 #include <QStandardPaths>
 #include <QStatusBar>
@@ -166,6 +167,19 @@ void MainWindow::act(FileAction what) {
         saver_->print();
         break;
     }
+}
+
+// With Ctrl and Alt, AltGr on Windows types a character, which must not be lost to a shortcut. Qt asks the
+// field with the focus and then what it lies in, so this holds for every one of the window.
+bool MainWindow::event(QEvent* event) {
+    if (event->type() == QEvent::ShortcutOverride) {
+        const auto& key = static_cast<const QKeyEvent&>(*event);
+        if (key.modifiers().testFlags(Qt::ControlModifier | Qt::AltModifier) && isTyped(key)) {
+            event->accept();
+            return true;
+        }
+    }
+    return QMainWindow::event(event);
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {

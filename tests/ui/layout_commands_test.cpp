@@ -1,4 +1,5 @@
 #include "app/columns_dialog.h"
+#include "app/find_bar.h"
 #include "app/image_dialog.h"
 #include "app/number_text.h"
 #include "app/table_dialog.h"
@@ -720,6 +721,24 @@ private slots:
         QVERIFY(documentOf(window) == wrapped); // nothing touched
         press(window, "undo");
         QVERIFY(documentOf(window) == before);
+    }
+
+    void altGrTypesInTheFindBarToo() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        caretIn(window, 0);
+        press(window, "find");
+        auto& find = field<QLineEdit>(window.findBar(), "Find");
+        find.clear();
+        QTest::sendKeyEvent(QTest::Click, &find, Qt::Key_F, QString("["),
+                            Qt::ControlModifier | Qt::AltModifier);
+#ifdef Q_OS_MACOS // Command and Option type nothing
+        QVERIFY(isInNote(window));
+        QVERIFY(window.canvas().hasFocus()); // where the note is written
+#else
+        QVERIFY(!isInNote(window));
+        QCOMPARE(find.text(), QString("["));
+#endif
     }
 
     // A file may have one there, which no command makes.

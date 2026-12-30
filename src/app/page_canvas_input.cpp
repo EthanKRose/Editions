@@ -62,7 +62,8 @@ constexpr DeleteKey deleteKeys[] = {
     {QKeySequence::DeleteEndOfWord, DeleteUnit::WordAfter},
 };
 
-// Whether the text of a key press is meant to be typed.
+} // namespace
+
 bool isTyped(const QKeyEvent& event) {
     const QString text = event.text();
     if (text.isEmpty())
@@ -101,8 +102,6 @@ const Leaf* nextText(const LayoutState& state, BlockId block) {
                                     [](const Leaf& leaf) { return leaf.paragraph != nullptr; });
     return found == leaves.end() ? nullptr : &*found;
 }
-
-} // namespace
 
 // ---- Commands ----
 
@@ -347,18 +346,6 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
 }
 
 bool PageCanvas::focusNextPrevChild(bool /*next*/) { return false; }
-
-// With Ctrl and Alt, AltGr on Windows types a character; the text must not be lost to a shortcut.
-bool PageCanvas::event(QEvent* event) {
-    if (event->type() == QEvent::ShortcutOverride) {
-        const auto& key = static_cast<const QKeyEvent&>(*event);
-        if (key.modifiers().testFlags(Qt::ControlModifier | Qt::AltModifier) && isTyped(key)) {
-            event->accept();
-            return true;
-        }
-    }
-    return QAbstractScrollArea::event(event);
-}
 
 void PageCanvas::focusInEvent(QFocusEvent* /*event*/) {
     restartBlinking();
