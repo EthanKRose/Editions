@@ -306,5 +306,5 @@ TEST_CASE("a page number in a note is that of the page with the note") {
     const DerivedData::PageValues values = pageValuesOf(first, cache);
     REQUIRE(values.size() == 1);
     const std::u16string shown = values.begin()->second.text;
-    CHECK(std::string(shown.begin(), shown.end()) == "2");
+    CHECK((shown == u"2"));
 }

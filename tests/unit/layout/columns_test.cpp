@@ -254,7 +254,7 @@ TEST_CASE("a repeated header keeps its note numbers when the columns are filled 
             for (const LinePart& part : item.fragment->lines.at(0).line->parts)
                 if (!part.shown.empty() && item.fragment->content->items.size() == 1)
                     marks += part.shown + (item.isRepeated ? u"* " : u" ");
-    CHECK(std::string(marks.begin(), marks.end()) == "1 1* 2 ");
+    CHECK((marks == u"1 1* 2 "));
 }
 
 TEST_CASE("notes are numbered through all columns, however often these are filled") {
