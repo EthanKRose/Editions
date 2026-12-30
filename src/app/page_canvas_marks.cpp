@@ -181,6 +181,9 @@ void PageCanvas::showCaret(bool isScrolling) {
 void PageCanvas::scrollTo(const QRect& area) {
     constexpr int around = 10;
     const auto scroll = [](QScrollBar& bar, int from, int to, int length) {
+        // What is larger than the view and in sight stays, or the view would jump between its ends.
+        if (to - from > length - 2 * around && to > 0 && from < length)
+            return;
         if (to > length - around)
             bar.setValue(bar.value() + to - length + around);
         else if (from < around)

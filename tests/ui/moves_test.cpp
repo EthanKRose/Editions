@@ -245,9 +245,12 @@ private slots:
         QVERIFY(before);
         const QPointF from = areaOf(window, before.value_or(Drawn{})).center();
         const QPointF to = window.canvas().pageRect(1).topLeft() + QPointF(200, 200) * scaleOf(window);
+        const Document chosen = documentOf(window);
         pressOn(window, from);
         moveTo(window, to);
         release(window, to);
+        QVERIFY(documentOf(window) == chosen);
+        QVERIFY(window.statusBar()->currentMessage().contains("cannot"));
         const std::optional<Drawn> after = inserted();
         QVERIFY(after.has_value());
         QCOMPARE(after.value_or(Drawn{1, {}}).page, std::size_t{0});
@@ -269,6 +272,7 @@ private slots:
                 if (each.region == RegionKind::Header && each.image->layout)
                     return Drawn{0, each};
             qFatal("no picture in the header");
+            return Drawn{}; // MSVC does not see that qFatal() ends the program
         };
         const BlockId anchor = ofHeader().picture.at.value_or(Position{}).block;
         const QPointF from = areaOf(window, ofHeader()).center();
@@ -582,8 +586,9 @@ private slots:
         }
     }
 
-    // Typing, moves by keys and by drops, page setup, undo and redo in a random order. After each step that
-    // changes something, one undo gives the document of before it, or of before the presses that it joins.
+    // Typing, moves by keys and by drops, page setup, undo and redo in a random order. An undo goes back to
+    // the version of before a change; it passes over one only where key presses follow one another. Only now
+    // and then is that looked at on the way, as an undo and a redo can hide what a step does to another.
     void everyStepCanBeUndoneExactlyAndTakesNothingElseAlong() {
         const Document original = withFloat(70, floating(100, 50, WrapMode::InFront));
         MainWindow window(original, fakeTools());
@@ -594,12 +599,32 @@ private slots:
         struct Version {
             Document document;
             StateId state;
+            bool isKept = true; // no presses are joined over it
         };
         const auto now = [&] { return Version{editor.document(), editor.state()}; };
         const auto isAt = [&](const Version& version) {
             return editor.state() == version.state && editor.document() == version.document;
         };
-        std::vector<Version> past, future;
+        std::vector<Version> past;                // of before each change, the oldest first
+        std::vector<std::vector<Version>> future; // what each undo passed, to be put back by its redo
+        std::vector<Version> ahead;               // and where it came from
+        // Takes from `past` what one undo has passed, newest first. Empty if it went nowhere that was.
+        const auto passed = [&] {
+            std::vector<Version> result;
+            while (!past.empty()) {
+                result.push_back(past.back());
+                past.pop_back();
+                if (isAt(result.back()))
+                    return result;
+                if (result.back().isKept)
+                    break;
+            }
+            past.insert(past.end(), result.rbegin(), result.rend());
+            return std::vector<Version>{};
+        };
+        const auto putBack = [&past](const std::vector<Version>& versions) {
+            past.insert(past.end(), versions.rbegin(), versions.rend());
+        };
         std::mt19937 random(7); // NOLINT(bugprone-random-generator-seed): tests are deterministic
         const auto pick = [&random](std::uint32_t count) { return static_cast<int>(random() % count); };
         bool wasKey = false; // the last change was a move by a key
@@ -609,14 +634,20 @@ private slots:
             const Version before = now();
             const QString words = textOf(window).remove(QChar(0xFFFC));
             if (what >= 8) { // undo or redo
-                std::vector<Version>& from = what == 8 ? past : future;
-                std::vector<Version>& to = what == 8 ? future : past;
-                if (from.empty())
+                if (what == 8 ? past.empty() : ahead.empty())
                     continue;
                 press(window, what == 8 ? "undo" : "redo");
-                QVERIFY2(isAt(from.back()), qPrintable(QString::number(step)));
-                to.push_back(before);
-                from.pop_back();
+                if (what == 8) {
+                    const std::vector<Version> gone = passed();
+                    QVERIFY2(!gone.empty(), qPrintable(QString::number(step)));
+                    future.push_back(gone);
+                    ahead.push_back(before);
+                } else {
+                    QVERIFY2(isAt(ahead.back()), qPrintable(QString::number(step)));
+                    putBack(future.back());
+                    future.pop_back();
+                    ahead.pop_back();
+                }
                 wasKey = false;
                 QTRY_VERIFY(window.session().layout().state().isComplete());
                 continue;
@@ -650,26 +681,167 @@ private slots:
                 QVERIFY2(editor.document() == before.document, qPrintable(QString::number(step)));
                 continue;
             }
-            const Version after = now();
-            QVERIFY(editor.undo()); // not by the menu, which would end the presses that are joined
-            const bool isJoined = wasKey && what < 4 && !past.empty() && isAt(past.back());
-            QVERIFY2(isJoined || isAt(before), qPrintable(QString::number(step)));
-            QVERIFY(editor.redo());
-            QVERIFY2(isAt(after), qPrintable(QString::number(step)));
-            QTRY_VERIFY(window.session().layout().state().isComplete()); // for the next step
-            joins += isJoined ? 1 : 0;
-            if (!isJoined)
-                past.push_back(before);
+            Version kept = before;
+            kept.isKept = !(wasKey && what < 4);
+            joins += kept.isKept ? 0 : 1;
+            past.push_back(kept);
             future.clear();
+            ahead.clear();
             wasKey = what < 4;
+            if (pick(10) == 0) {
+                const Version after = now();
+                QVERIFY(editor.undo()); // not by the menu, which would end the presses that are joined
+                const std::vector<Version> gone = passed();
+                QVERIFY2(!gone.empty(), qPrintable(QString::number(step)));
+                QVERIFY(editor.redo());
+                QVERIFY2(isAt(after), qPrintable(QString::number(step)));
+                putBack(gone);
+                QTRY_VERIFY(window.session().layout().state().isComplete());
+            }
         }
         QVERIFY(joins > 10);
         while (!past.empty()) {
             press(window, "undo");
-            QVERIFY(isAt(past.back()));
-            past.pop_back();
+            QVERIFY(!passed().empty());
         }
         QVERIFY(editor.document() == original);
+        QVERIFY(!editor.undoLabel());
+    }
+
+    // Taking the picture out pulls the text up: the paragraph under the pointer is another one then.
+    void aLargePictureGoesWhereItIsDroppedOnAnotherPage_data() {
+        QTest::addColumn<int>("holding"); // the paragraph with the picture
+        QTest::addColumn<std::uint32_t>("columns");
+        QTest::addColumn<double>("width");
+        QTest::addColumn<std::size_t>("target");
+        QTest::addColumn<int>("paragraphs");
+        QTest::newRow("later page") << 2 << std::uint32_t{1} << 400.0 << std::size_t{1} << 150;
+        QTest::newRow("earlier page") << 100 << std::uint32_t{1} << 400.0 << std::size_t{0} << 150;
+        QTest::newRow("two columns") << 2 << std::uint32_t{2} << 150.0 << std::size_t{1} << 300;
+        QTest::newRow("wider than a column") << 2 << std::uint32_t{2} << 400.0 << std::size_t{1} << 300;
+    }
+    void aLargePictureGoesWhereItIsDroppedOnAnotherPage() {
+        QFETCH(const int, holding);
+        QFETCH(const std::uint32_t, columns);
+        QFETCH(const double, width);
+        QFETCH(const std::size_t, target);
+        QFETCH(const int, paragraphs);
+        Image large = floating(100, 0);
+        large.width = pt(width);
+        large.height = pt(250);
+        std::vector<Block> list;
+        for (int i = 1; i <= paragraphs; ++i) {
+            Paragraph made = i == holding ? p({obj(large), r(u"here")}) : p(u"some words of a line");
+            made.id = {static_cast<std::uint64_t>(i)};
+            list.push_back(block(std::move(made)));
+        }
+        Document made = withBody(defaultDocument(PageSize::A4), BlockList(list));
+        SectionProps section = *made.finalSection;
+        section.columnCount = columns;
+        made.finalSection = ref(std::move(section));
+        for (const double middle : {160.0, 230.0, 310.0, 600.0}) {
+            MainWindow window(made, fakeTools());
+            QVERIFY(isReady(window));
+            QTRY_VERIFY(window.session().layout().state().isComplete());
+            window.canvas().setZoom(0.25);
+            const QPointF from = areaOf(window, drawn(window)).center();
+            const QPointF to =
+                window.canvas().pageRect(target).topLeft() + QPointF(300, middle) * scaleOf(window);
+            pressOn(window, from);
+            moveTo(window, to);
+            release(window, to);
+            QTRY_VERIFY(window.session().layout().state().isComplete());
+            const Drawn now = drawn(window);
+            const double x = toPoints(now.picture.rect.x), y = toPoints(now.picture.rect.y);
+            QVERIFY2(
+                now.page == target && std::abs(x - (300 - width / 2)) < 4 && std::abs(y - (middle - 125)) < 4,
+                qPrintable(QString("middle %1: page %2 at %3 %4").arg(middle).arg(now.page).arg(x).arg(y)));
+            press(window, "undo");
+            QVERIFY(documentOf(window) == made);
+        }
+    }
+
+    // A picture larger than the view cannot be seen whole: the view must not jump from one end to the other.
+    void theViewStaysWithAPictureLargerThanItself() {
+        Image large = floating(0, 0, WrapMode::InFront);
+        large.width = pt(450);
+        large.height = pt(650);
+        MainWindow window(withFloat(40, large), fakeTools());
+        QVERIFY(isReady(window));
+        window.canvas().setZoom(2);
+        select(window, {{2}, 0}, {{2}, 1});
+        const auto at = [&window] {
+            return QPoint(window.canvas().horizontalScrollBar()->value(),
+                          window.canvas().verticalScrollBar()->value());
+        };
+        press(window, Qt::Key_Down);
+        const QPoint first = at();
+        for (const Qt::Key key : {Qt::Key_Down, Qt::Key_Right, Qt::Key_Up, Qt::Key_Left}) {
+            press(window, key);
+            QCOMPARE(at(), first);
+        }
+    }
+
+    void aDropThatCannotBeDoneLeavesThePictureAndSaysSo() {
+        const Document made = withFloat(30, floating(100, 50));
+        std::vector<Block> list(body(made).begin(), body(made).end());
+        std::vector<Block> entries;
+        for (std::uint64_t i = 0; i < 90; ++i) {
+            Paragraph entry = p(u"Chapter");
+            entry.id = {5001 + i};
+            entries.push_back(block(std::move(entry)));
+        }
+        FieldBlock field = contents();
+        field.id = {5000};
+        field.children = BlockList(entries);
+        Paragraph broken = p(u"");
+        broken.id = {900};
+        list.push_back(block(field));
+        MainWindow window(withBody(made, BlockList(list)), fakeTools());
+        QVERIFY(isReady(window));
+        QTRY_VERIFY(window.session().layout().state().isComplete());
+        window.canvas().setZoom(0.25);
+        const Document before = documentOf(window);
+        const QPointF from = areaOf(window, drawn(window)).center();
+        const QPointF to = window.canvas().pageRect(1).topLeft() + QPointF(200, 300) * scaleOf(window);
+        pressOn(window, from);
+        moveTo(window, to);
+        release(window, to);
+        QVERIFY(documentOf(window) == before);
+        QVERIFY(window.statusBar()->currentMessage().contains("cannot"));
+    }
+
+    // Without the picture all text fits on the first page: there is nothing on the second to hold it.
+    void aDropOnAPageThatIsThereOnlyForThePictureSaysSo() {
+        Image large = floating(100, 0);
+        large.width = pt(400);
+        large.height = pt(250);
+        const Document made = withFloat(40, large);
+        MainWindow window(made, fakeTools());
+        QVERIFY(isReady(window));
+        QTRY_VERIFY(window.session().layout().state().isComplete());
+        QCOMPARE(window.session().layout().state().pages.size(), std::size_t{2});
+        window.canvas().setZoom(0.25);
+        const QPointF from = areaOf(window, drawn(window)).center();
+        const QPointF to = window.canvas().pageRect(1).topLeft() + QPointF(300, 400) * scaleOf(window);
+        pressOn(window, from);
+        moveTo(window, to);
+        release(window, to);
+        QVERIFY(documentOf(window) == made);
+        QVERIFY(window.statusBar()->currentMessage().contains("cannot"));
+    }
+
+    void aKeyThatCannotMoveThePictureSaysSo() {
+        MainWindow window(withFloat(10, floating(0, 50, WrapMode::InFront)), fakeTools());
+        QVERIFY(isReady(window));
+        selectByClick(window);
+        for (int i = 0; i < 20; ++i)
+            press(window, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(drawn(window).picture.rect.x, Emu{0});
+        const Document before = documentOf(window);
+        press(window, Qt::Key_Left);
+        QVERIFY(documentOf(window) == before);
+        QVERIFY(window.statusBar()->currentMessage().contains("cannot"));
     }
 
     // The third paragraph's picture reaches up over the second one, whose place moves with its own picture:
@@ -713,6 +885,7 @@ private slots:
                     if (each.at && each.at->block == BlockId{2})
                         return Drawn{0, each};
                 qFatal("no picture");
+                return Drawn{}; // MSVC does not see that qFatal() ends the program
             };
             const Rect old = moved().picture.rect;
             const QPointF from = areaOf(window, moved()).center();
