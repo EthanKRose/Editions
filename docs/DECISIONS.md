@@ -157,3 +157,7 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-28 | The empty page before an even or odd section has no header or footer | So does Word, as far as we know; not compared |
 | 2026-12-28 | Side margins of a continuous section count at once, those above and below on its next page | As in Word, as far as we know; not compared |
 | 2026-12-28 | The line between columns is a border line of the page | Painter, PDF and print need nothing new |
+| 2026-12-29 | Footnotes of several sections on a page stand in reading order | As a reader expects. The earlier ones move up, which takes no room from columns that are filled |
+| 2026-12-29 | A line with notes waits while notes before it are left | The notes that a page leaves are then of one line at most, so a checkpoint stays small. Costs some empty room when many long notes follow one another |
+| 2026-12-29 | Editions draws its own line above the notes; another separator of the file is kept and told | Nearly all files have the plain line |
+| 2026-12-29 | The number in front of a note is no text of it | It cannot be deleted or edited by mistake, and always fits its reference |

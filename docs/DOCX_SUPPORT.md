@@ -11,7 +11,7 @@ This page says what Editions does with `.docx` files at the end of milestone M4:
 - **Changes are not tracked.** If "Track Changes" is on in the file, it stays on there, but what you type in Editions is not marked as a change.
 - **Protection has no effect.** Files that are read-only or only for filling in forms, and locked content controls, can be edited like any other.
 - **Comments, and tracked changes of formatting, rows, cells and paragraph ends, are not shown.**
-- **Footnote text and text around pictures are not shown as such.**
+- **Text around pictures is not shown as such**, and neither is a line above the footnotes that is more than a line.
 
 **Be careful with these. Editions does not warn about them:**
 
@@ -123,7 +123,7 @@ This page says what Editions does with `.docx` files at the end of milestone M4:
 | Page color | Kept | No | No | Yes | The page is white; no notice |
 | Headers and footers, also for first and even pages | Yes | Yes | Yes | Yes | |
 | Page number, number of pages | Yes | Yes | Partly | Yes | Can be inserted; the format cannot be chosen. In the text, the number on the page is saved once all pages are laid out. Chapter numbers are not shown; no notice |
-| Footnotes | Yes | Partly | No | Yes | Only the number shows, always as 1, 2, 3. The text of the note is on no page (M5). Told |
+| Footnotes | Yes | Partly | Text only | Yes | At the foot of the column, split over pages if need be. Numbers that begin anew on each page are shown as going on. What stands above the notes is always a line; if the file has something else there, that is kept and told. The text can be edited; notes cannot be added yet |
 | Endnotes | Kept | Box | No | Yes | The text of the note is not shown |
 
 ## Pictures and objects
