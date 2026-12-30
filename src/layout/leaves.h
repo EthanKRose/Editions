@@ -4,8 +4,10 @@
 #include "core/style/resolver.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace de {
@@ -25,6 +27,7 @@ struct Leaf {
     bool hasFields = false, hasNotes = false; // references to notes, also in the saved result of a field
     NumberFormat noteFormat = NumberFormat::Decimal; // of these
     const NoteMark* mark = nullptr;                  // of the note that begins with this paragraph, or null
+    std::uint32_t cell = 0;                          // in its LeafRow
 
     BlockId id() const { return paragraph ? (*paragraph)->id : opaque->id; }
 };
@@ -56,6 +59,13 @@ struct Leaves {
     const LeafRow* rowOf(std::size_t leaf) const; // null for one that is in no table
     // The first leaf of its row, or itself.
     std::size_t unitOf(std::size_t leaf) const;
+    // The first leaf of the last row that its cell is in, or itself: all of the leaf is on the pages if they
+    // end behind that. Its row if it is in a cell that shows nothing, as that of a row above goes on in it.
+    std::size_t lastUnitOf(std::size_t leaf) const;
+    // The first leaves of the first and the last row that are merged with its row, with those between: pages
+    // on which something of the leaf can be do not end before the first, and only the last one ends behind
+    // the second. Both are unitOf() for all others.
+    std::pair<std::size_t, std::size_t> mergedUnitsOf(std::size_t leaf) const;
 };
 
 // How the notes of a section are numbered: every value is set. What it does not say itself is as in the

@@ -1,5 +1,7 @@
 #include "layout/leaves.h"
 
+#include "core/commands/table_grid.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <variant>
@@ -25,12 +27,18 @@ private:
         });
         bool hasNotes = false;
         eachNote(node->objects, [&hasNotes](const NoteRef&) { hasNotes = true; });
-        leaves_.all.push_back({&node, nullptr, place, leaves_.sections.size(), hasFields, hasNotes});
+        leaves_.all.push_back({.paragraph = &node,
+                               .place = place,
+                               .section = leaves_.sections.size(),
+                               .hasFields = hasFields,
+                               .hasNotes = hasNotes,
+                               .cell = cell_});
         if (node->mark.sectionBreak)
             leaves_.sections.push_back(node->mark.sectionBreak);
     }
     void addNode(const Ref<OpaqueBlock>& node, const TablePlace& place) {
-        leaves_.all.push_back({nullptr, node.get(), place, leaves_.sections.size()});
+        leaves_.all.push_back(
+            {.opaque = node.get(), .place = place, .section = leaves_.sections.size(), .cell = cell_});
     }
     void addNode(const Ref<FieldBlock>& node, const TablePlace& place) { add(node->children, place); }
     void addNode(const Ref<Wrapper>& node, const TablePlace& place) { add(node->children, place); }
@@ -44,6 +52,8 @@ private:
             place.column = 0;
             place.columns = static_cast<std::uint32_t>(row->cells.size());
             for (const Ref<Cell>& cell : row->cells) {
+                if (isOutermost)
+                    cell_ = place.column;
                 add(cell->children, place);
                 ++place.column;
             }
@@ -56,6 +66,7 @@ private:
     }
 
     Leaves& leaves_;
+    std::uint32_t cell_ = 0; // of the outermost table
 };
 
 } // namespace
@@ -102,6 +113,41 @@ void eachNote(const std::vector<InlineObject>& objects, const std::function<void
             visit(**note);
         else if (const auto* field = std::get_if<Ref<Field>>(&object))
             eachNote((*field)->cached.objects, visit);
+}
+
+std::size_t Leaves::lastUnitOf(std::size_t leaf) const {
+    const LeafRow* row = rowOf(leaf);
+    if (!row)
+        return leaf;
+    const LeafTable& table = tables[row->table];
+    const std::vector<Ref<Row>>& nodes = (*table.table)->rows;
+    const LeafRow* const first = &rows[table.firstRow];
+    const auto index = static_cast<std::size_t>(row - first);
+    const std::uint32_t cell = all[leaf].cell;
+    if (index > 0 && continues(*nodes[index]->cells[cell]) &&
+        std::ranges::binary_search(placesOf(*nodes[index - 1]), placesOf(*nodes[index])[cell]))
+        return row->first;
+    return first[mergedRows(nodes, index, cell).second - 1].first;
+}
+
+std::pair<std::size_t, std::size_t> Leaves::mergedUnitsOf(std::size_t leaf) const {
+    const LeafRow* row = rowOf(leaf);
+    if (!row)
+        return {leaf, leaf};
+    const LeafTable& table = tables[row->table];
+    const std::vector<Ref<Row>>& nodes = (*table.table)->rows;
+    const auto goesOn = [&nodes](std::size_t index) { // from the row before
+        return index > 0 && index < nodes.size() &&
+               std::ranges::any_of(
+                   nodes[index]->cells, [](const Ref<Cell>& cell) { return continues(*cell); });
+    };
+    const LeafRow* const first = &rows[table.firstRow];
+    auto from = static_cast<std::size_t>(row - first), to = from;
+    while (goesOn(from))
+        --from;
+    while (goesOn(to + 1))
+        ++to;
+    return {first[from].first, first[to].first};
 }
 
 std::size_t leavesIn(const Row& row) {

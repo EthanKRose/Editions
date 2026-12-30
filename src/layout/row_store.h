@@ -29,7 +29,9 @@ struct RowCell {
     bool isMergedUp = false, isMergedDown = false;
     VerticalAlignment alignment = VerticalAlignment::Top;
     Shading shading;
-    BreakState next; // where the content goes on, if it is cut
+    std::uint32_t lines = 0; // of the content
+    bool isDone = true;      // all that is left of the text is in `content`
+    BreakState next;         // where it goes on, or its end
 };
 
 // A row, or the part of one that is on a page.

@@ -69,6 +69,16 @@ TEST_CASE("a page field shows the page of the line it is on") {
     const LayoutState table = settled(pages(fixedTable({50, 50}, row(cell(p(u"a")), cell(p(pieces)))))).state;
     CHECK(textOn(table, 0) == "a1\n1\n1\n1\n1\n");
     CHECK(textOn(table, 1) == "2\n2\n2\n2\n2\n");
+    // In a cell that goes on beside other rows.
+    const auto merged = [](VerticalMerge merge, Cell cell) {
+        return with(only(&CellProps::verticalMerge, merge), std::move(cell));
+    };
+    const LayoutState beside =
+        settled(pages(fixedTable({50, 50}, row(merged(VerticalMerge::Start, cell(p(pieces))), cell(rows(3))),
+                                 row(merged(VerticalMerge::Continue, cell(p())), cell(rows(2))),
+                                 row(merged(VerticalMerge::Continue, cell(p())), cell(p(u"b"))))))
+            .state;
+    CHECK(textOn(beside, 1) == "2\n2\n2\n2\n2\nb");
 }
 
 TEST_CASE("a reference shows the page of its target in the format of the section there") {

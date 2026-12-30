@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <random>
@@ -302,6 +303,40 @@ template <class Check> void changeTablesAtRandom(std::uint32_t seed, bool hasNot
     }
 }
 
+// The same for tables whose cells are nearly all merged.
+template <class Check> void changeMergedAtRandom(std::uint32_t seed, bool hasNotes, const Check& check) {
+    std::mt19937 random(seed);
+    Document document = withMergedTables(withLayout(doc(p(u"end")), random), random);
+    if (seed % 2 == 0)
+        document = withRandomHeaders(document, random);
+    if (hasNotes && seed % 4 > 1)
+        document = withRandomColumns(document, random);
+    if (hasNotes)
+        document = withRandomNotes(document, random);
+    check(document);
+    for (std::size_t change = 0; change < 25; ++change) {
+        Document next = withChangedTable(document, random);
+        if (hasNotes && random() % 4 == 0) {
+            next = withChangedNotes(document, random);
+        } else if (random() % 2 == 0) { // text, often as high as before
+            const Paragraphs paragraphs = paragraphsOf(document);
+            auto chosen = paragraphs.begin();
+            std::advance(chosen, random() % paragraphs.size());
+            const std::u16string added = random() % 3 == 0 ? u"\nd" : u"d";
+            next = withBody(document, withParagraph(body(document), chosen->first, [&added](Paragraph& each) {
+                                each.text += added;
+                                if (each.runs.empty())
+                                    each.runs = p(added).runs;
+                                else
+                                    each.runs.back().end += static_cast<std::uint32_t>(added.size());
+                            }));
+        }
+        check(next);
+        if (random() % 6 != 0) // else back again
+            document = next;
+    }
+}
+
 // A few documents get so long that all of their versions take a minute with a sanitizer. Only there, their
 // last versions are left out: with this bound, those of 12 of the 64 documents that are edited, and of one of
 // the 160 whose tables change. Every other build checks all versions.
@@ -384,6 +419,19 @@ TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random chang
                        61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79) {
     forSeeds(property::chosenSeeds({1, 160}), part, 80,
              [](std::uint32_t seed, const auto& check) { changeTablesAtRandom(seed, seed % 7 > 3, check); });
+}
+
+TEMPLATE_TEST_CASE_SIG("incremental layout equals full layout after random changes of merged cells", "",
+                       ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
+    forSeeds(property::chosenSeeds({1, 40}), part, 8,
+             [](std::uint32_t seed, const auto& check) { changeMergedAtRandom(seed, false, check); });
+}
+
+TEMPLATE_TEST_CASE_SIG(
+    "incremental layout equals full layout after random changes of merged cells with notes", "",
+    ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
+    forSeeds(property::chosenSeeds({1, 40}), part, 8,
+             [](std::uint32_t seed, const auto& check) { changeMergedAtRandom(seed, true, check); });
 }
 
 // By document: in one with very narrow columns, a single row can be 200 pages long, and is laid out whole.

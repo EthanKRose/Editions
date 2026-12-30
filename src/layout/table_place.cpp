@@ -32,35 +32,36 @@ void cutTo(Content& content, const Rect& cell, std::size_t firstCell, std::size_
 
 } // namespace
 
+void TableFlow::addCell(PlacedRows& to, const TableAt& table, std::uint32_t row, const RowCell& cell,
+                        Emu roomAbove, const Extent& extent, bool isClipped) {
+    CellBox box;
+    box.rect = {cell.x, to.height, cell.width, extent.height};
+    box.table = table.table->id;
+    box.row = row;
+    box.rows = extent.rows;
+    box.column = static_cast<std::uint32_t>(cell.place.column);
+    box.columns = static_cast<std::uint32_t>(cell.place.span);
+    box.shading = cell.shading;
+    box.isClipped = isClipped;
+    const auto index = static_cast<std::uint32_t>(to.content.cells.size());
+    const std::size_t firstLine = to.content.lines.size();
+    to.content.cells.push_back(box);
+    const Emu room =
+        std::max<Emu>(extent.height - roomAbove - cell.marginTop - cell.marginBottom - cell.contentHeight, 0);
+    const Emu lower = cell.alignment == VerticalAlignment::Center   ? room / 2
+                      : cell.alignment == VerticalAlignment::Bottom ? room
+                                                                    : 0;
+    append(to.content, *cell.content, {cell.contentX, to.height + roomAbove + cell.marginTop + lower}, index);
+    if (isClipped)
+        cutTo(to.content, box.rect, index + 1, firstLine);
+}
+
 void TableFlow::add(PlacedRows& to, const TableAt& table, std::uint32_t row, const RowLayout& layout,
-                    Emu height, const std::vector<Emu>* heights, bool isBelowRow) {
-    const bool isClipped = layout.isExact && layout.isDone;
-    for (std::size_t i = 0; i < layout.cells.size(); ++i) {
-        const RowCell& cell = layout.cells[i];
-        if (heights && cell.isMergedUp)
-            continue;
-        const Emu own = heights ? (*heights)[i] : height;
-        CellBox box;
-        box.rect = {cell.x, to.height, cell.width, own};
-        box.table = table.table->id;
-        box.row = row;
-        box.column = static_cast<std::uint32_t>(cell.place.column);
-        box.columns = static_cast<std::uint32_t>(cell.place.span);
-        box.shading = cell.shading;
-        box.isClipped = isClipped;
-        const auto index = static_cast<std::uint32_t>(to.content.cells.size());
-        const std::size_t firstLine = to.content.lines.size();
-        to.content.cells.push_back(box);
-        const Emu room = std::max<Emu>(
-            own - layout.roomAbove - cell.marginTop - cell.marginBottom - cell.contentHeight, 0);
-        const Emu lower = cell.alignment == VerticalAlignment::Center   ? room / 2
-                          : cell.alignment == VerticalAlignment::Bottom ? room
-                                                                        : 0;
-        append(to.content, *cell.content,
-               {cell.contentX, to.height + layout.roomAbove + cell.marginTop + lower}, index);
-        if (isClipped)
-            cutTo(to.content, box.rect, index + 1, firstLine);
-    }
+                    Emu height, const std::vector<Extent>* extents, bool isBelowRow) {
+    for (std::size_t i = 0; i < layout.cells.size(); ++i)
+        if (!extents || !layout.cells[i].isMergedUp)
+            addCell(to, table, row, layout.cells[i], layout.roomAbove,
+                    extents ? (*extents)[i] : Extent{height}, layout.isExact && layout.isDone);
     const auto draw = [&to](const std::vector<TableLine>& lines, Emu y, Emu length) {
         for (TableLine line : lines) {
             line.rect.y = y;
@@ -78,84 +79,15 @@ void TableFlow::add(PlacedRows& to, const TableAt& table, std::uint32_t row, con
     to.lines += layout.lines;
 }
 
-std::optional<PlacedRows> TableFlow::placeMerged(const TableAt& table, std::uint32_t row, std::size_t leaf,
-                                                 std::uint32_t notesBefore, Emu room, bool isBelowRow) {
-    struct Merge { // that goes on below the rows so far
-        Place place;
-        std::size_t row = 0, cell = 0; // of its first cell
-        Emu missing = 0;               // of its height
-    };
-    std::vector<Merge> merges;
-    std::vector<Ref<RowLayout>> layouts;
-    std::vector<Emu> heights;
-    std::vector<std::vector<Emu>> cells; // the height of each with those merged into it
-    Emu total = 0;
-    const auto neededBy = [](const RowLayout& layout, const RowCell& cell) {
-        return layout.roomAbove + cell.marginTop + cell.contentHeight + cell.marginBottom;
-    };
-    do {
-        const std::size_t index = layouts.size();
-        layouts.push_back(rowOf(table, row + static_cast<std::uint32_t>(index), leaf, notesBefore));
-        const RowLayout& layout = *layouts.back();
-        const std::size_t end = leaf + leavesIn(*table.table->rows[row + index]);
-        notesBefore += notesIn(leaf, end);
-        leaf = end;
-        Emu height = layout.least;
-        std::vector<Merge> going;
-        for (std::size_t i = 0; i < layout.cells.size(); ++i) {
-            const RowCell& cell = layout.cells[i];
-            const Emu needed = neededBy(layout, cell);
-            if (cell.isMergedDown && !cell.isMergedUp) {
-                going.push_back({cell.place, index, i, needed});
-                if (!layout.isExact && !cell.content->items.empty()) // the row has at least one line of it
-                    height = std::max(height,
-                                      needed - cell.contentHeight +
-                                          cell.content->items.front().fragment->lines.front().line->height);
-            } else if (!layout.isExact)
-                height = std::max(height, needed);
-        }
-        for (const RowCell& cell : layout.cells) {
-            const auto merge = std::ranges::find(merges, cell.place, &Merge::place);
-            if (!cell.isMergedUp || merge == merges.end())
-                continue;
-            if (cell.isMergedDown)
-                going.push_back(*merge);
-            else
-                height = std::max(height, merge->missing);
-        }
-        for (const RowCell& cell : layout.cells) // now that the height is known
-            if (const auto merge = std::ranges::find(merges, cell.place, &Merge::place);
-                cell.isMergedUp && merge != merges.end())
-                cells[merge->row][merge->cell] += height;
-        for (Merge& merge : going)
-            merge.missing -= height;
-        merges = std::move(going);
-        heights.push_back(height);
-        cells.emplace_back(layout.cells.size(), height);
-        total += height;
-        if (total + layout.roomBelow > room)
-            return {};
-    } while (isMergedUp(*table.table, row + static_cast<std::uint32_t>(layouts.size())));
-
-    PlacedRows result;
-    for (std::size_t i = 0; i < layouts.size(); ++i)
-        add(result, table, row + static_cast<std::uint32_t>(i), *layouts[i], heights[i], &cells[i],
-            i > 0 || isBelowRow);
-    result.rows = layouts.size();
-    return result;
-}
-
 std::optional<PlacedRows> TableFlow::place(const TableAt& table, std::uint32_t row, std::size_t leaf,
                                            std::uint32_t notesBefore, const BreakState* from, Emu room,
                                            bool mustPlace, bool isBelowRow) {
+    if (isMergedUp(*table.table, row) || (row + 1 < table.end && isMergedUp(*table.table, row + 1)))
+        return placeMerged(table, row, leaf, notesBefore, from, room, mustPlace, isBelowRow);
     PlacedRows result;
     result.rows = 1;
     Emu least = 0;
     if (!from) {
-        if (!isMergedUp(*table.table, row) && isMergedUp(*table.table, row + 1))
-            if (std::optional<PlacedRows> merged =
-                    placeMerged(table, row, leaf, notesBefore, room, isBelowRow))
-                return merged;
         const Ref<RowLayout> whole = rowOf(table, row, leaf, notesBefore);
         if (whole->height + whole->roomBelow <= room) {
             add(result, table, row, *whole, whole->height, nullptr, isBelowRow);
