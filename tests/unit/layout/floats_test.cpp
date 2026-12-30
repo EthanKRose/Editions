@@ -236,6 +236,35 @@ TEST_CASE("notes stay below the floats of their column, and the page knows those
     CHECK(shownWith(2, 120) == Texts{"x001 ", "a001 a002 a003 a004 a005  ~ 1:A1 A2"});
 }
 
+TEST_CASE("the rest of a note leaves room for a float in the first line of its column") {
+    // Two columns of 140 points. The first one can begin the page again for as many floats as a page can, so
+    // that the float of the second one has to be known before the rest of the note takes its room.
+    SectionProps two = wide();
+    two.columnCount = 2;
+    two.columnSpacing = pt(20);
+    for (const std::size_t before : {std::size_t{0}, static_cast<std::size_t>(PageFloats::mostRestarts)}) {
+        std::vector<Piece> pieces;
+        pieces.reserve(before + 2);
+        for (std::size_t i = 0; i < before; ++i) {
+            const std::size_t line = i / 2;
+            pieces.push_back(obj(from(
+                FloatOrigin::Column, FloatOrigin::Margin,
+                floated(10, 5, WrapMode::Square, i % 2 == 0 ? 0 : 130, 10 * static_cast<double>(line)))));
+        }
+        pieces.push_back(noteRef(1));
+        const Paragraph below = text(u'b', 60, floated(60, 60));
+        pieces.push_back(obj(Break{BreakKind::Column}));
+        const LayoutState state =
+            laidOut(withNotes(inSection(doc(text(u'a', 45), p(pieces), below), two), {40}));
+        const PageLayout& page = *state.pages.at(0);
+        INFO(before << " floats, " << page.floats.size());
+        CHECK(page.floats.size() == before + 1);
+        REQUIRE(page.notes.size() == 2);
+        CHECK(page.notes[1].isBegun);
+        CHECK(page.notes[1].rect.y >= pt(90));
+    }
+}
+
 TEST_CASE("floats in columns take room in every column that they touch") {
     SectionProps two = wide();
     two.columnCount = 2;
