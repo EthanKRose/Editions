@@ -17,13 +17,15 @@ namespace de {
 
 namespace {
 
-PairCounts pairsIn(const Story& story) {
-    PairCounts result;
-    walk(story.blocks, [&result](BlockId /*id*/, const Paragraph* paragraph) {
-        if (paragraph)
-            countPairs(paragraph->objects, result);
-    });
-    return result;
+void addRolesIn(const std::vector<InlineObject>& objects, MarkerRoles& roles) {
+    for (const InlineObject& object : objects) {
+        if (const auto* opaque = std::get_if<Ref<OpaqueInline>>(&object)) {
+            if ((*opaque)->role != MarkerRole::None)
+                roles[(*opaque)->pair].push_back((*opaque)->role);
+        } else if (const auto* field = std::get_if<Ref<Field>>(&object)) {
+            addRolesIn((*field)->cached.objects, roles);
+        }
+    }
 }
 
 Ref<Paragraph> withoutText(const Paragraph& paragraph, std::uint32_t from, std::uint32_t to) {
@@ -38,13 +40,20 @@ Ref<Paragraph> withoutText(const Paragraph& paragraph, std::uint32_t from, std::
     return std::make_shared<const Paragraph>(std::move(result));
 }
 
-bool isInCounts(const PairCounts& counts, const InlineObject& object) {
-    PairCounts own;
-    countPairs({object}, own);
-    return std::ranges::any_of(own, [&counts](const auto& pair) { return counts.contains(pair.first); });
+bool hasAny(const MarkerRoles& groups, const InlineObject& object) {
+    MarkerRoles own;
+    addRolesIn({object}, own);
+    return std::ranges::any_of(own, [&groups](const auto& group) { return groups.contains(group.first); });
 }
 
 } // namespace
+
+void addRoles(const Story& story, MarkerRoles& roles) {
+    walk(story.blocks, [&roles](BlockId /*id*/, const Paragraph* paragraph) {
+        if (paragraph)
+            addRolesIn(paragraph->objects, roles);
+    });
+}
 
 Ref<Field> withMarkers(const Ref<Field>& field, const ChangeMarker& change) {
     const InlineSlice& old = field->cached;
@@ -97,12 +106,13 @@ void deleteLoneMarkers(Draft& draft, const Document& before, bool isPart) {
         isPart || draft.touchesMarkers() ? findNode(draft.document(), draft.caret().block) : std::nullopt;
     if (!path)
         return;
-    const PairCounts complete = pairsIn(*before.stories->find(path->story->id));
+    MarkerRoles complete, broken;
+    addRoles(*before.stories->find(path->story->id), complete);
     const Ref<Story> story = draft.document().stories->find(path->story->id);
-    PairCounts broken = pairsIn(*story);
-    std::erase_if(broken, [&complete](const auto& pair) {
-        const auto all = complete.find(pair.first);
-        return all == complete.end() || pair.second == all->second; // the first: it is a new field
+    addRoles(*story, broken);
+    std::erase_if(broken, [&complete](const auto& group) {
+        const auto all = complete.find(group.first);
+        return all == complete.end() || group.second == all->second; // the first: it is a new field
     });
     if (broken.empty())
         return;
@@ -120,7 +130,7 @@ void deleteLoneMarkers(Draft& draft, const Document& before, bool isPart) {
             return;
         std::size_t object = paragraph->objects.size();
         for (std::size_t i = paragraph->text.size(); object > 0 && i-- > 0;) {
-            if (paragraph->text[i] != objectCharacter || !isInCounts(broken, paragraph->objects[--object]))
+            if (paragraph->text[i] != objectCharacter || !hasAny(broken, paragraph->objects[--object]))
                 continue;
             const auto offset = static_cast<std::uint32_t>(i);
             const auto* field = std::get_if<Ref<Field>>(&paragraph->objects[object]);

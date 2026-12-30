@@ -73,6 +73,7 @@ if(BUILD_TESTING)
         tests/unit/core/long_documents_test.cpp
         tests/unit/core/mapping_test.cpp
         tests/unit/core/merge_cells_test.cpp
+        tests/unit/core/merged_rows_test.cpp
         tests/unit/core/notes_test.cpp
         tests/unit/core/outline_test.cpp
         tests/unit/core/paste_cells_test.cpp

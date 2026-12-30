@@ -295,13 +295,13 @@ TEST_CASE("rows and columns that go through merged and split cells keep them rig
     CHECK(then(merged, 1, 0, below) == "a b c d / e _f- h / * ^*- * / i ^*- l / m n o p");
     CHECK(then(merged, 0, 1, right) == "a b * c d / e _f-- h / i ^*-- l / m n * o p");
     CHECK(then(merged, 0, 1, deleteColumns) == "a c d / e _f h / i ^* l / m o p");
-    CHECK(then(merged, 1, 0, deleteRows) == "a b c d / i _*- l / m n o p"); // as the text went with its row
+    CHECK(then(merged, 1, 0, deleteRows) == "a b c d / i _f- l / m n o p"); // the text stays
 
     const tables::Case split = run(tables::parse(u"a @b / c d"),
                                    [](const EditContext& context) { return splitCell(context, 2, 2); });
     CHECK(tables::print(split.document, split.selection) == "_a @b * / ^* * * / c d-");
     CHECK(then(split, 0, 1, below) == "_a b * / ^* * * / ^* * * / c d-");
-    CHECK(then(split, 0, 1, deleteRows) == "_* * * / c d-");
+    CHECK(then(split, 0, 1, deleteRows) == "_a * * / c d-");
     CHECK(then(split, 0, 2, deleteColumns) == "_a b / ^* * / c d");
     CHECK(then(split, 0, 2, right) == "_a b * * / ^* * * * / c d- *"); // whose edge it is
 }

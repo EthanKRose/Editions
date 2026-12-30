@@ -216,10 +216,12 @@ void startMergesBelow(std::vector<Ref<Row>>& rows, const std::unordered_set<Bloc
 }
 
 // The table without these rows, cells and columns.
-Table withoutParts(Table table, const std::vector<bool>& isRowGoing, const std::vector<bool>& isColumnGoing,
-                   const std::unordered_set<BlockId>& cells, bool keepsWidth, IdSource& ids) {
+// `isWithText`: see withoutRows().
+Table withoutParts(Table table, const std::vector<bool>& isRowGoing, const std::vector<bool>& isWithText,
+                   const std::vector<bool>& isColumnGoing, const std::unordered_set<BlockId>& cells,
+                   bool keepsWidth, IdSource& ids, DroppedParagraphs& dropped) {
     if (std::ranges::find(isRowGoing, true) != isRowGoing.end())
-        table.rows = withoutRows(table.rows, isRowGoing);
+        table.rows = withoutRows(table.rows, isRowGoing, dropped, isWithText);
     if (table.rows.empty())
         return table;
     for (std::size_t end = isColumnGoing.size(); end > 0; --end) {
@@ -301,6 +303,7 @@ TableLeft resolvedTable(const Ref<Table>& old, const ChangeScope& scope, IdSourc
     // The same rows and cells without what is resolved.
     TableLeft result;
     std::vector<bool> isRowGoing;
+    std::vector<bool> isWithText; // a row that goes because each of its cells does
     std::unordered_set<BlockId> going;
     auto cell = cells.begin();
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -309,6 +312,7 @@ TableLeft resolvedTable(const Ref<Table>& old, const ChangeScope& scope, IdSourc
             goes(takenRows[i]) ||
             (cell != end && std::all_of(cell, end, [](const CellFate& each) { return each.isGoing; }));
         isRowGoing.push_back(isGone);
+        isWithText.push_back(!goes(takenRows[i]));
         if (isGone) {
             result.goneRows.push_back(rows[i]);
             cell = end;
@@ -354,7 +358,8 @@ TableLeft resolvedTable(const Ref<Table>& old, const ChangeScope& scope, IdSourc
 
     const std::vector<bool> isColumnGoing = columnsGoing(cells, table.grid.size());
     if (!result.goneRows.empty() || !going.empty()) {
-        table = withoutParts(std::move(table), isRowGoing, isColumnGoing, going, scope.isReject(), ids);
+        table = withoutParts(std::move(table), isRowGoing, isWithText, isColumnGoing, going, scope.isReject(),
+                             ids, result.dropped);
         if (table.rows.empty())
             return result;
         isChanged = true;

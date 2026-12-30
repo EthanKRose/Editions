@@ -251,17 +251,17 @@ TEST_CASE("the caret stays in the table when a cell starts with another one") {
     CHECK(thrice(u"T(T({x}|{y}) {k}|{a^}|{b}) {}") == "{^}");
 }
 
-TEST_CASE("deleting rows gives a merge that started there to its next cell") {
+TEST_CASE("deleting rows gives a merge that started there to its next cell, with its text") {
     checkTable(u"@a b / c d", deleteRows, "@c d");
     checkTable(u"a b / c @d", deleteRows, "a @b");
     checkTable(u"a b / c @d / e f", deleteRows, "a b / e @f");
-    checkTable(u"_a @b / ^c d / ^e f", deleteRows, "_c @d / ^e f");
+    checkTable(u"_a @b / ^c d / ^e f", deleteRows, "_a @d / ^e f");
     checkTable(u"_a b / ^c @d / ^e f", deleteRows, "_a b / ^e @f");
-    checkTable(u"a @b / ^c d / ^e f", deleteRows, "_c @d / ^e f");
-    checkTable(u"_a [b / ^c ]d / ^e f", deleteRows, "_e @f");
+    checkTable(u"a @b / ^c d / ^e f", deleteRows, "_a @d / ^e f");
+    checkTable(u"_a [b / ^c ]d / ^e f", deleteRows, "_a @f");
     checkTable(u"@_a b / ^c d / e f", deleteRows, "@e f");
-    checkTable(u"a b / _c @d / ^e f", deleteRows, "a b / _e @f");
-    checkTable(u"_a @b- / ^c d e", deleteRows, "_c @d e");
+    checkTable(u"a b / _c @d / ^e f", deleteRows, "a b / _c @f");
+    checkTable(u"_a @b- / ^c d e", deleteRows, "_a @d e");
 }
 
 TEST_CASE("after deleting rows the caret is in the nearest cell") {

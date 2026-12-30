@@ -45,13 +45,10 @@ bool holdsPair(const InlineObject& object, const std::set<PairId>& pairs) {
     return std::ranges::any_of(own, [&pairs](const auto& pair) { return pairs.contains(pair.first); });
 }
 
-PairCounts pairsIn(const Document& document) {
-    PairCounts result;
+MarkerRoles rolesIn(const Document& document) {
+    MarkerRoles result;
     for (const Ref<Story>& story : document.stories->all())
-        walk(story->blocks, [&result](BlockId /*id*/, const Paragraph* paragraph) {
-            if (paragraph)
-                countPairs(paragraph->objects, result);
-        });
+        addRoles(*story, result);
     return result;
 }
 
@@ -319,6 +316,15 @@ Ref<Table> ChangeResolver::table(const Ref<Table>& old) {
         lose(cell);
     if (!left.table)
         return nullptr;
+    // What a merge that started in such a row shows is in another one now.
+    for (std::size_t i = 0; !left.goneRows.empty() && i < left.table->rows.size(); ++i)
+        walk(left.table->rows[i], [this](BlockId id, const Paragraph* /*paragraph*/) {
+            hasMovedCells_ = lost_.erase(id) > 0 || hasMovedCells_;
+        });
+    for (const auto& [id, place] : left.dropped) {
+        lost_.insert(id);
+        instead_.emplace(id, place);
+    }
     std::vector<Ref<Row>> rows = left.table->rows;
     for (Ref<Row>& row : rows) {
         std::vector<Ref<Cell>> cells = row->cells;
@@ -421,8 +427,8 @@ void ChangeResolver::placeGone(const BlockList& blocks) {
 }
 
 Position ChangeResolver::placeOf(Position old) const {
-    if (const auto found = instead_.find(old.block); found != instead_.end())
-        old = found->second;
+    for (auto found = instead_.find(old.block); found != instead_.end(); found = instead_.find(old.block))
+        old = found->second; // not the same one again: none of them is before what stands for it
     const auto found = moved_.find(old.block);
     if (found == moved_.end())
         return old;
@@ -466,7 +472,7 @@ std::vector<AnchorRecord> ChangeResolver::anchorsIn(const Document& old, const S
 
 Document ChangeResolver::resolved(const Document& document, bool takesPartners) {
     Document result;
-    const PairCounts complete = takesPartners ? pairsIn(document) : PairCounts();
+    const MarkerRoles complete = takesPartners ? rolesIn(document) : MarkerRoles();
     for (bool isDone = false; !isDone;) {
         moved_.clear();
         lost_.clear();
@@ -494,9 +500,9 @@ Document ChangeResolver::resolved(const Document& document, bool takesPartners) 
         isDone = true;
         if (complete.empty())
             continue;
-        const PairCounts left = pairsIn(result);
-        for (const auto& [pair, count] : complete)
-            if (const auto found = left.find(pair); found != left.end() && found->second != count)
+        const MarkerRoles left = rolesIn(result);
+        for (const auto& [pair, roles] : complete)
+            if (const auto found = left.find(pair); found != left.end() && found->second != roles)
                 isDone = !broken_.insert(pair).second && isDone;
     }
 
@@ -507,6 +513,8 @@ Document ChangeResolver::resolved(const Document& document, bool takesPartners) 
     auto anchors = std::make_shared<const AnchorTable>(anchorsIn(document, *result.stories));
     if (!std::ranges::equal(anchors->anchors(), document.anchors->anchors()))
         result.anchors = std::move(anchors);
+    if (hasMovedCells_)
+        result.anchors = withMovedAnchors(document, result);
     return result;
 }
 

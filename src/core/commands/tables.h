@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 namespace de {
@@ -22,8 +23,13 @@ namespace de {
 Ref<Table> repairTable(const Ref<Table>& table);
 
 // The rows that stay when those go for which `isGoing` holds, one flag per row. Where a merge started in one
-// of them, its next cell starts it now, with its own content.
-std::vector<Ref<Row>> withoutRows(const std::vector<Ref<Row>>& rows, const std::vector<bool>& isGoing);
+// of them, its next cell starts it now, and gets what it shows, with its own text behind that if it hid any:
+// deleting a row takes no text that others see in the rows that stay.
+// Such a cell loses the empty paragraphs that it hid, which are added to `dropped`, each with the place in
+// what is shown that stands for it. `isWithText`, if given: rows that go with all text in them.
+using DroppedParagraphs = std::unordered_map<BlockId, Position>;
+std::vector<Ref<Row>> withoutRows(const std::vector<Ref<Row>>& rows, const std::vector<bool>& isGoing,
+                                  DroppedParagraphs& dropped, const std::vector<bool>& isWithText = {});
 
 // What a selection touches of the innermost table that holds both of its ends: the smallest rectangle around
 // the two cells with the ends, each with all rows and columns that it covers. Of a vertically merged cell
@@ -83,8 +89,9 @@ Result<Transaction> insertTable(const EditContext& context, std::size_t rows, st
 // there.
 Transaction insertRows(const EditContext& context, RowSide side);
 
-// Where a merge started in a row that goes, its next cell starts it, with its own content. The caret goes
-// into the nearest cell left. Without any cell left the table goes, and the caret goes to the next paragraph.
+// Where a merge started in a row that goes and goes on below, its text stays and shows in its next cell, see
+// withoutRows(). With tracking it is not marked, and moves when the deletion is accepted. The caret goes into
+// the nearest cell left. Without any cell left the table goes, and the caret goes to the next paragraph.
 Transaction deleteRows(const EditContext& context);
 
 // In each row, the cell in the touched column next to the new ones decides: one that reaches across the place

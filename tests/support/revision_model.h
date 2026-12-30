@@ -111,8 +111,12 @@ public:
 
         result.rows.clear();
         // Below these places a merge starts again: its start went, or the cell above in a row that stays,
-        // whose place a neighbour gets.
-        std::vector<std::pair<std::size_t, std::size_t>> lost;
+        // whose place a neighbour gets. With a row that goes, what the merge shows is left for the next one.
+        struct Lost {
+            std::pair<std::size_t, std::size_t> place;
+            std::optional<BlockList> shown;
+        };
+        std::vector<Lost> lost;
         for (const Ref<Row>& old : table.rows) {
             Row row = *old;
             RowProps props = isReject_ && row.propsChange ? *row.propsChange->old : *row.props;
@@ -135,7 +139,7 @@ public:
             };
             gap(props.gridBefore);
             row.cells.clear();
-            std::vector<std::pair<std::size_t, std::size_t>> nextLost;
+            std::vector<Lost> nextLost;
             const bool isRowLeft =
                 !goes(row.marks) &&
                 std::ranges::any_of(old->cells, [&](const Ref<Cell>& cell) { return !goes(cell->marks); });
@@ -148,11 +152,13 @@ public:
                 look.width = cell.props->width;
                 const std::pair place(column, column + look.gridSpan.value_or(1));
                 std::uint32_t span = left(look.gridSpan.value_or(1));
-                const bool isLost = look.verticalMerge == VerticalMerge::Continue &&
-                                    std::ranges::find(lost, place) != lost.end();
+                const auto above = std::ranges::find(lost, place, &Lost::place);
+                const bool isLost = look.verticalMerge == VerticalMerge::Continue && above != lost.end();
                 if (goes(row.marks) || goes(cell.marks)) {
                     if (isRowLeft || isLost || look.verticalMerge != VerticalMerge::Continue)
-                        nextLost.push_back(place);
+                        nextLost.push_back({place, !goes(row.marks) ? std::nullopt
+                                                   : isLost         ? above->shown
+                                                                    : std::optional(cell.children)});
                     if (row.cells.empty())
                         spare += span;
                     else
@@ -161,8 +167,11 @@ public:
                 }
                 span += std::exchange(spare, 0U);
                 look.gridSpan = span > 1 ? std::optional(span) : std::nullopt;
-                if (isLost)
+                if (isLost) {
                     look.verticalMerge = VerticalMerge::Start;
+                    if (above->shown)
+                        cell.children = joined(*above->shown, cell.children);
+                }
                 cell.props = ref(std::move(look));
                 cell.marks = nullptr;
                 cell.propsChange = nullptr;
@@ -186,6 +195,23 @@ public:
         if (result.rows.empty() && !table.rows.empty())
             return nullptr;
         return repairTable(ref(std::move(result)));
+    }
+
+    // What a cell shows that starts a merge again: hidden text comes last, and hidden empty paragraphs go.
+    static BlockList joined(const BlockList& shown, const BlockList& hidden) {
+        const auto isAny = [](const BlockList& blocks) {
+            return std::ranges::any_of(blocks, [](const Block& block) {
+                const auto* paragraph = std::get_if<Ref<Paragraph>>(&block);
+                return !paragraph || !(*paragraph)->text.empty();
+            });
+        };
+        if (!isAny(hidden))
+            return shown;
+        if (!isAny(shown))
+            return hidden;
+        std::vector<Block> result(shown.begin(), shown.end());
+        result.insert(result.end(), hidden.begin(), hidden.end());
+        return BlockList(result);
     }
 
     static bool names(const SectionProps& section, StoryId story) {

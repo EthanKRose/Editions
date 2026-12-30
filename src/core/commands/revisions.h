@@ -130,7 +130,9 @@ private:
     struct Rows;
     struct Deletion;
     void addRows(Deletion& deletion, const Table& table, const Rows& rows) const;
-    void carryOut(Draft& draft, const Document& before, const Story& story, const Deletion& deletion);
+    // Returns what goes from cells that show what rows that went did.
+    DroppedParagraphs carryOut(Draft& draft, const Document& before, const Story& story,
+                               const Deletion& deletion);
     // The same for all in tables, with one step for each of them. What needs a step of its own stays as it
     // is: text that goes for real in a paragraph with a place in it, and what goes around such a paragraph.
     struct Tables;

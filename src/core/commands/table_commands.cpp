@@ -113,9 +113,13 @@ Transaction deleteRows(const EditContext& context) {
     Table changed = *area->table;
     std::vector<bool> isGoing(changed.rows.size(), false);
     std::fill(isGoing.begin() + signedOf(area->firstRow), isGoing.begin() + signedOf(area->endRow), true);
-    changed.rows = withoutRows(changed.rows, isGoing);
-    return replaced(context, *area, std::move(changed), UndoLabel::DeleteRows, area->firstRow,
-                    area->firstColumn);
+    DroppedParagraphs dropped;
+    changed.rows = withoutRows(changed.rows, isGoing, dropped);
+    Draft draft(context.document, context.selection.head);
+    replaceTable(draft, *area, std::move(changed), area->firstRow, area->firstColumn);
+    moveAnchors(draft, context.document, dropped);
+    deleteLoneMarkers(draft, context.document);
+    return draft.finish(UndoLabel::DeleteRows);
 }
 
 // --- Columns

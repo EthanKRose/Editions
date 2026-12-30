@@ -315,6 +315,10 @@ template <class Visit> void eachNote(const std::vector<InlineObject>& objects, c
 // How many markers each field has, those in saved field results included.
 using PairCounts = std::map<PairId, std::size_t>;
 void countPairs(const std::vector<InlineObject>& objects, PairCounts& counts);
+// The roles of the markers of each group, in reading order. A group whose roles are not the same after an
+// edit lost a marker, or has one in the wrong order.
+using MarkerRoles = std::map<PairId, std::vector<MarkerRole>>;
+void addRoles(const Story& story, MarkerRoles& roles);
 
 // What becomes of a field marker with this run in a saved field result: its new run, or nothing if it goes.
 using ChangeMarker = std::function<std::optional<Run>(PairId, const Run&)>;
@@ -324,10 +328,19 @@ Ref<Field> withMarkers(const Ref<Field>& field, const ChangeMarker& change);
 // The paragraph with another object in the place of the one at the offset.
 Ref<Paragraph> withObject(const Paragraph& paragraph, std::uint32_t offset, InlineObject object);
 
-// Deletes the field markers in the caret's story that lost a partner since `before`, a version in which all
-// groups were complete. For edits that take out content by other means than deleteRange(). A field whose
-// saved result holds such a marker stays, without it (SPEC 4.6). `isPart`: the draft was made from a part of
-// that version, so that it is to look also if no step of it took a marker.
+// Deletes the field markers in the caret's story that lost a partner, or came before one that they followed,
+// since `before`, a version in which all groups were complete. For edits that take out content by other means
+// than deleteRange(). A field whose saved result holds such a marker stays, without it (SPEC 4.6). `isPart`:
+// the draft was made from a part of that version, so that it is to look also if no step of it took a marker.
 void deleteLoneMarkers(Draft& draft, const Document& before, bool isPart = false);
+
+// For steps that moved blocks to other cells since `before`, so that they are in another order. An anchor
+// whose ends have changed places then runs from the start of the first to the end of the last of the
+// paragraphs left that it touched. An end in a paragraph of `dropped`, which is gone, goes to the place
+// there, and an anchor does not go for that.
+void moveAnchors(Draft& draft, const Document& before,
+                 const std::unordered_map<BlockId, Position>& dropped = {});
+// The anchors of `now` with the first of these rules.
+Ref<AnchorTable> withMovedAnchors(const Document& before, const Document& now);
 
 } // namespace de

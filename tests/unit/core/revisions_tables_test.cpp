@@ -139,7 +139,7 @@ TEST_CASE("tracked: rows that I inserted go for real") {
     checkBo(u"T(+{a^} / {b}) {}", noRows, u"T(+@{^@a@}@ / {b}) {}");
     checkAnn(u"{x} T(+{a^}) {y}", noRows, u"{x} {^y}");
     checkAnn(u"T(T(+{x} / {y}) {a^} / {b}) {}", noRows, u"T(-T(-{-y-}-) {^-a-}- / {b}) {}");
-    checkTable(u"+: _a @b / ^c d", noRows, "_c @d"); // the next cell starts the merge
+    checkTable(u"+: _a @b / ^c d", noRows, "_a @d"); // the next cell starts the merge
 }
 
 TEST_CASE("tracked: a field that loses a marker with a row is marked as a whole") {

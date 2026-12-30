@@ -1,4 +1,5 @@
 #include "core/commands/track_deletion.h"
+#include "core/commands/table_grid.h"
 #include "core/edit/block_path.h"
 #include "core/model/walk.h"
 
@@ -65,6 +66,16 @@ private:
     bool isStory_, isInside_, isTouched_ = false;
     int depth_ = 0;
 };
+
+// Calls visit() for the cells of a row whose content goes when the rows up to `end` do: not for one that goes
+// on below them, where its content stays (withoutRows()).
+template <class Visit>
+void eachCellGoing(const Table& table, std::size_t row, std::size_t end, const Visit& visit) {
+    const std::vector<Ref<Cell>>& cells = table.rows[row]->cells;
+    for (std::size_t i = 0; i < cells.size(); ++i)
+        if (continues(*cells[i]) || mergedRows(table.rows, row, i).second <= end)
+            visit(*cells[i]);
+}
 
 // Whether the paragraph's end has nothing to join with now, but will once an inserted table behind it is
 // rejected. If that is because of an empty paragraph that may go, there is no need to wait.
@@ -383,18 +394,19 @@ void Revisions::deleteRows(Draft& draft, const TableArea& area) {
     deletion.tables.push_back(area.table);
     addRows(deletion, *area.table, {area.firstRow, area.endRow});
     CoveredTables nested({}, true);
-    for (std::size_t i = area.firstRow; i < area.endRow; ++i) {
-        for (const Ref<Cell>& cell : area.table->rows[i]->cells)
-            nested.add(cell->children);
-        walk(area.table->rows[i], [&deletion](BlockId /*id*/, const Paragraph* paragraph) {
-            if (paragraph)
-                deletion.parts.push_back(
-                    {paragraph, 0, static_cast<std::uint32_t>(paragraph->text.size()), true});
+    for (std::size_t i = area.firstRow; i < area.endRow; ++i)
+        eachCellGoing(*area.table, i, area.endRow, [&](const Cell& cell) {
+            nested.add(cell.children);
+            walk(cell.children, [&deletion](BlockId /*id*/, const Paragraph* paragraph) {
+                if (paragraph)
+                    deletion.parts.push_back(
+                        {paragraph, 0, static_cast<std::uint32_t>(paragraph->text.size()), true});
+            });
         });
-    }
     for (const Ref<Table>& table : nested.covered)
         addRows(deletion, *table, {0, table->rows.size()});
-    carryOut(draft, before, *path->story, deletion);
+    const DroppedParagraphs dropped = carryOut(draft, before, *path->story, deletion);
+    moveAnchors(draft, before, dropped); // for rows of mine
 }
 
 void Revisions::deleteCells(Draft& draft, const SelectedCells& selected) {
@@ -423,13 +435,16 @@ void Revisions::addRows(Deletion& deletion, const Table& table, const Rows& rows
     deletion.rows.emplace(table.id, rows);
     for (std::size_t i = rows.first; i < rows.end; ++i)
         if (isMine(table.rows[i]->marks))
-            walk(table.rows[i], [&deletion](BlockId id, const Paragraph* paragraph) {
-                if (paragraph)
-                    deletion.gone.insert(id);
+            eachCellGoing(table, i, rows.end, [&deletion](const Cell& cell) {
+                walk(cell.children, [&deletion](BlockId id, const Paragraph* paragraph) {
+                    if (paragraph)
+                        deletion.gone.insert(id);
+                });
             });
 }
 
-void Revisions::carryOut(Draft& draft, const Document& before, const Story& story, const Deletion& deletion) {
+DroppedParagraphs Revisions::carryOut(Draft& draft, const Document& before, const Story& story,
+                                      const Deletion& deletion) {
     PairCounts pairs; // of the field markers that go or are marked
     for (const Part& part : deletion.parts) {
         const Paragraph& paragraph = *part.paragraph;
@@ -473,6 +488,7 @@ void Revisions::carryOut(Draft& draft, const Document& before, const Story& stor
         if (part.isEndGoing && !tables.ended.contains(id) && !mustStay(id))
             deleteMark(draft, id);
     }
+    return std::move(tables.dropped);
 }
 
 } // namespace de

@@ -1,3 +1,4 @@
+#include "core/commands/table_grid.h"
 #include "core/commands/tables.h"
 
 #include "core/model/validate.h"
@@ -5,6 +6,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -64,21 +67,30 @@ TEST_CASE("a table that keeps rule 5 stays the same node") {
 
 TEST_CASE("when the row goes in which a merge starts, its next cell starts it") {
     using Merges = std::vector<std::optional<VerticalMerge>>;
-    // The merges of the first cells in the rows that stay, with the same content as before.
+    // The merges of the first cells in the rows that stay. These have the content that they had, but where a
+    // merge starts now, what it showed before comes first.
     const auto merges = [](const Table& whole, const std::vector<bool>& isGoing) {
         REQUIRE(validate(doc(whole, p())).empty());
         Merges result;
         std::u16string left;
         std::u16string expected;
         Table rest = whole;
-        rest.rows = withoutRows(whole.rows, isGoing);
+        DroppedParagraphs dropped;
+        rest.rows = withoutRows(whole.rows, isGoing, dropped);
         for (const Ref<Row>& line : rest.rows) {
             result.push_back(mergeOf(line, 0));
             left += get<Paragraph>(line->cells[0]->children, 0).text;
         }
-        for (std::size_t i = 0; i < isGoing.size(); ++i)
-            if (!isGoing[i])
-                expected += get<Paragraph>(whole.rows[i]->cells[0]->children, 0).text;
+        for (std::size_t i = 0; i < isGoing.size(); ++i) {
+            if (isGoing[i])
+                continue;
+            const auto at = [&isGoing](std::size_t row) {
+                return isGoing.begin() + static_cast<std::ptrdiff_t>(row);
+            };
+            const std::size_t top = mergedRows(whole.rows, i, 0).first;
+            const bool isStart = std::all_of(at(top), at(i), [](bool value) { return value; });
+            expected += get<Paragraph>(whole.rows[isStart ? top : i]->cells[0]->children, 0).text;
+        }
         CHECK(left == expected);
         CHECK(validate(doc(rest, p())).empty());
         return result;
@@ -125,7 +137,8 @@ TEST_CASE("when the row goes in which a merge starts, its next cell starts it") 
     Table second =
         table(row(merged(u"0", 1, {}), merged(u"a", 1, {})), row(merged(u"1", 1, {}), merged(u"b", 1, more)),
               row(merged(u"2", 1, {}), merged(u"c", 1, more)));
-    const std::vector<Ref<Row>> rest = withoutRows(second.rows, {false, true, false});
+    DroppedParagraphs dropped;
+    const std::vector<Ref<Row>> rest = withoutRows(second.rows, {false, true, false}, dropped);
     CHECK(mergeOf(rest.at(1), 1) == more);
     CHECK(mergeOf(rest.at(1), 0) == std::nullopt);
 }

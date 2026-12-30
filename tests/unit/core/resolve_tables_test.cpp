@@ -84,7 +84,7 @@ TEST_CASE("changes in the cells that stay are resolved as well") {
 
 TEST_CASE("a merge goes on without the rows and cells that go") {
     checkBoth(u"@_a / ~: ^b / ^c", "@_a / ^c", "@_a / ^b / ^c");
-    checkBoth(u"~: _a / ^b / @^c", "_b / @^c", "_a / ^b / @^c");
+    checkBoth(u"~: _a / ^b / @^c", "_a / @^c", "_a / ^b / @^c");
     checkTable(u"~_a / ^@b", {accept()}, "@_b"); // the row goes with its only cell
     checkTable(u"@x _a / y ~^b / z ^c", {accept()}, "@x _a / y- / z _c");
     checkTable(u"@_a ~b / ^c d", {accept()}, "@_a- / _c d");

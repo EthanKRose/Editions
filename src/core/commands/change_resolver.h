@@ -2,6 +2,7 @@
 
 #include "core/commands/change_scope.h"
 #include "core/commands/draft.h"
+#include "core/commands/tables.h"
 #include "core/edit/editor.h"
 #include "core/edit/step.h"
 #include "core/model/document.h"
@@ -27,6 +28,7 @@ struct TableLeft {
     Ref<Table> table; // the very same without a change, null if all rows went
     std::vector<Ref<Row>> goneRows;
     std::vector<Ref<Cell>> goneCells; // from the other rows
+    DroppedParagraphs dropped = {};   // from the cells that stay
 };
 // Steps 1 and 3 of SPEC 6.5. A cell that several deletions marked, of which not all are accepted, stays with
 // the mark of one that is open. `ids` is not used up.
@@ -104,6 +106,7 @@ private:
     std::unordered_map<BlockId, Position> instead_; // the places in the old document that stand for these
     std::unordered_map<BlockId, BlockId> next_;     // the first paragraph behind them that is left
     std::unordered_map<BlockId, BlockId> sectionEnds_;
+    bool hasMovedCells_ = false; // so that paragraphs that are left can have another order
 };
 
 } // namespace de

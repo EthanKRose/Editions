@@ -98,7 +98,7 @@ Ref<Table> Revisions::marked(const Ref<Table>& table, Tables& tables, bool /*isW
             rows[i] = std::make_shared<const Row>(std::move(row));
     }
     if (isLosing)
-        rows = withoutRows(rows, isGoing);
+        rows = withoutRows(rows, isGoing, tables.dropped);
     if (rows == table->rows)
         return table;
     Table result = *table;
