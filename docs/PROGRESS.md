@@ -1,9 +1,19 @@
 # Progress
 
 **Milestone:** M5, advanced layout, planned in `docs/plans/M5.md`. M4 is tagged `m4`.
-**Current task:** M5.2, footnotes, and M5.4, merged cells. M5.1, columns and sections, and M5.5, the commands, are reviewed and wait to be joined.
+**Current task:** M5.3, wrapped pictures. Then moving them by mouse and keys, the last box of M5.6.
 **Last verified commit:** 27ea24c (CI run 52651984819, all eight jobs)
-**Next action:** join M5.1 and M5.5, then M5.2, footnotes.
+**Next action:** finish M5.3, then M5.7, the close of M5.
+
+## M5: advanced layout
+
+- [x] M5.1 Columns and sections, M5.2 footnotes, M5.4 merged cells
+- [x] M5.5 Commands
+- [ ] M5.3 Wrapped pictures
+- [ ] M5.6 Controls: all but moving a picture
+- [ ] M5.7 Combinations and close
+
+**Not finished yet:** wrapping, order and place of a picture can be set and are saved, but the page still shows it in the line.
 
 ## M4: files, version 0.1
 
