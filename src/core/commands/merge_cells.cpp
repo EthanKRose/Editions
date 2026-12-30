@@ -356,9 +356,9 @@ public:
         if (count < 2)
             return;
         Row first = *rows.back();
-        if (first.props->height) {
+        if (const std::optional<Emu> height = first.props->height) {
             RowProps props = *first.props;
-            props.height = std::max<Emu>(*props.height / static_cast<Emu>(count), 1);
+            props.height = std::max<Emu>(*height / static_cast<Emu>(count), 1);
             first.props = shared(std::move(props));
         }
         Row next = first;
