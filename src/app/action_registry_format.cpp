@@ -218,7 +218,10 @@ void ActionRegistry::addPictures() {
     // Tight and through are not offered: they look as square does. A file that has them keeps them.
     const QString format = tr("F&ormat");
     QMenu* wraps = addMenu("wrapText", format, tr("Wrap Te&xt"), Qt::SHIFT | Qt::Key_F6);
-    entries_.back().whyNot = [this] {
+    entries_.back().whyNot = [this, selected] {
+        // One that is not in the line can always be put there.
+        if (const std::optional<SelectedImage> now = selected(); now && now->image->layout)
+            return QString();
         const Result<Transaction> made = wrapImage(session_.editor().context(), WrapMode::Square);
         return made.ok() ? QString() : sentence(made.error().message);
     };

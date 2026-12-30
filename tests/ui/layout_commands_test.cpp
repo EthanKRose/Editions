@@ -722,6 +722,39 @@ private slots:
         QVERIFY(documentOf(window) == before);
     }
 
+    // A file may have one there, which no command makes.
+    void aFloatingPictureInANoteTakesWhatItCan() {
+        MainWindow window(withPictures(), fakeTools());
+        QVERIFY(isReady(window));
+        caretIn(window, 1);
+        press(window, "insertFootnote");
+        QVERIFY(window.canvas().run(
+            [](const EditContext& context) { return insertImage(context, imageOf(quarters(20, 20))); }));
+        const Position behind = head(window);
+        const Position at{behind.block, behind.offset - 1};
+        QVERIFY(window.canvas().run([at, behind](const EditContext&) {
+            Image floating = imageOf(quarters(20, 20));
+            floating.layout = FloatLayout{};
+            Transaction result;
+            result.steps.emplace_back(
+                ReplaceObject{at.block, at.offset, std::make_shared<const Image>(std::move(floating))});
+            result.selectionAfter = Selection{at, behind};
+            return result;
+        }));
+        const auto now = [&window] {
+            return selectedImage(documentOf(window), window.session().editor().selection());
+        };
+        QVERIFY(inDialog<ImageDialog>(window, "image", [](ImageDialog& dialog) {
+            field<QPlainTextEdit>(dialog, "Alternative text").setPlainText("A flag");
+            dialog.accept();
+            QVERIFY2(!dialog.isVisible(), "refused");
+        }));
+        QVERIFY(now() && now()->image->altText == u"A flag");
+        QVERIFY(actionOf(window, "wrapText")->isEnabled()); // it can be put into the line
+        choiceOf(window, "wrapText", "In Line with Text")->trigger();
+        QVERIFY(now() && !now()->image->layout);
+    }
+
     // SPEC 6.4 lists these too.
     void whatElseIsNotTrackedSaysSo() {
         MainWindow window(withPictures(), fakeTools());
