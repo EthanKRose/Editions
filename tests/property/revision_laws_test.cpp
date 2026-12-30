@@ -452,11 +452,11 @@ EditCommand compared(const EditCommand& edit) {
     EditCommand result = edit;
     result.act = [held = ref(edit)](Session& session, const Choices& choices) {
         const EditCommand& command = *held;
-        static constexpr std::array<std::string_view, 11> replacements{
-            "type",           "type keys",      "input method",
-            "enter",          "paste",          "paste from another document",
-            "insert a table", "insert a field", "page break",
-            "section break",  "insert an image"};
+        static constexpr std::array<std::string_view, 12> replacements{
+            "type",           "type keys",       "input method",
+            "enter",          "paste",           "paste from another document",
+            "insert a table", "insert a field",  "page break",
+            "section break",  "insert an image", "column break"};
         const Document before = session.editor.document();
         const std::optional<Edited> plain = editedBy(command, session, choices, false);
         const std::optional<Edited> tracked = editedBy(command, session, choices, true);
@@ -619,8 +619,23 @@ EditCommand leavingHeaders(const EditCommand& edit) {
 
 // --- Anchors
 
+// The innermost cell of each paragraph that is in one.
+std::map<BlockId, BlockId> cellsIn(const Document& document) {
+    std::map<BlockId, BlockId> result;
+    for (const Ref<Story>& story : document.stories->all())
+        eachNode(story->blocks, [&]([[maybe_unused]] const auto& node) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(*node)>, Cell>)
+                walk(node->children, [&](BlockId id, const Paragraph* paragraph) {
+                    if (paragraph)
+                        result[id] = node->id; // the inner cells come later
+                });
+        });
+    return result;
+}
+
 // Which old anchor has fewer ends than before in a cell, content control or contents list that is still
-// there. Which end it is does not count: ends that a step reverses are swapped (SPEC 6.1).
+// there. Which end it is does not count: ends that a step reverses are swapped (SPEC 6.1). An anchor goes
+// with the text that moves to the next row when the first row of a merged cell goes (5.5).
 std::string strayed(const Document& before, const Document& after) {
     const auto around = [](const Document& document, const Anchor& anchor) {
         std::multiset<BlockId> result; // each once for each end in it
@@ -636,9 +651,15 @@ std::string strayed(const Document& before, const Document& after) {
         }
         return result;
     };
+    const auto cells = cellsIn(before), cellsNow = cellsIn(after);
+    const auto isMoved = [&](BlockId paragraph) {
+        const auto now = cellsNow.find(paragraph);
+        return now != cellsNow.end() &&
+               now->second != (cells.contains(paragraph) ? cells.at(paragraph) : BlockId{});
+    };
     for (const Anchor& old : before.anchors->anchors()) {
         const std::optional<AnchorRecord> now = after.anchors->find(old.id);
-        if (!now || now->anchor == old)
+        if (!now || now->anchor == old || isMoved(old.start.block) || isMoved(old.end.block))
             continue;
         const std::multiset<BlockId> was = around(before, old), is = around(after, now->anchor);
         for (const BlockId id : was)
@@ -840,21 +861,19 @@ bool contains(std::u16string_view all, std::u16string_view letters) {
     return letters.empty();
 }
 
-// Also those in saved results.
-PairCounts markersOf(const Document& document) {
-    PairCounts result;
-    for (const StoryText& text : storyTexts(document))
-        for (const Paragraph* paragraph : text.paragraphs)
-            countPairs(paragraph->objects, result);
+MarkerRoles rolesIn(const Document& document) {
+    MarkerRoles result;
+    for (const Ref<Story>& story : document.stories->all())
+        addRoles(*story, result);
     return result;
 }
 
-// Whether only some of the markers of a field are left. The plain model does not take the others along
-// (SPEC 4.6).
+// Whether only some of the markers of a field are left, or they came into another order. The plain model does
+// not take the others along (SPEC 4.6).
 bool hasBrokenField(const Document& before, const Document& after) {
-    PairCounts whole = markersOf(before);
-    return std::ranges::any_of(markersOf(after),
-                               [&whole](const auto& pair) { return whole[pair.first] != pair.second; });
+    MarkerRoles whole = rolesIn(before);
+    return std::ranges::any_of(rolesIn(after),
+                               [&whole](const auto& group) { return whole[group.first] != group.second; });
 }
 
 // An author's name for a report. The names here are ASCII.
@@ -872,6 +891,15 @@ bool isNamed(const Document& document, StoryId story) {
     });
 }
 
+bool isReferredTo(const Document& document, StoryId note) {
+    bool result = false;
+    for (const StoryText& text : storyTexts(document))
+        for (const Paragraph* paragraph : text.paragraphs)
+            eachNote(paragraph->objects,
+                     [&result, note](const NoteRef& each) { result = result || each.story == note; });
+    return result;
+}
+
 // Resolves what the filter means and checks what became of the rest.
 void resolve(Session& session, const RevisionFilter& filter, Resolution resolution) {
     if (session.problem())
@@ -886,10 +914,13 @@ void resolve(Session& session, const RevisionFilter& filter, Resolution resoluti
         return;
     const Document& after = session.editor.document();
     const LeftAlone leftAlone(before, filter, resolution);
-    // A header or footer goes as a whole if no section is left that names it, and only then.
+    // A header or footer goes as a whole if no section is left that names it, and only then, and so does a
+    // note without a reference.
     Document whole = after;
     for (const Ref<Story>& old : before.stories->all())
-        if (!after.stories->find(old->id) && isHeaderOrFooter(old->kind) && !isNamed(after, old->id))
+        if (!after.stories->find(old->id) &&
+            (old->kind == StoryKind::Footnote ? !isReferredTo(after, old->id)
+                                              : isHeaderOrFooter(old->kind) && !isNamed(after, old->id)))
             whole = withStory(whole, *old);
     if (!contains(textOf(whole), leftAlone.text()))
         session.fail("text went that was not meant");
@@ -1032,9 +1063,10 @@ TEMPLATE_TEST_CASE_SIG("rejecting all tracked edits gives the document from befo
                        (7, true)) {
     const StartFor& startFor = hasSharedHeaders ? withSharedHeaders : withoutRevisions;
     const auto effects = runSequences(part, startFor, true, 40, [](const Document& start) {
-        static constexpr std::array<std::string_view, 10> notTracked{
-            "table width",    "column widths",  "edit a header",  "link a header",   "even pages",
-            "create a style", "change a style", "delete a style", "resize an image", "describe an image"};
+        static constexpr std::array<std::string_view, 14> notTracked{
+            "table width",      "column widths",  "edit a header",  "link a header",   "even pages",
+            "create a style",   "change a style", "delete a style", "resize an image", "describe an image",
+            "lay out an image", "merge cells",    "split a cell",   "set columns"};
         Commands result =
             editsWithout({"track changes", "update contents", "delete a comment"}); // not tracked
         for (EditCommand& command : result)
@@ -1085,7 +1117,9 @@ TEMPLATE_TEST_CASE_SIG("resolving in parts ends without revisions and takes only
 TEMPLATE_TEST_CASE_SIG("an anchor stays in its cell or container while that is there", "",
                        ((std::uint32_t part), part), 0, 1, 2, 3, 4, 5, 6, 7) {
     const auto effects = runSequences(part, withRevisions, false, 40, [](const Document& /*start*/) {
-        Commands result = editsWithout({"undo", "redo"}); // these put back what was
+        // The first two put back what was, and merging takes text into another cell, which is why
+        // "merge cells" itself checks the anchors.
+        Commands result = editsWithout({"undo", "redo", "merge cells"});
         result.push_back({"insert marked blocks", 25, [](Session& session, const Choices& choices) {
                               MarkedBlocks(session, choices).insert();
                           }});

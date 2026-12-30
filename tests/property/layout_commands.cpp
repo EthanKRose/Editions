@@ -1,9 +1,12 @@
 #include "core/commands/cell_borders.h"
+#include "core/commands/draft.h"
 #include "core/commands/images.h"
+#include "core/commands/notes.h"
 #include "core/commands/sections.h"
 #include "core/commands/styles.h"
 #include "core/commands/table_format.h"
 #include "core/commands/tables.h"
+#include "core/edit/block_path.h"
 #include "property/command_tools.h"
 #include "support/build.h"
 
@@ -11,8 +14,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <optional>
 #include <string>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace de::test::property {
 
@@ -85,7 +92,117 @@ void dragColumns(Session& session, const Choices& choices) {
     session.run(setColumnWidths(context, widths));
 }
 
+// The letters of the document, in no order.
+std::map<char16_t, std::size_t> lettersIn(const Document& document) {
+    std::map<char16_t, std::size_t> result;
+    for (const StoryText& text : storyTexts(document))
+        for (const Paragraph* paragraph : text.paragraphs)
+            for (const char16_t unit : paragraph->text)
+                ++result[unit];
+    return result;
+}
+
+// The number of each paragraph, in reading order.
+std::map<BlockId, std::size_t> numbersIn(const Document& document) {
+    std::map<BlockId, std::size_t> result;
+    for (const StoryText& text : storyTexts(document))
+        for (const Paragraph* paragraph : text.paragraphs)
+            result.emplace(paragraph->id, result.size());
+    return result;
+}
+
+// No anchor goes. Two cells can change places. An anchor whose ends have done so has all paragraphs that it
+// touched, and any other one stays where it was, but an end in a cell that went is in the merged one now, in
+// which the caret is.
+void checkAnchorsOfMerge(Session& session, const Document& old) {
+    const Document& now = session.editor.document();
+    const std::map<BlockId, std::size_t> before = numbersIn(old);
+    const std::map<BlockId, std::size_t> after = numbersIn(now);
+    // The cells around a paragraph, from the inside.
+    const auto cellsAround = [&now](BlockId paragraph) {
+        std::vector<BlockId> result;
+        if (const std::optional<BlockPath> path = findNode(now, paragraph))
+            for (const BlockPath::Level& level : path->levels)
+                if (const auto* cell = std::get_if<Ref<Cell>>(&level.node))
+                    result.push_back((*cell)->id);
+        return result;
+    };
+    const BlockId merged = cellsAround(session.editor.selection().head.block).front();
+    for (const Anchor& anchor : old.anchors->anchors()) {
+        const std::optional<AnchorRecord> record = now.anchors->find(anchor.id);
+        if (!record) {
+            session.fail("merging cells removed an anchor: " + std::to_string(anchor.id.value));
+            continue;
+        }
+        const Anchor& kept = record->anchor;
+        const auto isRight = [&](Position was, Position is) {
+            return after.contains(was.block) ? is == was
+                                             : std::ranges::count(cellsAround(is.block), merged) == 1;
+        };
+        const auto first = after.find(anchor.start.block), last = after.find(anchor.end.block);
+        const bool isReversed = first != after.end() && last != after.end() && first->second > last->second;
+        if (!isReversed && isRight(anchor.start, kept.start) && isRight(anchor.end, kept.end))
+            continue;
+        if (kept.start.offset != 0 || kept.end.offset != findParagraph(now, kept.end.block)->text.size())
+            session.fail("merging cells moved an anchor off its text: " + std::to_string(anchor.id.value));
+        for (const auto& [id, number] : before)
+            if (number >= before.at(anchor.start.block) && number <= before.at(anchor.end.block) &&
+                after.contains(id) &&
+                (after.at(id) < after.at(kept.start.block) || after.at(id) > after.at(kept.end.block)))
+                session.fail("an anchor lost a paragraph when cells were merged: " +
+                             std::to_string(anchor.id.value));
+    }
+}
+
+void joinCells(Session& session, const Choices& choices) {
+    selectInTable(session, choices);
+    const Document old = session.editor.document();
+    const auto before = lettersIn(old);
+    session.run(
+        mergeCells(session.editor.context()),
+        {{"select several cells of a table to merge them",
+          "a row has no cell there, so that these cells cannot be one",
+          "the first of these cells is inserted or deleted, and others are not: accept or reject that "
+          "first",
+          "a field goes on from one of these cells to another place, and would be cut"},
+         false});
+    if (lettersIn(session.editor.document()) != before)
+        session.fail("merging cells changed the text");
+    if (session.editor.document() != old)
+        checkAnchorsOfMerge(session, old);
+}
+
+void divideCell(Session& session, const Choices& choices) {
+    selectInTable(session, choices);
+    const std::size_t rows = 1 + choices.pick(1, 3);
+    const std::size_t columns =
+        sizeOf(session.editor.document()) > largestDocument ? 1 : 1 + choices.pick(2, 3);
+    session.note(std::to_string(rows) + " by " + std::to_string(columns));
+    const auto before = lettersIn(session.editor.document());
+    session.run(
+        splitCell(session.editor.context(), rows, columns),
+        {{"put the caret into one cell of a table to split it", "the cell is too narrow for so many columns"},
+         false});
+    if (lettersIn(session.editor.document()) != before)
+        session.fail("splitting a cell changed the text");
+}
+
 // --- Sections
+
+void setColumnsOfSections(Session& session, const Choices& choices) {
+    static const std::vector<SectionColumns> looks{
+        {2, {}, false, {}},
+        {1, {}, false, {}},
+        {3, fromPoints(6), true, {}},
+        {1, {}, false, {{fromPoints(100), fromPoints(10)}, {fromPoints(60), 0}}}};
+    if (choices.pick(1, 2) == 1)
+        selectNearby(session, choices);
+    const std::size_t section = choices.pick(2, 6);
+    session.run(setColumns(session.editor.context(), looks.at(choices.pick(0, looks.size())),
+                           choices.pick(0, 3) == 2 ? SectionScope::Document : SectionScope::Selected,
+                           section < 3 ? std::optional(section) : std::nullopt),
+                {{"the columns do not fit between the margins, or are narrower than half an inch"}, false});
+}
 
 void formatSections(Session& session, const Choices& choices) {
     static const std::vector<std::pair<std::string, SectionPropsPatch>> patches{
@@ -119,9 +236,49 @@ void breakAt(Session& session, const Choices& choices, const Command& command, s
 void breakPage(Session& session, const Choices& choices) {
     breakAt(session, choices, insertPageBreak, "a page can only end in the text of the body, not in a table");
 }
+void breakColumn(Session& session, const Choices& choices) {
+    breakAt(session, choices, insertColumnBreak,
+            "a column can only end in the text of the body, not in a table");
+}
 void breakSection(Session& session, const Choices& choices) {
-    breakAt(session, choices, insertSectionBreak,
-            "a section can only end in the text of the body, not in a table or contents list");
+    static constexpr std::array starts{SectionStart::NextPage, SectionStart::Continuous,
+                                       SectionStart::EvenPage, SectionStart::OddPage};
+    const SectionStart start = starts.at(choices.pick(2, starts.size()));
+    breakAt(
+        session, choices, [start](const EditContext& context) { return insertSectionBreak(context, start); },
+        "a section can only end in the text of the body, not in a table or contents list");
+}
+
+// --- Notes
+
+// Mostly in the body, where alone it works.
+void addFootnote(Session& session, const Choices& choices) {
+    if (sizeOf(session.editor.document()) > largestDocument) {
+        session.note("too large");
+        return;
+    }
+    if (choices.pick(0, 3) > 0)
+        moveCaret(session, choices);
+    session.run(insertFootnote(session.editor.context()),
+                {{"a footnote can only be in the text of the body, not in a header, footer, note or comment"},
+                 false});
+}
+
+// Mostly from its reference or from inside it.
+void removeFootnote(Session& session, const Choices& choices) {
+    std::vector<Position> all;
+    for (const StoryText& text : storyTexts(session.editor.document())) {
+        if (text.story->kind != StoryKind::Footnote)
+            continue;
+        const Position inside{text.paragraphs.back()->id, 0};
+        const std::optional<Position> reference = referenceTo(session.editor.document(), text.story->id);
+        all.push_back(reference && choices.pick(1, 2) == 0 ? *reference : inside);
+    }
+    if (!all.empty() && choices.pick(0, 10) < 9) {
+        const Position chosen = all.at(choices.pick(0, all.size()));
+        session.select({chosen, chosen});
+    }
+    session.run(deleteFootnote(session.editor.context()), {{"there is no footnote here"}, false});
 }
 
 // --- Headers and footers
@@ -301,18 +458,45 @@ void describeImage(Session& session, const Choices& choices) {
     session.run(setImageText(session.editor.context(), choices.pick(1, 2) == 0 ? u"cat" : u""));
 }
 
+// Into the line, onto the page, or before and behind others there.
+void layOutImage(Session& session, const Choices& choices) {
+    static constexpr std::array wraps{WrapMode::Square,       WrapMode::Tight,   WrapMode::Through,
+                                      WrapMode::TopAndBottom, WrapMode::InFront, WrapMode::Behind};
+    static constexpr std::array moves{StackMove::ToFront, StackMove::Forward, StackMove::Backward,
+                                      StackMove::ToBack};
+    selectImage(session, choices);
+    const EditContext context = session.editor.context();
+    const Allowed allowed{{"no picture is selected", "a picture in a note or a comment stays in the line",
+                           "a picture in the line has no other in front of it or behind it"},
+                          false};
+    const std::size_t kind = choices.pick(1, 7);
+    if (kind == 0) {
+        session.run(setImageLayout(context, {}), allowed);
+    } else if (kind < 3) {
+        session.run(orderImage(context, moves.at(choices.pick(2, moves.size()))), allowed);
+    } else {
+        const auto place =
+            kind == 3 ? std::optional(ImagePlace{fromPoints(5), -fromPoints(3)}) : std::nullopt;
+        session.run(wrapImage(context, wraps.at(choices.pick(2, wraps.size())), place), allowed);
+    }
+}
+
 } // namespace
 
 std::vector<EditCommand> layoutCommands() {
-    return {{"format a table", 3, formatTable},     {"format rows", 3, formatRows},
-            {"format cells", 3, formatCells},       {"draw borders", 3, drawBorders},
-            {"table width", 3, resizeTable},        {"column widths", 3, dragColumns},
-            {"format sections", 3, formatSections}, {"page break", 3, breakPage},
-            {"section break", 3, breakSection},     {"edit a header", 3, editHeader},
-            {"link a header", 4, linkHeader},       {"even pages", 2, switchEvenPages},
-            {"create a style", 3, addStyle},        {"change a style", 3, alterStyle},
-            {"delete a style", 4, removeStyle},     {"insert an image", 3, addImage},
-            {"resize an image", 3, scaleImage},     {"describe an image", 3, describeImage}};
+    return {{"format a table", 3, formatTable},      {"format rows", 3, formatRows},
+            {"format cells", 3, formatCells},        {"draw borders", 3, drawBorders},
+            {"table width", 3, resizeTable},         {"column widths", 3, dragColumns},
+            {"format sections", 3, formatSections},  {"page break", 3, breakPage},
+            {"section break", 3, breakSection},      {"edit a header", 3, editHeader},
+            {"link a header", 4, linkHeader},        {"even pages", 2, switchEvenPages},
+            {"create a style", 3, addStyle},         {"change a style", 3, alterStyle},
+            {"delete a style", 4, removeStyle},      {"insert an image", 3, addImage},
+            {"resize an image", 3, scaleImage},      {"describe an image", 3, describeImage},
+            {"lay out an image", 4, layOutImage},    {"merge cells", 4, joinCells},
+            {"split a cell", 4, divideCell},         {"set columns", 3, setColumnsOfSections},
+            {"column break", 3, breakColumn},        {"insert a footnote", 3, addFootnote},
+            {"delete a footnote", 4, removeFootnote}};
 }
 
 } // namespace de::test::property

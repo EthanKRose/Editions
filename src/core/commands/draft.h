@@ -18,6 +18,7 @@
 #include <set>
 #include <string_view>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 namespace de {
@@ -57,6 +58,8 @@ public:
     void keepHeaders(bool isRejecting = false);
     // Says that a tracked deletion takes back an insertion of its author.
     void rejectsOwnMark() { rejectsOwnMark_ = true; }
+    // Takes the notes away of which a step took the last reference (SPEC 6.1). finish() does this too.
+    void dropNotes();
 
     // For an edit that puts new sections into the document `before`: the text around them shows the headers
     // and footers that it did. The section behind them, number `behind` of `before`, is not changed. So the
@@ -76,6 +79,7 @@ private:
     std::unordered_map<BlockId, std::optional<BlockId>> sectionEnds_;
     bool losesSection_ = false;
     bool rejectsOwnMark_ = false;
+    std::set<StoryId> lostNotes_; // those of which a step took a reference
     std::vector<Step> steps_;
     bool touchesMarkers_ = false;
 };
@@ -180,6 +184,8 @@ std::size_t nestingOf(const BlockPath& path);
 // Where the node is in the innermost table around it (or around its parent at this level of the path).
 TablePlace tablePlace(const BlockPath& path, std::size_t level = 0);
 
+// How wide a line of text can be in the section, in every one of its columns.
+Emu textWidth(const SectionProps& section);
 // How wide a line of text can be for this block, to which the path leads: what the page or the cell around it
 // leaves, in the narrowest column. Starts from this level of the path.
 Emu availableWidth(const Document& document, const BlockPath& path, BlockId block, std::size_t level = 0);
@@ -296,9 +302,23 @@ bool isInsertedTable(const Block& block);
 // deletions around it are accepted.
 bool isLastBetweenTables(const Document& document, BlockId paragraph);
 
+// Calls visit(note) for the references to notes among the objects, those in saved field results included.
+template <class Visit> void eachNote(const std::vector<InlineObject>& objects, const Visit& visit) {
+    for (const InlineObject& object : objects) {
+        if (const auto* note = std::get_if<Ref<NoteRef>>(&object))
+            visit(**note);
+        else if (const auto* field = std::get_if<Ref<Field>>(&object))
+            eachNote((*field)->cached.objects, visit);
+    }
+}
+
 // How many markers each field has, those in saved field results included.
 using PairCounts = std::map<PairId, std::size_t>;
 void countPairs(const std::vector<InlineObject>& objects, PairCounts& counts);
+// The roles of the markers of each group, in reading order. A group whose roles are not the same after an
+// edit lost a marker, or has one in the wrong order.
+using MarkerRoles = std::map<PairId, std::vector<MarkerRole>>;
+void addRoles(const Story& story, MarkerRoles& roles);
 
 // What becomes of a field marker with this run in a saved field result: its new run, or nothing if it goes.
 using ChangeMarker = std::function<std::optional<Run>(PairId, const Run&)>;
@@ -308,10 +328,19 @@ Ref<Field> withMarkers(const Ref<Field>& field, const ChangeMarker& change);
 // The paragraph with another object in the place of the one at the offset.
 Ref<Paragraph> withObject(const Paragraph& paragraph, std::uint32_t offset, InlineObject object);
 
-// Deletes the field markers in the caret's story that lost a partner since `before`, a version in which all
-// groups were complete. For edits that take out content by other means than deleteRange(). A field whose
-// saved result holds such a marker stays, without it (SPEC 4.6). `isPart`: the draft was made from a part of
-// that version, so that it is to look also if no step of it took a marker.
+// Deletes the field markers in the caret's story that lost a partner, or came before one that they followed,
+// since `before`, a version in which all groups were complete. For edits that take out content by other means
+// than deleteRange(). A field whose saved result holds such a marker stays, without it (SPEC 4.6). `isPart`:
+// the draft was made from a part of that version, so that it is to look also if no step of it took a marker.
 void deleteLoneMarkers(Draft& draft, const Document& before, bool isPart = false);
+
+// For steps that moved blocks to other cells since `before`, so that they are in another order. An anchor
+// whose ends have changed places then runs from the start of the first to the end of the last of the
+// paragraphs left that it touched. An end in a paragraph of `dropped`, which is gone, goes to the place
+// there, and an anchor does not go for that.
+void moveAnchors(Draft& draft, const Document& before,
+                 const std::unordered_map<BlockId, Position>& dropped = {});
+// The anchors of `now` with the first of these rules.
+Ref<AnchorTable> withMovedAnchors(const Document& before, const Document& now);
 
 } // namespace de

@@ -1,5 +1,7 @@
+#include "core/commands/table_grid.h"
 #include "core/commands/tables.h"
 #include "core/model/validate.h"
+#include "core/model/walk.h"
 #include "support/table_notation.h"
 
 #include <catch2/catch_message.hpp>
@@ -299,16 +301,32 @@ std::pair<std::size_t, std::size_t> placeOf(const Rectangle& rectangle, std::uin
     return {};
 }
 
-Edit mirrored(Edit edit) {
-    return edit == Edit::Left ? Edit::Right : edit == Edit::Right ? Edit::Left : edit;
-}
-
 Ref<Cell> findCell(const Table& table, BlockId id) {
     for (const Ref<Row>& row : table.rows)
         for (const Ref<Cell>& each : row->cells)
             if (each->id == id)
                 return each;
     return nullptr;
+}
+
+// The cell that shows in the place of this one.
+Ref<Cell> shownIn(const Table& table, BlockId id) {
+    const Rectangle rectangle = rectangleOf(table);
+    const auto [row, column] = placeOf(rectangle, id.value);
+    return findCell(table, {rectangle.at(row).at(column).area});
+}
+
+std::u16string textIn(const BlockList& blocks) {
+    std::u16string result;
+    walk(blocks, [&result](BlockId /*blockId*/, const Paragraph* paragraph) {
+        if (paragraph)
+            result += paragraph->text;
+    });
+    return result;
+}
+
+Edit mirrored(Edit edit) {
+    return edit == Edit::Left ? Edit::Right : edit == Edit::Right ? Edit::Left : edit;
 }
 
 Result<Transaction> commandFor(Edit edit, const EditContext& context) {
@@ -437,7 +455,7 @@ TEST_CASE("rows and columns cover the squares of the grid that a plain rectangle
                 CHECK(actual[row] == expected[row]);
             }
             CHECK(actualCells == expectedCells);
-            // What was there has its content, hidden or not.
+            // What was there has its content, hidden or not. A merge keeps what it shows.
             const bool isInsertion = edit != Edit::DeleteRows && edit != Edit::DeleteColumns;
             CHECK(tables::areWidthsOfGrid({editor.document(), {}}));
             if (isInsertion)
@@ -461,8 +479,12 @@ TEST_CASE("rows and columns cover the squares of the grid that a plain rectangle
             for (const BlockId id : cellsOf(after)) {
                 const Ref<Cell> was = findCell(before, id);
                 const Ref<Cell> now = findCell(after, id);
-                if (was)
+                const bool isStartNow = was && continues(*was) && !continues(*now);
+                if (was && !(isStartNow && edit == Edit::DeleteRows))
                     CHECK(sharesNodes(was->children, now->children));
+                else if (was) // what the merge showed, and behind it what was hidden there
+                    CHECK(textIn(now->children) ==
+                          textIn(shownIn(before, id)->children) + textIn(was->children));
                 else
                     CHECK(get<Paragraph>(now->children, 0).text.empty());
                 seen["merges that start in another cell"] +=

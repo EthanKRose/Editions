@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 namespace de {
@@ -22,8 +23,13 @@ namespace de {
 Ref<Table> repairTable(const Ref<Table>& table);
 
 // The rows that stay when those go for which `isGoing` holds, one flag per row. Where a merge started in one
-// of them, its next cell starts it now, with its own content.
-std::vector<Ref<Row>> withoutRows(const std::vector<Ref<Row>>& rows, const std::vector<bool>& isGoing);
+// of them, its next cell starts it now, and gets what it shows, with its own text behind that if it hid any:
+// deleting a row takes no text that others see in the rows that stay.
+// Such a cell loses the empty paragraphs that it hid, which are added to `dropped`, each with the place in
+// what is shown that stands for it. `isWithText`, if given: rows that go with all text in them.
+using DroppedParagraphs = std::unordered_map<BlockId, Position>;
+std::vector<Ref<Row>> withoutRows(const std::vector<Ref<Row>>& rows, const std::vector<bool>& isGoing,
+                                  DroppedParagraphs& dropped, const std::vector<bool>& isWithText = {});
 
 // What a selection touches of the innermost table that holds both of its ends: the smallest rectangle around
 // the two cells with the ends, each with all rows and columns that it covers. Of a vertically merged cell
@@ -83,8 +89,9 @@ Result<Transaction> insertTable(const EditContext& context, std::size_t rows, st
 // there.
 Transaction insertRows(const EditContext& context, RowSide side);
 
-// Where a merge started in a row that goes, its next cell starts it, with its own content. The caret goes
-// into the nearest cell left. Without any cell left the table goes, and the caret goes to the next paragraph.
+// Where a merge started in a row that goes and goes on below, its text stays and shows in its next cell, see
+// withoutRows(). With tracking it is not marked, and moves when the deletion is accepted. The caret goes into
+// the nearest cell left. Without any cell left the table goes, and the caret goes to the next paragraph.
 Transaction deleteRows(const EditContext& context);
 
 // In each row, the cell in the touched column next to the new ones decides: one that reaches across the place
@@ -100,5 +107,25 @@ Result<Transaction> insertColumns(const EditContext& context, ColumnSide side);
 // The other columns keep their widths, and the table gets narrower. For the caret and a table without cells
 // see deleteRows().
 Transaction deleteColumns(const EditContext& context);
+
+// The two commands below are not tracked (SPEC 6.4): rejecting other changes later leaves the cells as they
+// are now.
+
+// Makes one cell of touchedArea(), which gets as large as it must be to cut no cell. That cell looks like the
+// first one, and has the content of all in reading order, but of an empty cell only if all are empty. The
+// caret goes to its start.
+//
+// Refuses less than two cells, rows that do not have cells there, and cells with text whose tracked insertion
+// or deletion the first cell does not share: the text would go or stay with that.
+Result<Transaction> mergeCells(const EditContext& context);
+
+// Makes so many rows and columns of the cell that holds both ends, also of a merged one: first the rows and
+// columns of the table that it covers are used, then new ones are made. Its new columns are equally wide,
+// but for up to one point where the table has an edge already. The cells beside and above it keep their size
+// and span what is new. All content stays in the first new cell, the others are like it without content.
+//
+// Refuses several cells, nothing, more than maxNewTableCells or DocumentLimits::tableColumns, and columns
+// that would be narrower than a point.
+Result<Transaction> splitCell(const EditContext& context, std::size_t rows, std::size_t columns);
 
 } // namespace de

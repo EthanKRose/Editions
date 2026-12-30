@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <variant>
 
 namespace de {
 
@@ -33,6 +34,13 @@ std::vector<Place> placesOf(const Row& row) {
         column = result.back().end();
     }
     return result;
+}
+
+bool hasNoText(const Cell& cell) {
+    return std::ranges::all_of(cell.children, [](const Block& block) {
+        const auto* paragraph = std::get_if<Ref<Paragraph>>(&block);
+        return paragraph && (*paragraph)->text.empty();
+    });
 }
 
 std::pair<std::size_t, std::size_t> mergedRows(const std::vector<Ref<Row>>& rows, std::size_t row,

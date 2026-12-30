@@ -105,6 +105,7 @@ private:
     BlockIds changed_; // paragraphs that changed, and everything that left its place
     // A paragraph with field markers came, went, or has other markers now, so their groups need a check.
     bool markersMoved_ = false;
+    bool noteRemoved_ = false; // so all paragraphs have to be asked whether they refer to it
 };
 
 // --- Everything
@@ -367,6 +368,13 @@ std::vector<Violation> Validator::checkSince(const Document& before) {
         checkCrossings(&controlled);
     if (markersMoved_)
         checkMarkers();
+    if (noteRemoved_ && document_.stories)
+        for (const Ref<Story>& story : document_.stories->all())
+            if (story)
+                walk(story->blocks, [this, &moved](BlockId id, const Paragraph* paragraph) {
+                    if (paragraph && !moved(id)) // or it has been checked
+                        checker_.checkNotes(paragraph->objects, id);
+                });
     return checker_.takeViolations();
 }
 
@@ -381,6 +389,7 @@ bool Validator::compareStories(const StoryMap& before, const StoryMap& after) {
     const auto skip = [&] {
         if (*old) {
             isRemoved = true;
+            noteRemoved_ = noteRemoved_ || (*old)->kind == StoryKind::Footnote;
             leave((*old)->blocks);
         }
         ++old;

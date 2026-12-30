@@ -132,16 +132,37 @@ public:
         Changes changes;
         changes.list = [this](std::vector<Block>& list) { arrange(list); };
         changes.paragraph = [this](Paragraph& paragraph) { change(paragraph); };
+        changes.table = [](Table& grid) {
+            for (Emu& width : grid.grid)
+                width -= width % 635;
+            TableProps props = *grid.props;
+            wholeWidth(props.width);
+            grid.props = ref(std::move(props));
+            if (grid.propsChange) {
+                TableProps old = *grid.propsChange->old;
+                wholeWidth(old.width);
+                grid.propsChange = ref(PropsChange<TableProps>{grid.propsChange->info, ref(old)});
+            }
+        };
         changes.row = [this](Row& line) {
+            RowProps props = *line.props;
+            wholeWidth(props.widthBefore);
+            wholeWidth(props.widthAfter);
+            line.props = ref(std::move(props));
             line.marks = plain(line.marks, false);
             if (line.propsChange) {
                 RowProps old = *line.propsChange->old;
                 old.gridBefore = line.props->gridBefore;
                 old.gridAfter = line.props->gridAfter;
+                wholeWidth(old.widthBefore);
+                wholeWidth(old.widthAfter);
                 line.propsChange = ref(PropsChange<RowProps>{line.propsChange->info, ref(old)});
             }
         };
         changes.cell = [this](Cell& box) {
+            CellProps props = *box.props;
+            wholeWidth(props.width);
+            box.props = ref(std::move(props));
             box.marks = plain(box.marks, false);
             if (box.marks && box.marks->deleted && box.marks->inserted)
                 box.marks = ref(RevisionMarks{{}, box.marks->deleted, {}});
@@ -149,11 +170,24 @@ public:
                 CellProps old = *box.propsChange->old;
                 old.gridSpan = box.props->gridSpan;
                 old.verticalMerge = box.props->verticalMerge;
+                wholeWidth(old.width);
                 box.propsChange = ref(PropsChange<CellProps>{box.propsChange->info, ref(old)});
             }
         };
         changes.xml = [this](Ref<OpaqueXml>& xml) { xml = control(xml); };
         document = test::docx_law::changed(std::move(document), changes);
+        StyleSheet sheet = *document.styles; // the style of a contents list has a tab at the edge of the text
+        for (Ref<Style>& each : sheet.styles) {
+            if (!each->paragraph->tabs)
+                continue;
+            ParagraphProps props = *each->paragraph;
+            for (TabStop& stop : *props.tabs)
+                stop.position -= stop.position % 635;
+            Style style = *each;
+            style.paragraph = ref(std::move(props));
+            each = ref(std::move(style));
+        }
+        document.styles = ref(std::move(sheet));
         std::vector<Ref<Story>> stories; // a new note gets the look of its number in the file
         for (Ref<Story> each : *document.stories) {
             if (each->kind == StoryKind::Footnote) {
@@ -219,6 +253,8 @@ private:
             if (*each && (*each)->move &&
                 (!mayMove || !to_.contains(*(*each)->move) || !from_.contains(*(*each)->move)))
                 (*each)->move.reset();
+        if (result.formatted)
+            result.formatted = whole(result.formatted);
         return ref(std::move(result));
     }
 
@@ -308,17 +344,47 @@ private:
         return value % unit == 0 ? value : (least + value % 1000) * unit;
     }
 
+    // Commands share out widths to one unit.
+    static void wholeWidth(std::optional<TableWidth>& width) {
+        if (width && width->kind == WidthKind::Length)
+            width->value -= width->value % 635;
+    }
+
     static Ref<RunProps> whole(const Ref<RunProps>& props) {
         RunProps result = *props;
         if (result.size)
             result.size = whole(*result.size, 6350, 2);
         return ref(std::move(result));
     }
+    static Ref<ParagraphProps> whole(const Ref<ParagraphProps>& props) {
+        ParagraphProps result = *props;
+        if (result.spaceBefore)
+            result.spaceBefore = whole(*result.spaceBefore, 635);
+        return ref(std::move(result));
+    }
+    static Ref<SectionProps> whole(const Ref<SectionProps>& props) {
+        SectionProps result = *props;
+        if (result.pageWidth)
+            result.pageWidth = whole(*result.pageWidth, 635, 2000);
+        if (result.propsChange)
+            result.propsChange = whole(result.propsChange);
+        return ref(std::move(result));
+    }
+    // The same for what was there before a tracked change.
+    template <class P> static Ref<PropsChange<P>> whole(const Ref<PropsChange<P>>& change) {
+        PropsChange<P> result = *change;
+        result.old = whole(result.old);
+        return ref(std::move(result));
+    }
 
     void change(std::vector<Run>& runs, std::vector<InlineObject>& objects, const std::u16string& text,
                 bool isResult = false) {
-        for (Run& run : runs)
-            run.marks = plain(run.marks);
+        for (Run& run : runs) {
+            // A tracked deletion can mark a field marker in the saved result of another field. In a file all
+            // of a result is marked as its field is.
+            run.marks = isResult ? nullptr : plain(run.marks);
+            run.props = whole(run.props);
+        }
         for (std::size_t i = 1; i < runs.size();) // some are the same now
             if (sameAttributes(runs[i - 1], runs[i]))
                 runs.erase(runs.begin() + static_cast<std::ptrdiff_t>(i) - 1);
@@ -361,18 +427,13 @@ private:
     }
 
     void change(Paragraph& paragraph) {
-        ParagraphProps props = *paragraph.props;
-        if (props.spaceBefore)
-            props.spaceBefore = whole(*props.spaceBefore, 635);
-        paragraph.props = ref(std::move(props));
+        paragraph.props = whole(paragraph.props);
+        if (paragraph.propsChange)
+            paragraph.propsChange = whole(paragraph.propsChange);
         paragraph.mark.props = whole(paragraph.mark.props);
         paragraph.mark.marks = plain(paragraph.mark.marks);
-        if (paragraph.mark.sectionBreak) {
-            SectionProps section = *paragraph.mark.sectionBreak;
-            if (section.pageWidth)
-                section.pageWidth = whole(*section.pageWidth, 635, 2000);
-            paragraph.mark.sectionBreak = ref(std::move(section));
-        }
+        if (paragraph.mark.sectionBreak)
+            paragraph.mark.sectionBreak = whole(paragraph.mark.sectionBreak);
         change(paragraph.runs, paragraph.objects, paragraph.text);
         for (const Anchor& each : controlsIn_[paragraph.id])
             for (const std::uint32_t cut : {each.start.offset, each.end.offset})

@@ -216,6 +216,15 @@ void NodeChecker::checkObject(const NoteRef& note, BlockId block) {
     checkStoryId(note.story, StoryKind::Footnote, block, "a note");
 }
 
+void NodeChecker::checkNotes(const std::vector<InlineObject>& objects, BlockId block) {
+    for (const InlineObject& object : objects) {
+        if (const auto* note = std::get_if<Ref<NoteRef>>(&object); note && *note)
+            checkObject(**note, block);
+        else if (const auto* field = std::get_if<Ref<Field>>(&object); field && *field)
+            checkNotes((*field)->cached.objects, block);
+    }
+}
+
 void NodeChecker::checkObject(const OpaqueInline& inlineItem, BlockId block) {
     checkXml(inlineItem.xml, block);
 }

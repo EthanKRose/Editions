@@ -178,16 +178,6 @@ std::vector<Block> blocksIn(const Document& document, const Range& range, const 
     return cutter.blocks(all, Way(fromWay), Way(toWay));
 }
 
-// Calls visit(note) for the references to notes among the objects, those in saved field results included.
-template <class Visit> void eachNote(const std::vector<InlineObject>& objects, const Visit& visit) {
-    for (const InlineObject& object : objects) {
-        if (const auto* note = std::get_if<Ref<NoteRef>>(&object))
-            visit(**note);
-        else if (const auto* field = std::get_if<Ref<Field>>(&object))
-            eachNote((*field)->cached.objects, visit);
-    }
-}
-
 // Finds what the blocks of a slice refer to: stories, comments and anchors.
 class Collector {
 public:

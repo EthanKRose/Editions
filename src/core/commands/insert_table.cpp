@@ -26,7 +26,8 @@ Emu sane(std::optional<Emu> length, Emu fallback) {
     return std::clamp<Emu>(length.value_or(fallback), 0, maxSaneWidth);
 }
 
-// How wide a line of text can be in the section, in every one of its columns.
+} // namespace
+
 Emu textWidth(const SectionProps& section) {
     const Emu margin = fromTwips(1440);
     Emu result = sane(section.pageWidth, fromTwips(12240)) - sane(section.marginLeft, margin) -
@@ -38,8 +39,6 @@ Emu textWidth(const SectionProps& section) {
     }
     return result > 0 ? sane(result, 0) : wordsTextWidth;
 }
-
-} // namespace
 
 TablePlace tablePlace(const BlockPath& path, std::size_t level) {
     while (level < path.levels.size() && !std::holds_alternative<Ref<Cell>>(path.levels[level].node))

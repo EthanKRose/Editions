@@ -223,6 +223,8 @@ Draft replacedBy(const EditContext& context, const Range& range, bool isSelectio
     }
     const Ref<Paragraph> target = findParagraph(draft.document(), at.block);
     InlineSlice added = content(run.props);
+    if (!added.runs.empty())
+        run.props = added.runs.front().props;
     const auto length = static_cast<std::uint32_t>(added.text.size());
     run = revisions.inserted(*target, at.offset, end, std::move(run));
     run.end = length;

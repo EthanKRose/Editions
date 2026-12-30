@@ -41,6 +41,29 @@ template <class Change> Ref<Row> withCells(const Ref<Row>& row, const Change& ch
     return std::make_shared<const Row>(std::move(result));
 }
 
+// The cell when it starts the merge that `lost` did, if not null with what that shows. Its own text, which
+// was hidden, comes behind that.
+Ref<Cell> startOfMerge(const Cell& cell, const Cell* lost, DroppedParagraphs& dropped) {
+    Cell result = cell;
+    CellProps props = *cell.props;
+    props.verticalMerge = VerticalMerge::Start;
+    result.props = std::make_shared<const CellProps>(std::move(props));
+    if (lost && hasNoText(cell)) {
+        result.children = lost->children;
+        std::optional<Position> first;
+        walk(lost->children, [&first](BlockId id, const Paragraph* paragraph) {
+            first = first || !paragraph ? first : Position{id, 0};
+        });
+        for (const Block& block : cell.children)
+            dropped.emplace(blockId(block), first.value_or(Position{}));
+    } else if (lost && !hasNoText(*lost)) {
+        std::vector<Block> children(lost->children.begin(), lost->children.end());
+        children.insert(children.end(), cell.children.begin(), cell.children.end());
+        result.children = BlockList(children);
+    }
+    return std::make_shared<const Cell>(std::move(result));
+}
+
 // The cell, or the first one of the merge that hides it.
 const Ref<Cell>& shownCell(const std::vector<Ref<Row>>& rows, std::size_t row, std::size_t cell) {
     const std::size_t first = mergedRows(rows, row, cell).first;
@@ -79,27 +102,33 @@ Ref<Table> repairTable(const Ref<Table>& table) {
     return std::make_shared<const Table>(std::move(result));
 }
 
-std::vector<Ref<Row>> withoutRows(const std::vector<Ref<Row>>& rows, const std::vector<bool>& isGoing) {
+std::vector<Ref<Row>> withoutRows(const std::vector<Ref<Row>>& rows, const std::vector<bool>& isGoing,
+                                  DroppedParagraphs& dropped, const std::vector<bool>& isWithText) {
     std::vector<Ref<Row>> result;
-    // The cells of the rows just removed that a merge could start in, or go on from one that is lost. Any
-    // cell that continues none may: it needs no mark for that (4.3, rule 5).
-    std::vector<Place> lost; // from left to right
+    // The cells of the rows just removed that a merge could start in, or go on from one that is lost, each
+    // with the one whose text is left, or null. Any cell that continues none may start one: it needs no mark
+    // for that (4.3, rule 5).
+    using Lost = std::pair<Place, Ref<Cell>>;
+    std::vector<Lost> lost; // from left to right
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const std::vector<Place> places = placesOf(*rows[i]);
-        const auto isLost = [&](std::size_t cell) {
-            return continues(*rows[i]->cells[cell]) && std::ranges::binary_search(lost, places[cell]);
-        };
-        std::vector<Place> stillLost;
-        for (std::size_t cell = 0; isGoing[i] && cell < places.size(); ++cell)
-            if (isLost(cell) || !continues(*rows[i]->cells[cell]))
-                stillLost.push_back(places[cell]);
-        if (!isGoing[i]) {
-            result.push_back(withCells(rows[i], [&](std::size_t cell, CellProps& props) {
-                if (!isLost(cell))
-                    return false;
-                props.verticalMerge = VerticalMerge::Start;
-                return true;
-            }));
+        const bool isTextGoing = !isWithText.empty() && isWithText[i];
+        std::vector<Lost> stillLost;
+        std::vector<Ref<Cell>> cells = rows[i]->cells;
+        for (std::size_t j = 0; j < cells.size(); ++j) {
+            const auto above = std::ranges::lower_bound(lost, places[j], {}, &Lost::first);
+            const bool isLost = continues(*cells[j]) && above != lost.end() && above->first == places[j];
+            if (!isGoing[i] && isLost)
+                cells[j] = startOfMerge(*cells[j], above->second.get(), dropped);
+            else if (isGoing[i] && (isLost || !continues(*cells[j])))
+                stillLost.emplace_back(places[j], isTextGoing ? nullptr : isLost ? above->second : cells[j]);
+        }
+        if (!isGoing[i] && cells == rows[i]->cells) {
+            result.push_back(rows[i]);
+        } else if (!isGoing[i]) {
+            Row row = *rows[i];
+            row.cells = std::move(cells);
+            result.push_back(std::make_shared<const Row>(std::move(row)));
         }
         lost = std::move(stillLost);
     }

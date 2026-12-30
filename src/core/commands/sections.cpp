@@ -5,6 +5,7 @@
 #include "core/commands/draft.h"
 
 #include "core/commands/revisions.h"
+#include "core/commands/section_steps.h"
 #include "core/commands/slice_renewal.h"
 #include "core/derived/field_instruction.h"
 #include "core/edit/block_path.h"
@@ -58,56 +59,6 @@ bool isLinked(const std::vector<SectionEnd>& sections, std::size_t index, StoryF
     return index > 0 && (!own || own == shownIn(sections, index - 1, field));
 }
 
-// The section with the changed properties as the policy says. Which headers there are is no part of a record.
-SectionProps recorded(Revisions& revisions, const SectionProps& old, SectionProps now) {
-    if (!revisions.isOn() || now == old)
-        return now;
-    SectionProps first = old.propsChange ? *old.propsChange->old : old;
-    first.propsChange = nullptr;
-    SectionProps rejected = first;
-    SectionProps plain = now;
-    plain.propsChange = nullptr;
-    for (const StoryField field : storyFields) {
-        first.*field = std::nullopt;
-        rejected.*field = now.*field;
-    }
-    now.propsChange = rejected == plain
-                          ? nullptr
-                          : shared(PropsChange<SectionProps>{revisions.info(), shared(std::move(first))});
-    return now;
-}
-
-Step stepFor(const Document& document, const SectionEnd& section, SectionProps now) {
-    if (section.paragraph == BlockId{})
-        return SetPart{shared(std::move(now))};
-    const Ref<Paragraph> paragraph = findParagraph(document, section.paragraph);
-    ParagraphMark mark = paragraph->mark;
-    mark.sectionBreak = shared(std::move(now));
-    return SetBlockAttrs{paragraph->id, ParagraphAttrs{paragraph->props, paragraph->propsChange, mark}};
-}
-
-// The numbers of the sections, from the first to behind the last. None if the one asked for is not there.
-std::pair<std::size_t, std::size_t> touched(const EditContext& context, SectionScope scope,
-                                            std::optional<std::size_t> section, std::size_t count) {
-    if (scope == SectionScope::Document)
-        return {0, count};
-    if (section)
-        return *section < count ? std::pair(*section, *section + 1) : std::pair(count, count);
-    const std::size_t anchor = sectionAt(context.document, context.selection.anchor);
-    const std::size_t head = sectionAt(context.document, context.selection.head);
-    return {std::min(anchor, head), std::max(anchor, head) + 1};
-}
-
-// Whether the paragraph is directly in the body, but for content controls, and contents lists if `inList`.
-bool mayBreakAt(const Document& document, BlockId paragraph, bool inList) {
-    const std::optional<BlockPath> path = findNode(document, paragraph);
-    return path && path->story->kind == StoryKind::Body &&
-           std::ranges::none_of(path->levels, [inList](const auto& level) {
-               return std::holds_alternative<Ref<Cell>>(level.node) ||
-                      (!inList && std::holds_alternative<Ref<FieldBlock>>(level.node));
-           });
-}
-
 bool isEndDeleted(const Document& document, const SectionEnd& section) {
     const Ref<Paragraph> paragraph = findParagraph(document, section.paragraph); // none for the last one
     return paragraph && paragraph->mark.marks && paragraph->mark.marks->deleted;
@@ -137,6 +88,44 @@ Ref<Story> emptyStory(const Document& document, StoryKind kind, IdSource& ids) {
 }
 
 } // namespace
+
+SectionProps recorded(Revisions& revisions, const SectionProps& old, SectionProps now) {
+    if (!revisions.isOn() || now == old)
+        return now;
+    SectionProps first = old.propsChange ? *old.propsChange->old : old;
+    first.propsChange = nullptr;
+    SectionProps rejected = first;
+    SectionProps plain = now;
+    plain.propsChange = nullptr;
+    for (const StoryField field : storyFields) {
+        first.*field = std::nullopt;
+        rejected.*field = now.*field;
+    }
+    now.propsChange = rejected == plain
+                          ? nullptr
+                          : shared(PropsChange<SectionProps>{revisions.info(), shared(std::move(first))});
+    return now;
+}
+
+Step stepFor(const Document& document, const SectionEnd& section, SectionProps now) {
+    if (section.paragraph == BlockId{})
+        return SetPart{shared(std::move(now))};
+    const Ref<Paragraph> paragraph = findParagraph(document, section.paragraph);
+    ParagraphMark mark = paragraph->mark;
+    mark.sectionBreak = shared(std::move(now));
+    return SetBlockAttrs{paragraph->id, ParagraphAttrs{paragraph->props, paragraph->propsChange, mark}};
+}
+
+std::pair<std::size_t, std::size_t> touched(const EditContext& context, SectionScope scope,
+                                            std::optional<std::size_t> section, std::size_t count) {
+    if (scope == SectionScope::Document)
+        return {0, count};
+    if (section)
+        return *section < count ? std::pair(*section, *section + 1) : std::pair(count, count);
+    const std::size_t anchor = sectionAt(context.document, context.selection.anchor);
+    const std::size_t head = sectionAt(context.document, context.selection.head);
+    return {std::min(anchor, head), std::max(anchor, head) + 1};
+}
 
 std::vector<SectionEnd> sectionsOf(const Document& document) {
     std::vector<SectionEnd> result;
@@ -397,55 +386,6 @@ Transaction setEvenAndOddHeaders(const EditContext& context, bool areDifferent) 
         return {};
     settings.evenAndOddHeaders = areDifferent;
     return {{SetPart{shared(std::move(settings))}}, context.selection, UndoLabel::HeaderFooter};
-}
-
-// --- Breaks
-
-Result<Transaction> insertPageBreak(const EditContext& context) {
-    const std::optional<Range> range =
-        rangeBetween(context.document, context.selection.anchor, context.selection.head);
-    if (!range)
-        return Transaction{};
-    const Draft draft = replacedBy(context, *range, true, [](const Ref<RunProps>& /*look*/) {
-        return InlineSlice{std::u16string(1, objectCharacter), {}, {shared(Break{BreakKind::Page})}};
-    });
-    if (!mayBreakAt(draft.document(), draft.caret().block, true))
-        return refusal("a page can only end in the text of the body, not in a table", "insert a page break");
-    return draft.finish(UndoLabel::InsertPageBreak);
-}
-
-Result<Transaction> insertSectionBreak(const EditContext& context) {
-    const std::optional<Range> range =
-        rangeBetween(context.document, context.selection.anchor, context.selection.head);
-    if (!range)
-        return Transaction{};
-    const Draft untracked = withoutRange(context.document, *range, true, context.tracking);
-    const Position caret = untracked.caret();
-    if (isInControl(untracked.document(), caret.block, caret.offset, caret.offset))
-        return refusal("a section cannot end inside an inline content control", "insert a section break");
-    Draft draft = paragraphEndedAt(context, *range, untracked);
-    const Ref<Paragraph> before = previousSibling(draft.document(), draft.caret().block);
-    if (!before || !mayBreakAt(draft.document(), before->id, false))
-        return refusal("a section can only end in the text of the body, not in a table or contents list",
-                       "insert a section break");
-
-    const std::vector<SectionEnd> sections = sectionsOf(draft.document());
-    // The one that holds the place without tracking, where breaks in the selection are gone.
-    const std::size_t behind = sectionLeft(untracked, context.document);
-    const std::optional<BlockId> end = sectionsOf(context.document)[behind].paragraph;
-    const auto found = std::ranges::find_if(
-        sections, [&](const SectionEnd& each) { return draft.sectionEndOf(each.paragraph) == end; });
-    const SectionEnd& section = found == sections.end() ? sections.back() : *found;
-    SectionProps next = *section.props;
-    if (next.start)
-        next.start = SectionStart::NextPage; // also what it is if nothing is said
-    next.pageNumberStart = std::nullopt;
-    Revisions revisions(context);
-    draft.add(stepFor(draft.document(), {before->id, {}}, *section.props));
-    if (next != *section.props)
-        draft.add(stepFor(draft.document(), section, recorded(revisions, *section.props, next)));
-    draft.placeNewSections(context.document, true, behind);
-    return draft.finish(UndoLabel::InsertSectionBreak);
 }
 
 // --- Headers and footers

@@ -51,6 +51,7 @@ if(BUILD_TESTING)
         tests/unit/core/block_list_test.cpp
         tests/unit/core/cell_selection_test.cpp
         tests/unit/core/commands_random_test.cpp
+        tests/unit/core/columns_test.cpp
         tests/unit/core/comments_test.cpp
         tests/unit/core/contents_test.cpp
         tests/unit/core/default_document_test.cpp
@@ -64,12 +65,16 @@ if(BUILD_TESTING)
         tests/unit/core/format_copy_test.cpp
         tests/unit/core/graphemes_test.cpp
         tests/unit/core/find_test.cpp
+        tests/unit/core/image_layout_test.cpp
         tests/unit/core/images_test.cpp
         tests/unit/core/letter_case_test.cpp
         tests/unit/core/legal_text_test.cpp
         tests/unit/core/list_labels_test.cpp
         tests/unit/core/long_documents_test.cpp
         tests/unit/core/mapping_test.cpp
+        tests/unit/core/merge_cells_test.cpp
+        tests/unit/core/merged_rows_test.cpp
+        tests/unit/core/notes_test.cpp
         tests/unit/core/outline_test.cpp
         tests/unit/core/paste_cells_test.cpp
         tests/unit/core/paste_random_test.cpp
@@ -208,6 +213,7 @@ if(BUILD_TESTING)
         tests/unit/io/docx_notes_test.cpp
         tests/unit/io/docx_numbering_test.cpp
         tests/unit/io/docx_order_test.cpp
+        tests/unit/io/docx_picture_layout_test.cpp
         tests/unit/io/docx_preserve_test.cpp
         tests/unit/io/docx_properties_test.cpp
         tests/unit/io/docx_revisions_test.cpp
@@ -220,7 +226,10 @@ if(BUILD_TESTING)
         tests/unit/io/docx_law_test.cpp
         tests/unit/io/docx_writer_cases_test.cpp
         tests/unit/io/docx_writer_test.cpp
+        tests/property/edit_commands.cpp
+        tests/property/find_commands.cpp
         tests/property/generator.cpp
+        tests/property/layout_commands.cpp
         tests/property/start_document.cpp
         tests/unit/io/file_format_test.cpp
         tests/unit/io/loss_report_test.cpp

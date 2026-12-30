@@ -37,6 +37,9 @@ public:
     void checkAnchorTable();
     void checkPayload(const AnchorRecord& record); // the rest of the record needs other nodes
 
+    // Whether the notes exist that the paragraph refers to, also in saved results of fields.
+    void checkNotes(const std::vector<InlineObject>& objects, BlockId block);
+
     void report(int invariant, BlockId block, std::string message);
     std::vector<Violation> takeViolations() { return std::move(violations_); }
 

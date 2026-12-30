@@ -29,6 +29,9 @@ std::vector<Place> placesOf(const Row& row);
 
 inline bool continues(const Cell& cell) { return cell.props->verticalMerge == VerticalMerge::Continue; }
 
+// Whether there is nothing in the cell but paragraphs without text.
+bool hasNoText(const Cell& cell);
+
 // The rows that a cell covers with those merged with it, from the first up to, not including, the end. The
 // table keeps rule 5 of SPEC 4.3.
 std::pair<std::size_t, std::size_t> mergedRows(const std::vector<Ref<Row>>& rows, std::size_t row,

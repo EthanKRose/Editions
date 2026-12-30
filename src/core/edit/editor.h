@@ -67,7 +67,15 @@ enum class UndoLabel : std::uint8_t {
     ReplyToComment,
     ResolveComment,
     ReopenComment,
-    DeleteComment
+    DeleteComment,
+    InsertFootnote,
+    DeleteFootnote,
+    InsertColumnBreak,
+    Columns,
+    ImageWrap,
+    ImageOrder,
+    MergeCells,
+    SplitCell
 };
 
 // Which transactions may become one undo step (SPEC 5.3). A command marks what is typing; the Editor checks

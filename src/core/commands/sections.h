@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/base/result.h"
+#include "core/base/units.h"
 #include "core/commands/props_patch.h"
 #include "core/edit/editor.h"
 #include "core/model/anchors.h"
@@ -57,12 +58,31 @@ Transaction setEvenAndOddHeaders(const EditContext& context, bool areDifferent);
 // Puts a page break in the place of the selection, with the caret behind it. Refuses a place in a table and
 // outside the body.
 Result<Transaction> insertPageBreak(const EditContext& context);
+// The same for a column. In a section with one column, or in the last one, it ends the page.
+Result<Transaction> insertColumnBreak(const EditContext& context);
 
 // Ends the paragraph at the selection as Enter does, but never a list, and with it the section: what comes
-// behind it starts on a new page. The text before keeps the section it had. What follows has the same
+// behind it starts as `start` says. The text before keeps the section it had. What follows has the same
 // properties, headers and footers, but its page numbers go on. Refuses a place where no section may end: in a
 // table, a contents list or an inline content control, and outside the body.
-Result<Transaction> insertSectionBreak(const EditContext& context);
+Result<Transaction> insertSectionBreak(const EditContext& context,
+                                       SectionStart start = SectionStart::NextPage);
+
+// The most columns of a section, as in Word, and how narrow one may be.
+inline constexpr std::uint32_t mostSectionColumns = 45;
+inline constexpr Emu narrowestColumn = fromPoints(36);
+
+struct SectionColumns {
+    std::uint32_t count = 1;
+    std::optional<Emu> spacing = {};  // between columns of equal width; empty: half an inch
+    bool hasLine = false;             // between them
+    std::vector<Column> unequal = {}; // set: replaces count and spacing; the last one needs no space
+};
+// Gives the sections that applySectionProps() would change these columns. Not tracked (SPEC 6.4): rejecting
+// an older change of a section keeps them. Refuses no or too many columns, and those that do not fit between
+// the margins of each of the sections.
+Result<Transaction> setColumns(const EditContext& context, const SectionColumns& columns, SectionScope scope,
+                               std::optional<std::size_t> section = {});
 
 // The pages of a section that a header or footer is for: First if SectionProps::differentFirstPage is on,
 // Even if DocSettings::evenAndOddHeaders is, and Default for all others.

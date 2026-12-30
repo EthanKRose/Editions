@@ -1,5 +1,6 @@
 #include "property/generator.h"
 
+#include "core/commands/draft.h"
 #include "core/edit/block_path.h"
 #include "core/model/validate.h"
 #include "property/start_document.h"
@@ -12,6 +13,7 @@
 #include <exception>
 #include <iterator>
 #include <random>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
@@ -211,6 +213,19 @@ bool Session::mayJoin(const Transaction& transaction) const {
            (!lastTyped_->endsInSpace || startsWithSpace(typed->slice.text));
 }
 
+namespace {
+
+// The notes that the text refers to.
+std::set<StoryId> notesUsedIn(const Document& document) {
+    std::set<StoryId> result;
+    for (const StoryText& text : storyTexts(document))
+        for (const Paragraph* paragraph : text.paragraphs)
+            eachNote(paragraph->objects, [&result](const NoteRef& note) { result.insert(note.story); });
+    return result;
+}
+
+} // namespace
+
 void Session::run(const Transaction& transaction, const Allowed& allowed) {
     if (problem_)
         return;
@@ -233,6 +248,10 @@ void Session::run(const Transaction& transaction, const Allowed& allowed) {
     const bool isSame = editor.document() == before;
     if (isSame && !allowed.sameResult)
         fail("a transaction with steps changed nothing");
+    const std::set<StoryId> used = notesUsedIn(editor.document());
+    for (const StoryId note : notesUsedIn(before))
+        if (!used.contains(note) && editor.document().stories->find(note))
+            fail("a note without a reference is left");
     if (!isSame)
         std::ranges::move(placesOf(before, selection, transaction.label), std::back_inserter(places_));
 

@@ -23,17 +23,16 @@ bool hasMarkers(const std::vector<InlineObject>& objects) {
     });
 }
 
-// Whether the content that a step took out, as its inverse holds it, has field markers.
-bool tookMarkers(const Step& inverse) {
-    if (const auto* text = std::get_if<ReplaceText>(&inverse))
-        return hasMarkers(text->slice.objects);
-    bool found = false;
-    if (const auto* children = std::get_if<ReplaceChildren>(&inverse)) {
-        walkChildren(children->newChildren, [&found](BlockId /*id*/, const Paragraph* paragraph) {
-            found = found || (paragraph && hasMarkers(paragraph->objects));
+// Calls visit(objects) for each list of them in the content that a step took out, as its inverse holds it.
+template <class Visit> void eachTaken(const Step& inverse, const Visit& visit) {
+    if (const auto* text = std::get_if<ReplaceText>(&inverse)) {
+        visit(text->slice.objects);
+    } else if (const auto* children = std::get_if<ReplaceChildren>(&inverse)) {
+        walkChildren(children->newChildren, [&visit](BlockId /*id*/, const Paragraph* paragraph) {
+            if (paragraph)
+                visit(paragraph->objects);
         });
     }
-    return found;
 }
 
 // Whether a step took away paragraphs that end a section, by its inverse.
@@ -90,7 +89,10 @@ void Draft::add(const Step& step) {
     if (!applied)
         return;
     caret_ = applied.value().mapping.map(caret_, Gravity::Before).pos;
-    touchesMarkers_ = touchesMarkers_ || tookMarkers(applied.value().inverse);
+    eachTaken(applied.value().inverse, [this](const std::vector<InlineObject>& objects) {
+        touchesMarkers_ = touchesMarkers_ || hasMarkers(objects);
+        eachNote(objects, [this](const NoteRef& note) { lostNotes_.insert(note.story); });
+    });
     losesSection_ = losesSection_ || tookSectionEnd(applied.value().inverse);
     if (const auto* join = std::get_if<JoinParagraphs>(&step)) {
         moveSectionEnd(join->first, join->second);
@@ -105,10 +107,24 @@ std::optional<BlockId> Draft::sectionEndOf(BlockId now) const {
     return found == sectionEnds_.end() ? now : found->second;
 }
 
+void Draft::dropNotes() {
+    if (lostNotes_.empty())
+        return;
+    for (const Ref<Story>& story : document_.stories->all())
+        walk(story->blocks, [this](BlockId /*id*/, const Paragraph* paragraph) {
+            if (paragraph)
+                eachNote(paragraph->objects, [this](const NoteRef& note) { lostNotes_.erase(note.story); });
+        });
+    for (const StoryId id : std::exchange(lostNotes_, {}))
+        if (const Ref<Story> note = document_.stories->find(id); note && note->kind == StoryKind::Footnote)
+            add(SetPart{RemoveStory{id}});
+}
+
 Transaction Draft::finish(UndoLabel label, CoalesceKey coalesce) const {
-    if (losesSection_) {
+    if (losesSection_ || !lostNotes_.empty()) {
         Draft kept = *this;
         kept.keepHeaders();
+        kept.dropNotes();
         return kept.finish(label, coalesce);
     }
     Position caret = caret_;

@@ -130,7 +130,9 @@ private:
     struct Rows;
     struct Deletion;
     void addRows(Deletion& deletion, const Table& table, const Rows& rows) const;
-    void carryOut(Draft& draft, const Document& before, const Story& story, const Deletion& deletion);
+    // Returns what goes from cells that show what rows that went did.
+    DroppedParagraphs carryOut(Draft& draft, const Document& before, const Story& story,
+                               const Deletion& deletion);
     // The same for all in tables, with one step for each of them. What needs a step of its own stays as it
     // is: text that goes for real in a paragraph with a place in it, and what goes around such a paragraph.
     struct Tables;
@@ -162,7 +164,8 @@ private:
 std::u16string typed(std::u16string_view text);
 
 // The document with new inline content in the place of the range, tracked if that is on, and the caret behind
-// it. `content` gives text and objects without runs; it gets the look of what is new (SPEC 5.5).
+// it. `content` gives text and objects, which all look like its first run, or without any like what is new
+// (SPEC 5.5).
 using MakeContent = std::function<InlineSlice(const Ref<RunProps>& look)>;
 Draft replacedBy(const EditContext& context, const Range& range, bool isSelection,
                  const MakeContent& content);

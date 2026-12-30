@@ -40,6 +40,7 @@ struct Revisions::Tables {
     BlockId waiting = {};    // paragraph ends directly in this cell or container get no mark here
     std::set<BlockId> done;  // paragraphs that need no other step for their text
     std::set<BlockId> ended; // and those that need none for their end
+    DroppedParagraphs dropped = {};
 };
 
 struct Revisions::Segment {

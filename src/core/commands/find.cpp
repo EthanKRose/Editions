@@ -1,5 +1,6 @@
 #include "core/commands/find.h"
 
+#include "core/commands/draft.h"
 #include "core/commands/sections.h"
 #include "core/commands/table_grid.h"
 #include "core/commands/text_search.h"
@@ -21,8 +22,6 @@
 namespace de {
 
 namespace {
-
-bool isDeleted(const Run& run) { return run.marks && run.marks->deleted; }
 
 const OpaqueInline* fieldMarker(const InlineObject& object) {
     const auto* opaque = std::get_if<Ref<OpaqueInline>>(&object);
@@ -174,10 +173,15 @@ std::vector<Ref<Story>> storiesOf(const Document& document) {
             result.push_back(story);
     };
     walk(document.stories->body()->blocks, [&add](BlockId /*id*/, const Paragraph* paragraph) {
-        if (paragraph)
-            for (const InlineObject& object : paragraph->objects)
-                if (const auto* note = std::get_if<Ref<NoteRef>>(&object))
-                    add((*note)->story);
+        if (!paragraph || paragraph->objects.empty())
+            return;
+        auto object = paragraph->objects.begin();
+        for (std::uint32_t i = 0; i < paragraph->text.size(); ++i) {
+            const auto* note =
+                paragraph->text[i] == objectCharacter ? std::get_if<Ref<NoteRef>>(&*object++) : nullptr;
+            if (note && !isDeleted(runAt(*paragraph, i))) // its note goes with it
+                add((*note)->story);
+        }
     });
     // First, default and even, of the header and of the footer, as the sections up to here have named them.
     std::array<std::optional<StoryId>, 6> shown;
