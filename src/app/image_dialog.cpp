@@ -166,6 +166,9 @@ Result<Transaction> ImageDialog::change(const EditContext& context) const {
         };
         put(layout.horizontal, FloatOrigin::Column, *fromLeft_);
         put(layout.vertical, FloatOrigin::Paragraph, *fromTop_);
+        // Not the same layout again: where only "in the line" is allowed, that would be refused.
+        if (layout == *picture->image->layout)
+            return Transaction{};
         return setImageLayout(now, layout);
     };
     return inOneStep(context, {size, alternative, wrapping, position});

@@ -1,4 +1,5 @@
 // The part of PageCanvas that turns keys and the mouse into commands and selections.
+#include "app/one_step.h"
 #include "app/page_canvas.h"
 #include "app/selection_ends.h"
 #include "core/commands/tables.h"
@@ -62,7 +63,8 @@ constexpr DeleteKey deleteKeys[] = {
     {QKeySequence::DeleteEndOfWord, DeleteUnit::WordAfter},
 };
 
-// Whether the text of a key press is meant to be typed.
+} // namespace
+
 bool isTyped(const QKeyEvent& event) {
     const QString text = event.text();
     if (text.isEmpty())
@@ -102,34 +104,7 @@ const Leaf* nextText(const LayoutState& state, BlockId block) {
     return found == leaves.end() ? nullptr : &*found;
 }
 
-} // namespace
-
 // ---- Commands ----
-
-namespace {
-
-// What SPEC 6.4 lists as not tracked. Table widths that go with other table formats are not told.
-bool isNeverTracked(UndoLabel label) {
-    switch (label) {
-    case UndoLabel::ColumnWidths:
-    case UndoLabel::ResizeImage:
-    case UndoLabel::ImageText:
-    case UndoLabel::ImageWrap:
-    case UndoLabel::ImageOrder:
-    case UndoLabel::MergeCells:
-    case UndoLabel::SplitCell:
-    case UndoLabel::Columns:
-    case UndoLabel::HeaderFooter:
-    case UndoLabel::CreateStyle:
-    case UndoLabel::ChangeStyle:
-    case UndoLabel::DeleteStyle:
-        return true;
-    default:
-        return false;
-    }
-}
-
-} // namespace
 
 bool PageCanvas::run(const Command& command, Affinity caret, bool isShown) {
     endComposition();
@@ -347,18 +322,6 @@ void PageCanvas::keyPressEvent(QKeyEvent* event) {
 }
 
 bool PageCanvas::focusNextPrevChild(bool /*next*/) { return false; }
-
-// With Ctrl and Alt, AltGr on Windows types a character; the text must not be lost to a shortcut.
-bool PageCanvas::event(QEvent* event) {
-    if (event->type() == QEvent::ShortcutOverride) {
-        const auto& key = static_cast<const QKeyEvent&>(*event);
-        if (key.modifiers().testFlags(Qt::ControlModifier | Qt::AltModifier) && isTyped(key)) {
-            event->accept();
-            return true;
-        }
-    }
-    return QAbstractScrollArea::event(event);
-}
 
 void PageCanvas::focusInEvent(QFocusEvent* /*event*/) {
     restartBlinking();

@@ -37,6 +37,7 @@
 #include <utility>
 #include <vector>
 
+class QKeyEvent;
 class QPainter;
 
 namespace de {
@@ -66,6 +67,9 @@ struct EditedPart {
     PageArea area;
     bool operator==(const EditedPart&) const = default;
 };
+
+// Whether the text of a key press is meant to be typed.
+bool isTyped(const QKeyEvent& event);
 
 // Shows the pages of a document below one another with the caret and the selection, scrolls and zooms them,
 // and turns keys and the mouse into commands (docs/SPEC.md 10). The caret of the document is the head of the
@@ -168,7 +172,6 @@ protected:
     void scrollContentsBy(int dx, int dy) override;
     void wheelEvent(QWheelEvent* event) override;
     bool viewportEvent(QEvent* event) override;
-    bool event(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;

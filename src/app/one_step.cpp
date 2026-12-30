@@ -5,6 +5,26 @@
 
 namespace de {
 
+bool isNeverTracked(UndoLabel label) {
+    switch (label) {
+    case UndoLabel::ColumnWidths:
+    case UndoLabel::ResizeImage:
+    case UndoLabel::ImageText:
+    case UndoLabel::ImageWrap:
+    case UndoLabel::ImageOrder:
+    case UndoLabel::MergeCells:
+    case UndoLabel::SplitCell:
+    case UndoLabel::Columns:
+    case UndoLabel::HeaderFooter:
+    case UndoLabel::CreateStyle:
+    case UndoLabel::ChangeStyle:
+    case UndoLabel::DeleteStyle:
+        return true;
+    default:
+        return false;
+    }
+}
+
 Result<Transaction> inOneStep(const EditContext& context, const std::vector<Command>& commands) {
     Transaction all;
     Document document = context.document;
@@ -27,7 +47,9 @@ Result<Transaction> inOneStep(const EditContext& context, const std::vector<Comm
         if (moved != selection || next.typingProps)
             typingProps = next.typingProps;
         selection = moved;
-        if (all.steps.empty())
+        // The name of the first part, unless a later one is not tracked: the user is told by the name.
+        if (all.steps.empty() ||
+            (!next.steps.empty() && isNeverTracked(next.label) && !isNeverTracked(all.label)))
             all.label = next.label;
         all.steps.insert(all.steps.end(), next.steps.begin(), next.steps.end());
         all.selectionAfter = selection;

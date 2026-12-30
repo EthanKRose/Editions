@@ -1,4 +1,5 @@
 #include "app/columns_dialog.h"
+#include "app/find_bar.h"
 #include "app/image_dialog.h"
 #include "app/number_text.h"
 #include "app/table_dialog.h"
@@ -530,6 +531,45 @@ private slots:
         QVERIFY(documentOf(window) == before); // one step for both
     }
 
+    // A file may have a column narrower than the dialog would make one.
+    void theLineBetweenNeedsNoColumnToBeWideEnough() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        caretIn(window, 0);
+        press(window, "sectionBreak");
+        const std::vector<Column> narrow{{fromPoints(20), 0}, {fromPoints(200), 0}};
+        QVERIFY(window.canvas().run([&narrow](const EditContext& context) {
+            return applySectionProps(
+                context,
+                [&narrow](const SectionProps& section) {
+                    SectionProps result = section;
+                    result.columnCount = 2;
+                    result.unequalColumns = narrow;
+                    return result;
+                },
+                SectionScope::Selected, std::size_t{0});
+        }));
+        QVERIFY(window.canvas().run([](const EditContext& context) {
+            return setColumns(context, {.count = 3}, SectionScope::Selected, std::size_t{1});
+        }));
+        window.session().editor().setTracking(true);
+        caretIn(window, 2);
+        const Document before = documentOf(window);
+        QVERIFY(inDialog<ColumnsDialog>(window, "columns", [](ColumnsDialog& dialog) {
+            click(dialog, "Line between");
+            choose(dialog, "Apply to", "Whole document");
+            dialog.accept();
+        }));
+        for (const std::size_t section : {std::size_t{0}, std::size_t{1}}) {
+            QVERIFY(sectionOf(window, section).columnSeparator.value_or(false));
+            QVERIFY(!sectionOf(window, section).propsChange); // columns are not tracked
+        }
+        QVERIFY(sectionOf(window, 0).unequalColumns == narrow);
+        QVERIFY(window.statusBar()->currentMessage().contains("not tracked"));
+        press(window, "undo");
+        QVERIFY(documentOf(window) == before);
+    }
+
     void aRightClickBesideASelectedLineKeepsTheSelection() {
         MainWindow window(
             withBody(defaultDocument(PageSize::A4), Numberer(1).list(blocks(p(u"a first line that is long"),
@@ -722,6 +762,57 @@ private slots:
         QVERIFY(documentOf(window) == before);
     }
 
+    void altGrTypesInTheFindBarToo() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        caretIn(window, 0);
+        press(window, "find");
+        auto& find = field<QLineEdit>(window.findBar(), "Find");
+        find.clear();
+        QTest::sendKeyEvent(QTest::Click, &find, Qt::Key_F, QString("["),
+                            Qt::ControlModifier | Qt::AltModifier);
+#ifdef Q_OS_MACOS // Command and Option type nothing
+        QVERIFY(isInNote(window));
+        QVERIFY(window.canvas().hasFocus()); // where the note is written
+#else
+        QVERIFY(!isInNote(window));
+        QCOMPARE(find.text(), QString("["));
+#endif
+    }
+
+    // A file may have one there, which no command makes.
+    void aFloatingPictureInANoteTakesWhatItCan() {
+        MainWindow window(withPictures(), fakeTools());
+        QVERIFY(isReady(window));
+        caretIn(window, 1);
+        press(window, "insertFootnote");
+        QVERIFY(window.canvas().run(
+            [](const EditContext& context) { return insertImage(context, imageOf(quarters(20, 20))); }));
+        const Position behind = head(window);
+        const Position at{behind.block, behind.offset - 1};
+        QVERIFY(window.canvas().run([at, behind](const EditContext&) {
+            Image floating = imageOf(quarters(20, 20));
+            floating.layout = FloatLayout{};
+            Transaction result;
+            result.steps.emplace_back(
+                ReplaceObject{at.block, at.offset, std::make_shared<const Image>(std::move(floating))});
+            result.selectionAfter = Selection{at, behind};
+            return result;
+        }));
+        const auto now = [&window] {
+            return selectedImage(documentOf(window), window.session().editor().selection());
+        };
+        QVERIFY(inDialog<ImageDialog>(window, "image", [](ImageDialog& dialog) {
+            field<QPlainTextEdit>(dialog, "Alternative text").setPlainText("A flag");
+            dialog.accept();
+            QVERIFY2(!dialog.isVisible(), "refused");
+        }));
+        QVERIFY(now() && now()->image->altText == u"A flag");
+        QVERIFY(actionOf(window, "wrapText")->isEnabled()); // it can be put into the line
+        choiceOf(window, "wrapText", "In Line with Text")->trigger();
+        QVERIFY(now() && !now()->image->layout);
+    }
+
     // SPEC 6.4 lists these too.
     void whatElseIsNotTrackedSaysSo() {
         MainWindow window(withPictures(), fakeTools());
@@ -739,6 +830,36 @@ private slots:
         QVERIFY(notice().isEmpty());
         press(window, "editHeader");
         QVERIFY(notice().contains("not tracked")); // a header that was not there
+    }
+
+    // One step of a tracked change and one that is not.
+    void aStepThatIsPartlyUntrackedSaysSo() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        window.session().editor().setTracking(true);
+        const auto notice = [&window] { return window.statusBar()->currentMessage(); };
+        caretIn(window, 1);
+        QVERIFY(inDialog<TableDialog>(window, "tableProperties", [](TableDialog& dialog) {
+            choose(dialog, "Table alignment", "Center");
+            fill(dialog, "Column width", "1");
+            dialog.accept();
+        }));
+        QVERIFY(notice().contains("not tracked"));
+        caretIn(window, 0);
+        press(window, "editHeader");
+        type(window, "x");
+        QVERIFY(notice().isEmpty());
+        press(window, "differentFirstPage"); // which also makes the header of the first page
+        QVERIFY(notice().contains("not tracked"));
+    }
+
+    void insertFootnoteSaysWhyNotInAHeader() {
+        MainWindow window(withTable(), fakeTools());
+        QVERIFY(isReady(window));
+        press(window, "editHeader");
+        const QAction* insert = actionOf(window, "insertFootnote");
+        QVERIFY(!insert->isEnabled());
+        QVERIFY(insert->toolTip().contains("header or footer"));
     }
 };
 

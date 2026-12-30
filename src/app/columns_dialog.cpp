@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <tuple>
 
 namespace de {
@@ -58,6 +59,30 @@ public:
         return true;
     }
 };
+
+// Only the line between, which setColumns() would refuse where a column of a file is narrower than it makes
+// one. Columns are not tracked (SPEC 6.4), so an older record takes the line along.
+Transaction setLine(const EditContext& context, bool hasLine, std::size_t section) {
+    EditContext untracked = context;
+    untracked.tracking = false;
+    Transaction result = applySectionProps(
+        untracked,
+        [hasLine](const SectionProps& old) {
+            SectionProps now = old;
+            now.columnSeparator = hasLine;
+            if (old.propsChange) {
+                PropsChange<SectionProps> record = *old.propsChange;
+                SectionProps before = *record.old;
+                before.columnSeparator = hasLine;
+                record.old = std::make_shared<const SectionProps>(std::move(before));
+                now.propsChange = std::make_shared<const PropsChange<SectionProps>>(std::move(record));
+            }
+            return now;
+        },
+        SectionScope::Selected, section);
+    result.label = UndoLabel::Columns;
+    return result;
+}
 
 // The number of columns, if the field has a whole one.
 std::optional<std::uint32_t> countIn(const NumberField& field) {
@@ -231,6 +256,12 @@ Result<Transaction> ColumnsDialog::change(const EditContext& context) const {
             made.spacing = fromUnits(*spacing);
         if (line)
             made.hasLine = *line;
+        if (!isNewShape && !spacing) {
+            if (made.count > 1) // one column has nothing between
+                commands.emplace_back(
+                    [hasLine = *line, i](const EditContext& now) { return setLine(now, hasLine, i); });
+            continue;
+        }
         commands.emplace_back(
             [made, i](const EditContext& now) { return setColumns(now, made, SectionScope::Selected, i); });
     }

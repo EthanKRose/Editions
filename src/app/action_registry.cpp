@@ -189,13 +189,14 @@ void ActionRegistry::addNotes() {
     const QString insert = tr("&Insert");
     PageCanvas& canvas = canvas_;
     // The key that Word has for this, which also leads back from a note.
-    add(
-        "insertFootnote", insert, tr("&Footnote"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_F)},
-        [&canvas] {
-            if (!canvas.leaveNote())
-                canvas.run(insertFootnote);
-        },
-        [&canvas] { return !canvas.edited(); });
+    add("insertFootnote", insert, tr("&Footnote"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_F)}, [&canvas] {
+        if (!canvas.leaveNote())
+            canvas.run(insertFootnote);
+        canvas.setFocus(); // the note is written on the page, also when the find bar had the focus
+    });
+    entries_.back().whyNot = [&canvas] {
+        return canvas.edited() ? tr("A header or footer cannot have footnotes.") : QString();
+    };
     add("deleteFootnote", insert, tr("Delete Foot&note"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F6)},
         [&canvas] { canvas.run(deleteFootnote); })
         .whyNot = [this] {
