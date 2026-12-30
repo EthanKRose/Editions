@@ -133,6 +133,12 @@ std::optional<Caret> Geometry::hitTest(std::size_t page, Point point, RegionKind
             return std::nullopt;
         const auto there = std::ranges::min_element(
             alone->pages, {}, [page](std::size_t each) { return each > page ? each - page : page - each; });
+        const bool isBefore = page < alone->pages.front();
+        if (isBefore || page > alone->pages.back()) { // a drag that has left the note behind
+            const Caret end =
+                Geometry(alone->state).moveCaret({}, isBefore ? Move::DocumentStart : Move::DocumentEnd);
+            return end.position.block == BlockId{} ? std::nullopt : std::optional(end);
+        }
         return Geometry(alone->state).hitTest(static_cast<std::size_t>(there - alone->pages.begin()), point);
     }
     if (region != RegionKind::Body) {

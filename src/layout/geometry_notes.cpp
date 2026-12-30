@@ -1,5 +1,6 @@
 #include "layout/geometry.h"
 
+#include "core/commands/notes.h"
 #include "core/edit/block_path.h"
 #include "layout/geometry_regions.h"
 
@@ -114,21 +115,8 @@ std::optional<Caret> Geometry::acrossNote(const Position& position) const {
     if (!found)
         return std::nullopt;
     if (path->story->kind == StoryKind::Footnote) {
-        for (const Leaf& leaf : state_.leaves->all) {
-            if (!leaf.hasNotes)
-                continue;
-            const Paragraph& paragraph = **leaf.paragraph;
-            auto object = paragraph.objects.begin();
-            for (std::uint32_t i = 0; i < paragraph.text.size(); ++i) {
-                if (paragraph.text[i] != u'\uFFFC')
-                    continue;
-                bool isIt = false;
-                eachNote({*object++},
-                         [&](const NoteRef& note) { isIt = isIt || note.story == path->story->id; });
-                if (isIt)
-                    return Caret{{paragraph.id, i + 1}, Affinity::Before};
-            }
-        }
+        if (const std::optional<Position> at = referenceTo(state_.document, path->story->id))
+            return Caret{{at->block, at->offset + 1}, Affinity::Before};
         return std::nullopt;
     }
     // The one before the place goes before the one behind it.
@@ -142,8 +130,10 @@ std::optional<Caret> Geometry::acrossNote(const Position& position) const {
         if (!story)
             continue;
         for (const Leaf& leaf : Leaves(*story, state_.document.finalSection).all)
-            if (leaf.paragraph)
-                return Caret{{leaf.id(), 0}, Affinity::After};
+            if (leaf.paragraph) { // behind the space that keeps a note apart from its number
+                const std::uint32_t offset = story->hasNumber && (*leaf.paragraph)->text.starts_with(u' ');
+                return Caret{{leaf.id(), offset}, Affinity::After};
+            }
     }
     return std::nullopt;
 }

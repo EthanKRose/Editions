@@ -60,6 +60,22 @@ TEST_CASE("a click in a note goes there, and one for the body never does") {
     CHECK(found(Geometry(none).areaAt(0, {pt(10), pt(55)})).kind == RegionKind::Body);
 }
 
+TEST_CASE("a drag out of a note over other pages goes to its end or its start") {
+    const LayoutState state = laidOut(
+        withNotes(pages(named('x', 6), p({r(u"a"), noteRef(1)}), named('y', 9)), {3})); // on the second page
+    REQUIRE(state.pages.size() > 2);
+    REQUIRE(state.pages[1]->notes.size() == 1);
+    const Geometry geometry(state);
+    for (const double y : {0., 35., 70.}) {
+        INFO("at " << y);
+        const auto on = [&](std::size_t page) {
+            return found(geometry.hitTest(page, {pt(20), pt(y)}, RegionKind::Note, StoryId{100})).position;
+        };
+        CHECK(on(0) == Position{{100}, 0});
+        CHECK(on(2) == Position{{100}, 8}); // "A1\nA2\nA3"
+    }
+}
+
 TEST_CASE("the caret in a note is where its text is, on each of its pages") {
     const LayoutState state = threePages();
     const Geometry geometry(state);
@@ -108,6 +124,9 @@ TEST_CASE("from a reference to its note, and back") {
     CHECK_FALSE(geometry.acrossNote({{1}, 1}));
     CHECK_FALSE(geometry.acrossNote({{7}, 0}));
     CHECK(found(geometry.acrossNote({{200}, 7})).position == Position{{2}, 3});
+    // Behind the space that a note begins with, where the caret is in a new one.
+    const LayoutState spaced = laidOut(withNote(pages(p({r(u"a"), noteRef(1)})), 1, blocks(p(u" note"))));
+    CHECK(found(Geometry(spaced).acrossNote({{1}, 1})).position == Position{{100}, 1});
 }
 
 TEST_CASE("each place in the notes of random documents has a caret, and a click finds it") {

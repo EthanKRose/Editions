@@ -1,5 +1,8 @@
 // Work with the text of footnotes on their pages.
+#include "core/commands/notes.h"
 #include "ui/editing.h"
+
+#include <chrono>
 
 #include <cstdint>
 #include <utility>
@@ -49,6 +52,50 @@ private slots:
         QCOMPARE(head(window).block, BlockId{2});
         click(window, at(2, 1));
         QCOMPARE(head(window), at(2, 1));
+    }
+
+    void aNewNoteHasTheCaretAndGivesItBack() {
+        MainWindow window(text({u"word", u"end"}), fakeTools());
+        QVERIFY(isReady(window));
+        click(window, at(1, 4));
+        window.canvas().run(insertFootnote);
+        QVERIFY(showsCaret(window));
+        const Position inNote = head(window);
+        QCOMPARE(inNote.offset, 1U); // behind the space that keeps it apart from its number
+        type(window, "new");
+        QVERIFY(showsCaret(window));
+        QCOMPARE(head(window), (Position{inNote.block, 4}));
+        const auto crossed = [&window](const Position& from) {
+            return Geometry(window.session().layout().state()).acrossNote(from).value_or(Caret{}).position;
+        };
+        QCOMPARE(crossed(head(window)), at(1, 5));
+        QCOMPARE(crossed(at(1, 5)), inNote);
+        window.canvas().run(deleteFootnote);
+        QCOMPARE(head(window), at(1, 4));
+        QVERIFY(showsCaret(window));
+    }
+
+    void aNewNoteShowsItsCaretBeforeAllPagesAreThere() {
+        LayoutTools tools = fakeTools();
+        tools.workerDelay = std::chrono::hours{1};
+        std::vector<Block> list;
+        for (std::uint64_t i = 1; i <= 3000; ++i) {
+            Paragraph each = p(u"text");
+            each.id = {i};
+            list.push_back(block(std::move(each)));
+        }
+        tools.clock = [] { return std::chrono::steady_clock::time_point(); };
+        MainWindow window(withBody(pages(p()), BlockList(list)), tools);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QVERIFY(window.session().editor().setSelection({at(2000, 4), at(2000, 4)}).ok());
+        window.canvas().run(insertFootnote);
+        QVERIFY(!window.session().layout().state().isComplete());
+        QVERIFY(showsCaret(window));
+        type(window, "new");
+        QVERIFY(showsCaret(window));
+        QCOMPARE(head(window).offset, 4U);
     }
 };
 
