@@ -349,9 +349,12 @@ TEST_CASE("layout: a key in a merged cell shows its place at once, also below th
         const std::optional<PageRect> place = Geometry(session.state()).caretRect({end, Affinity::Before});
         REQUIRE(place);
         CHECK(place->page == page);
+        // The rest of the merged rows is left, unless the pages from the last layout serve again.
+        CHECK((session.state().isComplete() ? row == 0 : session.state().pages.size() == page + 1));
     };
     typeAt(0, 0, 1);
     typeAt(1, 1, 0);
+    typeAt(10, 0, 2);
     typeAt(11, 1, 2);
 }
 

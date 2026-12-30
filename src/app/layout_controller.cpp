@@ -29,6 +29,18 @@ std::size_t firstEdited(const LayoutState& before, const LayoutState& after) {
     return first == now.end() ? 0 : static_cast<std::size_t>(first - now.begin());
 }
 
+// Whether the pages that there are have all of the leaf's own text. The cell that it is in can go on: rows
+// that are merged with it over many pages are not worth waiting for.
+bool hasTextOf(const LayoutState& state, std::size_t leaf) {
+    if (state.hasAllOf(leaf))
+        return true;
+    const Leaf& found = state.leaves->all[leaf];
+    if (!found.paragraph)
+        return false;
+    const auto length = static_cast<std::uint32_t>((*found.paragraph)->text.size());
+    return Geometry(state).caretRect({{found.id(), length}, Affinity::After}).has_value();
+}
+
 struct Start {
     std::unique_ptr<LayoutJob> job;
     std::size_t changed = 0; // the first leaf that differs from the newest state
@@ -89,7 +101,7 @@ void LayoutController::layOut(const Document& document, bool isAnother) try {
         state_.isComplete() || changed < std::max(state_.leaves->all.size(), job->state().leaves->all.size());
     while (job->step()) {
         const LayoutState& now = job->state();
-        if ((!hasGoal || now.hasAllOf(changed)) &&
+        if ((!hasGoal || (changed < now.leaves->all.size() && hasTextOf(now, changed))) &&
             (now.pages.size() >= visibleEnd_ || tools_.clock() - start >= budget))
             break;
     }
@@ -115,9 +127,9 @@ void LayoutController::ensureLaidOut(const Position& position) {
     const std::vector<Leaf>& leaves = state_.leaves->all;
     const auto found = std::ranges::find(leaves, position.block, &Leaf::id);
     const auto leaf = static_cast<std::size_t>(found - leaves.begin());
-    if (!job_ || found == leaves.end() || state_.hasAllOf(leaf))
+    if (!job_ || found == leaves.end() || hasTextOf(state_, leaf))
         return;
-    layOutUntil([leaf](const LayoutState& state) { return state.hasAllOf(leaf); });
+    layOutUntil([leaf](const LayoutState& state) { return hasTextOf(state, leaf); });
 }
 
 void LayoutController::ensurePage(std::size_t page) {
