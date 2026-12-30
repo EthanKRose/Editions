@@ -181,7 +181,8 @@ void NoteArea::putOn(PageLayout& page, Point corner, std::uint32_t column) const
                           {},
                           RegionKind::Note});
     for (const NotePart& part : parts_) {
-        const std::size_t item = page.items.size(), cell = page.cells.size(), line = page.lines.size();
+        const std::size_t item = page.items.size(), cell = page.cells.size(), line = page.lines.size(),
+                          firstFloat = page.floats.size();
         const Point at{corner.x, corner.y + part.y};
         append(page, part.content, at);
         for (std::size_t i = item; i < page.items.size(); ++i) {
@@ -194,6 +195,10 @@ void NoteArea::putOn(PageLayout& page, Point corner, std::uint32_t column) const
         }
         for (std::size_t i = line; i < page.lines.size(); ++i)
             page.lines[i].region = RegionKind::Note;
+        for (std::size_t i = firstFloat; i < page.floats.size(); ++i) {
+            page.floats[i].region = RegionKind::Note;
+            page.floats[i].inColumn = column;
+        }
         page.notes.push_back({part.story,
                               {at.x, at.y, part.width, part.height},
                               column,

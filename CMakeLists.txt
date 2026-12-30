@@ -131,7 +131,11 @@ if(BUILD_TESTING)
         tests/unit/layout/derived_data_test.cpp
         tests/unit/layout/fake_shaper_test.cpp
         tests/unit/layout/flow_cache_test.cpp
+        tests/unit/layout/floats_limits_test.cpp
+        tests/unit/layout/floats_random_test.cpp
+        tests/unit/layout/floats_test.cpp
         tests/unit/layout/geometry_columns_test.cpp
+        tests/unit/layout/geometry_floats_test.cpp
         tests/unit/layout/geometry_header_test.cpp
         tests/unit/layout/geometry_notes_test.cpp
         tests/unit/layout/geometry_table_test.cpp
@@ -144,6 +148,7 @@ if(BUILD_TESTING)
         tests/unit/layout/layout_job_random_test.cpp
         tests/unit/layout/layout_job_test.cpp
         tests/unit/layout/line_breaker_test.cpp
+        tests/unit/layout/line_floats_test.cpp
         tests/unit/layout/line_golden_test.cpp
         tests/unit/layout/main.cpp
         tests/unit/layout/notes_limits_test.cpp
@@ -171,7 +176,7 @@ if(BUILD_TESTING)
 
     add_executable(de_platform_tests tests/platform/background_job_test.cpp tests/platform/file_service_test.cpp
         tests/platform/geometry_test.cpp tests/platform/image_decoder_test.cpp tests/platform/image_parts_test.cpp
-        tests/platform/image_painter_test.cpp tests/platform/lines_test.cpp tests/platform/main.cpp tests/platform/page_painter_test.cpp
+        tests/platform/float_painter_test.cpp tests/platform/image_painter_test.cpp tests/platform/lines_test.cpp tests/platform/main.cpp tests/platform/page_painter_test.cpp
         tests/platform/table_painter_test.cpp
         tests/platform/shaping_hostile_test.cpp tests/platform/shaping_paths_test.cpp
         tests/platform/shaping_test.cpp tests/platform/symbol_fonts_test.cpp tests/support/golden.cpp)
@@ -365,7 +370,7 @@ if(BUILD_TESTING)
     catch_discover_tests(layout_controller_test TEST_PREFIX "ui: " PROPERTIES TIMEOUT 120)
 
     foreach(name IN ITEMS main_window page_canvas editing input_method clipboard images toolbar
-                          format_dialogs lists find_bar tables layout_commands headers notes files text_files recovery crash actions)
+                          format_dialogs lists find_bar floats tables layout_commands headers notes files text_files recovery crash actions)
         add_executable(${name}_test tests/ui/${name}_test.cpp tests/ui/window_test.h tests/ui/editing.h tests/ui/controls.h)
         target_include_directories(${name}_test PRIVATE tests)
         # PrintSupport: they set a printer that writes files.
@@ -424,7 +429,7 @@ if(BUILD_TESTING)
             PROPERTIES ENVIRONMENT "${ui_test_environment};DE_PARTS=6;DE_PART=${part}")
     endforeach()
     # Windows often scales by 150%, and then widgets can begin between two pixels.
-    foreach(name IN ITEMS page_canvas editing images toolbar find_bar tables headers notes)
+    foreach(name IN ITEMS page_canvas editing images floats toolbar find_bar tables headers notes)
         add_test(NAME ui_${name}_at_150 COMMAND ${name}_test)
         set_tests_properties(ui_${name}_at_150
             PROPERTIES ENVIRONMENT "${ui_test_environment};QT_SCALE_FACTOR=1.5" RUN_SERIAL ON)

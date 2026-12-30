@@ -321,12 +321,13 @@ void checkColumnEnds(const LayoutState& state, const std::vector<Shown>& lines,
             REQUIRE(line.top >= above.top + above.line->height);
             continue;
         }
-        // There can be an empty page before a section, pages with only notes, and pages end with columns that
-        // have no text.
+        // There can be an empty page before a section, pages with only notes or floats, and pages end with
+        // columns that have no text.
         std::size_t blanks = 0;
         for (std::size_t page = above.page + 1; page < line.page; ++page) {
             blanks += state.pages[page]->isBlank() ? 1U : 0U;
-            REQUIRE((state.pages[page]->isBlank() || !state.pages[page]->notes.empty()));
+            REQUIRE((state.pages[page]->isBlank() || !state.pages[page]->notes.empty() ||
+                     !state.pages[page]->floats.empty()));
         }
         REQUIRE(blanks <= 1);
         REQUIRE((line.page == above.page || state.pages[line.page]->start.isAfterBreak == mustBreak));
@@ -406,6 +407,7 @@ Joined checkBoxes(const LayoutState& state) {
 // What was on the pages that were checked.
 struct Counts {
     std::size_t bands = 0, blanks = 0, noted = 0; // below others, empty pages, and notes on pages
+    std::size_t onlyFloats = 0;
     std::size_t pages = 0, unbroken = 0, hidden = 0, inTables = 0, split = 0, repeated = 0;
     Joined joined;
 };
@@ -453,8 +455,10 @@ void check(const Document& document, Counts& counts) {
         });
         const bool hasCells = std::ranges::any_of(
             page.cells, [](const CellBox& cell) { return cell.region == RegionKind::Body; });
-        if (first == page.items.end() && !hasCells && !page.notes.empty()) { // only the rest of notes
+        // Only the rest of notes, or floats that leave no room.
+        if (first == page.items.end() && !hasCells && (!page.notes.empty() || !page.floats.empty())) {
             REQUIRE(page.start.block == page.end.block);
+            counts.onlyFloats += page.floats.empty() ? 0U : 1U;
             continue;
         }
         REQUIRE((first != page.items.end() || !page.cells.empty()));
@@ -490,7 +494,7 @@ TEMPLATE_TEST_CASE_SIG("the pages of random documents have all text in order and
             document = withRandomColumns(document, random);
         check(document, counts);
     }
-    CAPTURE(counts.bands, counts.blanks, counts.noted);
+    CAPTURE(counts.bands, counts.blanks, counts.noted, counts.onlyFloats);
     CHECK(counts.noted > 20);
     CHECK((!hasColumns || counts.bands > 20));
     CHECK((!hasColumns || counts.blanks > 5));

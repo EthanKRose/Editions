@@ -617,6 +617,20 @@ What else holds:
 - A line beside a float is cut into segments left and right of the exclusions. Segments under 1 inch are not used. If tall content makes the line touch another exclusion, the line is recomputed with the greater height, at most 3 times, then moved below the exclusion.
 - Floats in a cell are placed and wrapped within that cell. Floats in headers create exclusions for the header only.
 
+**As built:**
+
+- **Place in the text.** Where the float is in the text, its line has an `Anchor` part without width. It breaks no word, and the caret goes around it in one step.
+- **Position.** Its vertical place counts from the top of the paragraph, or of the part of it on this page. A position by a line counts as one by the paragraph, one by a letter as one by the column, and inside and outside as left and right. Distances are cut at the longest length that layout takes.
+- **Lines.** Each segment is aligned and justified alone. Indents and labels count from a float beside the start of the line, tab stops from the edge of the column. A line for which no segment has room for its first word goes below the lowest float beside it. Boxes of paragraphs keep the full width.
+- **Rows and objects.** A row of a table goes below the floats that it would touch, and so does a block that we show as a box.
+- **Notes.** They end below the lowest float that takes room in their column. A float in the first line of a column is known before the notes that are left are placed.
+- **Full pages.** A float that leaves no room has its page alone, and the text goes on behind it. Of the floats that take room, a page or cell lays text around 200; more of them lie over the text.
+- **Balanced columns** (7.4) keep the floats where they were found first. Each trial is a step of the job.
+- **Cells.** A float that takes room does not begin above its paragraph, makes the cell as high as it is, and goes to the next page with its line. If a line cannot stand anywhere else, it goes through the float. One in a repeated header row repeats with it.
+- **Headers and footers** do not get higher for a float. They are on every page that shows the story, at the same place.
+- **Order.** Behind the text, then the text, then all others; in each group those of headers and footers first, then by `stackOrder`, then by their place in the text. A click means the one that shows there; one behind the text only where no letter is.
+- `PlacedFloat` holds the picture, its rectangle, its place in the text, and the point that a position by column and paragraph counts from (`from`). A picture that is dragged to a point, or leaves its line, gets `point - from`.
+
 ### 7.7 Tables (M3; merged cells M5)
 
 - Column widths: fixed layout uses the grid. Autofit uses minimum and preferred content widths, computed once per paragraph pointer, then distributes. The result is stored with the table's layout (`TableWidths`) for 7.9. Tables over 5,000 cells use the grid widths **(P)**, to bound the time.
@@ -823,7 +837,7 @@ struct OpaqueXml { std::string xml; std::vector<NamespaceBinding> namespaces;
 
 Relationship IDs belong to one part, so an ID alone means nothing after content moves from the body to a header. For each `r:*` attribute the writer looks for the same relationship (type, target, mode) in the part it is writing, adds it if missing, and rewrites the attribute. This also applies to the original drawing of an `Image`. A reference that was already broken in the opened file is kept as it was. A relationship whose ID the original XML of the part named and the new XML does not is dropped, and then every part that could be reached before and cannot any more. The drawing of SmartArt is named only in its data part, which is read for that. Content in a deletion that is only tracked still names its parts. The writer keeps the root's original namespace declarations and `mc:Ignorable`.
 
-A property that is kept but makes the document look different (`w:framePr`, page borders, a turned picture) is reported as `NotShown`. So are, each kind once with its count, what later milestones will show or do: comments, tracked changes other than inserted and deleted text, a separator above the notes that is more than a line, wrapped pictures, the setting to track changes, enforced protection and locked controls. M5 and M6 remove these reports as they add the features. `mc:AlternateContent` around a property is read from its Fallback by the same rules and kept inside the known child.
+A property that is kept but makes the document look different (`w:framePr`, page borders, a turned picture) is reported as `NotShown`. So are, each kind once with its count, what later milestones will show or do: comments, tracked changes other than inserted and deleted text, a separator above the notes that is more than a line, pictures that are shown in a simpler way (tight and through wrapping, places by a letter, a line or the side of the sheet), the setting to track changes, enforced protection and locked controls. M5 and M6 remove these reports as they add the features. `mc:AlternateContent` around a property is read from its Fallback by the same rules and kept inside the known child.
 
 | Path in `UnknownProps` | Meaning |
 |---|---|

@@ -131,7 +131,9 @@ This page says what Editions does with `.docx` files at the end of milestone M4:
 | Feature | Opened | Shown | Can be edited | Saved | Limits |
 |---|---|---|---|---|---|
 | Pictures in the text: PNG, JPEG, GIF, BMP | Yes | Yes | Yes | Yes | WebP only if Qt has its plugin |
-| Pictures with text around them, in front or behind | Yes | Partly | Partly | Yes | Show in the line (M5). Told. Size and alternative text can be changed |
+| Pictures with text beside, above and below, in front or behind | Yes | Yes | Partly | Yes | Not beside table rows, which go below. Overlap is always allowed. Size, wrapping, order, position and alternative text can be changed |
+| Tight and through wrapping | Yes | Partly | Partly | Yes | Text keeps to a rectangle. Told |
+| Positions by a letter, a line, or the inner and outer side of the sheet | Yes | Partly | Partly | Yes | By the column, the paragraph, left and right. Told |
 | Cropped pictures | Yes | Yes | No | Yes | |
 | Turned and mirrored pictures | Yes | Partly | Partly | Yes | Show unturned |
 | Outline, shape, shadow and recoloring of a picture | Kept | No | No | Yes | The plain picture shows; no notice |

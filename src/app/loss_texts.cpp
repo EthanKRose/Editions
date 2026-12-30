@@ -78,7 +78,8 @@ QString plainNameOf(const LossItem& item) {
              QT_TRANSLATE_NOOP("de::ListDialog",
                                "Something else than a line above the notes, shown as a line")},
         Name{u"wp:anchor", QT_TRANSLATE_NOOP("de::ListDialog",
-                                             "A picture beside or behind the text, shown in a line of it")},
+                                             "A picture with text along its outline, or placed by a letter "
+                                             "or by the side of the sheet, shown in a simpler way")},
         Name{u"a:xfrm",
              QT_TRANSLATE_NOOP("de::ListDialog", "A turned or mirrored picture, shown as it was before")},
         Name{u"w:tblpPr",

@@ -44,10 +44,7 @@ inline std::optional<Document> savedAndOpened(const Document& document) {
     if (!again)
         return fail("not opened: " + again.error().message);
     for (const std::string& line : linesOf(again.value().report))
-        // Until the page shows pictures beside the text, the reader says so of a file that has one. It is
-        // no loss, and the comparison below checks that the picture is as it was.
-        if (!line.starts_with("Preserved NotShown wp:anchor"))
-            return fail("the opened file tells of a loss: " + line);
+        return fail("the opened file tells of a loss: " + line);
     return std::move(again).value().document;
 }
 

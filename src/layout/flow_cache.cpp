@@ -157,6 +157,23 @@ Flow FlowCache::get(const Document& document, const DerivedData& derived, const 
     return result;
 }
 
+Flow FlowCache::around(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
+                       std::uint32_t notesBefore, std::uint32_t fromOffset, const LineRoom& room) {
+    if (!leaf.paragraph) {
+        Flow result = get(document, derived, leaf, width, notesBefore);
+        Line line = *result.layout->lines.front();
+        while (const std::optional<Emu> below = room.below(room.top + line.above, line.height, 0, width))
+            line.above = *below - room.top;
+        result.layout = std::make_shared<const ParagraphLayout>(
+            ParagraphLayout{{std::make_shared<const Line>(std::move(line))}});
+        return result;
+    }
+    Entry entry = entryOf(document, derived, leaf, notesBefore);
+    entry.flow.layout = std::make_shared<const ParagraphLayout>(
+        breakLinesAround(inputOf(entry), remembering_, width, fromOffset, room));
+    return entry.flow;
+}
+
 ContentWidths FlowCache::widths(const Document& document, const DerivedData& derived, const Leaf& leaf) {
     Entry entry = entryOf(document, derived, leaf, 0);
     entry.noteFormat = NumberFormat::Decimal; // columns do not depend on the numbers of notes

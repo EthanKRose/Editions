@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -51,6 +52,9 @@ struct Label {
 
 bool endsPage(const InlineItem& item) {
     return item.kind == ItemKind::PageBreak || item.kind == ItemKind::ColumnBreak;
+}
+bool isAnchor(const InlineItem& item) {
+    return item.kind == ItemKind::Image && isFloat(std::get<Ref<Image>>(item.object));
 }
 bool endsLine(const InlineItem& item) { return item.kind == ItemKind::LineBreak || endsPage(item); }
 
@@ -140,11 +144,7 @@ public:
         while (needsLine) {
             const Emu start = startOf(first);
             std::size_t last = lineEnd(first, start);
-            Line line = build(first, last, start);
-            for (int step = 0; step < maxStepsBack && isBrokenTooLong_; ++step) {
-                last = stepBack(first, last);
-                line = build(first, last, start);
-            }
+            Line line = buildUpTo(first, last, start);
             needsLine = !endsParagraph(last, line);
             at_ = line.end;
             result.lines.push_back(std::make_shared<const Line>(std::move(line)));
@@ -153,6 +153,24 @@ public:
         if (isSameInOthers_) {
             result.leastWidth = leastWidth_;
             result.mostWidth = mostWidth_;
+        }
+        return result;
+    }
+
+    ParagraphLayout runAround(const LineRoom& room) {
+        constexpr int mostBelow = 3;
+        ParagraphLayout result;
+        std::size_t first = 0;
+        Emu y = room.top;
+        int below = 0;
+        for (bool needsLine = true; needsLine && below < mostBelow;) {
+            auto [line, last] = lineAround(first, y, room);
+            needsLine = !endsParagraph(last, line);
+            y += line.above + line.height;
+            below += y > room.limit ? 1 : 0;
+            at_ = line.end;
+            result.lines.push_back(std::make_shared<const Line>(std::move(line)));
+            first = last;
         }
         return result;
     }
@@ -181,6 +199,11 @@ public:
             result.most = std::max(result.most, ruler.visibleEnd());
             ++first;
         }
+        for (const Atom& atom : atoms_)
+            if (atom.item && isAnchor(*atom.item))
+                if (const Image& image = *std::get<Ref<Image>>(atom.item->object); takesRoom(image))
+                    result.least = std::max(result.least, limited(image.width));
+        result.most = std::max(result.most, result.least);
         const Emu end = width_ - limit();
         result.least = std::max<Emu>(result.least + end, 0);
         result.most = std::max(result.most + end, result.least);
@@ -259,6 +282,12 @@ private:
 
     // `note` is its number if it is one.
     void addItem(const InlineItem& item, std::uint32_t note) {
+        if (isAnchor(item)) { // stands with the text behind it, and breaks no word
+            if (!atoms_.empty() && !atoms_.back().item && !atoms_.back().endsLine())
+                atoms_.back().breakAfter = atoms_.back().isSpace ? LineBreak::Allowed : LineBreak::None;
+            atoms_.push_back({item.offset, 0, LineBreak::None, true, &item});
+            return;
+        }
         // Text is joined to a note mark behind it, and may leave any other item but a break.
         if (!atoms_.empty() && !endsLine(item) && atoms_.back().breakAfter != LineBreak::Mandatory)
             atoms_.back().breakAfter = item.kind == ItemKind::Note ? LineBreak::None : LineBreak::Allowed;
@@ -307,10 +336,11 @@ private:
     Emu startOf(std::size_t firstAtom) {
         label_.reset();
         hangingStop_.reset();
-        const Emu indent = std::min(limited(props_.indentStart.value_or(0), -maxLength), lastStart());
+        const Emu moved = slot_ ? slot_->left - edge() : 0;
+        const Emu indent = std::min(ownIndent() + moved, lastStart());
         if (firstAtom > 0 || from_ > 0)
             return indent;
-        const Emu hanging = limited(props_.indentFirstLine.value_or(0), -maxLength);
+        const Emu hanging = ownHanging();
         const Emu start = std::min(indent + hanging, lastStart());
         if (hanging < 0)
             hangingStop_ = indent;
@@ -369,8 +399,18 @@ private:
         return result;
     }
 
-    Emu limit() const { return limitOf(props_, width_); }
-    Emu lastStart() const { return limit() - leastRoom(width_); }
+    Emu limit() const { return slot_ ? slot_->right : limitOf(props_, width_); }
+    Emu lastStart() const {
+        return limit() -
+               leastRoom(slot_ && slot_->isCut ? std::min(width_, slot_->right - slot_->left) : width_);
+    }
+    Emu ownIndent() const { return limited(props_.indentStart.value_or(0), -maxLength); }
+    Emu ownHanging() const { return limited(props_.indentFirstLine.value_or(0), -maxLength); }
+    // Where the line that stands out most begins.
+    Emu edge() const {
+        const Emu last = limitOf(props_, width_) - leastRoom(width_);
+        return std::min(ownIndent(), last) + std::min<Emu>(ownHanging(), 0);
+    }
 
     // Adds the atom to the line, and says whether it is a tab to a stop behind the end of the line, which
     // goes to the next line if it is not the first on this one.
@@ -388,21 +428,29 @@ private:
         return isBehind && stop.kind == TabKind::Start;
     }
 
-    // Behind the last atom of the line that begins with `first`. Notes in which other regions it ends there.
+    // Behind the last atom of the line that begins with `first`, or `first` if its first word has no room
+    // beside a float. Notes in which other regions it ends there.
     std::size_t lineEnd(std::size_t first, Emu start) {
         Ruler ruler(start, limit());
-        std::size_t lastBreak = first;
+        std::size_t lead = first; // the first one with a width
+        while (lead < atoms_.size() && atoms_[lead].item && isAnchor(*atoms_[lead].item))
+            ++lead;
+        std::size_t lastBreak = lead;
+        const bool isBeside = slot_ && slot_->isCut;
         for (std::size_t i = first; i < atoms_.size(); ++i) {
             const Atom& atom = atoms_[i];
             const bool isLeft = add(ruler, atom);
             const bool needsRoom = !atom.isSpace && !atom.endsLine();
-            if (i > first && (isLeft || (needsRoom && ruler.isTooLong())))
-                if (const std::size_t end = lastBreak > first ? lastBreak : letterOf(i); end > first) {
+            const bool isFull = isLeft || (needsRoom && ruler.isTooLong());
+            if (isBeside && isFull && lastBreak <= lead)
+                return first;
+            if (i > lead && isFull)
+                if (const std::size_t end = lastBreak > lead ? lastBreak : letterOf(i); end > lead) {
                     mostWidth_ =
                         std::min(mostWidth_, (end == lastBreak ? wordEnd(ruler, i) : ruler.visibleEnd()) - 1);
                     return end;
                 }
-            if (i > first && needsRoom)
+            if (i > lead && needsRoom)
                 leastWidth_ = std::max(leastWidth_, ruler.visibleEnd());
             if (atom.endsLine())
                 return i + 1;
@@ -448,6 +496,104 @@ private:
     bool endsParagraph(std::size_t last, const Line& line) const {
         return last == atoms_.size() &&
                (line.begin == line.end || !atoms_[last - 1].endsLine() || line.endsPage);
+    }
+
+    // The line of these atoms, or of fewer if it gets too long by where it ends. That is then in `last`.
+    Line buildUpTo(std::size_t first, std::size_t& last, Emu start) {
+        Line result = build(first, last, start);
+        for (int step = 0; step < maxStepsBack && isBrokenTooLong_; ++step) {
+            last = stepBack(first, last);
+            result = build(first, last, start);
+        }
+        return result;
+    }
+
+    // ---- Beside floats ----
+
+    struct Around {
+        Line line;
+        std::size_t last = 0; // behind its last atom
+    };
+
+    // The line that begins with this atom, at `y` or below the floats there.
+    Around lineAround(std::size_t first, Emu y, const LineRoom& room) {
+        constexpr int mostTrials = 4; // SPEC 7.6: three more if it gets higher
+        const Emu left = isRight_ ? width_ - limitOf(props_, width_) : edge();
+        const Emu right = isRight_ ? width_ - edge() : limitOf(props_, width_);
+        const std::uint32_t begin = at_;
+        Emu top = y;
+        while (top <= room.limit) {
+            Emu height = 1;
+            std::vector<LineRoom::Slot> slots = room.slotsAt(top, height, left, right);
+            for (int trial = 0; trial < mostTrials && !slots.empty(); ++trial) {
+                at_ = begin;
+                std::optional<Around> made = lineIn(slots, first);
+                if (!made)
+                    break;
+                height = std::max(height, made->line.height);
+                std::vector<LineRoom::Slot> now = room.slotsAt(top, height, left, right);
+                if (now == slots) {
+                    made->line.above = top - y;
+                    return std::move(*made);
+                }
+                slots = std::move(now);
+            }
+            const std::optional<Emu> below = room.below(top, height, left, right);
+            if (!below)
+                break;
+            top = *below;
+        }
+        at_ = begin;
+        // Below the end of the region.
+        Around last = lineIn({{left, right, false}}, first).value_or(Around());
+        last.line.above = top - y;
+        return last;
+    }
+
+    // The line in these parts, from left to right. None if no word fits in any of them.
+    std::optional<Around> lineIn(std::vector<LineRoom::Slot> slots, std::size_t first) {
+        if (isRight_) {
+            std::ranges::reverse(slots);
+            for (LineRoom::Slot& each : slots)
+                each = {width_ - each.right, width_ - each.left, each.isCut};
+        }
+        std::optional<Around> result;
+        std::optional<Label> label;
+        const std::size_t firstSpan = lineSpan_;
+        for (const LineRoom::Slot& slot : slots) {
+            slot_ = slot;
+            const std::size_t from = result ? result->last : first;
+            Emu start = startOf(from);
+            if (result)
+                start = slot.left; // only the first part has an indent
+            std::size_t last = lineEnd(from, start);
+            if (last == from && from < atoms_.size())
+                continue;
+            Line part = buildUpTo(from, last, start);
+            at_ = part.end;
+            if (!result) {
+                label = label_;
+                result = Around{std::move(part), last};
+            } else {
+                Line& line = result->line;
+                line.end = part.end;
+                line.endsPage = part.endsPage;
+                line.endsColumn = part.endsColumn;
+                line.parts.insert(isRight_ ? line.parts.begin() : line.parts.end(),
+                                  std::make_move_iterator(part.parts.begin()),
+                                  std::make_move_iterator(part.parts.end()));
+                result->last = last;
+            }
+            if (last == atoms_.size() || atoms_[last - 1].endsLine())
+                break;
+        }
+        slot_.reset();
+        if (result) {
+            label_ = std::move(label);
+            lineSpan_ = firstSpan;
+            setHeight(result->line, endsParagraph(result->last, result->line));
+        }
+        return result;
     }
 
     // The line of these atoms. Sets isBrokenTooLong_.
@@ -504,8 +650,10 @@ private:
                 add(ruler, atom);
                 if (endsLine(*atom.item))
                     continue;
-                part.kind = LinePart::Kind::Object;
-                if (atom.item->kind == ItemKind::Image)
+                part.kind = isAnchor(*atom.item) ? LinePart::Kind::Anchor : LinePart::Kind::Object;
+                if (part.kind == LinePart::Kind::Anchor) {
+                    // has no height either
+                } else if (atom.item->kind == ItemKind::Image)
                     part.height = limited(std::get<Ref<Image>>(atom.item->object)->height);
                 else if (atom.segment != Atom::noSegment) {
                     part.glyphs = shownOf(atom);
@@ -707,10 +855,11 @@ private:
     std::size_t span_ = 0, lineSpan_ = 0; // that of the text being measured, and that at at_
     std::size_t glyphSpan_ = 0;           // that of the last glyph that was placed
 
-    std::optional<Label> label_;     // of the line being made
-    std::optional<Emu> hangingStop_; // of the first line
-    bool isBrokenTooLong_ = false;   // the line could end where it does, but got wider by that
-    bool isSameInOthers_ = false;    // see ParagraphLayout::leastWidth
+    std::optional<LineRoom::Slot> slot_; // of the part beside floats being made, from the start of the line
+    std::optional<Label> label_;         // of the line being made
+    std::optional<Emu> hangingStop_;     // of the first line
+    bool isBrokenTooLong_ = false;       // the line could end where it does, but got wider by that
+    bool isSameInOthers_ = false;        // see ParagraphLayout::leastWidth
     Emu leastWidth_ = 0, mostWidth_ = maxLength;
     std::optional<FontRequest> knownFont_;
     FontMetrics knownMetrics_;
@@ -721,6 +870,11 @@ private:
 ParagraphLayout breakLines(const ParagraphInput& input, TextShaper& shaper, Emu width,
                            std::uint32_t fromOffset) {
     return Breaker(input, shaper, width, fromOffset).run();
+}
+
+ParagraphLayout breakLinesAround(const ParagraphInput& input, TextShaper& shaper, Emu width,
+                                 std::uint32_t fromOffset, const LineRoom& room) {
+    return Breaker(input, shaper, width, fromOffset).runAround(room);
 }
 
 ContentWidths contentWidths(const ParagraphInput& input, TextShaper& shaper) {
@@ -736,9 +890,13 @@ TextEdges textEdges(const ParagraphProps& props, Emu width) {
 
 Emu shownEnd(const Line& line, const InlineContent& content, Emu width, bool isRightToLeft) {
     std::uint32_t spaces = line.end; // where they begin
-    const auto isHanging = [&content](std::uint32_t offset) {
+    const auto isHanging = [&](std::uint32_t offset) {
         const char16_t c = content.text[offset];
-        return isSpace(c) || c == u'\n' || c == u'\u2028' || c == u'\u2029';
+        const auto isThere = [offset](const LinePart& part) {
+            return part.kind == LinePart::Kind::Anchor && part.begin == offset;
+        };
+        return isSpace(c) || (c == objectCharacter && std::ranges::any_of(line.parts, isThere)) ||
+               c == u'\n' || c == u'\u2028' || c == u'\u2029';
     };
     if (line.endsPage)
         --spaces;
@@ -749,6 +907,8 @@ Emu shownEnd(const Line& line, const InlineContent& content, Emu width, bool isR
         result = isRightToLeft ? std::min(result, left) : std::max(result, right);
     };
     for (const LinePart& part : line.parts) {
+        if (part.kind == LinePart::Kind::Anchor)
+            continue;
         if (part.kind != LinePart::Kind::Text) {
             show(part.x, part.x + part.width);
             continue;

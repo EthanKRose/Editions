@@ -116,6 +116,35 @@ public:
         return result;
     }
 
+    // The document with a picture beside the text of every fourth long paragraph, in the middle of its lines.
+    static Document withFloats(const Document& document) {
+        const Image picture = photo(1);
+        BlockList list = body(document);
+        std::size_t index = 0;
+        for (const Block& each : body(document)) {
+            const auto* held = std::get_if<Ref<Paragraph>>(&each);
+            if (!held || (*held)->text.size() < 200 || index++ % 4 != 0)
+                continue;
+            Image floating = picture;
+            floating.width = fromPoints(120);
+            floating.height = fromPoints(60);
+            FloatLayout layout;
+            layout.horizontal.offset = fromPoints(160);
+            layout.vertical.offset = fromPoints(10);
+            layout.distanceLeft = layout.distanceRight = fromPoints(9);
+            floating.layout = layout;
+            const InlineSlice added = slice({obj(std::move(floating))});
+            list = withParagraph(list, (*held)->id, [&added](Paragraph& paragraph) {
+                for (Run& run : paragraph.runs)
+                    ++run.end;
+                paragraph.runs.insert(paragraph.runs.begin(), added.runs.front());
+                paragraph.text = added.text + paragraph.text;
+                paragraph.objects.insert(paragraph.objects.begin(), added.objects.front());
+            });
+        }
+        return withBody(document, list);
+    }
+
     // One table of three columns.
     Document longTable(std::size_t rows, bool isFixed) {
         return withBody(defaultA4(), Numberer(1).list(blocks(ruledTable(rows, isFixed), p())));
@@ -391,6 +420,9 @@ public:
     // Into the text paragraph that is nearest to this part of the document, which comes into view first.
     void goTo(double part) {
         goAmong(part, [](const Paragraph& each) { return each.text.size() > 200; });
+    }
+    void goToFloat(double part) {
+        goAmong(part, [](const Paragraph& each) { return each.text.size() > 200 && !each.objects.empty(); });
     }
     void goToListItem(double part) {
         goAmong(part, [](const Paragraph& each) { return each.props->numbering.has_value(); });
@@ -701,6 +733,14 @@ int main(int argc, char** argv) try {
             bench.add(at + "key, list item, " + name, mixed.type(50));
         }
     }
+
+    View floating(HundredPages::withFloats(document));
+    floating.waitForLayout();
+    for (const auto& [name, part] : {std::pair{"beginning", 0.0}, {"middle", 0.5}, {"end", 1.0}}) {
+        floating.goToFloat(part);
+        bench.add(std::string("key, beside a picture, ") + name, floating.type(100));
+    }
+    bench.add("scroll, pictures beside text", floating.scroll());
 
     View bordered(documents.borderedPage());
     bench.add("borders, 200%, drawn again", bordered.redraw(20));

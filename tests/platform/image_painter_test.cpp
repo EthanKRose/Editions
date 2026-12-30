@@ -148,7 +148,7 @@ TEST_CASE("paint: a picture is where the layout has its place", "[pictures]") {
         CHECK(quartersAt(shown, placed[0].rect) == "rgby");
         CHECK(quartersAt(shown, placed[1].rect) == "rgby");
     }
-    SECTION("one that floats, at its anchor") {
+    SECTION("one that floats") {
         Image floating = image;
         floating.layout = FloatLayout();
         const LayoutState state = pagesOf(doc(p({obj(floating)})));

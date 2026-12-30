@@ -64,7 +64,7 @@ public:
         for (const PlacedFragment& placed : page.items)
             for (const PlacedLine& line : placed.fragment->lines)
                 for (const LinePart& part : line.line->parts)
-                    if (part.kind == LinePart::Kind::Object &&
+                    if ((part.kind == LinePart::Kind::Object || part.kind == LinePart::Kind::Anchor) &&
                         seen_.emplace(placed.fragment->block, part.begin).second)
                         add(*placed.fragment, part, images);
     }

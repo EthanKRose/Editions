@@ -26,7 +26,7 @@ bool operator==(const Checkpoint& a, const Checkpoint& b) {
            a.notesBefore == b.notesBefore && a.notesBeforeTable == b.notesBeforeTable &&
            (a.inside == b.inside || (a.inside && b.inside && *a.inside == *b.inside)) &&
            a.isInBox == b.isInBox && a.isAfterBreak == b.isAfterBreak && isEqual(a.section, b.section) &&
-           a.notes == b.notes;
+           a.notes == b.notes && a.floats == b.floats;
 }
 
 bool operator==(const PlacedFragment& a, const PlacedFragment& b) {
@@ -34,8 +34,14 @@ bool operator==(const PlacedFragment& a, const PlacedFragment& b) {
            a.region == b.region && a.inColumn == b.inColumn && isEqual(a.fragment, b.fragment);
 }
 
+bool operator==(const PlacedFloat& a, const PlacedFloat& b) {
+    return isEqual(a.image, b.image) && a.rect == b.rect && a.from == b.from && a.id == b.id &&
+           a.at == b.at && a.cell == b.cell && a.isRepeated == b.isRepeated && a.region == b.region &&
+           a.inColumn == b.inColumn;
+}
+
 bool operator==(const Content& a, const Content& b) {
-    return a.items == b.items && a.cells == b.cells && a.lines == b.lines;
+    return a.items == b.items && a.cells == b.cells && a.lines == b.lines && a.floats == b.floats;
 }
 
 void append(Content& to, const Content& added, Point at, std::uint32_t around) {
@@ -57,6 +63,12 @@ void append(Content& to, const Content& added, Point at, std::uint32_t around) {
     for (TableLine each : added.lines) {
         each.rect = moved(each.rect);
         to.lines.push_back(each);
+    }
+    for (PlacedFloat each : added.floats) {
+        each.rect = moved(each.rect);
+        each.from = {each.from.x + at.x, each.from.y + at.y};
+        each.cell = inside(each.cell);
+        to.floats.push_back(std::move(each));
     }
 }
 

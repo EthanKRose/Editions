@@ -3,6 +3,7 @@
 #include "app/dialog_fields.h"
 #include "core/base/result.h"
 #include "core/base/units.h"
+#include "core/commands/images.h"
 #include "core/edit/editor.h"
 #include "core/model/inline.h"
 
@@ -28,8 +29,9 @@ public:
     ImageDialog(Emu width, Emu height, const QString& text, const QLocale& locale = QLocale::system(),
                 QWidget* parent = nullptr, const ImageLayout& layout = {});
 
-    // For the selected picture, what the user has changed, as one undo step.
-    Result<Transaction> change(const EditContext& context) const;
+    // For the selected picture, what the user has changed, as one undo step. `place` is where it is on the
+    // page, see wrapImage().
+    Result<Transaction> change(const EditContext& context, const std::optional<ImagePlace>& place = {}) const;
 
     // Exactly those that were given, as long as nobody has changed them.
     Emu imageWidth() const { return width_; }

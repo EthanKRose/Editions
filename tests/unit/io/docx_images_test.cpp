@@ -111,8 +111,27 @@ TEST_CASE("docx: a place of a picture that the model does not have is reported, 
     CHECK(imageOf(result).height > 0);
     CHECK(linesOf(result.report) ==
           Lines{"Approximated OutOfRange wp:extent cx", "Approximated OutOfRange wp:extent cy",
-                "Approximated UnsupportedValue wp:positionH relativeFrom=insideMargin",
-                "Preserved NotShown wp:anchor"});
+                "Approximated UnsupportedValue wp:positionH relativeFrom=insideMargin"});
+}
+
+TEST_CASE("docx: a picture beside the text is told of only if it is shown in a simpler way") {
+    const auto linesFor = [](const std::string& places, const std::string& wrap) {
+        return linesOf(readDrawing("<w:drawing><wp:anchor>" + places + "<wp:extent cx=\"9\" cy=\"9\"/>" +
+                                   wrap + graphic("r:embed=\"i1\"") + "</wp:anchor></w:drawing>")
+                           .report);
+    };
+    const auto across = [](const std::string& from, const std::string& align) {
+        return "<wp:positionH relativeFrom=\"" + from + "\"><wp:align>" + align +
+               "</wp:align></wp:positionH>";
+    };
+    const Lines none, simpler{"Preserved NotShown wp:anchor"};
+    CHECK(linesFor(across("margin", "right"), "<wp:wrapSquare wrapText=\"bothSides\"/>") == none);
+    CHECK(linesFor(across("page", "center"), "<wp:wrapTopAndBottom/>") == none);
+    CHECK(linesFor(across("column", "left"), "<wp:wrapNone/>") == none);
+    CHECK(linesFor(across("margin", "outside"), "<wp:wrapNone/>") == simpler);
+    CHECK(linesFor(across("character", "left"), "<wp:wrapNone/>") == simpler);
+    CHECK(linesFor(across("margin", "left"), "<wp:wrapTight wrapText=\"bothSides\"/>") == simpler);
+    CHECK(linesFor(across("margin", "left"), "<wp:wrapThrough wrapText=\"bothSides\"/>") == simpler);
 }
 
 TEST_CASE("docx: a linked picture is never fetched and stays a link") {

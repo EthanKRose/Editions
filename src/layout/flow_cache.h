@@ -80,6 +80,10 @@ public:
     // offset than 0 on, see breakLines(), the lines are not remembered, only what is shaped.
     Flow get(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
              std::uint32_t notesBefore, std::uint32_t fromOffset = 0);
+    // The same beside floats, see breakLinesAround(); not remembered either. An opaque block stands below
+    // them.
+    Flow around(const Document& document, const DerivedData& derived, const Leaf& leaf, Emu width,
+                std::uint32_t notesBefore, std::uint32_t fromOffset, const LineRoom& room);
     // How wide the text of a paragraph is. Its notes count as if they were the first ones: else a new note
     // could change the columns of all tables behind it.
     ContentWidths widths(const Document& document, const DerivedData& derived, const Leaf& leaf);

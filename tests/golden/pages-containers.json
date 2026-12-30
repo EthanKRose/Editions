@@ -50,24 +50,26 @@
   "cells": [
     {"table": "7", "row": 1, "column": 0, "rect": [10, 10, 31.6, 30]},
     {"table": "15", "row": 0, "column": 0, "rect": [15.4, 10, 20.8, 20]},
-    {"table": "7", "row": 1, "column": 1, "rect": [41.6, 10, 20.8, 30]}]},
+    {"table": "7", "row": 1, "column": 1, "rect": [41.6, 10, 20.8, 30]}],
+  "floats": [
+    {"block": "23", "anchor": 1, "rect": [10, 40, 30, 25]}]},
 {"page": 4, "width": 120, "height": 80, "body": [10, 10, 100, 60], "blocks": [
   {"block": "23", "x": 10, "lines": [
-    {"range": "0-7", "y": 10, "height": 27, "baseline": 25, "parts": [
+    {"range": "0-7", "y": 10, "height": 10, "baseline": 8, "parts": [
       {"x": 0, "width": 5, "text": "x"},
-      {"x": 5, "width": 30, "object": "1-2", "height": 25},
-      {"x": 35, "width": 20, "text": "note"},
-      {"x": 55, "width": 5, "object": "6-7", "height": 0}]}]},
+      {"x": 5, "width": 0, "anchor": "1-2"},
+      {"x": 5, "width": 20, "text": "note"},
+      {"x": 25, "width": 5, "object": "6-7", "height": 0}]}]},
+  {"block": "24", "x": 10, "lines": [
+    {"range": "0-0", "y": 20, "height": 30, "baseline": 30, "parts": [
+      {"x": 0, "width": 100, "object": "0-0", "height": 30}]}]},
   {"block": "26", "x": 10, "region": "note", "lines": [
     {"range": "0-8", "y": 59.33346, "height": 10.66654, "baseline": 8.66654, "parts": [
       {"x": 0, "width": 3.33331, "label": true},
       {"x": 3.33331, "width": 40, "text": "the note"}]}]}],
   "lines": [[10, 54.58346, 100, 0.5]]},
 {"page": 5, "width": 120, "height": 80, "body": [10, 10, 100, 60], "blocks": [
-  {"block": "24", "x": 10, "lines": [
-    {"range": "0-0", "y": 10, "height": 30, "baseline": 30, "parts": [
-      {"x": 0, "width": 100, "object": "0-0", "height": 30}]}]},
   {"block": "25", "x": 10, "lines": [
-    {"range": "0-3", "y": 40, "height": 10, "baseline": 8, "parts": [
+    {"range": "0-3", "y": 10, "height": 10, "baseline": 8, "parts": [
       {"x": 0, "width": 15, "text": "end"}]}]}]}
 ]

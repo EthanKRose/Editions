@@ -172,3 +172,11 @@ Newest last. Each entry: what, and why. The settled decisions in the build brief
 | 2026-12-29 | Insert Footnote is Ctrl+Alt+F; where AltGr+F types a character, the character wins | Word's key; the key event carries the text |
 | 2026-12-29 | Merge and split are greyed by the selection's shape only | Asking the whole command at every move of the caret costs; the rest is told when tried |
 | 2026-12-29 | Tight and through wrapping are offered only for a picture that has them | Without an outline of the picture they look like square |
+| 2026-12-30 | Inside and outside place a picture left and right on every page | A page then does not depend on whether its number is odd, so pages can be reused after an edit |
+| 2026-12-30 | Rows of a table go below a picture, not beside it | A narrower table would need other columns on each page. Word goes around with tables only if they float, which comes later |
+| 2026-12-30 | A picture that leaves no room for text has its page alone | The text always goes on, whatever sizes a file has |
+| 2026-12-30 | Text goes around 200 pictures of a page or a cell, and over more | Bounds the time for files made to be slow |
+| 2026-12-30 | Balancing columns does not move pictures again | Each trial would need restarts of its own |
+| 2026-12-30 | A picture that gets text around it stays where it was in its line | Else it would jump to the start of the paragraph |
+| 2026-12-30 | A click on letters over a picture behind the text is one in the text | The picture can be selected beside them; Word needs another tool for it |
+| 2026-12-30 | Of merged rows whose first notes find no room, only the first line is placed | Before, all rows were, and their notes came pages later |

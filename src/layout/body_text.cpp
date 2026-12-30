@@ -71,6 +71,8 @@ Ref<ParagraphProps> BodyText::propsOf(std::size_t leaf) {
 }
 
 const Flow& BodyText::flowOf(const Spot& place) {
+    if (place.around)
+        return *place.around;
     Counted& counted = countedOf(place.leaf);
     for (const Lines& each : counted.lines)
         if (each.from == place.from && each.width == place.width)
@@ -93,13 +95,54 @@ Spot BodyText::forColumn(Spot place, Emu width) {
     const std::vector<ColumnSpan>& columns = columnsOf(sectionOf(place.leaf));
     if (haveOtherWidths(columns) && leaves()[place.leaf].paragraph && !isRebroken(place.leaf))
         width = narrowest(columns);
-    if (place.linesBefore() > 0 && place.width != 0 && place.width != width) {
-        if (place.line > 0)
-            place.from = flowOf(place).layout->lines[place.line]->begin;
-        place.before += static_cast<std::uint32_t>(std::exchange(place.line, 0));
+    if (place.linesBefore() > 0 && (place.width != width || place.around)) {
+        const std::uint32_t offset =
+            place.line > 0 ? flowOf(place).layout->lines[place.line]->begin : place.from;
+        const auto before = static_cast<std::uint32_t>(place.linesBefore());
+        place = {place.leaf, 0, {}, offset, before, width};
+        Spot known{place.leaf, 0, {}, 0, 0, width};
+        const auto find = [&](const Spot& lines) {
+            const std::vector<Ref<Line>>& all = flowOf(lines).layout->lines;
+            const auto found = std::ranges::lower_bound(all, offset, {}, &Line::begin);
+            if (found == all.end() || (*found)->begin != offset)
+                return false;
+            place.line = static_cast<std::size_t>(found - all.begin());
+            place.from = lines.from;
+            place.before = before - static_cast<std::uint32_t>(place.line);
+            return true;
+        };
+        if (!isRebroken(place.leaf) && find(known))
+            return place;
+        for (const Lines& each : countedOf(place.leaf).lines) {
+            known.from = each.from;
+            if (each.width == width && each.from <= offset && find(known))
+                return place;
+        }
+        return place;
     }
     place.width = width;
+    place.around = nullptr;
     return place;
+}
+
+Spot BodyText::around(const Spot& place, const LineRoom& room) {
+    constexpr Emu far = 4 * maxLength; // also lines that reach out of the column
+    const std::vector<Ref<Line>>& lines = flowOf(place).layout->lines;
+    Emu y = room.top;
+    bool isBeside = false;
+    for (std::size_t i = place.line; i < lines.size() && y <= room.limit && !isBeside; ++i) {
+        isBeside = room.below(y, lines[i]->height, -far, far).has_value();
+        y += lines[i]->height;
+    }
+    if (!isBeside)
+        return place;
+    Spot result{place.leaf, 0, {}, place.from, static_cast<std::uint32_t>(place.linesBefore()), place.width};
+    if (place.line > 0)
+        result.from = lines[place.line]->begin;
+    result.around = std::make_shared<const Flow>(
+        cache_.around(state_.document, state_.derived, leaves()[place.leaf], place.width,
+                      countedOf(place.leaf).notesBefore, result.from, room));
+    return result;
 }
 
 bool BodyText::isJoined(std::size_t above, std::size_t below, Emu width) {
@@ -156,6 +199,8 @@ std::optional<PlacedRows> BodyText::headerFor(const Spot& place, Emu height) {
         item.isRepeated = true;
     for (CellBox& cell : result.content.cells)
         cell.isRepeated = true;
+    for (PlacedFloat& each : result.content.floats)
+        each.isRepeated = true;
     return result;
 }
 
@@ -204,9 +249,9 @@ Spot BodyText::startPage(const Checkpoint& start, std::size_t leaf, bool isNew) 
             notes_ -= before.countTo(start.offset);
         }
     }
-    if (start.linesBefore > 0 && !start.inside && isRebroken(leaf))
-        return {leaf, 0, {}, start.offset, start.linesBefore};
-    return {leaf, start.linesBefore, start.inside};
+    if (start.inside || leaf == leaves().size() || rowOf(leaf))
+        return {leaf, start.linesBefore, start.inside};
+    return {leaf, 0, {}, start.offset, start.linesBefore}; // forColumn() finds its line
 }
 
 } // namespace de

@@ -3,6 +3,7 @@
 #include "layout/comparison.h"
 #include "layout/empty_page.h"
 #include "layout/page_numbers.h"
+#include "layout/placed_floats.h"
 #include "layout/story_state.h"
 #include "layout/table_flow.h"
 
@@ -11,6 +12,13 @@
 #include <utility>
 
 namespace de {
+
+namespace {
+
+// How far a header or footer is from the edge of the page.
+Emu edgeOf(std::optional<Emu> asked) { return limited(asked.value_or(fromPoints(36))); }
+
+} // namespace
 
 RunningStories::RunningStories(const LayoutState& before, const LayoutState& after, FlowCache& cache)
     : before_(before), after_(after), cache_(cache) {
@@ -74,16 +82,20 @@ Ref<RunningStory> RunningStories::storyOf(StoryKind kind, std::size_t section, c
         return nullptr;
     const SectionProps& props = *after_.leaves->sections[section];
     const Known& known = knownOf(story);
-    const Emu width = emptyPage(props).body.rect.width;
+    const PageLayout page = emptyPage(props);
+    const Rect& body = page.body.rect;
+    const Emu width = body.width, top = kind == StoryKind::Header ? edgeOf(props.marginHeader)
+                                                                  : page.height - edgeOf(props.marginFooter);
+    const StoryPage on{{-body.x, -top, page.width, page.height}, {0, body.y - top, body.width, body.height}};
     const Number number = known.showsNumber
                               ? Number({role.number, props.pageNumberFormat.value_or(NumberFormat::Decimal)})
                               : std::nullopt;
-    Ref<RunningStory>& result = all_[{*id, width, number}];
+    Ref<RunningStory>& result = all_[{*id, width, number, on}];
     if (!result && old && known.isUnchanged && old->story->id == *id && old->width == width &&
-        old->number == number)
+        old->number == number && old->on == on)
         result = old;
     if (!result)
-        result = make(story, known, width, number);
+        result = make(story, known, width, number, on);
     return result;
 }
 
@@ -107,20 +119,28 @@ const RunningStories::Known& RunningStories::knownOf(const Ref<Story>& story) {
 }
 
 Ref<RunningStory> RunningStories::make(const Ref<Story>& story, const Known& known, Emu width,
-                                       const Number& number) {
+                                       const Number& number, const StoryPage& on) {
     LayoutState state = storyState(after_, known.leaves);
     if (number)
         addPageNumbers(state.derived, *known.leaves, number->first, number->second);
     // No more than fits on the highest page.
-    PlacedRows rows = TableFlow(state, cache_).story(story->blocks, width, {}, maxLength, true);
+    TableFlow flow(state, cache_);
+    PlacedRows rows = flow.story(story->blocks, width, {}, maxLength, true, &on);
+    const auto heightOf = [&rows] { return rows.next ? maxLength : rows.height; };
+    if (story->kind == StoryKind::Footer && !rows.content.floats.empty()) { // its top depends on its height
+        StoryPage moved = on;
+        moved.page.y += heightOf();
+        moved.margins.y += heightOf();
+        rows = flow.story(story->blocks, width, {}, maxLength, true, &moved);
+    }
+    const Emu height = heightOf();
     return std::make_shared<const RunningStory>(
-        RunningStory{story, width, number, std::move(rows.content), rows.next ? maxLength : rows.height});
+        RunningStory{story, width, number, std::move(rows.content), height, on});
 }
 
 void RunningStories::makeRoom(PageLayout& page, const LayoutState::Role& role) {
     const SectionProps& section = page.start.section ? *page.start.section : *emptyOf<SectionProps>();
-    const auto distance = [](std::optional<Emu> asked) { return limited(asked.value_or(fromPoints(36))); };
-    const Emu above = distance(section.marginHeader), below = distance(section.marginFooter);
+    const Emu above = edgeOf(section.marginHeader), below = edgeOf(section.marginFooter);
     Rect& body = page.body.rect;
     // How much more than the margin it wants. A negative margin says that the body stays where it is.
     const auto wanted = [](const Ref<RunningStory>& story, Emu edge, Emu margin, std::optional<Emu> asked) {
@@ -149,7 +169,8 @@ void RunningStories::place(PageLayout& page, const LayoutState::Role& role) {
          {std::pair(&page.header, &role.header), {&page.footer, &role.footer}}) {
         if (!*story)
             continue;
-        const std::size_t items = page.items.size(), cells = page.cells.size(), lines = page.lines.size();
+        const std::size_t items = page.items.size(), cells = page.cells.size(), lines = page.lines.size(),
+                          floats = page.floats.size();
         append(page, (*story)->content, {region->rect.x, region->rect.y});
         const auto mark = [kind = region->kind](auto& list, std::size_t first) {
             for (std::size_t i = first; i < list.size(); ++i)
@@ -158,6 +179,20 @@ void RunningStories::place(PageLayout& page, const LayoutState::Role& role) {
         mark(page.items, items);
         mark(page.cells, cells);
         mark(page.lines, lines);
+        mark(page.floats, floats);
+        const StoryPage& on = (*story)->on;
+        for (std::size_t i = floats; i < page.floats.size(); ++i) {
+            // It counts from the page, also where the text has moved: that of a footer goes up as it grows.
+            PlacedFloat& each = page.floats[i];
+            const FloatOrigin origin = layoutOf(*each.image).vertical.origin;
+            if (each.cell == noCell && (origin == FloatOrigin::Page || origin == FloatOrigin::Margin))
+                each.rect.y = floatRect(*each.image, {{0, 0, page.width, page.height},
+                                                      {region->rect.x, on.margins.y - on.page.y,
+                                                       on.margins.width, on.margins.height},
+                                                      region->rect})
+                                  .y;
+            keepOnPage(each, page);
+        }
     }
 }
 
